@@ -1,4 +1,23 @@
-# Deploy til aaPanel-serveren
+# Deploy til produksjon
+
+Produksjon kjører i **Nodedash** (dash.wlg.no) på `teknikker.wlg.no` siden 17. oktober 2026. aaPanel er avviklet.
+
+## Ny versjon i Nodedash
+
+1. Commit, og kjør `git push nodedash main`.
+2. Nodedash henter koden, kjører `npm ci` og så `npm run migrate` (satt som «Kommando før start» på appen), og starter
+   appen på nytt. Feiler migreringen, startes ikke den nye versjonen, og prosessen som kjører, fortsetter. Koden på
+   disken er likevel den nye, så rett feilen og push på nytt før appen startes på nytt.
+3. Følg med under **Apper → teknikker → Jobber**, og gå gjennom «Etter oppgraderingen» under.
+
+Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta en ekstra dump først under
+**Databaser → mariadb → teknikker → Last ned**.
+
+Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
+
+---
+
+# Tidligere: deploy til aaPanel-serveren
 
 Kort huskeliste for å sette en ny versjon i drift på `teknikker.wlg.no`.
 Skrevet fordi oppgraderingen fra 1.9.x til 1.16.x tar med seg **sju
@@ -307,6 +326,8 @@ Loggen sier «La inn N møte(r) fra faste serier» når den gjør noe.
 - **`X-Forwarded-Proto` må videresendes av nginx.** Uten den tror appen at
   forespørselen er `http`, og innloggingscookien blir ikke satt over HTTPS.
   Dette har vært et reelt problem her før — se `CLAUDE.md`.
+- **Gjelder ikke i Nodedash:** Nodedash sender `X-Forwarded-Proto` for alle domener, også egendomener. Punktene
+  om `X-Forwarded-Proto` under gjaldt aaPanel.
 - **Det samme gjelder HVERT egendomene.** Nettstedene appen lager i aaPanel
   for kundenes egne domener (Innstillinger → URL) setter `Host` riktig, men
   IKKE `X-Forwarded-Proto`. Appen tror da at alt på egendomenet kom over

@@ -15,6 +15,34 @@ ekte PDF-eksport via Puppeteer — se `../teknikerkalender/` for den
 opprinnelige, enklere PHP-versjonen hvis dere noen gang trenger å kjøre
 på vanlig delt hosting igjen.
 
+## Drift i Nodedash (teknikker.wlg.no)
+
+Produksjon kjører i Nodedash (dash.wlg.no) på https://teknikker.wlg.no og https://moteplan.betesdaeiken.no. Den ble
+flyttet fra aaPanel 17. oktober 2026, og aaPanel er avviklet. Docker-, Coolify- og CapRover-delene under brukes ikke.
+
+| | |
+|---|---|
+| App i Nodedash | `teknikker`, repo `kristian/teknikker` på git.wlg.no, grenen `main` |
+| Start | `npm start`, port 4104 (Nodedash setter `PORT`) |
+| Kommando før start | `npm run migrate`, så migreringene kjøres automatisk ved hver deploy |
+| Database | MariaDB 11.8 i Nodedash-stacken `mariadb` (se **Databaser** i Nodedash), koblet til med `DB_*` |
+| nginx | tidsavbrudd 86400 sekunder for websocketene (`/ws/live` og `/ws/chat`) |
+
+**Ny versjon:** commit og kjør `git push nodedash main`. Nodedash henter koden, kjører `npm ci`, kjører migreringene og
+starter appen på nytt. Feiler en migrering, startes ikke den nye versjonen (se [DEPLOY.md](DEPLOY.md)). Følg med under **Apper → teknikker →
+Jobber**. `origin` peker fortsatt til GitHub, så push dit også hvis du vil ha historikken der. Første gang spør git om
+brukernavn og passord for git.wlg.no: bruk `kristian` og et tilgangstoken (Innstillinger → Applikasjoner).
+
+**Miljøvariabler** settes under **Apper → teknikker → Miljø**. Nodedash skriver `.env` selv.
+
+**Egendomener for organisasjoner:** pek DNS til serveren og legg domenet til under **Apper → teknikker → Domener**.
+Nodedash henter SSL og sender `X-Forwarded-Proto` og websocket-oppgradering for alle domener. Automatikken mot aaPanel
+(`src/aapanel.js`) er ikke i bruk, fordi `AAPANEL_URL` ikke er satt.
+
+**Backup:** Nodedash tar med appmappen og en dump av databasen i den nattlige backupen.
+
+**Logger:** **Apper → teknikker → Logger**.
+
 ## Kjøre lokalt
 
 ```bash
@@ -42,6 +70,8 @@ utrullinger. **Dette er viktig** — uten volum forsvinner alt ved neste
 deploy.
 
 ## Koble til git + automatisk deploy ved push
+
+> **Ikke i bruk.** Produksjon kjører i Nodedash, se «Drift i Nodedash» over. Coolify-oppsettet står igjen som referanse.
 
 Denne mappen er allerede et git-repo (kjør `git log` for å se) — første
 commit er gjort for deg. Du trenger bare å koble den til GitHub og gjøre
