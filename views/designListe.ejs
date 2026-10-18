@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('design.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('design.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (slettet) { %><div class="melding"><%= t('design.slettet') %></div><% } %>
+
+    <div class="kort">
+        <div class="design-topp">
+            <h2><%= t('design.apneBestillinger') %></h2>
+            <% if (tilgang.kanBestille) { %>
+                <a class="knapp" href="<%= tenant.basePath %>/design/ny"><%= t('design.nyBestilling') %></a>
+            <% } %>
+        </div>
+        <p class="forklaring"><%= tilgang.erDesigner ? t('design.ingressDesigner') : t('design.ingressBestiller') %></p>
+
+        <% if (apne.length === 0) { %>
+            <div class="tom-tilstand"><%= t('design.ingenApne') %></div>
+        <% } else { %>
+            <div class="design-liste">
+                <% apne.forEach(function (b) { %>
+                    <%- include('partials/designRad', { b: b, visBestiller: tilgang.erDesigner }) %>
+                <% }); %>
+            </div>
+        <% } %>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('design.ferdige') %></h2>
+        <% if (ferdige.length === 0) { %>
+            <div class="tom-tilstand"><%= t('design.ingenFerdige') %></div>
+        <% } else { %>
+            <div class="design-liste">
+                <% ferdige.forEach(function (b) { %>
+                    <%- include('partials/designRad', { b: b, visBestiller: tilgang.erDesigner }) %>
+                <% }); %>
+            </div>
+            <% if (harFlere) { %>
+                <p class="hjelpetekst" style="margin-top:0.9rem;">
+                    <a href="<%= tenant.basePath %>/design?alle=1"><%= t('design.visAlle') %></a>
+                </p>
+            <% } %>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

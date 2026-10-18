@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('design.nyBestilling') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('design.nyBestilling') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/design"><%= t('design.tilListe') %></a></p>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (tittelFeil) { %><div class="melding feil"><%= t('design.feil.tittel') %></div><% } %>
+
+    <div class="kort">
+        <p class="forklaring"><%= t('design.ingressNy') %></p>
+        <%- include('partials/designSkjema', {
+            skjemaUrl: tenant.basePath + '/design/ny',
+            bestilling: null,
+            valgtMoteId: valgtMote ? valgtMote.id : null,
+            medFiler: true,
+            knapp: t('design.skjema.send')
+        }) %>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/designSkript') %>
+<%- include('partials/footer') %>
+</body>
+</html>

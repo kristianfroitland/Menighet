@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('mst.tittel') }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('mst.tittel') %></h1></div>
+        <div class="rad-knapper">
+            <%# Super-adminens eget språkvalg. Lagres på master_admins.sprak,
+                som fantes i skjemaet men aldri ble lest før nå. %>
+            <form method="post" action="/master/sprak" class="profil-sprak" style="display:inline-flex; align-items:center; gap:0.4rem; margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="sprak-velger" class="hjelpetekst" style="margin:0;"><%= t('profil.sprak') %></label>
+                <select id="sprak-velger" name="sprak" onchange="this.form.submit()">
+                    <% sprakValg.forEach(function (sp) { %>
+                        <option value="<%= sp.kode %>" <%= sp.kode === valgtSprak ? 'selected' : '' %>><%= sp.navn %></option>
+                    <% }); %>
+                </select>
+                <noscript><button type="submit" class="knapp liten">OK</button></noscript>
+            </form>
+            <a href="/master/feil" class="knapp liten"><%= t('feillogg.lenke') %><% if (typeof antallFeil === 'number' && antallFeil > 0) { %> (<%= antallFeil %>)<% } %></a>
+            <a href="/master/tofaktor" class="knapp liten"><%= t('persadm.tofaktor') %></a>
+            <a href="/master/logg-ut" class="knapp liten faresone"><%= t('profil.loggUt') %></a>
+        </div>
+    </div>
+
+    <% if (typeof antallFeil === 'number' && antallFeil > 0) { %>
+        <div class="melding feil"><a href="/master/feil"><%= t('feillogg.uloste').replace('{n}', antallFeil) %></a></div>
+    <% } %>
+
+    <% if (typeof slettet !== 'undefined' && slettet) { %>
+        <div class="melding"><%= t('mst.slettet') %></div>
+    <% } %>
+
+    <% if (opprettetInvitasjon) { %>
+        <div class="kort">
+            <h2><%= t('masteradm.organisasjonOpprettet') %></h2>
+            <p class="forklaring"><%= t('mst.sendLenkeTil') %> <%= opprettetInvitasjon.navn %> <%= t('mst.forsteAdmin') %></p>
+            <div class="lenke-boks">
+                <input type="text" readonly value="<%= opprettetInvitasjon.url %>" id="lenke-invitasjon" aria-label="<%= t('felles.kopierbarLenke') %>">
+                <button type="button" class="knapp liten" onclick="kopier('lenke-invitasjon', this)"><%= t('felles.kopier') %></button>
+            </div>
+        </div>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('masteradm.opprettNyOrganisasjon') %></h2>
+        <% if (nyTenantFeil) { %><div class="melding feil"><%= nyTenantFeil %></div><% } %>
+        <form method="post" action="/master/tenants/opprett">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="slug"><%= t('masteradm.adresseSlug') %></label>
+            <input type="text" id="slug" name="slug" required placeholder="<%= t('masteradm.fEksBetesdaEiken') %>" pattern="[a-z0-9]+(-[a-z0-9]+)*">
+            <p class="hjelpetekst"><%= t('mst.slugHjelp') %></p>
+            <label for="navn"><%= t('mst.orgNavn') %></label>
+            <input type="text" id="navn" name="navn" required placeholder="<%= t('mst.orgNavnHint') %>">
+            <label for="kalenderDomene"><%= t('masteradm.kalenderdomene') %></label>
+            <input type="text" id="kalenderDomene" name="kalenderDomene" required placeholder="<%= t('ssoadm.fEksBetesdaEikenNo') %>">
+            <label for="adminNavn"><%= t('mst.adminNavn') %></label>
+            <input type="text" id="adminNavn" name="adminNavn" required>
+            <label for="adminEpost"><%= t('mst.adminEpost') %></label>
+            <input type="email" id="adminEpost" name="adminEpost" required>
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('masteradm.opprettOrganisasjon') %></button>
+        </form>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('masteradm.alleOrganisasjoner') %></h2>
+        <% if (tenants.length === 0) { %>
+            <div class="tom-tilstand"><%= t('mst.ingenOrg') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% tenants.forEach(function (org) { %>
+                    <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem;">
+                            <div>
+                                <div class="mote-dato"><%= org.navn %> <span class="tag"><%= t(org.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert') %></span></div>
+                                <div class="hjelpetekst">/t/<%= org.slug %>/ · <%= t('masteradm.antallBrukere', { n: org.antall_brukere }) %><% if (org.custom_domain) { %> · <%= org.custom_domain %><% } %></div>
+                            </div>
+                            <div class="rad-knapper">
+                                <% /* Alltid /t/<slug>/-stien her, ALDRI egendomenet, selv om
+                                      tenanten har et — master-admins sesjonskapsel er bundet til
+                                      DETTE domenet (der de logget inn på /master) og sendes aldri
+                                      med til et kundes eget domene (nettleser-cookies er alltid
+                                      domenebundet). Fant ved faktisk feilsøking: master-admin
+                                      klikket "Gå til admin" på en tenant med egendomen, havnet på
+                                      kundens EGEN innloggingsside i stedet for admin-panelet, og
+                                      så ut som om "super admin" plutselig ikke hadde tilgang. */ %>
+                                <a href="/t/<%= org.slug %>/admin" class="knapp liten" target="_blank"><%= t('mst.gaaTilAdmin') %></a>
+                                <a href="/master/tenants/<%= org.id %>" class="knapp liten"><%= t('felles.rediger') %></a>
+                                <% if (org.status === 'active') { %>
+                                    <form method="post" action="/master/tenants/<%= org.id %>/suspender" style="margin:0;">
+                                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                                        <button type="submit" class="knapp liten faresone"><%= t('mst.suspender') %></button>
+                                    </form>
+                                <% } else { %>
+                                    <form method="post" action="/master/tenants/<%= org.id %>/aktiver" style="margin:0;">
+                                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                                        <button type="submit" class="knapp liten"><%= t('mst.aktiver') %></button>
+                                    </form>
+                                <% } %>
+                            </div>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+<script>
+function kopier(feltId, knapp) {
+    const felt = document.getElementById(feltId);
+    felt.select();
+    felt.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(felt.value).then(() => {
+        const gammel = knapp.textContent;
+        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
+        setTimeout(() => { knapp.textContent = gammel; }, 1500);
+    });
+}
+</script>
+</body>
+</html>

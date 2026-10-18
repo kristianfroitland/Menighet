@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.eksport') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.eksport') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('eks.lastNedDeres') %></h2>
+        <p class="forklaring">
+            <%= t('eks.forklaring') %>
+        </p>
+
+        <ul class="mote-liste">
+            <li class="mote-rad">
+                <div><div class="mote-tittel"><%= t('nav.personer') %></div>
+                    <div class="hjelpetekst"><%= t('eks.personerHjelp') %></div></div>
+                <div class="rad-knapper"><a class="knapp liten" href="<%= tenant.basePath %>/admin-eksport/personer.csv"><%= t('felles.lastNed') %></a></div>
+            </li>
+            <li class="mote-rad">
+                <div><div class="mote-tittel"><%= t('moter.tittel') %></div>
+                    <div class="hjelpetekst"><%= t('eks.moterHjelp') %></div></div>
+                <div class="rad-knapper"><a class="knapp liten" href="<%= tenant.basePath %>/admin-eksport/moter.csv"><%= t('felles.lastNed') %></a></div>
+            </li>
+            <li class="mote-rad">
+                <div><div class="mote-tittel"><%= t('mote.bemanning') %></div>
+                    <div class="hjelpetekst"><%= t('eks.bemanningHjelp') %></div></div>
+                <div class="rad-knapper"><a class="knapp liten" href="<%= tenant.basePath %>/admin-eksport/bemanning.csv"><%= t('felles.lastNed') %></a></div>
+            </li>
+            <li class="mote-rad">
+                <div><div class="mote-tittel"><%= t('mote.kjoreplan') %></div>
+                    <div class="hjelpetekst"><%= t('eks.kjoreplanHjelp') %></div></div>
+                <div class="rad-knapper"><a class="knapp liten" href="<%= tenant.basePath %>/admin-eksport/kjoreplaner.csv"><%= t('felles.lastNed') %></a></div>
+            </li>
+            <li class="mote-rad">
+                <div><div class="mote-tittel"><%= t('besok.tittel') %></div>
+                    <div class="hjelpetekst"><%= t('eks.besokHjelp') %></div></div>
+                <div class="rad-knapper"><a class="knapp liten" href="<%= tenant.basePath %>/admin-eksport/besokstall.csv"><%= t('felles.lastNed') %></a></div>
+            </li>
+        </ul>
+
+        <p class="hjelpetekst" style="margin-top:1rem;">
+            <strong><%= t('eksportadm.privateNotaterErIkkeMed') %></strong> <%= t('eks.ikkeMed') %>
+        </p>
+    </div>
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

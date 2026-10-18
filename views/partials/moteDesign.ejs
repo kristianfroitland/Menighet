@@ -1,0 +1,28 @@
+<%
+/**
+ * Design-kortet på møtesiden. Vises bare for dem som er merket som bestiller
+ * eller designer, og lister bare bestillinger de selv får se (bestilleren sine
+ * egne, designeren alle) — møtesiden er åpen for hele teamet, men bestillingene
+ * er det ikke. Selve filene vises ikke her: de ligger på bestillingen.
+ */
+const dt = typeof designTilgang !== 'undefined' ? designTilgang : null;
+%>
+<% if (dt && (dt.kanBestille || dt.erDesigner)) { %>
+    <div class="kort">
+        <div class="design-topp">
+            <h2><%= t('design.motekort.tittel') %></h2>
+            <% if (dt.kanBestille) { %>
+                <a class="knapp liten" href="<%= tenant.basePath %>/design/ny?mote=<%= mote.id %>"><%= t('design.motekort.bestill') %></a>
+            <% } %>
+        </div>
+        <% if (designBestillinger.length === 0) { %>
+            <p class="forklaring" style="margin:0.6rem 0 0;"><%= t('design.motekort.ingen') %></p>
+        <% } else { %>
+            <div class="design-liste">
+                <% designBestillinger.forEach(function (b) { %>
+                    <%- include('designRad', { b: b, visBestiller: dt.erDesigner }) %>
+                <% }); %>
+            </div>
+        <% } %>
+    </div>
+<% } %>

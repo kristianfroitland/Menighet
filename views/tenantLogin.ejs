@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head') %>
+</head>
+<body>
+<div class="side">
+
+    <%- include('partials/demoLinje') %>
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+    <p class="undertekst"><%= tenant.settings.siteUndertekst %></p>
+    <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+    <%- include('partials/ssoButtons') %>
+
+    <form method="post" action="<%= tenant.basePath %>/logg-inn" class="kort">
+        <label for="epost"><%= t('innlogging.epost') %></label>
+        <input type="email" id="epost" name="epost" required <%= epostUtfylt ? '' : 'autofocus' %> value="<%= epostUtfylt %>">
+        <label for="passord"><%= t('innlogging.passord') %></label>
+        <input type="password" id="passord" name="passord" required <%= epostUtfylt ? 'autofocus' : '' %>>
+        <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('innlogging.loggInn') %></button>
+    </form>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/glemt-passord"><%= t('glemt.lenke') %></a></p>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

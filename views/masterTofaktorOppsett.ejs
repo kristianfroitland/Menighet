@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('mst.tofaktorTittel') }) %>
+<style>
+    .qr-boks { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; margin: 1rem 0; }
+    .qr-boks svg { background: #fff; padding: 0.5rem; border: 1px solid var(--stein); border-radius: 6px; flex: none; }
+    .qr-hjelp { flex: 1 1 16rem; min-width: 14rem; }
+    .hemmelig-kode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95rem;
+                     letter-spacing: 0.06em; word-break: break-all; background: var(--papir-mork);
+                     padding: 0.6rem 0.75rem; border-radius: 6px; display: block; }
+</style>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('persadm.tofaktor') %></h1></div>
+        <a href="/master" class="knapp liten"><%= t('konto.tilOrganisasjoner') %></a>
+    </div>
+
+    <% if (etterReservekode) { %>
+        <div class="melding feil">
+            <%= t('mst.reservekodeBrukt') %>
+            <% if (antallReservekoder === 0) { %><%= t('mst.ingenIgjen') %><% } else { %><%= t('konto.harIgjen', { n: antallReservekoder }) %><% } %>
+        </div>
+    <% } %>
+    <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+    <% if (hemmelighet) { %>
+        <div class="kort">
+            <h2><%= t('konto.1SkannKodenMedAutentiseringsap') %></h2>
+            <div class="qr-boks">
+                <%- qrSvg %>
+                <div class="qr-hjelp">
+                    <p class="hjelpetekst"><%= t('mst.apneApp') %></p>
+                    <p class="hjelpetekst"><%= t('konto.ikkeSkannet') %></p>
+                    <code class="hemmelig-kode"><%= hemmelighet %></code>
+                </div>
+            </div>
+
+            <h2><%= t('konto.2BekreftAtAppenVirker') %></h2>
+            <p class="hjelpetekst"><%= t('mst.forstNaar') %></p>
+            <form method="post" action="/master/tofaktor/aktiver">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="kode"><%= t('konto.kodeFraAppen') %></label>
+                <input type="text" id="kode" name="kode" inputmode="numeric" autocomplete="one-time-code"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus>
+                <button type="submit" class="knapp lampe"><%= t('konto.slaaPaaTofaktor') %></button>
+            </form>
+        </div>
+
+    <% } else if (!harTofaktor) { %>
+        <div class="kort">
+            <h2><%= t('konto.tofaktorMedAutentiseringsapp') %></h2>
+            <p class="forklaring">
+                <%= t('mst.superAdminVerdifull') %>
+            </p>
+            <p class="hjelpetekst">
+                <%= t('mst.trengerApp') %>
+            </p>
+            <form method="post" action="/master/tofaktor/start">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp lampe"><%= t('profil.tofaktorOppsett') %></button>
+            </form>
+        </div>
+
+    <% } else { %>
+        <div class="kort">
+            <h2><%= t('mst.tofaktorPaa') %></h2>
+            <p class="hjelpetekst">
+                <%= t('konto.ubrukteReservekoder') %> <strong><%= antallReservekoder %></strong>
+                <% if (antallReservekoder <= 2) { %><%= t('konto.faaKoder') %><% } %>
+            </p>
+
+            <h3><%= t('konto.lagNyeReservekoder') %></h3>
+            <p class="hjelpetekst"><%= t('mst.gamleSlutter') %></p>
+            <form method="post" action="/master/tofaktor/nye-reservekoder">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="kode-nye"><%= t('innlogging.kode') %></label>
+                <input type="text" id="kode-nye" name="kode" inputmode="numeric" autocomplete="one-time-code"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                <button type="submit" class="knapp"><%= t('konto.lagNyeReservekoder') %></button>
+            </form>
+
+            <h3><%= t('pers.slaAvTofaktor') %></h3>
+            <form method="post" action="/master/tofaktor/av">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="passord-av"><%= t('konto.passordetDitt') %></label>
+                <input type="password" id="passord-av" name="passord" autocomplete="current-password" required>
+                <button type="submit" class="knapp faresone"><%= t('pers.slaAvTofaktor') %></button>
+            </form>
+        </div>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

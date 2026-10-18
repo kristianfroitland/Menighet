@@ -1,0 +1,18 @@
+<%# Hindrer dobbeltinnsending av skjemaer med filopplasting: en stor fil kan bruke
+    flere sekunder, og et utålmodig trykk nummer to ville laget en ny bestilling
+    (eller levert samme filer to ganger). Gjelder bare skjemaer merket
+    data-opplasting — statusskjemaene sender knappens verdi med, og en
+    deaktivert knapp sender ikke den. %>
+<script>
+(function () {
+    document.querySelectorAll('form[data-opplasting]').forEach(function (skjema) {
+        skjema.addEventListener('submit', function () {
+            var knapp = skjema.querySelector('button[type="submit"]');
+            if (!knapp) return;
+            knapp.disabled = true;
+            var tekst = knapp.getAttribute('data-sender');
+            if (tekst) knapp.textContent = tekst;
+        });
+    });
+})();
+</script>

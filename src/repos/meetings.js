@@ -1,0 +1,503 @@
+const { pool } = require('../db');
+const punktRoller = require('./punktRoller');
+const { startsvarFor } = require('./tenants');
+
+/**
+ * Ett kjøreplanpunkt, med sangbibliotek-arven allerede løst opp.
+ *
+ * Er punktet koblet til en biblioteksang (`sang_id`), fungerer punktets egne
+ * toneart/tempo/taktart som OVERSTYRING for akkurat dette møtet — er de tomme,
+ * arves sangens standardverdi. Uten sangkobling er punktets verdi verdien selv,
+ * nøyaktig som før biblioteket fantes.
+ *
+ * Både den ferdig oppløste verdien (`toneart`) og den faktiske overstyringen
+ * (`egenToneart`) sendes ut. Redigeringsskjemaet MÅ bruke `egen*`-feltene:
+ * viste det den arvede verdien i inputfeltet, ville det å bare åpne og lagre et
+ * punkt stilltiende gjort arven om til en permanent overstyring, slik at en
+ * senere endring av sangens standardtoneart ikke lenger slo gjennom.
+ */
+function tilPunktObjekt(p) {
+    return {
+        id: p.id,
+        sangId: p.sang_id || null,
+        // Biblioteket er fasit på tittelen når punktet er koblet til en sang,
+        // slik at en rettet skrivefeil slår gjennom overalt. Den lagrede
+        // tittelen på punktet er reserve for når sangen er slettet (FK-en er
+        // ON DELETE SET NULL, så punktet overlever som fritekst).
+        tittel: p.sang_tittel || p.tittel,
+        artist: p.sang_artist || '',
+        ccliNummer: p.sang_ccli_nummer || '',
+        chordproTekst: p.arr_chordpro_tekst || p.sang_chordpro_tekst || '',
+        arrangementId: p.arrangement_id || null,
+        arrangementNavn: p.arr_navn || '',
+        arrangementSekvens: p.arr_sekvens || '',
+        type: p.type,
+        // Arven går i tre lag nå: punktets egen overstyring vinner, deretter
+        // arrangementet, og til slutt sangens standard. Et arrangement er
+        // nettopp «samme sang, men slik» — så det skal slå gjennom over
+        // sangen, men aldri over det noen har satt for akkurat dette møtet.
+        toneart: p.toneart || p.arr_toneart || p.standard_toneart || '',
+        tempoBpm: p.tempo_bpm || p.arr_tempo_bpm || p.standard_tempo_bpm || null,
+        taktart: p.taktart || p.arr_taktart || p.standard_taktart || '',
+        // Sangens EGEN toneart, uavhengig av hva dette møtet spiller den i.
+        // Akkordarket er skrevet i denne — skal det vises i en annen toneart,
+        // må det transponeres FRA her.
+        sangToneart: p.arr_toneart || p.standard_toneart || '',
+        egenToneart: p.toneart || '',
+        egenTempoBpm: p.tempo_bpm || null,
+        egenTaktart: p.taktart || '',
+        notat: p.notat || '',
+        varighetMin: p.varighet_min,
+        // Hvilke bemanningsroller punktet angår. Tom liste = angår alle.
+        rolleIder: p.rolleIder || [],
+    };
+}
+
+function tilMoteObjekt(m, punkter, tildelinger) {
+    return {
+        id: m.id,
+        dato: m.dato,
+        tid: (m.tid || '').slice(0, 5),
+        tittel: m.tittel || '',
+        notat: m.notat || '',
+        aktivtPunktId: m.aktivt_punkt_id,
+        aktivtPunktStartetAt: m.aktivt_punkt_startet_at,
+        kalenderAvlyst: !!m.kalender_avlyst,
+        serieId: m.serie_id || null,
+        kjoreplan: punkter.filter((p) => p.meeting_id === m.id).map(tilPunktObjekt),
+        tildelinger: tildelinger
+            .filter((t) => t.meeting_id === m.id)
+            .map((t) => ({ id: t.id, roleId: t.role_id, userId: t.user_id, svar: t.svar || 'venter', svarNotat: t.svar_notat || '' })),
+    };
+}
+
+async function hentPunkterOgTildelinger(moteIder) {
+    if (moteIder.length === 0) return { punkter: [], tildelinger: [] };
+    // Sangdataene hentes i samme spørring som punktene, slik at arven fra
+    // biblioteket (se tilPunktObjekt) kan løses opp synkront uten et ekstra
+    // rundturs-oppslag per punkt.
+    const [punkter] = await pool.query(
+        `SELECT k.*, s.tittel AS sang_tittel, s.artist AS sang_artist,
+                s.ccli_nummer AS sang_ccli_nummer, s.chordpro_tekst AS sang_chordpro_tekst,
+                s.standard_toneart, s.standard_tempo_bpm, s.standard_taktart,
+                a.navn AS arr_navn, a.toneart AS arr_toneart, a.tempo_bpm AS arr_tempo_bpm,
+                a.taktart AS arr_taktart, a.chordpro_tekst AS arr_chordpro_tekst,
+                a.sekvens AS arr_sekvens
+           FROM kjoreplan_items k
+           LEFT JOIN sanger s ON s.id = k.sang_id
+           LEFT JOIN sang_arrangementer a ON a.id = k.arrangement_id
+          WHERE k.meeting_id IN (?)
+          ORDER BY k.rekkefolge`,
+        [moteIder]
+    );
+    const [tildelinger] = await pool.query('SELECT * FROM tildelinger WHERE meeting_id IN (?)', [moteIder]);
+    const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
+    for (const p of punkter) p.rolleIder = rollerPerPunkt[p.id] || [];
+    return { punkter, tildelinger };
+}
+
+/** Alle møter for en tenant, sortert kronologisk, med kjøreplan+bemanning innebygd. */
+async function hentAlle(tenantId) {
+    const [moter] = await pool.query('SELECT * FROM meetings WHERE tenant_id = ? ORDER BY dato, tid', [tenantId]);
+    if (moter.length === 0) return [];
+    const { punkter, tildelinger } = await hentPunkterOgTildelinger(moter.map((m) => m.id));
+    return moter.map((m) => tilMoteObjekt(m, punkter, tildelinger));
+}
+
+/**
+ * Møtelista på «Planlegg møte», i biter (v1.51). Før hentet ruten hentAlle() —
+ * ALLE møtene med kjøreplan og bemanning — og siden ble 512 KB med 200 møter,
+ * det meste av det gamle møter bak en lukket knapp.
+ *
+ * `iDag` (YYYY-MM-DD) teller som kommende, som før. Kommende: nærmest først.
+ * Tidligere: nyest først. Antallene er for hele organisasjonen, så lista kan si
+ * «20 av 134».
+ */
+async function hentForListe(tenantId, iDag, { kommende = 30, tidligere = 20 } = {}) {
+    const [[kRader], [tRader], [[antall]]] = await Promise.all([
+        pool.query('SELECT * FROM meetings WHERE tenant_id = ? AND dato >= ? ORDER BY dato, tid, id LIMIT ?',
+            [tenantId, iDag, kommende]),
+        pool.query('SELECT * FROM meetings WHERE tenant_id = ? AND dato < ? ORDER BY dato DESC, tid DESC, id DESC LIMIT ?',
+            [tenantId, iDag, tidligere]),
+        pool.query('SELECT SUM(dato >= ?) AS kommende, SUM(dato < ?) AS tidligere FROM meetings WHERE tenant_id = ?',
+            [iDag, iDag, tenantId]),
+    ]);
+    const { punkter, tildelinger } = await hentPunkterOgTildelinger([...kRader, ...tRader].map((m) => m.id));
+    return {
+        kommende: kRader.map((m) => tilMoteObjekt(m, punkter, tildelinger)),
+        tidligere: tRader.map((m) => tilMoteObjekt(m, punkter, tildelinger)),
+        // SUM kommer som streng fra mysql2 (og NULL uten møter) — se CHANGELOG 1.43.0.
+        antallKommende: Number(antall.kommende) || 0,
+        antallTidligere: Number(antall.tidligere) || 0,
+    };
+}
+
+async function finn(tenantId, id) {
+    const [moter] = await pool.query('SELECT * FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    if (moter.length === 0) return null;
+    const { punkter, tildelinger } = await hentPunkterOgTildelinger([moter[0].id]);
+    return tilMoteObjekt(moter[0], punkter, tildelinger);
+}
+
+async function opprett(tenantId, { dato, tid, tittel, notat }) {
+    const [resultat] = await pool.query(
+        'INSERT INTO meetings (tenant_id, dato, tid, tittel, notat) VALUES (?, ?, ?, ?, ?)',
+        [tenantId, dato, tid, tittel || null, notat || null]
+    );
+    return resultat.insertId;
+}
+
+async function oppdaterDetaljer(tenantId, id, { dato, tid, tittel, notat }) {
+    await pool.query(
+        'UPDATE meetings SET dato = ?, tid = ?, tittel = ?, notat = ? WHERE tenant_id = ? AND id = ?',
+        [dato, tid, tittel || null, notat || null, tenantId, id]
+    );
+}
+
+/**
+ * Registrerer et svar på en tildeling. Kun personen selv kan svare, så
+ * user_id er med i WHERE-en — en id fra skjemaet kan ikke brukes til å svare
+ * på vegne av noen andre.
+ */
+/**
+ * Svarer «ja» på ALT en person er satt opp på framover og ikke har svart på.
+ *
+ * En frivillig som settes opp på et halvt år om gangen fikk ellers en liste
+ * med tjue møter å bekrefte ett og ett, og svarte i praksis ikke på noen.
+ *
+ * Rører kun `venter`: har man allerede meldt avbud på en dag, skal ikke en
+ * samleknapp overstyre det i stillhet.
+ */
+async function bekreftAlleVentende(tenantId, userId) {
+    const [res] = await pool.query(
+        `UPDATE tildelinger t
+            JOIN meetings m ON m.id = t.meeting_id
+            SET t.svar = 'bekreftet', t.svar_tidspunkt = NOW()
+          WHERE m.tenant_id = ? AND t.user_id = ? AND t.svar = 'venter'
+            AND m.dato >= CURDATE() AND m.kalender_avlyst = FALSE`,
+        [tenantId, userId]
+    );
+    return res.affectedRows;
+}
+
+/** Hvor mange møter framover personen ikke har svart på. */
+async function antallVentende(tenantId, userId) {
+    const [[rad]] = await pool.query(
+        `SELECT COUNT(*) AS antall FROM tildelinger t
+            JOIN meetings m ON m.id = t.meeting_id
+          WHERE m.tenant_id = ? AND t.user_id = ? AND t.svar = 'venter'
+            AND m.dato >= CURDATE() AND m.kalender_avlyst = FALSE`,
+        [tenantId, userId]
+    );
+    return rad.antall;
+}
+
+async function settSvar(tenantId, meetingId, userId, roleId, svar, notat) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return false;
+    const [res] = await pool.query(
+        `UPDATE tildelinger SET svar = ?, svar_tidspunkt = NOW(), svar_notat = ?
+         WHERE meeting_id = ? AND user_id = ? AND role_id = ?`,
+        [svar, notat || null, meetingId, userId, roleId]
+    );
+    return res.affectedRows > 0;
+}
+
+async function slett(tenantId, id) {
+    await pool.query('DELETE FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+}
+
+/** Erstatter HELE bemanningen for et møte i én transaksjon (ett skjema, én lagre-knapp). */
+async function settTildelinger(tenantId, meetingId, tildelinger) {
+    // Menigheter som ikke bruker ja/nei får tildelingene ferdig bekreftet.
+    const startsvar = await startsvarFor(tenantId);
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+
+        // Bemanningen lagres som «slett alt, sett inn på nytt». Da ville et
+        // «jeg kommer» gått tapt hver gang noen andre ble lagt til i en helt
+        // annen rolle. Derfor tas svarene vare på og settes tilbake på de
+        // tildelingene som fortsatt finnes etterpå.
+        const [gamle] = await tilkobling.query(
+            'SELECT role_id, user_id, svar, svar_tidspunkt, svar_notat FROM tildelinger WHERE meeting_id = ?',
+            [meetingId]
+        );
+        const tidligereSvar = new Map(gamle.map((g) => [`${g.role_id}:${g.user_id}`, g]));
+
+        await tilkobling.query('DELETE FROM tildelinger WHERE meeting_id = ?', [meetingId]);
+        for (const t of tildelinger) {
+            const før = tidligereSvar.get(`${t.roleId}:${t.userId}`);
+            await tilkobling.query(
+                `INSERT IGNORE INTO tildelinger (meeting_id, role_id, user_id, svar, svar_tidspunkt, svar_notat)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+                [
+                    meetingId,
+                    t.roleId,
+                    t.userId,
+                    før ? før.svar : startsvar,
+                    før ? før.svar_tidspunkt : null,
+                    før ? før.svar_notat : null,
+                ]
+            );
+        }
+        await tilkobling.commit();
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+}
+
+async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin }) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+    // MAX(rekkefolge) leses og brukes i SAMME transaksjon, med FOR UPDATE som
+    // låser møtets rader mens vi jobber. To samtidige innleggelser kunne
+    // ellers lese samme MAX og få identisk rekkefolge — og da blir
+    // sorteringen tvetydig, slik at flyttPunkt (som matcher posisjon mot
+    // posisjon) kan komme til å flytte feil punkt.
+    //
+    // Merk: den åpenbare "INSERT ... SELECT MAX+1 FROM samme tabell" ser
+    // enklere ut, men MariaDB feiler den med ER_AUTOINC_READ_FAILED når to
+    // forespørsler treffer samtidig (verifisert) — derfor eksplisitt lås.
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+        const [[{ storste }]] = await tilkobling.query(
+            'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE',
+            [meetingId]
+        );
+        await tilkobling.query(
+            'INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                meetingId, tittel, type, sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
+                tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
+                notat || null, varighetMin || null, storste + 1,
+            ]
+        );
+        await tilkobling.commit();
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+}
+
+/**
+ * Legger et helt sett punkter BAKERST i møtets kjøreplan. Brukes både av
+ * malimport og av «kopier fra et annet møte» — begge er «legg til», ikke
+ * «erstatt», slik at man aldri mister det som allerede står der ved et uhell.
+ *
+ * Samme FOR UPDATE-lås som leggTilPunkt: rekkefølgen må være entydig, ellers
+ * blir flytting av punkter tvetydig etterpå.
+ */
+async function leggTilPunkter(tenantId, meetingId, punkter) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote || punkter.length === 0) return [];
+
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+        const [[{ storste }]] = await tilkobling.query(
+            'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE',
+            [meetingId]
+        );
+        let neste = storste;
+        // Id-ene returneres slik at kallstedet kan feste rollemerking på de
+        // nye punktene — bulk-innlegg gir ellers ingen vei tilbake til radene.
+        const nyeIder = [];
+        for (const p of punkter) {
+            neste++;
+            const [radRes] = await tilkobling.query(
+                `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    meetingId, p.tittel, p.type || 'annet', p.sangId || null, p.toneart || null,
+                    p.tempoBpm || null, p.taktart || null,
+                    p.notat || null, p.varighetMin || null, neste,
+                ]
+            );
+            nyeIder.push(radRes.insertId);
+        }
+        await tilkobling.commit();
+        return nyeIder;
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+}
+
+/**
+ * Setter rekkefølgen ut fra en komplett, ordnet liste med punkt-id-er
+ * (dra-og-slipp). Id-er som ikke tilhører møtet ignoreres, og punkter som
+ * mangler i lista beholder plassen sin bakerst — da kan en utdatert fane
+ * ikke slette eller stokke om noe den ikke visste om.
+ */
+async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+    const gyldige = new Set(mote.kjoreplan.map((p) => p.id));
+    const sortert = ordnedeIder.map(Number).filter((id) => gyldige.has(id));
+    if (sortert.length === 0) return;
+
+    const resten = mote.kjoreplan.map((p) => p.id).filter((id) => !sortert.includes(id));
+
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+        let n = 0;
+        for (const id of [...sortert, ...resten]) {
+            n++;
+            await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [
+                n,
+                id,
+                meetingId,
+            ]);
+        }
+        await tilkobling.commit();
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+}
+
+/** Endrer et eksisterende punkt. Rekkefølgen røres ikke. */
+async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin }) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return null;
+    // Punktet må tilhøre DETTE møtet — kjoreplan_items har ingen tenant_id
+    // selv, så uten denne sjekken kunne en id fra et annet møte (også en
+    // annen kundes) endres herfra.
+    const eksisterende = mote.kjoreplan.find((p) => p.id === Number(punktId));
+    if (!eksisterende) return null;
+
+    await pool.query(
+        `UPDATE kjoreplan_items SET tittel = ?, type = ?, sang_id = ?, arrangement_id = ?, toneart = ?, tempo_bpm = ?, taktart = ?, notat = ?, varighet_min = ?
+         WHERE id = ? AND meeting_id = ?`,
+        [
+            tittel, type || 'annet', sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
+            tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
+            notat || null, varighetMin || null, eksisterende.id, meetingId,
+        ]
+    );
+    return eksisterende;
+}
+
+async function slettPunkt(tenantId, meetingId, punktId) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+    await pool.query('DELETE FROM kjoreplan_items WHERE id = ? AND meeting_id = ?', [punktId, meetingId]);
+    // aktivt_punkt_id nulles automatisk av FK ON DELETE SET NULL
+}
+
+async function flyttPunkt(tenantId, meetingId, punktId, retning) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+    const indeks = mote.kjoreplan.findIndex((p) => p.id === Number(punktId));
+    if (indeks === -1) return;
+    const bytte = retning === 'opp' ? indeks - 1 : indeks + 1;
+    if (bytte < 0 || bytte >= mote.kjoreplan.length) return;
+
+    const [punkter] = await pool.query(
+        'SELECT id, rekkefolge FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge',
+        [meetingId]
+    );
+    const a = punkter[indeks];
+    const b = punkter[bytte];
+    await pool.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ?', [b.rekkefolge, a.id]);
+    await pool.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ?', [a.rekkefolge, b.id]);
+}
+
+/** Setter aktivt punkt OG tidsstempler når det ble aktivt (grunnlag for nedtelling i live-visningen). */
+async function settAktivtPunkt(tenantId, meetingId, punktId) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+    // Lagres som en eksplisitt UTC-streng (ikke et JS Date-objekt) slik at
+    // vi ikke er avhengige av hvilken tidssone MySQL-tilkoblingen/serveren
+    // tilfeldigvis bruker — klienten tolker denne strengen som UTC (se
+    // moteLive.ejs), uansett tidssoneoppsett på serveren.
+    const startetAtUtc = punktId ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null;
+    await pool.query(
+        'UPDATE meetings SET aktivt_punkt_id = ?, aktivt_punkt_startet_at = ? WHERE id = ?',
+        [punktId, startetAtUtc, meetingId]
+    );
+}
+
+/** Brukt av ws.js — trenger tenant sin live_nokkel uten å kjenne tenantId på forhånd. */
+async function hentForWs(meetingId) {
+    const [rader] = await pool.query(
+        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel
+         FROM meetings m
+         JOIN tenant_settings ts ON ts.tenant_id = m.tenant_id
+         WHERE m.id = ?`,
+        [meetingId]
+    );
+    if (rader.length === 0) return null;
+    const rad = rader[0];
+    const [punkter] = await pool.query(
+        'SELECT id, tittel, type, notat, varighet_min FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge',
+        [meetingId]
+    );
+    const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
+
+    // Bemanningen trengs for at hver enkelt skal kunne filtrere til SINE
+    // punkter i live-visningen — uten den vet klienten ikke hvilke roller
+    // brukeren faktisk står oppført på.
+    const [tildelinger] = await pool.query(
+        'SELECT role_id, user_id FROM tildelinger WHERE meeting_id = ?',
+        [meetingId]
+    );
+    // Navnene trengs for å vise rollemerker i live-visningen; id-ene alene
+    // sier ingenting til den som ser på skjermen.
+    const [roller] = await pool.query(
+        'SELECT id, navn FROM staffing_roles WHERE tenant_id = ?',
+        [rad.tenant_id]
+    );
+    const rolleNavn = {};
+    for (const r of roller) rolleNavn[r.id] = r.navn;
+    return {
+        id: rad.id,
+        aktivtPunktId: rad.aktivt_punkt_id,
+        aktivtPunktStartetAt: rad.aktivt_punkt_startet_at,
+        tenantId: rad.tenant_id,
+        liveNokkel: rad.live_nokkel,
+        tildelinger: tildelinger.map((t) => ({ roleId: t.role_id, userId: t.user_id })),
+        kjoreplan: punkter.map((p) => ({
+            id: p.id, tittel: p.tittel, type: p.type, notat: p.notat,
+            varighetMin: p.varighet_min,
+            rolleIder: rollerPerPunkt[p.id] || [],
+            rolleNavn: (rollerPerPunkt[p.id] || []).map((id) => rolleNavn[id]).filter(Boolean),
+        })),
+    };
+}
+
+module.exports = {
+    hentAlle,
+    hentForListe,
+    finn,
+    opprett,
+    oppdaterDetaljer,
+    slett,
+    settTildelinger,
+    settSvar,
+    bekreftAlleVentende,
+    antallVentende,
+    leggTilPunkt,
+    leggTilPunkter,
+    oppdaterPunkt,
+    settRekkefolge,
+    slettPunkt,
+    flyttPunkt,
+    settAktivtPunkt,
+    hentForWs,
+};

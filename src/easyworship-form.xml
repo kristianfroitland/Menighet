@@ -1,0 +1,67 @@
+<?xml version="1.0"?>
+<xml>
+  <DMLShape xmlns="http://www.stdok.com/2014/presentation/shapes">
+    <spPr>
+      <xfrm>
+        <ext cx="1905000" cy="1905000"/>
+      </xfrm>
+      <custGeom sdmlFromDMLPreset="defaultRect">
+        <defaultRect>
+          <avLst>
+            <gd name="ewAdj1" fmla="val 0"/>
+          </avLst>
+          <gdLst>
+            <gd name="a" fmla="pin 0 ewAdj1 50000"/>
+            <gd name="x1" fmla="*/ ss a 100000"/>
+            <gd name="x2" fmla="+- r 0 x1"/>
+            <gd name="y2" fmla="+- b 0 x1"/>
+            <gd name="il" fmla="*/ x1 29289 100000"/>
+            <gd name="ir" fmla="+- r 0 il"/>
+            <gd name="ib" fmla="+- b 0 il"/>
+          </gdLst>
+          <ahLst>
+            <ahXY gdRefX="ewAdj1" minX="0" maxX="50000">
+              <pos x="x1" y="t"/>
+            </ahXY>
+          </ahLst>
+          <cxnLst>
+            <cxn ang="3cd4">
+              <pos x="hc" y="t"/>
+            </cxn>
+            <cxn ang="cd2">
+              <pos x="l" y="vc"/>
+            </cxn>
+            <cxn ang="cd4">
+              <pos x="hc" y="b"/>
+            </cxn>
+            <cxn ang="0">
+              <pos x="r" y="vc"/>
+            </cxn>
+          </cxnLst>
+          <rect l="il" t="il" r="ir" b="ib"/>
+          <pathLst>
+            <path>
+              <moveTo>
+                <pt x="l" y="x1"/>
+              </moveTo>
+              <arcTo wR="x1" hR="x1" stAng="cd2" swAng="cd4"/>
+              <lnTo>
+                <pt x="x2" y="t"/>
+              </lnTo>
+              <arcTo wR="x1" hR="x1" stAng="3cd4" swAng="cd4"/>
+              <lnTo>
+                <pt x="r" y="y2"/>
+              </lnTo>
+              <arcTo wR="x1" hR="x1" stAng="0" swAng="cd4"/>
+              <lnTo>
+                <pt x="x1" y="b"/>
+              </lnTo>
+              <arcTo wR="x1" hR="x1" stAng="cd4" swAng="cd4"/>
+              <close/>
+            </path>
+          </pathLst>
+        </defaultRect>
+      </custGeom>
+    </spPr>
+  </DMLShape>
+</xml>

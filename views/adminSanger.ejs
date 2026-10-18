@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('sang.tittelSide') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('sang.tittelSide') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (lagret) { %><div class="melding"><%= t('sang.lagret') %></div><% } %>
+    <% if (feil === 'tittel') { %><div class="melding feil"><%= t('sang.manglerTittel') %></div><% } %>
+    <% if (vedleggFeil) { %><div class="melding feil"><%= vedleggFeil %></div><% } %>
+
+    <%# Øverst fordi det er her man kommer for å legge inn en sang, men
+        sammenlagt: skjemaet er høyt, og biblioteket under er det man ser på
+        oftest. Samme løsning som «Legg til nytt møte» på Planlegg møte. %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('sang.nySang') %></h2></summary>
+        <form method="post" action="<%= tenant.basePath %>/admin-sanger/ny">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="nyTittel"><%= t('sang.tittel') %></label>
+            <input type="text" id="nyTittel" name="tittel" required maxlength="255" placeholder="<%= t('sang.tittelHint') %>">
+
+            <label for="nyArtist"><%= t('sang.artist') %></label>
+            <input type="text" id="nyArtist" name="artist" maxlength="255">
+
+            <label for="nyToneart"><%= t('sang.standardToneart') %></label>
+            <input type="text" id="nyToneart" name="standardToneart" maxlength="20" placeholder="<%= t('sangeradm.fEksG') %>" style="max-width:8rem;">
+
+            <div class="felt-par">
+                <div>
+                    <label for="nyTempo"><%= t('sang.standardTempo') %></label>
+                    <input type="number" id="nyTempo" name="standardTempoBpm" min="20" max="400" placeholder="<%= t('sangeradm.fEks72') %>">
+                </div>
+                <div>
+                    <label for="nyTaktart"><%= t('sang.standardTaktart') %></label>
+                    <input type="text" id="nyTaktart" name="standardTaktart" maxlength="10" placeholder="<%= t('sangeradm.fEks44') %>">
+                </div>
+            </div>
+
+            <label for="nyCcli"><%= t('sang.ccli') %></label>
+            <input type="text" id="nyCcli" name="ccliNummer" maxlength="32" style="max-width:12rem;">
+
+            <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('sang.nySang') %></button>
+        </form>
+    </details>
+
+    <div class="kort">
+        <h2><%= t('sang.tittelSide') %></h2>
+        <p class="forklaring"><%= t('sang.forklaring') %></p>
+
+        <p class="undertekst" style="margin-bottom:1rem;">
+            <a href="<%= tenant.basePath %>/admin-sanger/rapport"><%= t('rapport.tittel') %> →</a>
+        </p>
+
+        <form method="get" action="<%= tenant.basePath %>/admin-sanger" class="sang-sok-skjema">
+            <input type="search" name="sok" value="<%= sok %>" placeholder="<%= t('sang.sok') %>" aria-label="<%= t('sang.sok') %>">
+            <button type="submit" class="knapp liten"><%= t('sang.sokKnapp') %></button>
+        </form>
+
+        <% if (sanger.length === 0) { %>
+            <div class="tom-tilstand"><%= sok ? t('sang.ingenTreff') : t('sang.ingen') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% sanger.forEach(function (s) { %>
+                    <li class="mote-rad<%= s.arkivert ? ' sang-arkivert' : '' %>">
+                        <div>
+                            <div class="mote-tittel">
+                                <a href="<%= tenant.basePath %>/admin-sanger?vis=<%= s.id %>" class="rad-tittel-lenke"><%= s.tittel %></a>
+                                <% if (s.arkivert) { %><span class="tag"><%= t('sang.arkivert') %></span><% } %>
+                            </div>
+                            <div class="mote-dato-liten">
+                                <% if (s.artist) { %><%= s.artist %> · <% } %>
+                                <% if (s.standard_toneart) { %><%= s.standard_toneart %> · <% } %>
+                                <% if (s.standard_tempo_bpm) { %>♩ <%= s.standard_tempo_bpm %> · <% } %>
+                                <%= s.antallVedlegg %> 📎
+                            </div>
+                            <div class="hjelpetekst">
+                                <% if (s.antallGanger === 0) { %>
+                                    <%= t('sang.aldriBrukt') %>
+                                <% } else { %>
+                                    <%= s.antallGanger === 1 ? t('sang.bruktEn') : t('sang.brukt').replace('{n}', s.antallGanger) %>
+                                    <% if (s.sistBrukt) { %> · <%= t('sang.sistBrukt') %>: <%= formaterDato(s.sistBrukt, t) %><% } %>
+                                <% } %>
+                            </div>
+                        </div>
+                        <div class="rad-knapper">
+                            <a href="<%= tenant.basePath %>/admin-sanger?vis=<%= s.id %>" class="knapp liten">
+                                <%= t(apen && apen.id === s.id ? 'felles.skjul' : 'felles.visEndre') %>
+                            </a>
+                            <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= s.id %>/arkiver" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <button type="submit" class="knapp liten"><%= s.arkivert ? t('sang.hentFrem') : t('sang.arkiver') %></button>
+                            </form>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+    <% if (apen) { %>
+        <div class="kort">
+            <h2><%= apen.tittel %></h2>
+
+            <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/lagre">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="tittel"><%= t('sang.tittel') %></label>
+                <input type="text" id="tittel" name="tittel" value="<%= apen.tittel %>" required maxlength="255">
+
+                <label for="artist"><%= t('sang.artist') %></label>
+                <input type="text" id="artist" name="artist" value="<%= apen.artist || '' %>" maxlength="255">
+
+                <label for="ccliNummer"><%= t('sang.ccli') %></label>
+                <input type="text" id="ccliNummer" name="ccliNummer" value="<%= apen.ccli_nummer || '' %>" maxlength="32" style="max-width:12rem;">
+
+                <label for="standardToneart"><%= t('sang.standardToneart') %></label>
+                <input type="text" id="standardToneart" name="standardToneart" value="<%= apen.standard_toneart || '' %>"
+                       maxlength="20" placeholder="<%= t('sang.toneartHint') %>" style="max-width:8rem;">
+
+                <div class="felt-par">
+                    <div>
+                        <label for="standardTempoBpm"><%= t('sang.standardTempo') %></label>
+                        <input type="number" id="standardTempoBpm" name="standardTempoBpm" min="20" max="400"
+                               value="<%= apen.standard_tempo_bpm || '' %>" placeholder="<%= t('sangeradm.fEks72') %>">
+                    </div>
+                    <div>
+                        <label for="standardTaktart"><%= t('sang.standardTaktart') %></label>
+                        <input type="text" id="standardTaktart" name="standardTaktart" maxlength="10"
+                               value="<%= apen.standard_taktart || '' %>" placeholder="<%= t('sangeradm.fEks44') %>">
+                    </div>
+                </div>
+
+                <label for="notat"><%= t('sang.notat') %></label>
+                <input type="text" id="notat" name="notat" value="<%= apen.notat || '' %>">
+
+                <label for="chordproTekst"><%= t('sang.akkordark') %></label>
+                <textarea id="chordproTekst" name="chordproTekst" rows="14" class="chordpro-felt"
+                          spellcheck="false" placeholder="<%= t('sang.chordproHint') %>"><%= apen.chordpro_tekst || '' %></textarea>
+                <p class="hjelpetekst"><%= t('sang.akkordarkHjelp') %></p>
+
+                <!-- Vises kun når teksten faktisk ser ut til å trenge det, slik
+                     at feltet ikke er fullt av knapper man aldri bruker. -->
+                <div class="konverter-boks" id="konverter-boks" hidden>
+                    <p class="hjelpetekst" id="konverter-tekst"></p>
+                    <button type="button" class="knapp liten" id="konverter-knapp"><%= t('sang.konverter') %></button>
+                    <button type="button" class="knapp liten" id="angre-knapp" hidden><%= t('sang.angreKonverter') %></button>
+                </div>
+
+                <button type="submit" class="knapp" style="margin-top:1rem;"><%= t('sang.lagre') %></button>
+            </form>
+
+            <div class="vedlegg-seksjon">
+                <h3><%= t('arr.tittel') %></h3>
+                <p class="hjelpetekst"><%= t('arr.forklaring') %></p>
+
+                <% if (apenArrangementer.length === 0) { %>
+                    <p class="hjelpetekst"><%= t('arr.ingen') %></p>
+                <% } %>
+
+                <% apenArrangementer.forEach(function (a) { %>
+                    <details class="arr-rad">
+                        <summary>
+                            <%= a.navn %>
+                            <% if (a.er_standard) { %><span class="tag"><%= t('arr.standard') %></span><% } %>
+                            <% if (a.toneart) { %><span class="tag tag-toneart"><%= a.toneart %></span><% } %>
+                            <% if (a.tempo_bpm) { %><span class="tag">♩ <%= a.tempo_bpm %></span><% } %>
+                        </summary>
+                        <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/arrangement/<%= a.id %>/lagre">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <label for="arr-<%= a.id %>-navn"><%= t('arr.navn') %></label>
+                            <input id="arr-<%= a.id %>-navn" type="text" name="navn" value="<%= a.navn %>" required maxlength="120">
+                            <label for="arr-<%= a.id %>-toneart"><%= t('sang.standardToneart') %></label>
+                            <input id="arr-<%= a.id %>-toneart" type="text" name="toneart" value="<%= a.toneart || '' %>" maxlength="20" style="max-width:8rem;">
+                            <div class="felt-par">
+                                <div>
+                                    <label for="arr-<%= a.id %>-tempoBpm"><%= t('sang.standardTempo') %></label>
+                                    <input id="arr-<%= a.id %>-tempoBpm" type="number" name="tempoBpm" min="20" max="400" value="<%= a.tempo_bpm || '' %>">
+                                </div>
+                                <div>
+                                    <label for="arr-<%= a.id %>-taktart"><%= t('sang.standardTaktart') %></label>
+                                    <input id="arr-<%= a.id %>-taktart" type="text" name="taktart" maxlength="10" value="<%= a.taktart || '' %>">
+                                </div>
+                            </div>
+                            <label for="arr-<%= a.id %>-sekvens"><%= t('arr.sekvens') %></label>
+                            <input id="arr-<%= a.id %>-sekvens" type="text" name="sekvens" value="<%= a.sekvens || '' %>" maxlength="500"
+                                   placeholder="<%= t('sang.arrHint') %>">
+                            <p class="hjelpetekst"><%= t('arr.sekvensHint') %></p>
+                            <label for="arr-<%= a.id %>-chordproTekst"><%= t('sang.akkordark') %></label>
+                            <textarea id="arr-<%= a.id %>-chordproTekst" name="chordproTekst" rows="10" class="chordpro-felt" spellcheck="false"><%= a.chordpro_tekst || '' %></textarea>
+                            <div class="arr-knapper">
+                                <button type="submit" class="knapp liten"><%= t('sang.lagre') %></button>
+                            </div>
+                        </form>
+                        <div class="arr-knapper">
+                            <% if (!a.er_standard) { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/arrangement/<%= a.id %>/standard" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten"><%= t('arr.settStandard') %></button>
+                                </form>
+                            <% } %>
+                            <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/arrangement/<%= a.id %>/slett" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('sang.slett') %></button>
+                            </form>
+                        </div>
+                    </details>
+                <% }); %>
+
+                <details class="arr-rad">
+                    <summary><%= t('arr.leggTil') %></summary>
+                    <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/arrangement">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <label for="arr-ny-navn"><%= t('arr.navn') %></label>
+                        <input id="arr-ny-navn" type="text" name="navn" required maxlength="120" placeholder="<%= t('sang.variantHint') %>">
+                        <label for="arr-ny-toneart"><%= t('sang.standardToneart') %></label>
+                        <input id="arr-ny-toneart" type="text" name="toneart" maxlength="20" style="max-width:8rem;">
+                        <div class="felt-par">
+                            <div>
+                                <label for="arr-ny-tempoBpm"><%= t('sang.standardTempo') %></label>
+                                <input id="arr-ny-tempoBpm" type="number" name="tempoBpm" min="20" max="400">
+                            </div>
+                            <div>
+                                <label for="arr-ny-taktart"><%= t('sang.standardTaktart') %></label>
+                                <input id="arr-ny-taktart" type="text" name="taktart" maxlength="10">
+                            </div>
+                        </div>
+                        <label for="arr-ny-sekvens"><%= t('arr.sekvens') %></label>
+                        <input id="arr-ny-sekvens" type="text" name="sekvens" maxlength="500" placeholder="<%= t('sang.arrKortHint') %>">
+                        <label for="arr-ny-chordproTekst"><%= t('sang.akkordark') %></label>
+                        <textarea id="arr-ny-chordproTekst" name="chordproTekst" rows="8" class="chordpro-felt" spellcheck="false"></textarea>
+                        <button type="submit" class="knapp liten" style="margin-top:0.8rem;"><%= t('arr.leggTil') %></button>
+                    </form>
+                </details>
+            </div>
+
+            <div class="vedlegg-seksjon">
+                <h3><%= t('sang.filer') %></h3>
+                <% const noter = apenVedlegg.filter(function (v) { return v.type === 'node'; }); %>
+                <% const andre = apenVedlegg.filter(function (v) { return v.type !== 'node'; }); %>
+
+                <% if (apenVedlegg.length === 0) { %>
+                    <p class="hjelpetekst"><%= t('red.ingenVedlegg') %></p>
+                <% } %>
+
+                <% if (noter.length > 0) { %>
+                    <p class="hjelpetekst" style="margin-bottom:0.3rem;">
+                        🎼 <%= t('rediger.akkordarkNoter') %>
+                        <% if (noter.length > 1) { %><%= t('red.draSiderekkefolge') %><% } %>
+                    </p>
+                    <ul class="vedlegg-liste vedlegg-sider"
+                        data-sorter-url="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/sorter" data-csrf="<%= csrf %>">
+                        <% noter.forEach(function (v, i) { %>
+                            <li class="vedlegg-rad" data-vedlegg-id="<%= v.id %>">
+                                <% if (noter.length > 1) { %><span class="dra-handtak" title="<%= t('red.draFlytt') %>">⠿</span><% } %>
+                                <a href="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/<%= v.id %>" target="_blank" rel="noopener">
+                                    <%= noter.length > 1 ? 'Side ' + (i + 1) + ': ' : '' %><%= v.opprinnelig_navn %>
+                                </a>
+                                <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/<%= v.id %>/slett" style="margin:0 0 0 auto;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+                                </form>
+                            </li>
+                        <% }); %>
+                    </ul>
+                <% } %>
+
+                <% andre.forEach(function (v) { %>
+                    <div class="vedlegg-rad">
+                        <a href="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/<%= v.id %>" target="_blank" rel="noopener">
+                            <%= v.type === 'lydspor' ? '🎧' : '📎' %> <%= v.opprinnelig_navn %>
+                        </a>
+                        <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/<%= v.id %>/slett" style="margin:0 0 0 auto;">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+                        </form>
+                    </div>
+                <% }); %>
+
+                <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg"
+                      enctype="multipart/form-data" class="vedlegg-opplasting">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <select name="vedleggType" aria-label="<%= t('red.typeVedlegg') %>">
+                        <option value="node"><%= t('stand.node') %></option>
+                        <option value="lydspor"><%= t('red.ovingsspor') %></option>
+                        <option value="annet"><%= t('stand.annet') %></option>
+                    </select>
+                        <input type="text" name="etikett" maxlength="60" class="vedlegg-etikett"
+                               placeholder="<%= t('lyd.etikett') %>" title="<%= t('lyd.etikettHint') %>">
+                    <input type="file" name="fil" required aria-label="<%= t('chat.leggVedFil') %>">
+                    <button type="submit" class="knapp liten"><%= t('sangeradm.lastOpp') %></button>
+                </form>
+                <p class="hjelpetekst"><%= t('sangeradm.filhjelp', { mb: maksMb }) %></p>
+            </div>
+
+            <% if (apenHistorikk.length > 0) { %>
+                <div class="vedlegg-seksjon">
+                    <h3><%= t('sang.historikk') %></h3>
+                    <ul class="vedlegg-liste">
+                        <% apenHistorikk.forEach(function (m) { %>
+                            <li class="vedlegg-rad">
+                                <a href="<%= tenant.basePath %>/mote/<%= m.id %>/rediger">
+                                    <%= formaterDato(m.dato, t) %><%= m.tittel ? ' – ' + m.tittel : '' %>
+                                </a>
+                                <% if (m.toneart) { %><span class="tag tag-toneart"><%= m.toneart %></span><% } %>
+                            </li>
+                        <% }); %>
+                    </ul>
+                </div>
+            <% } %>
+
+            <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/slett"
+                  onsubmit="return confirm(<%= JSON.stringify(t('sang.bekreftSlett')) %>);"
+                  style="margin-top:1.5rem; border-top:1px solid var(--papir-mork); padding-top:1rem;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten faresone"><%= t('sang.slett') %></button>
+            </form>
+        </div>
+    <% } %>
+
+
+</main>
+    </div>
+
+<script src="/akkordteori.js"></script>
+<script>
+/**
+ * Import fra «akkorder over tekst» (Ultimate Guitar o.l.).
+ *
+ * Konverteringen er IKKE automatisk: den endrer teksten brukeren nettopp
+ * limte inn, og det skal man be om. Knappen dukker bare opp når teksten
+ * faktisk ser ut til å være i det formatet, og «Angre» ligger klar til man
+ * lagrer — konverteringen er en gjetning på hva som er akkorder, og den kan
+ * ta feil på uvanlige oppsett.
+ */
+(function () {
+    var felt = document.getElementById('chordproTekst');
+    if (!felt || typeof Akkordteori === 'undefined') return;
+
+    var boks = document.getElementById('konverter-boks');
+    var melding = document.getElementById('konverter-tekst');
+    var konverter = document.getElementById('konverter-knapp');
+    var angre = document.getElementById('angre-knapp');
+    var HINT = <%- jsonForScript(t('sang.konverterHint')) %>;
+    var FERDIG = <%- jsonForScript(t('sang.konvertert')) %>;
+    var forrige = null;
+
+    function vurder() {
+        if (forrige !== null) return; // står i «nettopp konvertert»-tilstand
+        var trengs = Akkordteori.serUtSomAkkorderOverTekst(felt.value);
+        boks.hidden = !trengs;
+        melding.textContent = HINT;
+        konverter.hidden = false;
+        angre.hidden = true;
+    }
+
+    konverter.addEventListener('click', function () {
+        forrige = felt.value;
+        felt.value = Akkordteori.konverterTilChordPro(felt.value);
+        melding.textContent = FERDIG;
+        konverter.hidden = true;
+        angre.hidden = false;
+        boks.hidden = false;
+    });
+
+    angre.addEventListener('click', function () {
+        if (forrige === null) return;
+        felt.value = forrige;
+        forrige = null;
+        vurder();
+    });
+
+    felt.addEventListener('input', function () { forrige = null; vurder(); });
+    vurder();
+})();
+
+/**
+ * Dra-og-slipp av notark-sider. Samme generiske mønster som i
+ * moteRediger.ejs — pointer events (ikke HTML5 drag-and-drop, som ikke
+ * fungerer på berøringsskjerm), og rekkefølgen sendes som en komma-separert
+ * liste med id-er.
+ */
+(function () {
+    document.querySelectorAll('.vedlegg-sider[data-sorter-url]').forEach(function (liste) {
+        var url = liste.dataset.sorterUrl;
+        var csrf = liste.dataset.csrf;
+        var drar = null;
+
+        liste.querySelectorAll('.dra-handtak').forEach(function (handtak) {
+            handtak.addEventListener('pointerdown', function (e) {
+                drar = handtak.closest('.vedlegg-rad');
+                drar.classList.add('drar');
+                handtak.setPointerCapture(e.pointerId);
+                e.preventDefault();
+            });
+            handtak.addEventListener('pointermove', function (e) {
+                if (!drar) return;
+                var under = document.elementFromPoint(e.clientX, e.clientY);
+                var rad = under && under.closest ? under.closest('.vedlegg-rad') : null;
+                if (!rad || rad === drar || rad.parentElement !== liste) return;
+                var rekt = rad.getBoundingClientRect();
+                liste.insertBefore(drar, e.clientY < rekt.top + rekt.height / 2 ? rad : rad.nextSibling);
+            });
+            handtak.addEventListener('pointerup', function () {
+                if (!drar) return;
+                drar.classList.remove('drar');
+                drar = null;
+                var ider = Array.prototype.map.call(liste.querySelectorAll('.vedlegg-rad'), function (r) {
+                    return r.dataset.vedleggId;
+                });
+                fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    credentials: 'same-origin',
+                    body: 'csrf=' + encodeURIComponent(csrf) + '&rekkefolge=' + encodeURIComponent(ider.join(',')),
+                }).then(function () { location.reload(); });
+            });
+        });
+    });
+})();
+</script>
+</body>
+</html>

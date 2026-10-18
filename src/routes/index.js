@@ -1,70 +1,128 @@
-const express = require('express');
-const bcrypt = require('bcryptjs');
-const router = express.Router();
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
 
-const { config } = require('../config');
-const { hentMoter, hentRoller, hentPersoner, finnPersonVedEpost } = require('../db');
-const { erTeamInnlogget, loggUt } = require('../auth');
-const { innloggingsUrl } = require('../oauth');
-const { formaterDato, kjoreplanTypeNavn } = require('../helpers');
+const meetingsRepo = require('../repos/meetings');
+const designRepo = require('../repos/design');
+const usersRepo = require('../repos/users');
+const { kreverInnlogget } = require('../middleware/tenant');
+const { sikreCsrf, sjekkCsrf } = require('../auth');
+const { formaterDato, grunnUrlFraForesporsel, iDag, kalenderLenker } = require('../helpers');
 
-router.get('/logout', (req, res) => {
-    loggUt(req);
-    res.redirect(req.query.til === 'admin' ? '/admin' : '/');
-});
-
-router.post('/', async (req, res) => {
-    const passord = req.body.passord || '';
-    const ok = config.teamPassordHash && (await bcrypt.compare(passord, config.teamPassordHash));
-    if (ok) {
-        req.session.teamInnlogget = true;
-        return res.redirect('/');
-    }
-    return visInnlogging(req, res, 'Feil passord.');
-});
-
-router.get('/', async (req, res) => {
-    if (!erTeamInnlogget(req)) {
-        return visInnlogging(req, res, '');
-    }
-
-    const [moter, roller, personer] = await Promise.all([hentMoter(), hentRoller(), hentPersoner()]);
+router.get('/', kreverInnlogget, async (req, res) => {
+    const moter = await meetingsRepo.hentAlle(req.tenant.id);
     const idag = new Date().toISOString().slice(0, 10);
     const kommende = moter.filter((m) => m.dato >= idag);
 
-    let forhandsvalgtId = '';
-    if (req.session.innloggetEpost) {
-        const treff = finnPersonVedEpost(personer, req.session.innloggetEpost);
-        if (treff) forhandsvalgtId = treff.id;
-    }
+    const bruker = res.locals.session.user;
 
-    const baseUrl = grunnUrlFraForesporsel(req);
+    // Den personlige abonnementslenken, ferdig bygget for hver kalendertjeneste
+    // — se kalenderLenker() i src/helpers.js for hvorfor én webcal-knapp ikke holdt.
+    // Nøkkelen er PERSONENS egen (migrering 050), aldri organisasjonens felles
+    // feed-nøkkel: den skal ikke stå på siden i det hele tatt.
+    const kalenderNokkel = bruker && bruker.id ? await usersRepo.hentEllerLagKalenderNokkel(req.tenant.id, bruker.id) : null;
+    const kalender = kalenderNokkel
+        ? kalenderLenker(
+            grunnUrlFraForesporsel(req),
+            `${req.tenant.basePath}/feed.ics?k=${encodeURIComponent(kalenderNokkel)}`,
+            req.tenant.settings.siteNavn
+        )
+        : null;
+
+    // Siden heter «Mine møter», og skal derfor vise MINE møter. Før listet den
+    // alt som kom, slik at en frivillig med én vakt i måneden måtte lete etter
+    // sin egen blant alle de andre. «Alle møter» viser resten når man trenger
+    // oversikten.
+    const visAlle = req.query.alle === '1';
+    const mine = kommende.filter((m) => m.tildelinger.some((t) => t.userId === bruker.id));
+
+    // Samme rollekrav som styringssiden selv håndhever (kreverMoteRedigering) —
+    // knappen vises bare til dem som faktisk slipper inn.
+    const kanStyre = ['admin', 'ansatt', 'moteleder'].includes(bruker ? bruker.rolle : null);
+
+    // «Ja på alle» vises bare når det faktisk er noe å svare på.
+    const antallVentende = await meetingsRepo.antallVentende(req.tenant.id, bruker.id);
+
+    // Design-kortet: bare for dem som er bestiller eller designer, og bare tall for
+    // bestillinger de selv får se. `erDesigner` kommer fra databasen via
+    // middlewaren, aldri fra sesjonskaken. Andre slipper spørringen helt.
+    const designTilgang = res.locals.designTilgang;
+    const designSammendrag = bruker && designTilgang && (designTilgang.kanBestille || designTilgang.erDesigner)
+        ? await designRepo.hentSammendrag(req.tenant.id, { id: bruker.id, erDesigner: designTilgang.erDesigner }, iDag())
+        : null;
 
     res.render('index', {
-        moter: kommende,
-        roller,
-        personer,
-        forhandsvalgtId,
-        baseUrl,
-        feedNokkel: config.feedNokkel,
+        designSammendrag,
+        moter: visAlle ? kommende : mine,
+        antallVentende,
+        csrf: sikreCsrf(req),
+        bekreftetAntall: Number(req.query.bekreftet) || 0,
+        visAlle,
+        antallMine: mine.length,
+        antallAlle: kommende.length,
+        kalender,
+        nyKalenderlenke: req.query.nylenke === '1',
+        kanStyre,
         formaterDato,
-        kjoreplanTypeNavn,
     });
 });
 
-function grunnUrlFraForesporsel(req) {
-    if (config.baseUrlOverride) return config.baseUrlOverride.replace(/\/$/, '');
-    const protokoll = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.get('host');
-    return `${protokoll}://${host}`;
-}
-
-function visInnlogging(req, res, feilmelding) {
-    res.render('teamLogin', {
-        feil: feilmelding,
-        googleUrl: config.google.palogget ? innloggingsUrl(req, 'google', 'team') : null,
-        msUrl: config.microsoft.palogget ? innloggingsUrl(req, 'microsoft', 'team') : null,
+/**
+ * Web app manifest, slik at frivillige kan legge tjenesten på hjemskjermen
+ * og få den til å oppføre seg som en app.
+ *
+ * Genereres per organisasjon: navnet og fargen skal være kundens, ikke våre.
+ * Krever ikke innlogging — nettleseren henter den ofte før brukeren har
+ * logget inn, og den inneholder ingenting hemmelig.
+ */
+router.get('/manifest.webmanifest', (req, res) => {
+    const s = req.tenant.settings;
+    res.type('application/manifest+json').json({
+        name: s.siteNavn,
+        short_name: s.siteNavn.length > 12 ? s.siteNavn.slice(0, 12) : s.siteNavn,
+        description: s.siteUndertekst || 'Møteplan for teamet',
+        start_url: `${req.tenant.basePath}/`,
+        scope: `${req.tenant.basePath}/`,
+        display: 'standalone',
+        background_color: '#fbf9f4',
+        theme_color: s.fargePrimaer || '#1f3a2e',
+        // PNG er et krav for hjemskjerm-app: iOS godtar ikke SVG, og Android
+        // vil ha en «maskable» variant med luft rundt motivet for å kunne
+        // klippe den rund uten å kutte av noe. Kundens egen logo brukes i
+        // tillegg når den finnes, men aldri ALENE — den er sjelden kvadratisk.
+        icons: [
+            { src: '/ikon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/ikon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/ikon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+            { src: '/ikon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
     });
-}
+});
+
+/**
+ * Svarer ja på alt man ikke har svart på ennå. Ligger her, ikke på møtesiden,
+ * fordi det er nettopp oversikten over ALLE møtene den hører hjemme på.
+ */
+router.post('/bekreft-alle', kreverInnlogget, async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    // Samme grunn som på /mote/:id/svar: knappen er skjult, endepunktet stenges.
+    if (!req.tenant.settings.krevSvar) return res.redirect(tilbake);
+    const bruker = res.locals.session.user;
+    const antall = await meetingsRepo.bekreftAlleVentende(req.tenant.id, bruker.id);
+    res.redirect(`${tilbake}?bekreftet=${antall}`);
+});
+
+/**
+ * «Lag ny lenke»: bytter personens egen kalendernøkkel. Den gamle lenken slutter
+ * å virke i samme øyeblikk — for den som har delt den ved en feil, eller mistet
+ * en telefon med kalenderen på.
+ */
+router.post('/kalender-lenke/ny', kreverInnlogget, async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const bruker = res.locals.session.user;
+    await usersRepo.byttKalenderNokkel(req.tenant.id, bruker.id);
+    res.redirect(`${tilbake}?nylenke=1#din-lenke`);
+});
 
 module.exports = router;

@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="<%= s.meta.lang %>">
+<head>
+<%#
+    Salgssiden (v1.57). Flyttet inn fra det frittstående nettstedet
+    (salgsside-pakke/site/index.html, aug. 2026): samme oppbygning og klasser,
+    men ALL tekst står i locales/salg/<språk>.json — ingenting skrives rett i
+    malen. m(…) = tekst med <strong>/<em>/<b> (se medFormatering i
+    src/routes/salg.js); alt annet escapes som vanlig.
+    Ingen priser, kundeuttalelser eller tall som ikke er målt (briefen, avsnitt 6).
+%>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= s.meta.tittel %></title>
+<meta name="description" content="<%= s.meta.beskrivelse %>">
+<link rel="canonical" href="<%= kanonisk %>">
+<link rel="alternate" hreflang="en" href="<%= base %>/">
+<link rel="alternate" hreflang="nb" href="<%= base %>/no">
+<link rel="alternate" hreflang="x-default" href="<%= base %>/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/ikon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="/ikon-180.png">
+<meta name="theme-color" content="#1f3a2e">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Showflow">
+<meta property="og:locale" content="<%= s.meta.ogLocale %>">
+<meta property="og:url" content="<%= kanonisk %>">
+<meta property="og:title" content="<%= s.meta.tittel %>">
+<meta property="og:description" content="<%= s.meta.ogBeskrivelse %>">
+<meta property="og:image" content="<%= base %>/salg/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="<%= s.meta.ogBildeAlt %>">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="<%= s.meta.tittel %>">
+<meta name="twitter:description" content="<%= s.meta.ogBeskrivelse %>">
+<meta name="twitter:image" content="<%= base %>/salg/og-image.png">
+<% strukturert.forEach(function (objekt) { %>
+<script type="application/ld+json"><%- jsonForScript(objekt) %></script>
+<% }) %>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/salg/salg.css">
+</head>
+<body>
+<%
+    // Strekikonene (24×24, currentColor). Samme motiver som salgssiden hadde, pluss
+    // tre nye for funksjonene som er kommet til siden.
+    const IKON = {
+        kjoreplan: '<circle cx="6" cy="6.5" r="1.6"/><path d="M10.5 6.5H20"/><circle cx="6" cy="12" r="1.6"/><path d="M10.5 12H20"/><circle cx="6" cy="17.5" r="1.6"/><path d="M10.5 17.5H16"/>',
+        roller: '<path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="8" r="3.2"/><path d="M19 20v-1.2a3.2 3.2 0 0 0-2.4-3.1"/><path d="M15.2 5.2a3.2 3.2 0 0 1 0 6"/>',
+        gjenta: '<path d="M4.5 10.5A7.5 7.5 0 0 1 17.6 6.4L19.5 8"/><path d="M19.5 3.5V8H15"/><path d="M19.5 13.5A7.5 7.5 0 0 1 6.4 17.6L4.5 16"/><path d="M4.5 20.5V16H9"/>',
+        notestativ: '<rect x="3.5" y="3" width="17" height="12" rx="2"/><path d="M7 7h4M13.5 7h3.5M7 11h2.5M12 11h5"/><path d="M12 15v6M8 21h8"/>',
+        live: '<circle cx="12" cy="12" r="3"/><path d="M6.5 6.5a7.8 7.8 0 0 0 0 11M17.5 17.5a7.8 7.8 0 0 0 0-11"/><path d="M3.5 3.5a12 12 0 0 0 0 17M20.5 20.5a12 12 0 0 0 0-17"/>',
+        kalender: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3"/><path d="M8.5 14l2.2 2.2 4.3-4.3"/>',
+        chat: '<path d="M20.5 12.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.3-.7L4.5 21l1.4-4.6A7.5 7.5 0 1 1 20.5 12.5z"/><path d="M9 11.5h6M9 14.5h4"/>',
+        varsler: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><circle cx="17.5" cy="6" r="3" fill="currentColor" stroke="none"/>',
+        bytte: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+        barn: '<path d="M4.5 9.5h11v4.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9.5z"/><path d="M15.5 11h1.25a2.25 2.25 0 0 1 0 4.5H15.3"/><path d="M8 3.5c0 1 .9 1.6.9 2.6M11.5 3.5c0 1 .9 1.6.9 2.6"/>',
+        design: '<path d="M4 20l4.5-1 10.3-10.3a2.1 2.1 0 0 0-3-3L5.5 16 4 20z"/><path d="M14.3 7.2l3 3"/>',
+        resten: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',
+    };
+    const ikon = (navn, str) => '<svg viewBox="0 0 24 24" width="' + str + '" height="' + str + '" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IKON[navn] + '</svg>';
+    const HAKE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5 11-11"/></svg>';
+    const KIRKE = '<path d="M14 33V17.5L23 10l9 7.5V33"/><path d="M23 33v-8"/><path d="M23 4.5v4M21 6.5h4"/>';
+    const LOGO = '<g transform="translate(6 9)"><rect x="0" y="0" width="30" height="30" rx="8" fill="#1f3a2e"/><circle cx="9.5" cy="9" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="7.8" width="11" height="2.4" rx="1.2" fill="#fff" opacity=".45"/><circle cx="9.5" cy="15" r="3" fill="#e8a33d"/><rect x="14" y="13.8" width="11" height="2.4" rx="1.2" fill="#e8a33d"/><circle cx="9.5" cy="21" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="19.8" width="7" height="2.4" rx="1.2" fill="#fff" opacity=".45"/></g><text x="48" y="32" font-family="Fraunces,Georgia,serif" font-size="23" font-weight="700" fill="#1f3a2e" letter-spacing="-0.5">Showflow</text>';
+%>
+
+<a class="hopp-lenke" href="#innhold"><%= s.hopp %></a>
+
+<header id="top">
+  <div class="wrap bar">
+    <a href="#top" aria-label="<%= s.nav.hjem %>" style="display:flex">
+      <svg viewBox="0 0 190 48" width="150" height="38" role="img" aria-label="Showflow"><%- LOGO %></svg>
+    </a>
+    <nav class="nav">
+      <a href="#features"><%= s.nav.features %></a>
+      <a href="#music"><%= s.nav.music %></a>
+      <a href="#live"><%= s.nav.live %></a>
+      <a href="#integrations"><%= s.nav.integrasjoner %></a>
+      <a href="#pricing"><%= s.nav.pris %></a>
+      <a href="#faq"><%= s.nav.faq %></a>
+    </nav>
+    <div class="bar__act">
+      <a class="bar__lenke bar__sprak" href="<%= annenSti %>" hreflang="<%= annetSprak %>" lang="<%= annetSprak %>" title="<%= s.nav.annetSprakNavn %>"><%= s.nav.annetSprak %></a>
+      <a class="bar__lenke" href="/logg-inn"><%= s.nav.loggInn %></a>
+      <a class="btn btn--primary" href="/demo?lang=<%= sprak %>"><%= s.nav.provDemo %></a>
+    </div>
+  </div>
+</header>
+
+<main id="innhold">
+
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-inner">
+      <span class="eyebrow"><span class="dot"></span> <%= s.hero.eyebrow %></span>
+      <h1><%= s.hero.tittel %> <em><%= s.hero.tittelEm %></em></h1>
+      <p class="lede"><%= s.hero.lede %></p>
+      <div class="hero-cta">
+        <a class="btn btn--primary" href="/demo?lang=<%= sprak %>"><%= s.hero.provDemo %></a>
+        <a class="btn btn--ghost" href="#contact"><%= s.hero.bestill %></a>
+      </div>
+      <p class="hero-note"><%= s.hero.notat %></p>
+    </div>
+
+    <div class="stage reveal">
+      <div class="frame">
+        <div class="frame__bar"><i></i><i></i><i></i><span><%= s.mock.liveStyring %></span></div>
+        <div class="lc">
+          <div class="lc__top">
+            <div>
+              <div class="lc__brand">
+                <svg viewBox="0 0 170 40" width="96" height="23" aria-hidden="true">
+                  <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><%- KIRKE %></g>
+                  <text x="42" y="27" font-family="Fraunces,Georgia,serif" font-size="17" font-weight="700" fill="#fff"><%= s.mock.kirke %></text>
+                </svg>
+                <span class="lc__tag"><%= s.mock.liveMerke %></span>
+              </div>
+              <div class="lc__meeting"><%= s.mock.mote %></div>
+            </div>
+            <span class="lc__clock" data-clock>11:15:06</span>
+          </div>
+          <div class="lc__now">
+            <div class="lc__nowlabel"><%= s.mock.naa %></div>
+            <div class="lc__title"><%= s.mock.naaTittel %></div>
+            <div class="lc__next"><%= s.mock.neste %></div>
+          </div>
+          <div class="lc__buttons">
+            <div class="lc__btn"><%= s.mock.forrige %></div>
+            <div class="lc__btn lc__btn--primary"><%= s.mock.nesteKnapp %></div>
+          </div>
+          <ul>
+            <% s.mock.punkter.forEach(function (p, i) { %>
+            <li<% if (i === 0) { %> class="done"<% } else if (i === 1) { %> class="active"<% } %>><span class="nr"><%= i + 1 %></span><span class="type"><%= p.type %></span><span class="t"><%= p.tittel %></span><span class="min"><%= p.min %></span></li>
+            <% }) %>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="label"><%= s.problem.label %></div>
+      <h2 class="big"><%= s.problem.tittel %></h2>
+    </div>
+    <div class="grid grid--2 reveal">
+      <% s.problem.punkter.forEach(function (punkt, i) { %>
+      <div class="prob<% if (i === s.problem.punkter.length - 1) { %> prob--wide<% } %>"><span class="n"><%= i + 1 %></span>
+        <p><%- m(punkt) %></p></div>
+      <% }) %>
+    </div>
+  </div>
+</section>
+
+<section class="section section--tint" id="how">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="label"><%= s.steg.label %></div>
+      <h2 class="big"><%= s.steg.tittel %></h2>
+    </div>
+    <div class="steps reveal">
+      <% ['kjoreplan', 'kalender', 'live'].forEach(function (navn, i) { const steg = s.steg.punkter[i]; %>
+      <div class="step">
+        <span class="num">0<%= i + 1 %></span>
+        <span class="ico"><%- ikon(navn, 24) %></span>
+        <h3><%= steg.tittel %></h3>
+        <p><%= steg.tekst %></p>
+      </div>
+      <% }) %>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="label"><%= s.funksjoner.label %></div>
+      <h2 class="big"><%= s.funksjoner.tittel %></h2>
+    </div>
+    <div class="feats reveal">
+      <% s.funksjoner.kort.forEach(function (kort) { %>
+      <div class="feat">
+        <span class="ico"><%- ikon(kort.ikon, 26) %></span>
+        <h3><%= kort.tittel %></h3>
+        <p><%= kort.tekst %></p>
+      </div>
+      <% }) %>
+      <div class="feat feat--more">
+        <span class="ico"><%- ikon('resten', 26) %></span>
+        <h3><%= s.funksjoner.resten.tittel %></h3>
+        <p><%= s.funksjoner.resten.tekst %></p>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:2.5rem"><%= s.funksjoner.fokus %></p>
+    <div class="nots reveal">
+      <% s.funksjoner.ikke.forEach(function (tekst) { %>
+      <span class="not"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg> <%= tekst %></span>
+      <% }) %>
+    </div>
+  </div>
+</section>
+
+<section class="section section--tint" id="integrations">
+  <div class="wrap">
+    <div class="head reveal" style="max-width:660px">
+      <div class="label"><%= s.integrasjoner.label %></div>
+      <h2 class="big"><%= s.integrasjoner.tittel %></h2>
+      <p class="lede"><%= s.integrasjoner.lede %></p>
+    </div>
+    <div class="integ reveal">
+      <% s.integrasjoner.punkter.forEach(function (punkt) { %>
+      <div>
+        <div class="hvem"><%= punkt.hvem %></div>
+        <h3><%= punkt.tittel %></h3>
+        <p><%= punkt.tekst %></p>
+      </div>
+      <% }) %>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="head reveal" style="max-width:640px">
+      <div class="label"><%= s.motesiden.label %></div>
+      <h2 class="big"><%= s.motesiden.tittel %></h2>
+      <p class="lede"><%= s.motesiden.lede %></p>
+    </div>
+    <div class="frame frame--light reveal">
+      <div class="frame__bar"><i></i><i></i><i></i><span><%= s.mock.moteKort %></span></div>
+      <div class="mp">
+        <div class="mp__top">
+          <div style="display:flex;align-items:center;gap:.6rem">
+            <svg viewBox="0 0 170 40" width="88" height="21" aria-hidden="true">
+              <g fill="none" stroke="#1f3a2e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><%- KIRKE %></g>
+              <text x="42" y="27" font-family="Fraunces,Georgia,serif" font-size="17" font-weight="700" fill="#1f3a2e"><%= s.mock.kirke %></text>
+            </svg>
+            <span class="mp__church"><%= s.mock.kirkeNavn %></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:.65rem">
+            <span class="mp__bell">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.6L4.3 15a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 11.6V8a6 6 0 0 0-6-6z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0" stroke-linecap="round"/></svg>
+              <b>3</b>
+            </span>
+            <span class="mp__avatar">IS</span>
+          </div>
+        </div>
+        <div class="mp__nav">
+          <a href="#features" class="on"><%= s.mock.menyMine %></a><a href="#features"><%= s.mock.menyDatoer %></a>
+          <a href="#features"><%= s.mock.menyPlanlegg %></a><a href="#features"><%= s.mock.menyInnstillinger %></a>
+        </div>
+        <div class="mp__cols">
+          <div>
+            <div class="card" style="margin-bottom:.85rem">
+              <h4><%= s.mock.kjoreplan %></h4>
+              <% s.mock.kjoreplanRader.forEach(function (rad) { %>
+              <div class="row"><span class="chip"><%= rad.type %></span><span class="chip"><%= rad.min %></span>
+                <b><%= rad.tittel %></b><span class="note"><%= rad.notat %></span></div>
+              <% }) %>
+            </div>
+            <div class="card">
+              <h4><%= s.mock.bemanning %></h4>
+              <div class="staff">
+                <% s.mock.bemanningRader.forEach(function (rad) { %>
+                <div><span><%= rad.rolle %></span><%= rad.navn %></div>
+                <% }) %>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <h4><%= s.mock.chat %></h4>
+            <div class="chat">
+              <% s.mock.meldinger.forEach(function (melding) { %>
+              <div class="msg<% if (melding.min) { %> mine<% } %>"><div class="who"><%= melding.hvem %></div><% if (melding.omtale) { %><span class="mention"><%= melding.omtale %></span> <% } %><%= melding.tekst %></div>
+              <% }) %>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<%# Akkordarket er «Amazing Grace» (John Newton, 1779) — fritt for opphavsrett.
+    Sett aldri inn tekst fra en sang som fortsatt er vernet. %>
+<section class="section" id="music">
+  <div class="wrap">
+    <div class="head reveal" style="max-width:680px">
+      <div class="label"><%= s.notestativ.label %></div>
+      <h2 class="big"><%= s.notestativ.tittel %></h2>
+      <p class="lede"><%= s.notestativ.lede %></p>
+    </div>
+    <div class="ms reveal">
+      <div class="frame">
+        <div class="frame__bar"><i></i><i></i><i></i><span><%= s.mock.notestativ %></span></div>
+        <div class="stand">
+          <div class="stand__top">
+            <div>
+              <div class="stand__app"><%= s.mock.notestativ %></div>
+              <div class="stand__when"><%= s.mock.notestativMote %></div>
+            </div>
+            <div style="display:flex;gap:.5rem">
+              <span class="pick"><%= s.mock.lysModus %></span><span class="pick"><%= s.mock.kjoreplan %></span>
+            </div>
+          </div>
+          <div class="stand__card">
+            <div class="stand__songtop">
+              <h3 class="stand__song"><%= s.mock.sang.tittel %></h3>
+              <span class="stand__now"><%= s.mock.spillesNaa %></span>
+            </div>
+            <div class="stand__meta">
+              <span><span class="dot"></span><b>72</b> BPM</span>
+              <span><%= s.mock.takt %> <b>3/4</b></span>
+              <span><%= s.mock.arrangement %> <b><%= s.mock.arrangementNavn %></b></span>
+            </div>
+            <div class="stand__tools">
+              <span class="cap"><%= s.mock.toneart %></span>
+              <span class="pick on">G</span>
+              <span class="pick"><%= s.mock.akkorder %></span>
+              <span class="pick"><%= s.mock.tall %></span>
+              <span class="pick"><%= s.mock.grep %></span>
+              <span class="capo"><%= s.mock.capo %></span>
+            </div>
+<pre class="chart"><span class="sec"><%= s.mock.vers %></span><% s.mock.sang.linjer.forEach(function (linje) { %>
+<span class="c"><%= linje.akkorder %></span>
+<%= linje.tekst %><% }) %></pre>
+            <div class="stand__foot">
+              <span><%- m(s.mock.blar) %></span>
+              <span class="pick"><%= s.mock.ovingsspor %></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ul class="ms-points">
+        <% s.notestativ.punkter.forEach(function (punkt) { %>
+        <li><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5 11-11"/></svg><span><%- m(punkt) %></span></li>
+        <% }) %>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section dark" id="live">
+  <div class="wrap">
+    <div class="head reveal" style="max-width:660px">
+      <div class="label"><%= s.live.label %></div>
+      <h2 class="big"><%= s.live.tittel %></h2>
+      <p class="lede"><%= s.live.lede %></p>
+    </div>
+    <div class="frame reveal">
+      <div class="lv">
+        <div class="lv__top">
+          <div style="display:flex;align-items:center;gap:.7rem">
+            <svg viewBox="0 0 170 40" width="100" height="24" aria-hidden="true">
+              <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><%- KIRKE %></g>
+              <text x="42" y="27" font-family="Fraunces,Georgia,serif" font-size="17" font-weight="700" fill="#fff"><%= s.mock.kirke %></text>
+            </svg>
+            <span class="lv__date"><%= s.mock.moteKort %></span>
+          </div>
+          <div class="lv__pills">
+            <span class="pill hide-sm"><em><%= s.mock.ferdigCa %></em><b>12:38</b><span class="ok"><%= s.mock.iRute %></span></span>
+            <span class="pill"><em><%= s.mock.tidIgjen %></em><b class="amber" data-countdown>11:42</b></span>
+          </div>
+        </div>
+        <div class="bar-progress"><i></i></div>
+        <div class="lv__center">
+          <div class="lv__nowlabel"><%= s.mock.sangNaa %></div>
+          <div class="lv__title"><%= s.mock.naaTittel %></div>
+          <div class="lv__note"><%= s.mock.kjoreplanRader[1].notat %></div>
+          <div class="lv__cdlabel"><%= s.mock.tidIgjenPunkt %></div>
+          <div class="lv__cd" data-countdown>11:42</div>
+          <div class="lv__nextup"><%= s.mock.neste %></div>
+        </div>
+      </div>
+    </div>
+    <div class="dark-foot reveal">
+      <% s.live.punkter.forEach(function (punkt) { %>
+      <div><b><%= punkt.tittel %></b><p><%= punkt.tekst %></p></div>
+      <% }) %>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="label"><%= s.malgrupper.label %></div>
+      <h2 class="big"><%= s.malgrupper.tittel %></h2>
+    </div>
+    <div class="aud reveal">
+      <% [s.malgrupper.frivillig, s.malgrupper.ansvarlig].forEach(function (gruppe) { %>
+      <div>
+        <div class="who"><%= gruppe.hvem %></div>
+        <h3><%= gruppe.tittel %></h3>
+        <p><%= gruppe.tekst %></p>
+      </div>
+      <% }) %>
+    </div>
+  </div>
+</section>
+
+<%# Prismodellen (besluttet 10. okt 2026): ikke per bruker. Prisen bygger på lagring,
+    samtidig bruk og tillegg. Ingen tall før de er bestemt. %>
+<section class="section section--tint" id="pricing">
+  <div class="wrap">
+    <div class="head reveal" style="text-align:center">
+      <div class="label" style="justify-content:center"><%= s.pris.label %></div>
+      <h2 class="big" style="margin:0 auto"><%= s.pris.tittel %></h2>
+      <p class="lede" style="margin:1rem auto 0;text-align:center"><%= s.pris.lede %></p>
+    </div>
+    <div class="tiers reveal">
+      <% [['inkludert', ''], ['grunnlag', ' tier--lead']].forEach(function (par) { const kort = s.pris[par[0]]; %>
+      <div class="tier<%= par[1] %>">
+        <div class="cap"><%= kort.cap %></div>
+        <div class="amount amount--ord"><%= kort.belop %></div>
+        <div class="who"><%= kort.hvem %></div>
+        <p class="sub"><%= kort.tekst %></p>
+        <ul>
+          <% kort.punkter.forEach(function (punkt) { %>
+          <li><%- HAKE %><span><%- m(punkt) %></span></li>
+          <% }) %>
+        </ul>
+        <% if (kort.knapp) { %><a class="btn btn--primary" href="#contact"><%= kort.knapp %></a><% } %>
+      </div>
+      <% }) %>
+    </div>
+    <p class="tier-note reveal"><%= s.pris.notat %></p>
+  </div>
+</section>
+
+<section class="section" id="faq">
+  <div class="wrap">
+    <div class="head reveal" style="text-align:center">
+      <div class="label" style="justify-content:center"><%= s.faq.label %></div>
+      <h2 class="big" style="margin:0 auto"><%= s.faq.tittel %></h2>
+    </div>
+    <div class="faq reveal">
+      <% s.faq.sporsmal.forEach(function (q, i) { %>
+      <details<% if (i === 0) { %> open<% } %>>
+        <summary><%= q.s %></summary>
+        <div class="a"><%- m(q.svar) %></div>
+      </details>
+      <% }) %>
+    </div>
+  </div>
+</section>
+</main>
+
+<section class="close" id="contact">
+  <div class="wrap">
+    <div class="grid2">
+      <div class="reveal">
+        <h2><%= s.kontakt.tittel %></h2>
+        <p><%= s.kontakt.tekst %></p>
+        <ul class="points">
+          <% s.kontakt.punkter.forEach(function (punkt) { %>
+          <li><%- HAKE %><%= punkt %></li>
+          <% }) %>
+        </ul>
+      </div>
+      <div class="formcard reveal">
+        <h3><%= s.kontakt.skjemaTittel %></h3>
+        <p class="hint"><%= s.kontakt.hint %></p>
+        <form id="demoForm" method="post" action="/api/contact" novalidate>
+          <div class="row2">
+            <div class="field">
+              <label for="f-name"><%= s.kontakt.navn %></label>
+              <input id="f-name" name="name" type="text" autocomplete="name" maxlength="120" required>
+            </div>
+            <div class="field">
+              <label for="f-church"><%= s.kontakt.kirke %></label>
+              <input id="f-church" name="church" type="text" autocomplete="organization" maxlength="160" required>
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="f-email"><%= s.kontakt.epost %></label>
+              <input id="f-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            </div>
+            <div class="field">
+              <label for="f-phone"><%= s.kontakt.telefon %> <span><%= s.kontakt.valgfritt %></span></label>
+              <input id="f-phone" name="phone" type="tel" autocomplete="tel" maxlength="60">
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-size"><%= s.kontakt.storrelse %></label>
+            <select id="f-size" name="size" required>
+              <option value="" selected disabled><%= s.kontakt.velg %></option>
+              <% s.kontakt.storrelser.forEach(function (valg) { %>
+              <option><%= valg %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-message"><%= s.kontakt.melding %> <span><%= s.kontakt.valgfritt %></span></label>
+            <textarea id="f-message" name="message" maxlength="4000" placeholder="<%= s.kontakt.meldingHint %>"></textarea>
+          </div>
+          <%# Robotfeller: usynlige for folk, uimotståelige for roboter. Fylles de ut,
+              kastes forespørselen uten et ord (også på serveren). %>
+          <div class="hp" aria-hidden="true">
+            <label for="f-website"><%= s.kontakt.felle1 %></label>
+            <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off">
+            <label for="f-gotcha"><%= s.kontakt.felle2 %></label>
+            <input id="f-gotcha" name="_gotcha" type="text" tabindex="-1" autocomplete="off">
+          </div>
+          <input type="hidden" name="elapsed" value="">
+          <input type="hidden" name="token" value="">
+          <div class="check" id="humanCheck">
+            <label for="f-check" id="checkQ"><%= s.kontakt.kontroll %></label>
+            <input id="f-check" type="text" inputmode="numeric" autocomplete="off">
+          </div>
+          <button class="btn btn--primary" type="submit"><%= s.kontakt.send %></button>
+          <p class="formnote"><%= s.kontakt.personvern %></p>
+          <p class="formstatus" id="formStatus" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <svg viewBox="0 0 190 48" width="150" height="38" role="img" aria-label="Showflow"><%- LOGO %></svg>
+      <p style="margin-top:.6rem"><%= s.bunn.slagord %></p>
+    </div>
+    <nav aria-label="Showflow">
+      <a href="#how"><%= s.nav.how %></a><a href="#features"><%= s.nav.features %></a><a href="#integrations"><%= s.nav.integrasjoner %></a>
+      <a href="#pricing"><%= s.nav.pris %></a><a href="#faq"><%= s.nav.faq %></a>
+      <a href="#contact"><%= s.bunn.kontakt %></a><a href="/logg-inn"><%= s.nav.loggInn %></a>
+      <a href="<%= annenSti %>" hreflang="<%= annetSprak %>" lang="<%= annetSprak %>"><%= s.nav.annetSprak %></a>
+    </nav>
+    <div class="fine">
+      <span>© <span data-year>2026</span> Showflow</span>
+      <span><%= s.bunn.ingenSporing %></span>
+    </div>
+    <a class="made-by" href="https://wlg.no" target="_blank" rel="noopener">
+      <span class="made-by__logo" aria-hidden="true"></span>
+      <span class="made-by__tekst"><small><%= s.bunn.designetAv %></small><strong>WLG Media</strong></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+    </a>
+  </div>
+</footer>
+<script>window.SALG = <%- jsonForScript({ tekst: s.skjema, epost: kontaktEpost }) %>;</script>
+<script src="/salg/salg.js" defer></script>
+</body>
+</html>

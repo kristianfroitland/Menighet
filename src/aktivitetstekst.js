@@ -1,0 +1,128 @@
+/**
+ * Aktivitetsloggen, den rene delen (v1.54): hvilke handlinger som finnes, og
+ * teksten på leserens språk. Ingen database her — derfor kan test-oversettelser
+ * sjekke at hver tekst finnes på alle språk.
+ *
+ * En rad lagres som `handling` + `verdier` (JSON), som varslene (se varseltekst.js).
+ * Verdiene er det brukerne selv har skrevet (møtetitler, navn, roller) og
+ * oversettes aldri; datoer, tilgangsnivå og eksporttyper gjøres om først her.
+ *
+ * **Ny handling:** legg den til i HANDLINGER med en `aktivitet.*`-nøkkel (alle åtte
+ * språk), og kall `aktivitet.logg(req, res, '<handling>', verdier)` fra ruten.
+ * `logg` godtar ingen handling som ikke står her.
+ */
+const { formaterDato } = require('./helpers');
+const { moteNavn } = require('./varseltekst');
+
+// kategori: filteret på siden.
+const HANDLINGER = {
+    'mote.opprettet': { nokkel: 'aktivitet.moteOpprettet', kategori: 'moter' },
+    'mote.endret': { nokkel: 'aktivitet.moteEndret', kategori: 'moter' },
+    'mote.flyttet': { nokkel: 'aktivitet.moteFlyttet', kategori: 'moter' },
+    'mote.slettet': { nokkel: 'aktivitet.moteSlettet', kategori: 'moter' },
+    'mote.bemanning': { nokkel: 'aktivitet.moteBemanning', kategori: 'moter' },
+    'serie.opprettet': { nokkel: 'aktivitet.serieOpprettet', kategori: 'moter' },
+    'serie.endret': { nokkel: 'aktivitet.serieEndret', kategori: 'moter' },
+    'serie.stoppet': { nokkel: 'aktivitet.serieStoppet', kategori: 'moter' },
+    'person.invitert': { nokkel: 'aktivitet.personInvitert', kategori: 'personer' },
+    'person.endret': { nokkel: 'aktivitet.personEndret', kategori: 'personer' },
+    'person.rolle': { nokkel: 'aktivitet.personRolle', kategori: 'personer' },
+    'person.nyttPassord': { nokkel: 'aktivitet.personNyttPassord', kategori: 'personer' },
+    'person.passordlenke': { nokkel: 'aktivitet.personPassordlenke', kategori: 'personer' },
+    'person.laastOpp': { nokkel: 'aktivitet.personLaastOpp', kategori: 'personer' },
+    'person.tofaktorAv': { nokkel: 'aktivitet.personTofaktorAv', kategori: 'personer' },
+    'person.deaktivert': { nokkel: 'aktivitet.personDeaktivert', kategori: 'personer' },
+    'person.reaktivert': { nokkel: 'aktivitet.personReaktivert', kategori: 'personer' },
+    'person.slettet': { nokkel: 'aktivitet.personSlettet', kategori: 'personer' },
+    'rolle.opprettet': { nokkel: 'aktivitet.rolleOpprettet', kategori: 'innhold' },
+    'rolle.endret': { nokkel: 'aktivitet.rolleEndret', kategori: 'innhold' },
+    'rolle.slettet': { nokkel: 'aktivitet.rolleSlettet', kategori: 'innhold' },
+    'sang.arkivert': { nokkel: 'aktivitet.sangArkivert', kategori: 'innhold' },
+    'sang.hentetFram': { nokkel: 'aktivitet.sangHentetFram', kategori: 'innhold' },
+    'sang.slettet': { nokkel: 'aktivitet.sangSlettet', kategori: 'innhold' },
+    'mal.slettet': { nokkel: 'aktivitet.malSlettet', kategori: 'innhold' },
+    'innstillinger.sso': { nokkel: 'aktivitet.innstSso', kategori: 'innstillinger' },
+    'innstillinger.smtp': { nokkel: 'aktivitet.innstSmtp', kategori: 'innstillinger' },
+    'innstillinger.merkevare': { nokkel: 'aktivitet.innstMerkevare', kategori: 'innstillinger' },
+    'innstillinger.url': { nokkel: 'aktivitet.innstUrl', kategori: 'innstillinger' },
+    'innstillinger.urlFjernet': { nokkel: 'aktivitet.innstUrlFjernet', kategori: 'innstillinger' },
+    'innstillinger.oppsett': { nokkel: 'aktivitet.innstOppsett', kategori: 'innstillinger' },
+    'innstillinger.kalenderlenker': { nokkel: 'aktivitet.innstKalenderlenker', kategori: 'innstillinger' },
+    'innstillinger.kalenderimport': { nokkel: 'aktivitet.innstKalenderimport', kategori: 'innstillinger' },
+    'eksport.lastetNed': { nokkel: 'aktivitet.eksportLastetNed', kategori: 'innstillinger' },
+};
+
+const KATEGORIER = {
+    moter: 'aktivitet.katMoter',
+    personer: 'aktivitet.katPersoner',
+    innhold: 'aktivitet.katInnhold',
+    innstillinger: 'aktivitet.katInnstillinger',
+};
+
+const NIVA = {
+    admin: 'niva.admin', ansatt: 'niva.ansatt', moteleder: 'niva.moteleder',
+    sondagsskoleleder: 'niva.sondagsskoleleder', member: 'niva.member',
+};
+
+const EKSPORTNAVN = {
+    personer: 'nav.personer', moter: 'moter.tittel', bemanning: 'mote.bemanning',
+    kjoreplaner: 'mote.kjoreplan', besokstall: 'besok.tittel',
+};
+
+function lesVerdier(verdier) {
+    if (!verdier) return {};
+    if (typeof verdier === 'object') return verdier;
+    try {
+        return JSON.parse(verdier) || {};
+    } catch {
+        return {};
+    }
+}
+
+/** Handlingene i én kategori (til filteret), eller null for alle. */
+function handlingerI(kategori) {
+    if (!KATEGORIER[kategori]) return null;
+    return Object.keys(HANDLINGER).filter((h) => HANDLINGER[h].kategori === kategori);
+}
+
+/** Teksten til én rad (fra `aktivitetslogg`) med leserens oversetter. */
+function lagAktivitetTekst(rad, t) {
+    const def = HANDLINGER[rad.handling];
+    // En handling denne versjonen ikke kjenner (etter en nedgradering): heller
+    // den rå koden enn ingenting.
+    if (!def) return rad.handling;
+    const v = lesVerdier(rad.verdier);
+    const vars = { ...v };
+    if (v.mote) vars.mote = moteNavn(v.mote, t);
+    if (rad.handling === 'mote.flyttet' && v.fra) vars.fra = formaterDato(String(v.fra).slice(0, 10), t);
+    if (rad.handling === 'person.rolle') {
+        vars.fra = t(NIVA[v.fra] || 'niva.member');
+        vars.til = t(NIVA[v.til] || 'niva.member');
+    }
+    if (rad.handling === 'eksport.lastetNed') vars.hva = EKSPORTNAVN[v.hva] ? t(EKSPORTNAVN[v.hva]) : String(v.hva || '');
+    let tekst = t(def.nokkel, vars);
+    if (Array.isArray(v.lagtTil) && v.lagtTil.length) tekst += ' ' + t('aktivitet.lagtTil', { navn: v.lagtTil.join(', ') });
+    if (Array.isArray(v.fjernet) && v.fjernet.length) tekst += ' ' + t('aktivitet.fjernet', { navn: v.fjernet.join(', ') });
+    return tekst;
+}
+
+/**
+ * Hvem som ble satt på og tatt av, som «Navn (Rolle)» — navnene slik de er NÅ,
+ * så loggen står seg selv om personen eller rollen senere slettes.
+ */
+function bemanningsendring(gamle, nye, roller, personer) {
+    const nokkel = (x) => `${x.roleId}:${x.userId}`;
+    const forSett = new Set((gamle || []).map(nokkel));
+    const etterSett = new Set((nye || []).map(nokkel));
+    const navn = (x) => {
+        const p = personer.find((q) => q.id === x.userId);
+        const r = roller.find((q) => q.id === x.roleId);
+        return `${p ? p.navn : '?'} (${r ? r.navn : '?'})`;
+    };
+    return {
+        lagtTil: (nye || []).filter((x) => !forSett.has(nokkel(x))).map(navn),
+        fjernet: (gamle || []).filter((x) => !etterSett.has(nokkel(x))).map(navn),
+    };
+}
+
+module.exports = { HANDLINGER, KATEGORIER, handlingerI, lagAktivitetTekst, bemanningsendring };

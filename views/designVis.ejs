@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: bestilling.tittel + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+<%
+    const url = tenant.basePath + '/design/' + bestilling.id;
+    const erApen = bestilling.status === 'ny' || bestilling.status === 'pagar';
+    const forsinket = erApen && bestilling.effektiv_frist && bestilling.effektiv_frist < idag;
+%>
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('design.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/design"><%= t('design.tilListe') %></a></p>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <%# Meldinger. Suksess er en enkel bekreftelse; feil sier hva som skjedde og
+        hva man kan gjøre — aldri bare «noe gikk galt». %>
+    <% if (melding.ny) { %><div class="melding"><%= t('design.melding.ny') %></div><% } %>
+    <% if (melding.lagret) { %><div class="melding"><%= t('design.melding.lagret') %></div><% } %>
+    <% if (melding.levert) { %><div class="melding"><%= t('design.melding.levert') %></div><% } %>
+    <% if (melding.feil) { %><div class="melding feil"><%= t('design.feil.' + melding.feil) %></div><% } %>
+    <% if (melding.filfeil) { %>
+        <div class="melding feil"><%= t('design.filfeil.' + melding.filfeil, { maks: maksMb, antall: maksFiler }) %></div>
+    <% } %>
+
+    <div class="kort">
+        <div class="design-hode">
+            <h2><%= bestilling.tittel %></h2>
+            <span class="tag design-status design-status-<%= bestilling.status %>"><%= t('design.status.' + bestilling.status) %></span>
+        </div>
+
+        <p class="design-meta">
+            <span class="tag"><%= t('design.type.' + bestilling.type) %></span>
+            <%= t('design.fra', { navn: bestilling.bestiller_navn || t('design.slettetBruker') }) %>
+            · <%= tidspunkt(bestilling.opprettet) %>
+        </p>
+
+        <dl class="design-detaljer">
+            <% if (bestilling.mote_dato) { %>
+                <div>
+                    <dt><%= t('design.mote') %></dt>
+                    <dd>
+                        <a href="<%= tenant.basePath %>/mote/<%= bestilling.meeting_id %>">
+                            <%= formaterDato(bestilling.mote_dato, t) %><%= bestilling.mote_tittel ? ' · ' + bestilling.mote_tittel : '' %>
+                        </a>
+                    </dd>
+                </div>
+            <% } %>
+            <% if (bestilling.effektiv_frist) { %>
+                <div>
+                    <dt><%= t('design.trengsInnen') %></dt>
+                    <dd class="<%= forsinket ? 'design-frist forsinket' : '' %>">
+                        <%= formaterDato(bestilling.effektiv_frist, t) %><%= forsinket ? ' · ' + t('design.forsinket') : '' %>
+                    </dd>
+                </div>
+            <% } %>
+        </dl>
+
+        <% if (bestilling.beskrivelse) { %>
+            <p class="design-beskrivelse"><%= bestilling.beskrivelse %></p>
+        <% } else { %>
+            <p class="forklaring"><%= t('design.ingenBeskrivelse') %></p>
+        <% } %>
+
+        <% if (rett.kanStarte || rett.kanApneIgjen || rett.kanAvbryte) { %>
+            <div class="design-handlinger">
+                <% if (rett.kanStarte) { %>
+                    <form method="post" action="<%= url %>/status" style="margin:0;">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <input type="hidden" name="handling" value="start">
+                        <button type="submit" class="knapp lampe"><%= t('design.handling.start') %></button>
+                    </form>
+                <% } %>
+                <% if (rett.kanApneIgjen) { %>
+                    <form method="post" action="<%= url %>/status" style="margin:0;">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <input type="hidden" name="handling" value="apne">
+                        <button type="submit" class="knapp"><%= t('design.handling.apne') %></button>
+                    </form>
+                <% } %>
+                <% if (rett.kanAvbryte) { %>
+                    <form method="post" action="<%= url %>/status" style="margin:0;"
+                          onsubmit="return confirm('<%= t('design.handling.avbrytBekreft') %>');">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <input type="hidden" name="handling" value="avbryt">
+                        <button type="submit" class="knapp faresone"><%= t('design.handling.avbryt') %></button>
+                    </form>
+                <% } %>
+            </div>
+            <% if (rett.kanStarte) { %><p class="knapp-hint" style="text-align:left;"><%= t('design.handling.startHint') %></p><% } %>
+        <% } %>
+    </div>
+
+    <%# ---------- Ferdige filer ---------- %>
+    <% if (leveranser.length > 0 || rett.kanLevere) { %>
+        <div class="kort" id="leveranser">
+            <h2><%= t('design.leveranser') %></h2>
+            <% if (leveranser.length === 0) { %>
+                <p class="forklaring"><%= t('design.ingenLeveranser') %></p>
+            <% } else { %>
+                <div class="design-filer">
+                    <% leveranser.forEach(function (fil) { %>
+                        <%- include('partials/designFil', { fil: fil }) %>
+                    <% }); %>
+                </div>
+            <% } %>
+
+            <% if (rett.kanLevere) { %>
+                <hr class="samtale-skille">
+                <h3 class="design-underoverskrift"><%= bestilling.status === 'levert' ? t('design.lever.tittelMer') : t('design.lever.tittel') %></h3>
+                <p class="forklaring"><%= t('design.lever.hint') %></p>
+                <form method="post" action="<%= url %>/lever" enctype="multipart/form-data" data-opplasting>
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <label for="lever-tekst"><%= t('design.lever.melding') %></label>
+                    <textarea id="lever-tekst" name="tekst" rows="3" maxlength="4000"></textarea>
+                    <label for="lever-filer"><%= t('design.skjema.filer') %></label>
+                    <input type="file" class="design-filinput" id="lever-filer" name="filer" multiple accept="<%= tillatteEndelser.join(',') %>">
+                    <p class="hjelpetekst"><%= t('design.skjema.filerHint', { maks: maksMb, antall: maksFiler }) %></p>
+                    <button type="submit" class="knapp lampe utvidet" style="margin-top:1rem;"
+                            data-sender="<%= t('design.skjema.sender') %>">
+                        <%= bestilling.status === 'levert' ? t('design.lever.knappMer') : t('design.lever.knapp') %>
+                    </button>
+                </form>
+            <% } %>
+        </div>
+    <% } %>
+
+    <%# ---------- Be om endring ---------- %>
+    <% if (rett.kanBeOmEndring) { %>
+        <div class="kort" id="endring">
+            <h2><%= t('design.endring.tittel') %></h2>
+            <p class="forklaring"><%= t('design.endring.hint') %></p>
+            <form method="post" action="<%= url %>/status">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="handling" value="endring">
+                <textarea name="tekst" rows="3" maxlength="4000" required aria-label="<%= t('design.endring.tittel') %>"></textarea>
+                <button type="submit" class="knapp" style="margin-top:0.75rem;"><%= t('design.endring.knapp') %></button>
+            </form>
+        </div>
+    <% } %>
+
+    <%# ---------- Vedlagt fra bestiller ---------- %>
+    <% if (referanser.length > 0 || rett.kanLeggeVedFiler) { %>
+        <div class="kort">
+            <h2><%= t('design.referanser') %></h2>
+            <% if (referanser.length === 0) { %>
+                <p class="forklaring"><%= t('design.ingenReferanser') %></p>
+            <% } else { %>
+                <div class="design-filer">
+                    <% referanser.forEach(function (fil) { %>
+                        <%- include('partials/designFil', { fil: fil }) %>
+                    <% }); %>
+                </div>
+            <% } %>
+            <% if (rett.kanLeggeVedFiler) { %>
+                <form method="post" action="<%= url %>/filer" enctype="multipart/form-data" data-opplasting
+                      style="margin-top:1rem;">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <label for="ref-filer"><%= t('design.leggVedFiler') %></label>
+                    <input type="file" class="design-filinput" id="ref-filer" name="filer" multiple accept="<%= tillatteEndelser.join(',') %>">
+                    <p class="hjelpetekst"><%= t('design.skjema.filerHint', { maks: maksMb, antall: maksFiler }) %></p>
+                    <button type="submit" class="knapp liten" style="margin-top:0.75rem;"
+                            data-sender="<%= t('design.skjema.sender') %>"><%= t('design.leggVed') %></button>
+                </form>
+            <% } %>
+        </div>
+    <% } %>
+
+    <%# ---------- Samtalen ---------- %>
+    <div class="kort" id="trad">
+        <h2><%= t('design.trad') %></h2>
+        <% if (trad.length === 0) { %>
+            <p class="forklaring"><%= t('design.tradIngen') %></p>
+        <% } else { %>
+            <ul class="design-trad">
+                <% trad.forEach(function (k) { %>
+                    <% const navn = k.forfatter_navn || t('design.slettetBruker'); %>
+                    <li class="<%= k.hendelse ? 'design-hendelse' : 'design-kommentar' %>">
+                        <div class="design-trad-hode">
+                            <strong><%= k.hendelse ? t('design.hendelse.' + k.hendelse, { navn: navn }) : navn %></strong>
+                            <span class="design-tid"><%= tidspunkt(k.opprettet) %></span>
+                        </div>
+                        <% if (k.tekst) { %><div class="design-tekst"><%= k.tekst %></div><% } %>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+
+        <% if (rett.kanKommentere) { %>
+            <form method="post" action="<%= url %>/kommentar" style="margin-top:1rem;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <textarea name="tekst" rows="3" maxlength="4000" required aria-label="<%= t('design.kommentar') %>"
+                          placeholder="<%= t('design.kommentar') %>"></textarea>
+                <button type="submit" class="knapp liten" style="margin-top:0.6rem;"><%= t('design.kommentarKnapp') %></button>
+            </form>
+        <% } %>
+    </div>
+
+    <%# ---------- Rediger og slett ---------- %>
+    <% if (rett.kanRedigere) { %>
+        <details class="kort sammenlagt-kort">
+            <summary><h2><%= t('design.rediger') %></h2></summary>
+            <%- include('partials/designSkjema', {
+                skjemaUrl: url + '/rediger',
+                valgtMoteId: null,
+                medFiler: false,
+                knapp: t('design.skjema.lagre')
+            }) %>
+        </details>
+    <% } %>
+
+    <% if (rett.kanSlette) { %>
+        <details class="kort sammenlagt-kort">
+            <summary><h2><%= t('design.handling.slett') %></h2></summary>
+            <p class="forklaring"><%= t('design.handling.slettHint') %></p>
+            <form method="post" action="<%= url %>/slett"
+                  onsubmit="return confirm('<%= t('design.handling.slettBekreft') %>');">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp faresone"><%= t('design.handling.slett') %></button>
+            </form>
+        </details>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/designSkript') %>
+<%- include('partials/footer') %>
+</body>
+</html>

@@ -1,0 +1,180 @@
+const bcrypt = require('bcryptjs');
+const QRCode = require('qrcode');
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
+
+const usersRepo = require('../repos/users');
+const tofaktor = require('../tofaktor');
+const { verifiser } = require('../totp');
+const brukerVisning = require('../repos/brukerVisningsvalg');
+const push = require('../push');
+const { sikreCsrf, sjekkCsrf } = require('../auth');
+const { kreverInnlogget } = require('../middleware/tenant');
+const { erGyldig } = require('../i18n');
+const { trygLokalSti } = require('../helpers');
+
+router.use(kreverInnlogget);
+
+/**
+ * Master-admin ser på tenanten gjennom en skjult systembruker-rad (se
+ * middleware/tenant.js). Den raden har verken passord eller egen innlogging,
+ * så tofaktor på den ville vært meningsløst — master-admin styrer sin egen
+ * tofaktor under /master.
+ */
+function egenBrukerId(res) {
+    const bruker = res.locals.session && res.locals.session.user;
+    if (!bruker || bruker.erMasterAdmin) return null;
+    return bruker.id;
+}
+
+router.get('/', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (!brukerId) return res.redirect(`${req.tenant.basePath}/`);
+
+    const bruker = await usersRepo.finn(req.tenant.id, brukerId);
+    res.render('minKonto', {
+        bruker,
+        harTofaktor: tofaktor.harTofaktor(bruker),
+        // Kun SSO-brukere har ingen passord_hash. For dem gir tofaktor i vår
+        // app ingen mening — Google/Microsoft håndterer det på sin side.
+        kanBrukeTofaktor: Boolean(bruker && bruker.passord_hash),
+        antallReservekoder: (bruker.totp_reservekoder || '').split('\n').filter(Boolean).length,
+        etterReservekode: req.query.reservekode === '1',
+        feil: req.query.feil || '',
+        lagretVisning: req.query.visning === '1',
+        pushNokkel: push.offentligNokkel(),
+        csrf: sikreCsrf(req),
+        aktivFane: 'min-konto',
+    });
+});
+
+/**
+ * Den enkeltes egne visningsvalg. Skjemaet sender de PÅSLÅTTE, mens tabellen
+ * lagrer de SKJULTE — derfor snus settet her. Uten det ville en tom
+ * avkrysningsliste (alt skrudd av) blitt lagret som «ingenting er skjult».
+ */
+router.post('/visning', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    const tilbake = `${req.tenant.basePath}/min-konto`;
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(tilbake);
+
+    let pa = req.body.vis || [];
+    if (!Array.isArray(pa)) pa = [pa];
+    const skjulte = Object.keys(brukerVisning.VALG).filter((n) => !pa.includes(n));
+    await brukerVisning.sett(brukerId, skjulte);
+    res.redirect(`${tilbake}?visning=1`);
+});
+
+/**
+ * Bytter språk. Lagres på brukeren OG oppdateres i sesjonen med en gang —
+ * uten det siste ville valget først slått inn ved neste innlogging.
+ */
+router.post('/sprak', async (req, res) => {
+    const tilbake = trygLokalSti(req.body.tilbake, `${req.tenant.basePath}/`);
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(tilbake);
+
+    const valgt = req.body.sprak || '';
+    if (!erGyldig(valgt)) return res.redirect(tilbake);
+
+    await usersRepo.settSprak(req.tenant.id, brukerId, valgt);
+    if (req.session.user) req.session.user.sprak = valgt;
+    res.redirect(tilbake);
+});
+
+// Utseende (v1.55): automatisk, lys eller mørk. Som språket: lagres på personen og
+// i økten, så det følger med på alle enheter man logger inn på.
+router.post('/tema', async (req, res) => {
+    const tilbake = trygLokalSti(req.body.tilbake, `${req.tenant.basePath}/`);
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(tilbake);
+    const tema = usersRepo.gyldigTema(req.body.tema);
+    await usersRepo.settTema(req.tenant.id, brukerId, tema);
+    if (req.session.user) req.session.user.tema = tema;
+    res.redirect(tilbake);
+});
+
+/** Steg 1: lag en hemmelighet og vis QR-koden. Tofaktor slås IKKE på ennå. */
+router.post('/tofaktor/start', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    const bruker = await usersRepo.finn(req.tenant.id, brukerId);
+    if (!bruker || !bruker.passord_hash) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    const hemmelighet = tofaktor.lagHemmelighet();
+    await usersRepo.settTotpHemmelighet(req.tenant.id, brukerId, tofaktor.krypterHemmelighet(hemmelighet));
+
+    const url = tofaktor.otpauthUrl(hemmelighet, bruker.epost, req.tenant.settings.siteNavn || 'Showflow');
+    // SVG rett i HTML-en: ingen bildefil å lagre, og hemmeligheten sendes
+    // aldri innom en tredjeparts QR-tjeneste.
+    const qrSvg = await QRCode.toString(url, { type: 'svg', margin: 1, width: 200 });
+
+    res.render('minKontoTofaktor', {
+        hemmelighet,
+        qrSvg,
+        feil: '',
+        csrf: sikreCsrf(req),
+        aktivFane: 'min-konto',
+    });
+});
+
+/** Steg 2: brukeren beviser at appen virker, så først da slås tofaktor på. */
+router.post('/tofaktor/aktiver', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    const bruker = await usersRepo.finn(req.tenant.id, brukerId);
+    const hemmelighet = tofaktor.hemmelighetFor(bruker);
+    if (!hemmelighet) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    if (!verifiser(hemmelighet, req.body.kode)) {
+        const url = tofaktor.otpauthUrl(hemmelighet, bruker.epost, req.tenant.settings.siteNavn || 'Showflow');
+        return res.render('minKontoTofaktor', {
+            hemmelighet,
+            qrSvg: await QRCode.toString(url, { type: 'svg', margin: 1, width: 200 }),
+            feil: res.locals.t('innlogging.kodeStemteIkke'),
+            csrf: sikreCsrf(req),
+            aktivFane: 'min-konto',
+        });
+    }
+
+    const koder = tofaktor.lagReservekoder();
+    await usersRepo.aktiverTotp(req.tenant.id, brukerId, tofaktor.hashReservekoder(koder));
+    res.render('minKontoReservekoder', { koder, csrf: sikreCsrf(req), aktivFane: 'min-konto' });
+});
+
+/** Nye reservekoder — de gamle slutter å virke i samme øyeblikk. */
+router.post('/tofaktor/nye-reservekoder', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    const bruker = await usersRepo.finn(req.tenant.id, brukerId);
+    if (!tofaktor.harTofaktor(bruker)) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    // Krever en gyldig kode fra appen: ellers kunne en som overtar en åpen
+    // maskin lage seg et sett varige koder å komme tilbake med senere.
+    if (!verifiser(tofaktor.hemmelighetFor(bruker), req.body.kode)) {
+        return res.redirect(`${req.tenant.basePath}/min-konto?feil=` + encodeURIComponent('Feil kode fra autentiseringsappen.'));
+    }
+
+    const koder = tofaktor.lagReservekoder();
+    await usersRepo.aktiverTotp(req.tenant.id, brukerId, tofaktor.hashReservekoder(koder));
+    res.render('minKontoReservekoder', { koder, csrf: sikreCsrf(req), aktivFane: 'min-konto' });
+});
+
+/** Slå av — krever passordet, ikke bare en åpen sesjon. */
+router.post('/tofaktor/av', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/min-konto`);
+
+    const bruker = await usersRepo.finn(req.tenant.id, brukerId);
+    if (!bruker || !bruker.passord_hash || !(await bcrypt.compare(req.body.passord || '', bruker.passord_hash))) {
+        return res.redirect(`${req.tenant.basePath}/min-konto?feil=` + encodeURIComponent('Feil passord — tofaktor ble ikke slått av.'));
+    }
+
+    await usersRepo.slaAvTotp(req.tenant.id, brukerId);
+    res.redirect(`${req.tenant.basePath}/min-konto`);
+});
+
+module.exports = router;

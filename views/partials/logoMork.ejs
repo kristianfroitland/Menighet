@@ -1,0 +1,18 @@
+<%
+    /* Live-visningen og livestyringen har svart bakgrunn. Har kunden lagt inn
+       en negativ logo, brukes den; ellers faller vi tilbake på den vanlige —
+       bedre enn ingen logo, selv om den kan være tenkt for lyst underlag. */
+    const logo = (tenant.settings.logoUrlNegativ || tenant.settings.logoUrl || '').trim();
+%>
+<% if (logo) { %>
+    <%
+        // Samme fallback-resonnement som i logo.ejs — se kommentaren der.
+        var logoId = 'logo-' + Math.random().toString(36).slice(2, 9);
+    %>
+    <img src="<%= logo %>" alt="<%= tenant.settings.siteNavn %>" class="tenant-logo tenant-logo-mork"
+         id="<%= logoId %>"
+         onerror="this.style.display='none'; document.getElementById('<%= logoId %>-reserve').style.display='';">
+    <span class="cue-light" id="<%= logoId %>-reserve" style="display:none"></span>
+<% } else { %>
+    <span class="cue-light"></span>
+<% } %>

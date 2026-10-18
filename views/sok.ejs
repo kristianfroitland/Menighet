@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: (q ? q + ' – ' : '') + t('sok.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('sok.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <form method="get" action="<%= tenant.basePath %>/sok" role="search" class="sok-skjema">
+        <input type="search" name="q" value="<%= q %>" aria-label="<%= t('sok.tittel') %>"
+               placeholder="<%= t('sok.plassholder') %>" <%= q ? '' : 'autofocus' %> maxlength="200">
+        <button type="submit" class="knapp"><%= t('sok.knapp') %></button>
+    </form>
+    <p class="hjelpetekst"><%= t('sok.hjelp') %></p>
+
+    <%# markerTreff() escaper teksten selv, bit for bit, før mark-taggene settes
+        inn — derfor skrives resultatet ut uten ny escaping. Alt annet escapes som
+        ellers. Se src/sok.js. %>
+    <% const ord = tolket.ord; %>
+    <% const feltNavn = { beskrivelse: t('sok.iBeskrivelse'), moteplan: t('sok.iMoteplan'), bemanning: t('sok.iBemanning') }; %>
+    <% const moteRad = function (m) { %>
+        <li class="mote-rad">
+            <div style="min-width:0;">
+                <div class="mote-tittel">
+                    <a href="<%= tenant.basePath %>/mote/<%= m.id %>" class="rad-tittel-lenke"><%- markerTreff(m.tittel || formaterDato(m.dato, t), ord) %></a>
+                </div>
+                <div class="mote-dato-liten"><%= formaterDato(m.dato, t) %> <span class="mote-tid"><%= m.tid %></span><% if (m.serie_id) { %> <span class="serie-merke" aria-hidden="true">🔁</span><% } %></div>
+                <% m.treff.forEach(function (tr) { %>
+                    <div class="hjelpetekst sok-treff"><span class="sok-felt"><%= feltNavn[tr.felt] %>:</span> <%- markerTreff(tr.tekst, ord) %></div>
+                <% }); %>
+            </div>
+        </li>
+    <% }; %>
+    <% const flere = function (del) { if (del.flere) { %><p class="hjelpetekst"><%= t('sok.flere') %></p><% } }; %>
+
+    <% if (sokt) { %>
+        <% const ingenTreff = !kommende.rader.length && !tidligere.rader.length && !personer.rader.length && !sanger.rader.length; %>
+        <% if (ingenTreff) { %>
+            <div class="kort"><div class="tom-tilstand"><%= t('sok.ingenTreff') %></div></div>
+        <% } %>
+
+        <% if (kommende.rader.length) { %>
+            <div class="kort">
+                <h2><%= t('sok.kommende') %></h2>
+                <ul class="mote-liste"><% kommende.rader.forEach(moteRad); %></ul>
+                <% flere(kommende); %>
+            </div>
+        <% } %>
+
+        <% if (tidligere.rader.length) { %>
+            <div class="kort">
+                <h2><%= t('sok.tidligere') %></h2>
+                <ul class="mote-liste"><% tidligere.rader.forEach(moteRad); %></ul>
+                <% flere(tidligere); %>
+            </div>
+        <% } %>
+
+        <% if (personer.rader.length) { %>
+            <div class="kort">
+                <h2><%= t('sok.personer') %></h2>
+                <ul class="mote-liste">
+                    <% personer.rader.forEach(function (p) { %>
+                        <li class="mote-rad">
+                            <div style="min-width:0;">
+                                <div class="mote-tittel"><%- markerTreff(p.navn, ord) %></div>
+                                <% if (p.vakter.length === 0) { %>
+                                    <div class="hjelpetekst"><%= t('sok.ingenVakter') %></div>
+                                <% } else { %>
+                                    <div class="hjelpetekst"><%= t('sok.nesteVakter') %></div>
+                                    <% p.vakter.forEach(function (v) { %>
+                                        <div class="hjelpetekst">
+                                            <a href="<%= tenant.basePath %>/mote/<%= v.mote_id %>"><%= formaterDato(v.dato, t) %> <%= v.tid %><% if (v.tittel) { %> · <%= v.tittel %><% } %></a>
+                                            — <%= v.rolle %>
+                                        </div>
+                                    <% }); %>
+                                <% } %>
+                            </div>
+                        </li>
+                    <% }); %>
+                </ul>
+                <% flere(personer); %>
+            </div>
+        <% } %>
+
+        <% if (sanger.rader.length) { %>
+            <div class="kort">
+                <h2><%= t('sok.sanger') %></h2>
+                <ul class="mote-liste">
+                    <% sanger.rader.forEach(function (s) { %>
+                        <li class="mote-rad">
+                            <div style="min-width:0;">
+                                <div class="mote-tittel">
+                                    <% if (kanSeSangbibliotek) { %>
+                                        <a href="<%= tenant.basePath %>/admin-sanger?vis=<%= s.id %>" class="rad-tittel-lenke"><%- markerTreff(s.tittel, ord) %></a>
+                                    <% } else { %>
+                                        <%- markerTreff(s.tittel, ord) %>
+                                    <% } %>
+                                </div>
+                                <div class="hjelpetekst">
+                                    <% if (s.artist) { %><%- markerTreff(s.artist, ord) %> · <% } %>
+                                    <% if (s.sist_brukt) { %>
+                                        <a href="<%= tenant.basePath %>/mote/<%= s.sist_mote_id %>"><%= t('sok.sistBrukt').replace('{dato}', formaterDato(s.sist_brukt, t)) %></a>
+                                    <% } else { %>
+                                        <%= t('sok.aldriBrukt') %>
+                                    <% } %>
+                                    <% if (s.iTeksten) { %> · <%= t('sok.iTeksten') %><% } %>
+                                </div>
+                            </div>
+                        </li>
+                    <% }); %>
+                </ul>
+                <% flere(sanger); %>
+            </div>
+        <% } %>
+    <% } else if (q.trim()) { %>
+        <div class="kort"><div class="tom-tilstand"><%= t('sok.forKort') %></div></div>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

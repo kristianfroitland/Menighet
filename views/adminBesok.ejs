@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('besok.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side side-bred">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('besok.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (melding) { %><div class="melding"><%= t('visning.lagret') %></div><% } %>
+
+    <div class="kort">
+        <h2><%= t('besok.rapport') %></h2>
+
+        <form method="get" action="<%= tenant.basePath %>/admin-besok" class="sok-rad">
+            <label for="fra"><%= t('besok.fra') %></label>
+            <input type="date" id="fra" name="fra" value="<%= fra %>">
+            <label for="til"><%= t('besok.til') %></label>
+            <input type="date" id="til" name="til" value="<%= til %>">
+            <button type="submit" class="knapp liten"><%= t('besok.vis') %></button>
+        </form>
+
+        <% if (historikk.length === 0) { %>
+            <div class="tom-tilstand"><%= t('besok.ingenTall') %></div>
+        <% } else { %>
+            <p class="forklaring">
+                <%# Entall/flertall: «1 møter med tall» var feil på norsk og engelsk. %>
+                <strong><%= historikk.length %></strong> <%= historikk.length === 1 ? t('besok.moteMedTall') : t('besok.moterMedTall') %> ·
+                <%= t('besok.snitt') %> <strong><%= snitt %></strong> ·
+                <%= t('besok.totalt') %> <strong><%= sum %></strong>
+            </p>
+
+            <div class="tabell-omslag">
+                <table class="matrise">
+                    <thead>
+                        <tr>
+                            <th><%= t('moter.tittel') %></th>
+                            <% kategorier.forEach(function (k) { %>
+                                <th><%= k.navn %><% if (k.arkivert) { %> <span class="tag"><%= t('besok.arkivert') %></span><% } %></th>
+                            <% }); %>
+                            <th><%= t('besok.sum') %></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% historikk.forEach(function (m) { %>
+                            <% const perKategori = new Map(m.tall.map(function (t2) { return [t2.kategoriId, t2.antall]; })); %>
+                            <tr>
+                                <td class="matrise-mote">
+                                    <a href="<%= tenant.basePath %>/mote/<%= m.moteId %>">
+                                        <span class="matrise-dato"><%= formaterDato(m.dato, t) %></span>
+                                        <% if (m.tittel) { %><span class="matrise-tid"><%= m.tittel %></span><% } %>
+                                    </a>
+                                </td>
+                                <% kategorier.forEach(function (k) { %>
+                                    <%# Tomt felt, ikke 0: se kommentaren i repos/besokstall.js. %>
+                                    <td class="matrise-celle"><%= perKategori.has(k.id) ? perKategori.get(k.id) : '' %></td>
+                                <% }); %>
+                                <td class="matrise-celle"><strong><%= m.sum %></strong></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+
+            <a class="knapp liten" style="margin-top:1rem;"
+               href="<%= tenant.basePath %>/admin-besok/rapport.csv?fra=<%= fra %>&til=<%= til %>"><%= t('besok.lastNedCsv') %></a>
+        <% } %>
+    </div>
+
+    <% if (kanSetteOpp) { %>
+    <p class="hjelpetekst">
+        <a href="<%= tenant.basePath %>/admin-oppsett"><%= t('besok.settOppKategorier') %></a>
+    </p>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

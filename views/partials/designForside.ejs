@@ -1,0 +1,45 @@
+<%
+/**
+ * Design-kortet på forsiden. Vises bare for dem som er bestiller eller designer.
+ *
+ * Bestilleren får en snarvei (ett trykk fra forsiden i stedet for tre via «Mer» på
+ * telefon) og ser status på det de har bestilt. Designeren ser hva som venter.
+ * Tallene gjelder bare det brukeren selv får se — se hentSammendrag i repoet.
+ *
+ * Etikettene er ord, ikke «2 nye»: en setning med tall må bøyes etter tallet, og
+ * det er ulikt på polsk og ukrainsk. «Nye 2» er riktig på alle åtte språk.
+ */
+const dt = typeof designTilgang !== 'undefined' ? designTilgang : null;
+const ds = typeof designSammendrag !== 'undefined' ? designSammendrag : null;
+%>
+<% if (dt && ds && (dt.kanBestille || dt.erDesigner)) { %>
+    <%
+        const brikker = [
+            { klasse: 'ny', etikett: dt.erDesigner ? t('design.forside.nye') : t('design.forside.venter'), antall: ds.ny },
+            { klasse: 'pagar', etikett: t('design.status.pagar'), antall: ds.pagar },
+            { klasse: 'forsinket', etikett: t('design.forsinket'), antall: ds.forsinket },
+            { klasse: 'levert', etikett: t('design.forside.levertNylig'), antall: ds.levertNylig },
+        ].filter(function (b) { return b.antall > 0; });
+    %>
+    <div class="kort design-forside">
+        <div class="design-topp">
+            <h2><%= t('design.tittel') %></h2>
+            <% if (dt.kanBestille) { %>
+                <a class="knapp" href="<%= tenant.basePath %>/design/ny"><%= t('design.forside.bestill') %></a>
+            <% } %>
+        </div>
+        <% if (dt.kanBestille) { %>
+            <p class="forklaring" style="margin-bottom:0.4rem;"><%= t('design.forside.ingress') %></p>
+        <% } %>
+        <div class="design-brikker">
+            <% if (brikker.length === 0) { %>
+                <span class="hjelpetekst" style="margin:0;"><%= t('design.forside.ingenAapne') %></span>
+            <% } else { %>
+                <% brikker.forEach(function (b) { %>
+                    <a class="design-brikke <%= b.klasse %>" href="<%= tenant.basePath %>/design"><span class="design-brikke-etikett"><%= b.etikett %></span> <strong><%= b.antall %></strong></a>
+                <% }); %>
+            <% } %>
+            <a class="design-brikker-lenke" href="<%= tenant.basePath %>/design"><%= t('design.forside.seBestillinger') %></a>
+        </div>
+    </div>
+<% } %>

@@ -1,0 +1,31 @@
+<%
+/**
+ * Én bestilling som en rad — i listen på /design og i kortet på møtesiden.
+ * Parametre: b (bestillingen), visBestiller (vis hvem som bestilte).
+ *
+ * «Forsinket» gjelder bare åpne bestillinger: en levert bestilling med en
+ * frist som har passert er ikke forsinket, den er ferdig.
+ */
+const erApen = b.status === 'ny' || b.status === 'pagar';
+const forsinket = erApen && b.effektiv_frist && b.effektiv_frist < idag;
+%>
+<a class="design-rad" href="<%= tenant.basePath %>/design/<%= b.id %>">
+    <span class="design-rad-tekst">
+        <span class="design-rad-tittel"><%= b.tittel %></span>
+        <span class="design-rad-meta">
+            <span class="tag"><%= t('design.type.' + b.type) %></span>
+            <% if (b.mote_dato) { %><%= b.mote_tittel || kortDato(b.mote_dato) %><% } %>
+            <% if (visBestiller) { %>
+                <%= b.mote_dato ? ' · ' : '' %><%= t('design.fra', { navn: b.bestiller_navn || t('design.slettetBruker') }) %>
+            <% } %>
+        </span>
+    </span>
+    <span class="design-rad-hoyre">
+        <span class="tag design-status design-status-<%= b.status %>"><%= t('design.status.' + b.status) %></span>
+        <% if (b.effektiv_frist) { %>
+            <span class="design-frist <%= forsinket ? 'forsinket' : '' %>">
+                <%= forsinket ? t('design.forsinket') + ' · ' : '' %><%= kortDato(b.effektiv_frist) %>
+            </span>
+        <% } %>
+    </span>
+</a>

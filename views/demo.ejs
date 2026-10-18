@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="<%= s.meta.lang %>">
+<head>
+<%# /demo (v1.58): velg hvem du vil prøve som, og få en egen demo. Samme utseende og
+    tekstfiler som salgssiden (locales/salg/<språk>.json, «demo»). Skjemaene poster
+    til /demo i src/routes/salg.js. %>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= s.demo.tittel %></title>
+<meta name="description" content="<%= s.demo.beskrivelse %>">
+<link rel="canonical" href="<%= kanonisk %>">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/ikon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="/ikon-180.png">
+<meta name="theme-color" content="#1f3a2e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/salg/salg.css">
+</head>
+<body>
+<%
+    const LOGO = '<g transform="translate(6 9)"><rect x="0" y="0" width="30" height="30" rx="8" fill="#1f3a2e"/><circle cx="9.5" cy="9" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="7.8" width="11" height="2.4" rx="1.2" fill="#fff" opacity=".45"/><circle cx="9.5" cy="15" r="3" fill="#e8a33d"/><rect x="14" y="13.8" width="11" height="2.4" rx="1.2" fill="#e8a33d"/><circle cx="9.5" cy="21" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="19.8" width="7" height="2.4" rx="1.2" fill="#fff" opacity=".45"/></g><text x="48" y="32" font-family="Fraunces,Georgia,serif" font-size="23" font-weight="700" fill="#1f3a2e" letter-spacing="-0.5">Showflow</text>';
+    const HAKE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5 11-11"/></svg>';
+%>
+<a class="hopp-lenke" href="#innhold"><%= s.hopp %></a>
+
+<header id="top" class="stuck">
+  <div class="wrap bar">
+    <a href="<%= hjem %>" aria-label="<%= s.nav.hjem %>" style="display:flex">
+      <svg viewBox="0 0 190 48" width="150" height="38" role="img" aria-label="Showflow"><%- LOGO %></svg>
+    </a>
+    <div class="bar__act">
+      <a class="bar__lenke bar__sprak" href="<%= annenSti %>" hreflang="<%= annetSprak %>" lang="<%= annetSprak %>" title="<%= s.nav.annetSprakNavn %>"><%= s.nav.annetSprak %></a>
+      <a class="bar__lenke" href="/logg-inn"><%= s.nav.loggInn %></a>
+    </div>
+  </div>
+</header>
+
+<main id="innhold">
+<section class="section">
+  <div class="wrap">
+    <div class="head" style="max-width:700px">
+      <div class="label"><%= s.demo.label %></div>
+      <h1 class="demo-tittel"><%= s.demo.overskrift %></h1>
+      <p class="lede"><%= s.demo.lede %></p>
+    </div>
+    <% if (beskjed) { %>
+    <p class="demo-beskjed" role="status"><%= s.demo.beskjeder[beskjed] %></p>
+    <% } %>
+    <h2 class="demo-velg"><%= s.demo.velg %></h2>
+    <div class="integ demo-valg">
+      <% personas.forEach(function (persona) { const p = s.demo.personas[persona]; %>
+      <form method="post" action="/demo">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <input type="hidden" name="lang" value="<%= sprak %>">
+        <input type="hidden" name="persona" value="<%= persona %>">
+        <div class="hvem"><%= p.hvem %></div>
+        <h3><%= p.tittel %></h3>
+        <p><%= p.tekst %></p>
+        <button class="btn btn--primary" type="submit"><%= p.knapp %></button>
+      </form>
+      <% }) %>
+    </div>
+    <ul class="ms-points demo-notater">
+      <% s.demo.notater.forEach(function (notat) { %>
+      <li><%- HAKE %><span><%= notat %></span></li>
+      <% }) %>
+    </ul>
+    <p class="demo-lenker"><a href="<%= hjem %>#contact"><%= s.demo.bestill %></a> · <a href="<%= hjem %>"><%= s.demo.tilbake %></a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <svg viewBox="0 0 190 48" width="150" height="38" role="img" aria-label="Showflow"><%- LOGO %></svg>
+      <p style="margin-top:.6rem"><%= s.bunn.slagord %></p>
+    </div>
+    <div class="fine">
+      <span>© <span data-year>2026</span> Showflow</span>
+      <span><%= s.bunn.ingenSporing %></span>
+    </div>
+    <a class="made-by" href="https://wlg.no" target="_blank" rel="noopener">
+      <span class="made-by__logo" aria-hidden="true"></span>
+      <span class="made-by__tekst"><small><%= s.bunn.designetAv %></small><strong>WLG Media</strong></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+    </a>
+  </div>
+</footer>
+</body>
+</html>

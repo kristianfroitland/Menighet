@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: sang.tittel + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body class="live-bakgrunn live-lys stand-side">
+<main class="live-side" id="innhold">
+
+    <div class="live-topp">
+        <%# Egen wrapper, ikke .live-topp-venstre: den er en flex-RAD, og la
+            artistnavnet på linje med tittelen i stedet for under. %>
+        <div style="display:flex; flex-direction:column; gap:0.15rem; min-width:0; flex:1;">
+            <h1 style="margin:0;"><%= sang.tittel %></h1>
+            <% if (sang.artist) { %><p class="undertekst" style="margin:0;"><%= sang.artist %></p><% } %>
+        </div>
+        <div class="live-topp-hoyre">
+            <a href="<%= tenant.basePath %>/notestativ" class="lukk-knapp" title="<%= t('felles.lukk') %>" aria-label="<%= t('felles.lukk') %>">&times;</a>
+        </div>
+    </div>
+
+    <%
+        const bilder = punkt.vedlegg.filter(function (v) { return v.type === 'node'; });
+        const lyd    = punkt.vedlegg.filter(function (v) { return v.type === 'lydspor'; });
+        const andre  = punkt.vedlegg.filter(function (v) { return v.type !== 'node' && v.type !== 'lydspor'; });
+        const filUrl = function (v) { return tenant.basePath + '/notestativ/' + sang.id + '/vedlegg/' + v.id; };
+    %>
+
+    <% if (!punkt.akkordark && punkt.vedlegg.length === 0) { %>
+        <div class="stand-tom"><%= t('notestativ.ingenInnhold') %></div>
+    <% } %>
+
+    <%# Nøyaktig samme markup og data-attributter som møtets Notestativ, slik at
+        /akkordark.js tegner de to likt. Uten leder/følger-synk: det er en
+        møtefunksjon, og her finnes det ingen å være i takt med. %>
+    <% if (punkt.akkordark) { %>
+        <div class="stand-gruppe stand-akkordark-gruppe"
+             data-akkordark="<%= jsonForScript(punkt.akkordark) %>"
+             data-tilbakestill-tekst="<%= t('stand.tilbakestillToneart') %>"
+             data-kilde-toneart="<%= punkt.akkordark.toneart || punkt.toneart || '' %>"
+             data-vis-toneart="<%= punkt.toneart || punkt.akkordark.toneart || '' %>"
+             data-band-toneart="<%= punkt.toneart || punkt.akkordark.toneart || '' %>"
+             data-egen-toneart="<%= punkt.egenToneart || '' %>"
+             data-min-toneart-url="<%= tenant.basePath %>/notestativ/<%= sang.id %>/min-toneart">
+            <div class="stand-akkordark-verktoy"><label>
+                    <%= t('stand.toneart') %>
+                    <select data-toneart-velger class="stand-toneart-velger"></select>
+                </label>
+                <details class="verktoy-nedtrekk">
+                    <summary><%= t('felles.visning') %></summary>
+                    <div class="verktoy-panel">
+                
+                <button type="button" class="knapp-live stand-verktoy-knapp" data-tilbakestill hidden></button>
+                <span class="stand-modusvalg">
+                    <button type="button" class="stand-verktoy aktiv" data-modus="akkorder"><%= t('stand.visAkkorder') %></button>
+                    <button type="button" class="stand-verktoy" data-modus="nashville"><%= t('stand.visNashville') %></button>
+                    <button type="button" class="stand-verktoy" data-modus="tekst"><%= t('stand.skjulAkkorder') %></button>
+                </span>
+                <button type="button" class="knapp-live stand-verktoy-knapp" data-vis-grep><%= t('stand.visDiagram') %></button>
+                <button type="button" class="knapp-live stand-verktoy-knapp" data-min-toneart hidden></button>
+            
+                    </div>
+                </details>
+            </div>
+            <p class="stand-capo-hint" data-capo-hint hidden></p>
+            <% if (!(punkt.toneart || punkt.akkordark.toneart)) { %>
+                <p class="stand-personvern-hint"><%= t('stand.ingenToneart') %></p>
+            <% } %>
+            <div class="stand-grep-stripe" data-grep-stripe hidden></div>
+            <pre class="stand-akkordark" data-akkordark-ut></pre>
+        </div>
+    <% } %>
+
+    <% if (bilder.length > 0) { %>
+        <div class="stand-gruppe">
+            <div class="stand-gruppe-tittel"><%= t('stand.node') %></div>
+            <% bilder.forEach(function (v) { %>
+                <% var manglerId = 'mangler-' + v.id; %>
+                <img class="stand-bilde-viewer" src="<%= filUrl(v) %>" alt="<%= v.opprinnelig_navn %>"
+                     onerror="this.style.display='none'; document.getElementById('<%= manglerId %>').hidden = false;">
+                <p class="stand-fil-mangler" id="<%= manglerId %>" hidden>
+                    <%= t('notestativ.filMangler') %><br><span><%= v.opprinnelig_navn %></span>
+                </p>
+            <% }); %>
+        </div>
+    <% } %>
+
+    <% if (lyd.length > 0) { %>
+        <div class="stand-gruppe" data-lydgruppe>
+            <div class="stand-gruppe-tittel"><%= t('stand.lydspor') %></div>
+            <% lyd.forEach(function (v) { %>
+                <div class="stand-fil-rad">
+                    <span class="vedlegg-etikett"><%= v.etikett || v.opprinnelig_navn %></span>
+                    <audio controls preload="none" data-lydspor src="<%= filUrl(v) %>"></audio>
+                </div>
+            <% }); %>
+        </div>
+    <% } %>
+
+    <% if (andre.length > 0) { %>
+        <div class="stand-gruppe">
+            <div class="stand-gruppe-tittel"><%= t('stand.andreFiler') %></div>
+            <% andre.forEach(function (v) { %>
+                <p><a class="samtale-bilde-lenke" href="<%= filUrl(v) %>" target="_blank"><%= v.opprinnelig_navn %></a></p>
+            <% }); %>
+        </div>
+    <% } %>
+
+</main>
+<script>
+// /akkordark.js henter disse fra siden. De MÅ defineres før filen lastes —
+// uten dem feiler «min toneart»-knappen og capo-hintet stille, uten at noe
+// annet på siden ser galt ut. (Det var nettopp det som skjedde da tegningen
+// ble trukket ut av moteStand.ejs: den malen definerte dem, denne ikke.)
+var TEKST = <%- jsonForScript({
+    minToneart: t('stand.minToneart'),
+    minToneartFjern: t('notestativ.minToneartFjern'),
+    bandetSpiller: t('notestativ.sangenStaarI'),
+    capo: t('stand.capo'),
+    lydSpillAlle: t('lyd.spillAlle'),
+    lydStopp: t('lyd.stopp'),
+}) %>;
+var CSRF = <%- jsonForScript(csrf) %>;
+</script>
+<script src="/akkordteori.js"></script>
+<script src="/akkorddiagrammer.js"></script>
+<script src="/akkordark.js"></script>
+</body>
+</html>

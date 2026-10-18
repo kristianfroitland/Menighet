@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.sso') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1>Admin</h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2>Redirect-URI</h2>
+        <p class="forklaring"><%= t('sso.redirectHjelp') %></p>
+        <div class="lenke-boks">
+            <input type="text" readonly value="<%= redirectUri %>" id="lenke-redirect" aria-label="<%= t('felles.kopierbarLenke') %>">
+            <button type="button" class="knapp liten" onclick="kopier('lenke-redirect', this)"><%= t('felles.kopier') %></button>
+        </div>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('ssoadm.googleInnlogging') %></h2>
+        <form method="post" action="<%= tenant.basePath %>/admin-sso/lagre">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+
+            <label class="sjekkboks-rad">
+                <input type="checkbox" name="googleAktivert" <%= sso.google.aktivert ? 'checked' : '' %>>
+                <%= t('ssoadm.tillatInnloggingMedGoogle') %>
+            </label>
+
+            <label for="googleClientId">Client ID</label>
+            <input type="text" id="googleClientId" name="googleClientId" value="<%= sso.google.clientId || '' %>">
+
+            <label for="googleClientSecret">Client secret</label>
+            <input type="password" id="googleClientSecret" name="googleClientSecret" placeholder="<%= t(sso.google.clientSecret ? 'ssoadm.hemmeligSatt' : 'ssoadm.hemmeligIkkeSatt') %>">
+
+            <hr style="border:none; border-top:1px solid var(--papir-mork); margin:1.5rem 0;">
+
+            <label class="sjekkboks-rad">
+                <input type="checkbox" name="microsoftAktivert" <%= sso.microsoft.aktivert ? 'checked' : '' %>>
+                <%= t('ssoadm.tillatInnloggingMedMicrosoft') %>
+            </label>
+
+            <label for="microsoftClientId">Client ID (Application ID)</label>
+            <input type="text" id="microsoftClientId" name="microsoftClientId" value="<%= sso.microsoft.clientId || '' %>">
+
+            <label for="microsoftClientSecret">Client secret</label>
+            <input type="password" id="microsoftClientSecret" name="microsoftClientSecret" placeholder="<%= t(sso.microsoft.clientSecret ? 'ssoadm.hemmeligSatt' : 'ssoadm.hemmeligIkkeSatt') %>">
+
+            <label for="microsoftTenant"><%= t('ssoadm.microsoftTenantDirectoryId') %></label>
+            <input type="text" id="microsoftTenant" name="microsoftTenant" value="<%= sso.microsoft.tenant || 'common' %>" placeholder="common">
+            <p class="hjelpetekst"><%= t('sso.commonHjelp') %></p>
+
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('sso.lagre') %></button>
+        </form>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('sso.hvem') %></h2>
+        <p class="forklaring"><%= t('sso.hvemHjelp') %></p>
+
+        <label><%= t('ssoadm.tillatteDomener') %></label>
+        <% if (allowlist.domener.length === 0) { %>
+            <p class="hjelpetekst"><%= t('sso.ingenDomener') %></p>
+        <% } else { %>
+            <div class="mote-teknikere" style="margin-bottom:0.75rem;">
+                <% allowlist.domener.forEach(function(d) { %>
+                    <span class="tag tildeling-tag">
+                        @<%= d.domene %>
+                        <form method="post" action="<%= tenant.basePath %>/admin-sso/allowlist/fjern-domene" style="display:inline; margin:0;">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <input type="hidden" name="id" value="<%= d.id %>">
+                            <button type="submit" class="fjern-knapp" title="<%= t('felles.fjern') %>">×</button>
+                        </form>
+                    </span>
+                <% }); %>
+            </div>
+        <% } %>
+        <form method="post" action="<%= tenant.basePath %>/admin-sso/allowlist/legg-til-domene" class="legg-til-tildeling-form">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="text" name="domene" placeholder="<%= t('ssoadm.fEksBetesdaEikenNo') %>" aria-label="<%= t('sso.leggTilDomene') %>">
+            <button type="submit" class="knapp liten"><%= t('sso.leggTilDomene') %></button>
+        </form>
+
+        <label style="margin-top:1.25rem; display:block;"><%= t('ssoadm.tillatteEnkeltEposter') %></label>
+        <% if (allowlist.eposter.length === 0) { %>
+            <p class="hjelpetekst"><%= t('sso.ingenEposter') %></p>
+        <% } else { %>
+            <div class="mote-teknikere" style="margin-bottom:0.75rem;">
+                <% allowlist.eposter.forEach(function(e) { %>
+                    <span class="tag tildeling-tag">
+                        <%= e.epost %>
+                        <form method="post" action="<%= tenant.basePath %>/admin-sso/allowlist/fjern-epost" style="display:inline; margin:0;">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <input type="hidden" name="id" value="<%= e.id %>">
+                            <button type="submit" class="fjern-knapp" title="<%= t('felles.fjern') %>">×</button>
+                        </form>
+                    </span>
+                <% }); %>
+            </div>
+        <% } %>
+        <form method="post" action="<%= tenant.basePath %>/admin-sso/allowlist/legg-til-epost" class="legg-til-tildeling-form">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="email" name="epost" placeholder="<%= t('ssoadm.fEksKariEpostNo') %>" aria-label="<%= t('sso.leggTilEpost') %>">
+            <button type="submit" class="knapp liten"><%= t('sso.leggTilEpost') %></button>
+        </form>
+    </div>
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+</main>
+    <%- include('partials/footer') %>
+</div>
+<script>
+function kopier(feltId, knapp) {
+    const felt = document.getElementById(feltId);
+    felt.select();
+    felt.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(felt.value).then(() => {
+        const gammel = knapp.textContent;
+        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
+        setTimeout(() => { knapp.textContent = gammel; }, 1500);
+    });
+}
+</script>
+</body>
+</html>

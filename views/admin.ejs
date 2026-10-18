@@ -1,85 +1,337 @@
 <!DOCTYPE html>
-<html lang="no">
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: 'Admin – ' + config.siteNavn }) %>
+<%- include('partials/head', { tittel: t('nav.planleggMote') + ' – ' + tenant.settings.siteNavn }) %>
 </head>
 <body>
+<%- include('partials/hopplenke') %>
 <div class="side">
 
     <div class="topplinje">
-        <div class="topp"><span class="cue-light"></span><h1>Admin</h1></div>
-        <a href="/logout?til=admin" class="knapp liten faresone">Logg ut</a>
-    </div>
-    <p class="undertekst"><a href="/">← Til den offentlige siden</a></p>
-    <% if (session.innloggetEpost) { %>
-        <p class="innlogget-som">Innlogget som <%= session.innloggetNavn || session.innloggetEpost %> (<%= session.innloggetEpost %>)</p>
-    <% } %>
-
-    <%- include('partials/adminNav') %>
-
-    <div class="kort">
-        <h2>Legg til nytt møte</h2>
-        <form method="post" action="/admin/nytt-mote">
-            <input type="hidden" name="csrf" value="<%= csrf %>">
-            <label for="dato">Dato</label>
-            <input type="date" id="dato" name="dato" required>
-            <label for="tid">Klokkeslett</label>
-            <input type="time" id="tid" name="tid" required value="11:00">
-            <label for="notat">Notat (valgfritt)</label>
-            <input type="text" id="notat" name="notat" placeholder="F.eks. nattverd, dåp, spesielt utstyr">
-            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;">Legg til møte</button>
-            <p class="hjelpetekst">Du velger hvem som har hvilken rolle, og bygger møteplanen, på neste side.</p>
-        </form>
+        <div class="topp"><%- include('partials/logo') %><h1>Admin</h1></div>
+        <%- include('partials/topphoyre') %>
     </div>
 
-    <div class="kort">
-        <h2>Kommende og tidligere møter</h2>
-        <% if (moter.length === 0) { %>
-            <div class="tom-tilstand">Ingen møter lagt inn ennå.</div>
-        <% } else if (roller.length === 0) { %>
-            <div class="melding feil">Du har ingen roller enda — <a href="/admin-roller">legg til roller</a> først, så kan du sette opp bemanning per møte.</div>
-        <% } else { %>
-            <ul class="mote-liste">
-                <% moter.forEach(function(m) { %>
-                    <% const perRolle = {}; m.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.personId); }); %>
-                    <li class="mote-rad">
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <%# Sjekkliste for en fersk organisasjon. Forsvinner av seg selv når det
+        påkrevde er på plass — se src/oppsettsjekk.js for hvorfor det ikke
+        finnes noen «ikke vis igjen»-knapp. %>
+    <% if (oppstart) { %>
+        <div class="kort oppstart-kort">
+            <h2><%= t('oppstart.tittel') %></h2>
+            <p class="forklaring"><%= t('oppstart.forklaring') %></p>
+            <ul class="oppstart-liste">
+                <% oppstart.punkter.forEach(function (p) { %>
+                    <li class="oppstart-punkt <%= p.ferdig ? 'ferdig' : '' %>">
+                        <span class="oppstart-merke" aria-hidden="true"><%= p.ferdig ? '✓' : '○' %></span>
                         <div>
-                            <div class="mote-dato"><%= formaterDato(m.dato) %>
-                                <span class="mote-tid"><%= m.tid %></span>
-                            </div>
-                            <div class="mote-teknikere">
-                                <% if (Object.keys(perRolle).length === 0) { %>
-                                    <span class="tom">Ingen roller bemannet ennå</span>
-                                <% } else { %>
-                                    <% roller.forEach(function(rolle) { %>
-                                        <% if (!perRolle[rolle.id]) return; %>
-                                        <% const navnListe = perRolle[rolle.id].map(pid => { const p = personer.find(x => x.id === pid); return p ? p.navn : 'ikke satt'; }); %>
-                                        <span class="tag"><%= rolle.navn %>: <%= navnListe.join(', ') %></span>
-                                    <% }); %>
-                                <% } %>
-                            </div>
-                            <% if (m.kjoreplan.length > 0) { %>
-                                <div class="hjelpetekst" style="margin-top:0.3rem;"><%= m.kjoreplan.length %> punkt(er) i møteplanen</div>
+                            <% if (p.ferdig) { %>
+                                <span class="oppstart-tekst"><%= p.tekst %></span>
+                            <% } else { %>
+                                <a href="<%= p.url %>" class="oppstart-tekst"><%= p.tekst %></a>
+                                <% if (!p.paakrevd) { %><span class="tag"><%= t('oppstart.valgfritt') %></span><% } %>
+                                <div class="hjelpetekst"><%= p.hjelp %></div>
                             <% } %>
-                            <% if (m.notat) { %>
-                                <div class="hjelpetekst" style="margin-top:0.2rem;"><%= m.notat %></div>
-                            <% } %>
-                        </div>
-                        <div class="rad-knapper">
-                            <a href="/mote/<%= m.id %>/rediger" class="knapp liten">Rediger</a>
-                            <form method="post" action="/admin/slett-mote" onsubmit="return confirm('Slette dette møtet?');" style="margin:0;">
-                                <input type="hidden" name="csrf" value="<%= csrf %>">
-                                <input type="hidden" name="id" value="<%= m.id %>">
-                                <button type="submit" class="knapp liten faresone">Slett</button>
-                            </form>
                         </div>
                     </li>
                 <% }); %>
             </ul>
+            <p class="hjelpetekst"><%= t('oppstart.forsvinner') %></p>
+        </div>
+    <% } %>
+
+    <%# Skjemaet er sammenlagt fordi det er 650 px høyt og dyttet møtelista
+        under folden: en administrator som logger inn møtte et tomt skjema,
+        ikke oversikten over hva som kommer. Å opprette et møte er noe man
+        gjør av og til — å se møtene er noe man gjør hver gang. %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('moter.nyttMote') %></h2></summary>
+        <form method="post" action="<%= tenant.basePath %>/admin/nytt-mote">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="dato"><%= t('moter.dato') %></label>
+            <input type="date" id="dato" name="dato" required>
+            <label for="tid"><%= t('moter.tid') %></label>
+            <input type="time" id="tid" name="tid" required value="11:00">
+
+            <%# Gjentas → en serie (src/repos/moteserier.js). Teksten i valgene
+                skrives om av skriptet nederst når datoen er valgt («Hver søndag»,
+                «Første søndag i måneden»); uten skript står de generelle. %>
+            <label for="gjentas"><%= t('serie.gjentas') %></label>
+            <select id="gjentas" name="gjentas" data-gjentas>
+                <option value="nei"><%= t('serie.ikkeGjentatt') %></option>
+                <option value="uke1"><%= t('serie.valgUke1') %></option>
+                <option value="uke2"><%= t('serie.valgUke2') %></option>
+                <option value="uke3"><%= t('serie.valgUkeN').replace('{n}', 3) %></option>
+                <option value="uke4"><%= t('serie.valgUkeN').replace('{n}', 4) %></option>
+                <option value="maaned"><%= t('serie.valgMaaned') %></option>
+                <option value="maanedSiste"><%= t('serie.valgMaanedSiste') %></option>
+            </select>
+            <div data-serie-valg>
+                <label for="sluttDato"><%= t('serie.sluttDato') %></label>
+                <input type="date" id="sluttDato" name="sluttDato">
+                <p class="hjelpetekst"><%= t('serie.sluttHjelp') %></p>
+                <% if (maler.length > 0) { %>
+                    <label for="kjoreplanMalId"><%= t('serie.mal') %></label>
+                    <select id="kjoreplanMalId" name="kjoreplanMalId">
+                        <option value=""><%= t('serie.ingenMal') %></option>
+                        <% maler.forEach(function (mal) { %>
+                            <option value="<%= mal.id %>"><%= mal.navn %></option>
+                        <% }); %>
+                    </select>
+                <% } %>
+            </div>
+
+            <label for="tittel"><%= t('moter.moteTittel') %></label>
+            <input type="text" id="tittel" name="tittel" placeholder="<%= t('moter.tittelHint') %>">
+            <label for="notat"><%= t('moter.beskrivelse') %></label>
+            <textarea id="notat" name="notat" rows="3" data-omtale
+                      data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>"
+                      placeholder="<%= t('moter.beskrivHint') %>"></textarea>
+            <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('moter.omtaleHjelp') %></p>
+            <p class="hjelpetekst"><%= t('moter.notatHjelp') %></p>
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('moter.leggTil') %></button>
+            <p class="hjelpetekst"><%= t('moter.nesteSteg') %></p>
+        </form>
+    </details>
+
+    <% if (antallSlettet > 0) { %>
+        <div class="melding"><%= t('moter.antallSlettet').replace('{n}', antallSlettet) %></div>
+    <% } %>
+    <% if (serieMelding.laget !== null) { %>
+        <div class="melding"><%= t('serie.laget').replace('{n}', serieMelding.laget) %></div>
+    <% } %>
+    <% if (serieMelding.feil) { %>
+        <div class="melding feil"><%= ({ dato: t('serie.feil_dato'), slutt: t('serie.feil_slutt'), monster: t('serie.feil_monster'), tid: t('serie.feil_tid') })[serieMelding.feil] %></div>
+    <% } %>
+    <% if (serieMelding.stoppet) { %>
+        <div class="melding"><%= t('serie.stoppet').replace('{slettet}', serieMelding.slettet).replace('{beholdt}', serieMelding.beholdt) %></div>
+    <% } %>
+
+    <%# Faste møter: bare oppskriftene. Møtene de har laget står i lista under
+        som vanlige møter (merket 🔁). %>
+    <% if (kanStyreSerier && serier.length > 0) { %>
+        <details class="kort sammenlagt-kort" id="serier">
+            <summary><h2>🔁 <%= t('serie.fasteMoter') %> (<%= serier.length %>)</h2></summary>
+            <p class="forklaring"><%= t('serie.fasteForklaring') %></p>
+            <ul class="mote-liste">
+                <% serier.forEach(function (s) { %>
+                    <li class="mote-rad">
+                        <div>
+                            <div class="mote-tittel"><a href="<%= tenant.basePath %>/admin/serie/<%= s.id %>" class="rad-tittel-lenke"><%= s.tittel || s.beskrivelse %></a></div>
+                            <div class="hjelpetekst">
+                                <%= s.beskrivelse %> · <%= s.tid %>
+                                <% if (s.sluttDato) { %> · <%= t('serie.til').replace('{dato}', formaterDato(s.sluttDato, t)) %><% } %>
+                                · <%= t('serie.kommende').replace('{n}', s.antallKommende) %>
+                            </div>
+                        </div>
+                        <a href="<%= tenant.basePath %>/admin/serie/<%= s.id %>" class="knapp liten"><%= t('felles.rediger') %></a>
+                    </li>
+                <% }); %>
+            </ul>
+        </details>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('moter.tittel') %></h2>
+        <% if (antallMoter === 0) { %>
+            <div class="tom-tilstand"><%= t('moter.ingen') %></div>
+        <% } else if (roller.length === 0) { %>
+            <div class="melding feil"><%= t('moter.ingenRoller') %> <a href="<%= tenant.basePath %>/admin-roller"><%= t('nav.roller') %></a> <%= t('moter.ingenRollerSlutt') %></div>
+        <% } else { %>
+            <%
+               /* Massehandlingsskjemaet ligger UTENFOR <ul>, og hver avkryssingsboks
+                  knyttes til det med form="…". Da slipper vi å nøste skjemaer (som
+                  HTML ikke tillater), og hver rad kan beholde sin egen Slett-knapp. */
+            %>
+            <form id="mote-massehandling" method="post"
+                  action="<%= tenant.basePath %>/admin/slett-valgte"
+                  onsubmit="return bekreftMasseslett(this);" class="masse-linje">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label class="masse-velg-alle">
+                    <input type="checkbox" id="velg-alle-moter"> <%= t('moter.velgAlle') %>
+                </label>
+                <button type="submit" class="knapp liten faresone" id="slett-valgte-knapp" disabled><%= t('moter.slettValgte') %></button>
+                <span class="hjelpetekst" id="masse-status"><%= t('moter.ingenValgt') %></span>
+            </form>
+
+            <% if (kommende.length === 0) { %>
+                <div class="tom-tilstand"><%= t('moter.ingenKommende') %></div>
+            <% } else { %>
+                <ul class="mote-liste">
+                    <% kommende.forEach(function (m) { %>
+                        <%- include('partials/moteRad', { m: m }) %>
+                    <% }); %>
+                </ul>
+                <%# Lista vises i biter (v1.51) — se STEG_KOMMENDE i routes/admin.js. %>
+                <% if (flereKommende) { %>
+                    <a href="<%= flereKommende %>" class="knapp liten vis-flere"><%= t('moter.visFlere', { vist: kommende.length, totalt: antallKommende }) %></a>
+                <% } %>
+            <% } %>
+
+            <%# Gamle møter utgjør etter hvert mesteparten av lista, og er sjelden
+                det man kom hit for. De ligger bak en knapp, nyeste først. %>
+            <% if (tidligere.length > 0) { %>
+                <details class="tidligere-moter" id="tidligere" data-tidligere<% if (tidligereApen) { %> open<% } %>>
+                    <summary class="knapp liten">
+                        <span data-tidligere-vis<% if (tidligereApen) { %> hidden<% } %>><%= t('moter.visTidligere') %> (<%= antallTidligere %>)</span>
+                        <span data-tidligere-skjul<% if (!tidligereApen) { %> hidden<% } %>><%= t('moter.skjulTidligere') %></span>
+                    </summary>
+                    <ul class="mote-liste">
+                        <% tidligere.forEach(function (m) { %>
+                            <%- include('partials/moteRad', { m: m }) %>
+                        <% }); %>
+                    </ul>
+                    <% if (flereTidligere) { %>
+                        <a href="<%= flereTidligere %>" class="knapp liten vis-flere"><%= t('moter.visFlere', { vist: tidligere.length, totalt: antallTidligere }) %></a>
+                    <% } %>
+                </details>
+            <% } %>
         <% } %>
     </div>
 
-<p class="bunntekst">Teknikerkalender · <%= config.siteNavn %></p>
+<script>
+// Flervalg i møtelista: «velg alle», levende telling, og en Slett-knapp som
+// er avslått til noe faktisk er valgt.
+(function () {
+    var skjema = document.getElementById('mote-massehandling');
+    if (!skjema) return;
+    var alle = document.getElementById('velg-alle-moter');
+    var knapp = document.getElementById('slett-valgte-knapp');
+    var status = document.getElementById('masse-status');
+    var bokser = Array.prototype.slice.call(document.querySelectorAll('.mote-velg'));
+    var tidligere = document.querySelector('[data-tidligere]');
+    var TEKST = {
+        slettValgte: <%- jsonForScript(t('moter.slettValgte')) %>,
+        slettN: <%- jsonForScript(t('moter.slettN')) %>,
+        ingenValgt: <%- jsonForScript(t('moter.ingenValgt')) %>,
+        nAvValgt: <%- jsonForScript(t('felles.nAvValgt')) %>,
+        bekreft: <%- jsonForScript(t('moter.bekreftMasseslett')) %>
+    };
+    function tekst(mal, v) { return String(mal).replace(/\{(\w+)\}/g, function (_, k) { return v[k]; }); }
+
+    /* Bare det man faktisk ser. Ligger de gamle møtene sammenslått, skal
+       «Velg alle» ikke røre dem — ellers kunne ett klikk og en bekreftelse
+       slettet flere års historikk man aldri fikk se.
+       Sjekken går på <details>-tilstanden, ikke på om elementet har en
+       layout-boks: nettleseren skjuler et lukket <details> med
+       content-visibility, og da har innholdet fortsatt både offsetParent og
+       en størrelse — en test på `offsetParent !== null` traff derfor alle de
+       skjulte radene også. */
+    function synlige() {
+        return bokser.filter(function (b) {
+            var d = b.closest('details');
+            return !d || d.open;
+        });
+    }
+    function valgte() {
+        return bokser.filter(function (b) { return b.checked; });
+    }
+    function oppdater() {
+        var n = valgte().length;
+        var s = synlige();
+        knapp.disabled = n === 0;
+        knapp.textContent = n === 0 ? TEKST.slettValgte : tekst(TEKST.slettN, { n: n });
+        status.textContent = n === 0 ? TEKST.ingenValgt : tekst(TEKST.nAvValgt, { n: n, totalt: s.length });
+        alle.checked = n > 0 && n === s.length;
+        alle.indeterminate = n > 0 && n < s.length;
+    }
+    alle.addEventListener('change', function () {
+        synlige().forEach(function (b) { b.checked = alle.checked; });
+        oppdater();
+    });
+    bokser.forEach(function (b) { b.addEventListener('change', oppdater); });
+
+    if (tidligere) {
+        var visTekst = tidligere.querySelector('[data-tidligere-vis]');
+        var skjulTekst = tidligere.querySelector('[data-tidligere-skjul]');
+        tidligere.addEventListener('toggle', function () {
+            visTekst.hidden = tidligere.open;
+            skjulTekst.hidden = !tidligere.open;
+            /* Slår man sammen igjen, fjernes avkryssingene som forsvant ut av
+               syne. En huket av boks sender seg selv inn ved innsending også
+               når den er skjult — og da ville et møte man ikke lenger så bli
+               slettet sammen med resten. */
+            if (!tidligere.open) {
+                tidligere.querySelectorAll('.mote-velg').forEach(function (b) { b.checked = false; });
+            }
+            oppdater();
+        });
+    }
+    oppdater();
+
+    window.bekreftMasseslett = function () {
+        var n = valgte().length;
+        if (n === 0) return false;
+        return confirm(tekst(TEKST.bekreft, { n: n }));
+    };
+})();
+</script>
+
+<script>
+// «Gjentas»: skriver valgene om til den valgte datoen («Hver søndag»,
+// «Første søndag i måneden»), skjuler «siste i måneden» når datoen ikke er
+// det, og viser sluttdato/mal bare når møtet faktisk gjentas.
+(function () {
+    var velger = document.querySelector('[data-gjentas]');
+    if (!velger) return;
+    var dato = document.getElementById('dato');
+    var ekstra = document.querySelector('[data-serie-valg]');
+    var knapp = velger.form.querySelector('button[type="submit"]');
+    var knappTekst = knapp ? knapp.textContent : '';
+    var TEKST = {
+        hverUke: <%- jsonForScript(t('serie.hverUke')) %>,
+        annenhverUke: <%- jsonForScript(t('serie.annenhverUke')) %>,
+        hverNUke: <%- jsonForScript(t('serie.hverNUke')) %>,
+        maanedlig: <%- jsonForScript(t('serie.maanedlig')) %>,
+        nr: [null, <%- jsonForScript(t('serie.nr1')) %>, <%- jsonForScript(t('serie.nr2')) %>,
+             <%- jsonForScript(t('serie.nr3')) %>, <%- jsonForScript(t('serie.nr4')) %>],
+        nrSiste: <%- jsonForScript(t('serie.nrSiste')) %>,
+        lagSerie: <%- jsonForScript(t('serie.lagSerie')) %>
+    };
+    var sprak = document.documentElement.lang === 'en' ? 'en-GB' : (document.documentElement.lang || 'nb');
+    function stor(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+    function valg(verdi) { return velger.querySelector('option[value="' + verdi + '"]'); }
+
+    function skrivOm() {
+        var v = dato.value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+        var d = new Date(v + 'T12:00:00Z');
+        var dag = d.toLocaleDateString(sprak, { weekday: 'long', timeZone: 'UTC' });
+        var n = Math.ceil(d.getUTCDate() / 7);
+        var sisteIMnd = new Date(d.getTime() + 7 * 864e5).getUTCMonth() !== d.getUTCMonth();
+        valg('uke1').textContent = stor(TEKST.hverUke.replace('{dag}', dag));
+        valg('uke2').textContent = stor(TEKST.annenhverUke.replace('{dag}', dag));
+        valg('uke3').textContent = stor(TEKST.hverNUke.replace('{n}', 3).replace('{dag}', dag));
+        valg('uke4').textContent = stor(TEKST.hverNUke.replace('{n}', 4).replace('{dag}', dag));
+        valg('maaned').textContent = stor(TEKST.maanedlig.replace('{nr}', n === 5 ? TEKST.nrSiste : TEKST.nr[n]).replace('{dag}', dag));
+        valg('maanedSiste').textContent = stor(TEKST.maanedlig.replace('{nr}', TEKST.nrSiste).replace('{dag}', dag));
+        // «Siste» som eget valg bare når datoen ER den siste, og ikke allerede
+        // dekket av «samme uke» (en 5. forekomst blir alltid «siste»).
+        var visSiste = sisteIMnd && n !== 5;
+        valg('maanedSiste').hidden = !visSiste;
+        valg('maanedSiste').disabled = !visSiste;
+        if (!visSiste && velger.value === 'maanedSiste') velger.value = 'maaned';
+    }
+    function visEkstra() {
+        var gjentas = velger.value !== 'nei';
+        ekstra.hidden = !gjentas;
+        if (knapp) knapp.textContent = gjentas ? TEKST.lagSerie : knappTekst;
+    }
+    dato.addEventListener('change', skrivOm);
+    dato.addEventListener('input', skrivOm);
+    velger.addEventListener('change', visEkstra);
+    skrivOm();
+    visEkstra();
+})();
+</script>
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+<script src="/omtale.js" defer></script>
+</main>
+    <%- include('partials/footer') %>
 </div>
 </body>
 </html>

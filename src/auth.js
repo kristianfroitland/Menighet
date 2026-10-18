@@ -1,18 +1,5 @@
 const crypto = require('crypto');
 
-/** Middleware: krever at admin er logget inn, ellers redirect til /admin. */
-function krevAdmin(req, res, next) {
-    if (!req.session.adminInnlogget) {
-        return res.redirect('/admin');
-    }
-    next();
-}
-
-/** Sjekker (uten redirect) om noen er logget inn på team-siden. */
-function erTeamInnlogget(req) {
-    return !!req.session.teamInnlogget;
-}
-
 /** Sørger for at forespørselen har en CSRF-token i sesjonen, og returnerer den. */
 function sikreCsrf(req) {
     if (!req.session.csrf) {
@@ -32,12 +19,11 @@ function sjekkCsrf(req) {
     return crypto.timingSafeEqual(a, b);
 }
 
-/** Fjerner alt av innloggingsdata fra sesjonen (både team og admin). */
+/** Fjerner tenant-brukerens innlogging fra sesjonen (rører ikke en ev. master-admin-sesjon). */
 function loggUt(req) {
-    req.session.adminInnlogget = null;
-    req.session.teamInnlogget = null;
-    req.session.innloggetEpost = null;
-    req.session.innloggetNavn = null;
+    req.session.user = null;
+    req.session.oauthState = null;
+    req.session.oauthLeverandor = null;
 }
 
-module.exports = { krevAdmin, erTeamInnlogget, sikreCsrf, sjekkCsrf, loggUt };
+module.exports = { sikreCsrf, sjekkCsrf, loggUt };

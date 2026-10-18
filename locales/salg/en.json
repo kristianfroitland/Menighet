@@ -1,0 +1,602 @@
+{
+  "meta": {
+    "lang": "en",
+    "ogLocale": "en_GB",
+    "tittel": "Showflow — service planning for churches",
+    "beskrivelse": "Service planning for churches. Showflow keeps staffing, the run of show, the music and the conversation in one place — with no price per person.",
+    "ogBeskrivelse": "Everyone knows what they're doing — and how far along we are.",
+    "ogBildeAlt": "Showflow — everyone knows what they're doing, and how far along we are.",
+    "appBeskrivelse": "Service planning for churches. Staffing, the run of show, chord charts for the musicians and a live view the whole team follows, in one place."
+  },
+  "hopp": "Skip to content",
+  "nav": {
+    "hjem": "Showflow — home",
+    "how": "How it works",
+    "features": "Features",
+    "music": "Music",
+    "live": "Live",
+    "integrasjoner": "Integrations",
+    "pris": "Pricing",
+    "faq": "FAQ",
+    "loggInn": "Log in",
+    "bestill": "Book a demo",
+    "provDemo": "Try the demo",
+    "annetSprak": "Norsk",
+    "annetSprakNavn": "Les siden på norsk"
+  },
+  "hero": {
+    "eyebrow": "Service planning for churches",
+    "tittel": "Everyone knows what they're doing —",
+    "tittelEm": "and how far along we are.",
+    "lede": "Showflow keeps staffing, the run of show, the music and the conversation in one place. During the service, the whole team follows the same screen.",
+    "bestill": "Book a demo",
+    "provDemo": "Try the demo",
+    "notat": "No price per person. Nothing for volunteers to install."
+  },
+  "mock": {
+    "kirke": "Nordbyen",
+    "kirkeNavn": "Nordbyen Church",
+    "liveStyring": "Live control",
+    "liveMerke": "● Live control",
+    "mote": "Sunday Service · Sunday, 23 August · 11:00",
+    "moteKort": "Sunday Service · 23 August",
+    "naa": "Now · item 2 of 7",
+    "naaTittel": "Worship set",
+    "neste": "Next: Prayer",
+    "forrige": "← Previous",
+    "nesteKnapp": "Next →",
+    "punkter": [
+      {
+        "type": "Announcements",
+        "tittel": "Welcome and announcements",
+        "min": "5 min"
+      },
+      {
+        "type": "Song",
+        "tittel": "Worship set",
+        "min": "18 min"
+      },
+      {
+        "type": "Prayer",
+        "tittel": "Prayer",
+        "min": "5 min"
+      },
+      {
+        "type": "Talk",
+        "tittel": "Talk: “Being Seen”",
+        "min": "30 min"
+      },
+      {
+        "type": "Communion",
+        "tittel": "Communion",
+        "min": "12 min"
+      },
+      {
+        "type": "Song",
+        "tittel": "Closing song",
+        "min": "6 min"
+      }
+    ],
+    "menyMine": "My services",
+    "menyDatoer": "My dates",
+    "menyPlanlegg": "Plan a service",
+    "menyInnstillinger": "Settings ⌄",
+    "kjoreplan": "Run of show",
+    "kjoreplanRader": [
+      {
+        "type": "Announcements",
+        "min": "5 min",
+        "tittel": "Welcome and announcements",
+        "notat": "Mari opens the service"
+      },
+      {
+        "type": "Song",
+        "min": "18 min",
+        "tittel": "Worship set",
+        "notat": "Great Are You Lord · Build My Life"
+      },
+      {
+        "type": "Talk",
+        "min": "30 min",
+        "tittel": "Talk: “Being Seen”",
+        "notat": "Jonas speaks. Slides are in ProPresenter."
+      }
+    ],
+    "bemanning": "Staffing",
+    "bemanningRader": [
+      {
+        "rolle": "Sound",
+        "navn": "Sander Vik"
+      },
+      {
+        "rolle": "Lighting",
+        "navn": "Henrik Dahl"
+      },
+      {
+        "rolle": "ProPresenter",
+        "navn": "Amalie Holm"
+      },
+      {
+        "rolle": "Welcome host",
+        "navn": "Mari Lund, Ingrid Solheim"
+      }
+    ],
+    "chat": "Chat",
+    "meldinger": [
+      {
+        "hvem": "Mari Lund · 09:12",
+        "omtale": null,
+        "tekst": "Remember we have communion today — four stations.",
+        "min": false
+      },
+      {
+        "hvem": "Sander Vik · 09:15",
+        "omtale": null,
+        "tekst": "Will do. I will arrive at 10:00 to set up sound.",
+        "min": false
+      },
+      {
+        "hvem": "Ingrid Solheim · 09:20",
+        "omtale": "@Amalie Holm",
+        "tekst": "do you have the slides ready for the talk?",
+        "min": true
+      },
+      {
+        "hvem": "Amalie Holm · 09:24",
+        "omtale": null,
+        "tekst": "Yes, everything is in ProPresenter 👍",
+        "min": false
+      }
+    ],
+    "notestativ": "Music Stand",
+    "notestativMote": "Sunday Service · Sunday, 30 August 2026",
+    "lysModus": "Light mode",
+    "spillesNaa": "Playing now",
+    "takt": "Time",
+    "arrangement": "Arrangement",
+    "arrangementNavn": "Acoustic",
+    "toneart": "Key",
+    "akkorder": "Chords",
+    "tall": "Numbers",
+    "grep": "Shapes",
+    "capo": "Capo 2 — the band plays in A",
+    "vers": "Verse 1",
+    "sang": {
+      "tittel": "Amazing Grace",
+      "linjer": [
+        {
+          "akkorder": "G          G/B      C        G",
+          "tekst": "Amazing grace, how sweet the sound"
+        },
+        {
+          "akkorder": "G                     Em    D",
+          "tekst": "That saved a wretch like me"
+        },
+        {
+          "akkorder": "G         G7      C       G",
+          "tekst": "I once was lost, but now am found"
+        },
+        {
+          "akkorder": "        Em      D      G",
+          "tekst": "Was blind, but now I see"
+        }
+      ]
+    },
+    "blar": "<b>Mari</b> turns the page for everyone · page 1 of 2",
+    "ovingsspor": "Practice tracks",
+    "ferdigCa": "Ending approx.",
+    "iRute": "on time",
+    "tidIgjen": "Time left",
+    "sangNaa": "♪ Song now",
+    "tidIgjenPunkt": "Time left on this item"
+  },
+  "problem": {
+    "label": "The problem",
+    "tittel": "Sunday morning, five places at once",
+    "punkter": [
+      "The spreadsheet says who is on sound. <strong>Someone updated it Thursday.</strong>",
+      "The run of show is a PDF <strong>in an email thread from last week.</strong>",
+      "Messages live in a Messenger thread <strong>that starts over every service.</strong>",
+      "The musicians keep their chord charts in a separate app, <strong>in the wrong key.</strong>",
+      "And when the talk runs long, <strong>nobody knows whether that matters.</strong>"
+    ]
+  },
+  "steg": {
+    "label": "How it works",
+    "tittel": "Three steps",
+    "punkter": [
+      {
+        "tittel": "Set up the service",
+        "tekst": "Pick the date, assign roles, build the run of show. Reuse a template from last Sunday — or set up “every Sunday at 11” once and let the services fill themselves in."
+      },
+      {
+        "tittel": "Share it with the team",
+        "tekst": "Everyone subscribes to their calendar once. Their own services appear in Google, Apple or Outlook — and they get a notification when something changes."
+      },
+      {
+        "tittel": "Run it live",
+        "tekst": "The service leader presses Next. Every screen follows along, with a countdown and the projected finish time."
+      }
+    ]
+  },
+  "funksjoner": {
+    "label": "Features",
+    "tittel": "One place instead of five",
+    "kort": [
+      {
+        "ikon": "kjoreplan",
+        "tittel": "Run of show",
+        "tekst": "Build the order with a duration on every item. Drag to reorder. Save it as a template you can drop into any future service."
+      },
+      {
+        "ikon": "roller",
+        "tittel": "Roles and staffing",
+        "tekst": "Sound, lights, ProPresenter, hosts — as many people per role as you need. Nobody gets double-booked, people answer yes or no, and the app suggests who to ask next."
+      },
+      {
+        "ikon": "gjenta",
+        "tittel": "Recurring services",
+        "tekst": "Every Sunday at 11? Set it up once. The services appear half a year ahead, and changing the series updates the ones nobody has touched."
+      },
+      {
+        "ikon": "notestativ",
+        "tittel": "The Music Stand",
+        "tekst": "Chord charts that transpose themselves, a personal key for each musician, and practice tracks for every song. One person turns the page, the whole band follows."
+      },
+      {
+        "ikon": "live",
+        "tittel": "Live view",
+        "tekst": "The whole team sees what is happening now, what is next, and how much time is left. Light or dark, on a phone or a big screen."
+      },
+      {
+        "ikon": "kalender",
+        "tittel": "Calendar subscription",
+        "tekst": "Each volunteer gets a personal link. Their own services appear in the calendar they already use, and update themselves when the plan changes."
+      },
+      {
+        "ikon": "chat",
+        "tittel": "Chat",
+        "tekst": "Messages to individuals and groups, with replies, reactions and files — or keep the conversation about a service together with the service."
+      },
+      {
+        "ikon": "varsler",
+        "tittel": "Notifications on your phone",
+        "tekst": "Told when you are scheduled, when someone needs cover, and when something changes — even when the app is closed, and in your own language."
+      },
+      {
+        "ikon": "bytte",
+        "tittel": "Swaps without a middleman",
+        "tekst": "Cannot make it after all? Put the slot up yourself. Someone else with the same role takes it, and everyone is told."
+      },
+      {
+        "ikon": "barn",
+        "tittel": "Sunday school and kitchen",
+        "tekst": "The children's programme and the kitchen get their own staffing: topics and snacks for Sunday school, and a task list with expected headcount for the kitchen."
+      },
+      {
+        "ikon": "design",
+        "tittel": "Design requests",
+        "tekst": "Ask your designer for a poster or a slide, with a deadline. Files, comments and status stay with the request, between the two of you."
+      }
+    ],
+    "resten": {
+      "tittel": "And the rest of it",
+      "tekst": "A staffing matrix across the coming weeks, attendance counts with trends, search across services, songs and people, private notes, a printable programme, CCLI reporting, an activity log for admins, dark mode, your own domain and logo, two-factor sign-in, and eight languages — each person picks their own."
+    },
+    "fokus": "Showflow does one thing — Sunday — and finishes it.",
+    "ikke": [
+      "No giving or payments",
+      "No children's check-in",
+      "No membership database"
+    ]
+  },
+  "integrasjoner": {
+    "label": "Integrations",
+    "tittel": "Works with what you already use",
+    "lede": "Showflow doesn't ask you to throw anything out. It talks to the calendars, accounts and tools your team has today.",
+    "punkter": [
+      {
+        "hvem": "Calendars",
+        "tittel": "Google, Apple and Outlook",
+        "tekst": "Each person subscribes in one tap, with a button for their own calendar app. Import the services you already have in a church calendar, and approve them before the team sees them."
+      },
+      {
+        "hvem": "Sign-in",
+        "tittel": "Google and Microsoft accounts",
+        "tekst": "People sign in with the account they already have. Or invite them with an email address and a password, with two-factor if they want it."
+      },
+      {
+        "hvem": "Presentation",
+        "tittel": "EasyWorship 7",
+        "tekst": "Download the service's songs as an EasyWorship schedule — in the order of the plan, split into slides with labels, chords taken out."
+      },
+      {
+        "hvem": "Licensing",
+        "tittel": "CCLI",
+        "tekst": "Keep the CCLI number on every song, and pull a report of what you sang when it is time to report to your licence."
+      },
+      {
+        "hvem": "Email",
+        "tittel": "Your own mail server",
+        "tekst": "Invitations and reminders can go out from your church's own address, through your own SMTP."
+      },
+      {
+        "hvem": "Print",
+        "tittel": "PDF programme",
+        "tekst": "A finished programme with the run of show and who is serving, ready to print or pass on."
+      }
+    ]
+  },
+  "motesiden": {
+    "label": "The service page",
+    "tittel": "Everything about Sunday, on one page",
+    "lede": "Run of show, staffing and the conversation — in one scroll, for everyone who is on. No hunting through old threads."
+  },
+  "notestativ": {
+    "label": "The Music Stand",
+    "tittel": "Your musicians can drop the second app",
+    "lede": "Add a song once with its key, tempo and chord chart. The next time it is scheduled, it is ready. Every musician reads in their own key — the vocalist in C, the guitarist with a capo — and the app says so when they differ, so nobody plays the wrong thing without knowing why.",
+    "punkter": [
+      "<b>Transpose in one tap.</b> Show chords, Nashville numbers or guitar shapes.",
+      "<b>Paste a chart from the web;</b> the app recognises the chord lines itself.",
+      "<b>One person turns the page</b> for the whole band on a multi-page chart.",
+      "<b>Upload sheet music and draw on it.</b> Only you see your own markings.",
+      "<b>Practice tracks per song,</b> including separate stems for your own part.",
+      "<b>Autoscroll,</b> and an ordinary Bluetooth pedal turns the page for you."
+    ]
+  },
+  "live": {
+    "label": "Live",
+    "tittel": "The part a spreadsheet can't do",
+    "lede": "When the talk runs five minutes long, everyone knows. The live view shows the current item, what's coming, and whether you're on time or over. The service leader moves the whole team forward with one button.",
+    "punkter": [
+      {
+        "tittel": "On every screen",
+        "tekst": "Phone in a pocket, laptop at the sound desk, a monitor on stage. Same second, same view."
+      },
+      {
+        "tittel": "Light or dark",
+        "tekst": "Dark for the booth and the stage. Light for the green room and the kitchen."
+      },
+      {
+        "tittel": "One button",
+        "tekst": "The service leader presses Next. Nobody has to be told twice."
+      }
+    ]
+  },
+  "malgrupper": {
+    "label": "Who it's for",
+    "tittel": "Two people, one page",
+    "frivillig": {
+      "hvem": "For volunteers",
+      "tittel": "Nothing new to learn",
+      "tekst": "You get your services in the calendar you already use, and a notification on your phone when something changes. If you play, your music is in the same app — in your own key. No system to learn, and no need to ask what is happening on Sunday."
+    },
+    "ansvarlig": {
+      "hvem": "For whoever is responsible",
+      "tittel": "The whole half-year in one matrix",
+      "tekst": "You see the whole half-year at a glance, fill the gaps, and stop chasing people over text. If someone cannot make it, they arrange the swap themselves. If you are away, someone else can step in without a handover."
+    }
+  },
+  "pris": {
+    "label": "Pricing",
+    "tittel": "Pay for what you use — not per person",
+    "lede": "Add every volunteer, musician and helper. The price follows what your church actually uses, not how many people are on the team.",
+    "inkludert": {
+      "cap": "Always included",
+      "belop": "Everyone",
+      "hvem": "No limit on people",
+      "tekst": "Every volunteer, musician and leader gets their own account, at no cost per person.",
+      "punkter": [
+        "Everything on this page",
+        "As many services, songs and templates as you want",
+        "The live view and live control"
+      ],
+      "knapp": null
+    },
+    "grunnlag": {
+      "cap": "What the price is based on",
+      "belop": "Your usage",
+      "hvem": "Three things, nothing else",
+      "tekst": "A small church with one service a week uses little. A large one with many screens live uses more.",
+      "punkter": [
+        "<b>Storage</b> — sheet music, practice tracks, design files and attachments",
+        "<b>Live capacity</b> — how many screens follow the service at the same time",
+        "<b>Add-ons</b> — your own domain, and Google or Microsoft sign-in"
+      ],
+      "knapp": "Ask for a price"
+    },
+    "notat": "Tell us how your church works, and we will give you a price."
+  },
+  "faq": {
+    "label": "FAQ",
+    "tittel": "Frequently asked",
+    "sporsmal": [
+      {
+        "s": "Do volunteers need to install anything?",
+        "svar": "No. It runs in the browser, and most volunteers only ever subscribe to their calendar once. After that the services just appear in the calendar they already use. They <em>can</em> add it to their home screen if they want notifications on their phone, but nothing requires it."
+      },
+      {
+        "s": "What does it cost?",
+        "svar": "There is no price per person — add your whole team. You pay for storage, for how many screens are live at the same time, and for add-ons like your own domain. Get in touch and we will give you a price for your church."
+      },
+      {
+        "s": "Can we try it first?",
+        "svar": "Yes. Open the demo and you get your own copy of a church that is already set up, deleted after 24 hours. Or book a demo, and we will show you Showflow with your own run of show."
+      },
+      {
+        "s": "Can we use our own domain?",
+        "svar": "Yes. The service can run on your church's own address, with your logo and your colours, and HTTPS is set up for you."
+      },
+      {
+        "s": "Can people sign in with the Google or Microsoft account we already have?",
+        "svar": "Yes, both. You can also invite people with an email address and a password instead. Password accounts can turn on two-factor with an authenticator app."
+      },
+      {
+        "s": "Can we import the services we already have in a calendar?",
+        "svar": "Yes. Point it at your existing calendar feed and the services come in as proposals. An administrator approves them before they're visible to the team, and later changes follow automatically."
+      },
+      {
+        "s": "Can we set up services that repeat?",
+        "svar": "Yes. Set up “every Sunday at 11” once, and the services are created half a year ahead. Changing the series updates every future service nobody has changed by hand."
+      },
+      {
+        "s": "Can we get the songs into EasyWorship?",
+        "svar": "Yes. From the service programme you download an EasyWorship 7 schedule with the songs in order, split into slides with labels and with the chords taken out. Open it in EasyWorship and apply your own theme."
+      },
+      {
+        "s": "Do our musicians still need OnSong or a separate app?",
+        "svar": "For most bands, no. Chord charts live in the song library with the key, tempo and CCLI number, they transpose in one tap, and each musician can read in their own key. You can upload sheet music as PDF or images and draw on it, and one person can turn the page for everyone. Practice tracks can be attached per song."
+      },
+      {
+        "s": "Can each person read in a different key?",
+        "svar": "Yes. The vocalist can read in C while the band plays in A. The app shows a capo hint when your key differs from the band's, so nobody plays the wrong thing without knowing why."
+      },
+      {
+        "s": "Do notifications reach people's phones?",
+        "svar": "Yes. Add the app to your home screen and notifications arrive even when it is closed — someone dropping out, a slot needing cover, a message. On iPhone the app has to be added to the home screen first; that is an Apple restriction, and the app shows people how."
+      },
+      {
+        "s": "Is it in the App Store?",
+        "svar": "Not today. It installs from the browser instead: on Android you are offered an install button, and on iPhone it is Share → Add to Home Screen. It then behaves like any other app, with its own icon and notifications."
+      },
+      {
+        "s": "What if a volunteer cannot make it?",
+        "svar": "They put the slot up themselves, and anyone else with that role can take it. Everyone involved is notified, and whoever is responsible does not have to be the middleman."
+      },
+      {
+        "s": "What happens if someone is away?",
+        "svar": "They mark the dates they're unavailable, and the system won't let them be scheduled then."
+      },
+      {
+        "s": "What languages does it support?",
+        "svar": "Eight: Norwegian, English, Swedish, Danish, German, Spanish, Polish and Ukrainian. Each person picks their own — a team can be mixed, and notifications and emails arrive in each person's language."
+      },
+      {
+        "s": "Does it handle giving or children's check-in?",
+        "svar": "No, and that's deliberate. Showflow does one thing: planning and running services. It keeps the tool small enough that volunteers actually use it."
+      }
+    ]
+  },
+  "kontakt": {
+    "tittel": "Give your team one place to look.",
+    "tekst": "Fifteen minutes, your own run of show on the screen, and every question you have.",
+    "punkter": [
+      "We answer within a working day.",
+      "No price per person — bring the whole team.",
+      "Bring the person who does the rota. They will have the sharpest questions."
+    ],
+    "skjemaTittel": "Book a demo",
+    "hint": "Tell us a little about your church and we will get back to you.",
+    "navn": "Your name",
+    "kirke": "Church",
+    "epost": "Email",
+    "telefon": "Phone",
+    "valgfritt": "(optional)",
+    "storrelse": "Roughly how many people are on the team?",
+    "velg": "Choose one",
+    "storrelser": [
+      "Under 25",
+      "25–100",
+      "100–250",
+      "More than 250",
+      "Not sure yet"
+    ],
+    "melding": "What would you like to see?",
+    "meldingHint": "How you plan services today, what tends to go wrong, when it suits you to talk.",
+    "felle1": "Leave this empty",
+    "felle2": "Leave this empty too",
+    "kontroll": "Quick check",
+    "send": "Send the request",
+    "personvern": "We use what you write here to answer you, and nothing else."
+  },
+  "skjema": {
+    "tall": [
+      "zero",
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine",
+      "ten"
+    ],
+    "sporsmal": "One last thing: what is {a} plus {b}?",
+    "bekreftPerson": "Just checking you are a person — answer the question and send again.",
+    "takk": "Thank you — the request is on its way.",
+    "forMange": "You have already sent us a few requests. Give us a day to answer, or write to {epost}.",
+    "forFort": "That was quick. Answer the question below and send again.",
+    "enKontroll": "One quick check before we send this.",
+    "feilSvar": "Not quite. Try this one.",
+    "epostApp": "Your mail app should open with the request ready to send.",
+    "sender": "Sending…",
+    "sendt": "Thank you — the request is on its way. We answer within a working day.",
+    "takstgrense": "That is a few requests in a short time. Give us a day to answer, or write to {epost}.",
+    "ikkeSendt": "We could not send that from here, so your mail app should open with the request ready instead.",
+    "emne": "Demo request — {kirke}",
+    "linjer": {
+      "navn": "Name",
+      "kirke": "Church",
+      "epost": "Email",
+      "telefon": "Phone",
+      "storrelse": "Team size",
+      "ingenMelding": "(no message)"
+    }
+  },
+  "demo": {
+    "tittel": "Try the demo — Showflow",
+    "beskrivelse": "Try Showflow with a church that is already set up: services, people, songs and chat. Nothing is sent, and everything is deleted after 24 hours.",
+    "label": "Try it yourself",
+    "overskrift": "Try Showflow with a church that is already set up",
+    "lede": "You get your own copy of Nordbyen Church — services, people, songs and chat already in place. Nobody else sees what you do, and everything is deleted after 24 hours.",
+    "velg": "Who do you want to be?",
+    "personas": {
+      "admin": {
+        "hvem": "Admin or pastor",
+        "tittel": "Plan the whole half-year",
+        "tekst": "Set up services, fill the gaps in the staffing matrix, build the run of show and look after the song library.",
+        "knapp": "Try as admin"
+      },
+      "moteleder": {
+        "hvem": "Service leader",
+        "tittel": "Run Sunday live",
+        "tekst": "Open live control, press Next, and watch the live view follow on every screen — with a countdown and the projected finish.",
+        "knapp": "Try as service leader"
+      },
+      "musiker": {
+        "hvem": "Musician",
+        "tittel": "Read the chords in your key",
+        "tekst": "Open the Music Stand, transpose a song, switch to Nashville numbers, and see the capo hint when your key differs from the band’s.",
+        "knapp": "Try as musician"
+      },
+      "frivillig": {
+        "hvem": "Volunteer",
+        "tittel": "See only what is yours",
+        "tekst": "You are on sound this Sunday: answer yes or no, see your services, find your calendar link, or put the slot up for someone else.",
+        "knapp": "Try as volunteer"
+      }
+    },
+    "notater": [
+      "No account, no email address, nothing to install.",
+      "Email, Google and Microsoft sign-in, your own domain, calendar import, phone notifications and file uploads are switched off in the demo.",
+      "Do not type in real personal information — the demo is a sandbox."
+    ],
+    "beskjeder": {
+      "utlopt": "That demo has expired — demos are deleted after 24 hours. Start a new one below.",
+      "opptatt": "The demo is busy right now. Try again in a little while, or book a demo with us.",
+      "forMange": "You have started a few demos in a short time. Try again in an hour.",
+      "feil": "Something went wrong while making the demo. Try again."
+    },
+    "tilbake": "← Back to the front page",
+    "bestill": "Rather talk to someone? Book a demo"
+  },
+  "bunn": {
+    "slagord": "Service planning for churches.",
+    "kontakt": "Contact",
+    "designetAv": "Designed and delivered by",
+    "ingenSporing": "No tracking scripts on this page."
+  }
+}

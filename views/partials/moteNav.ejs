@@ -1,0 +1,53 @@
+<%
+/**
+ * Snarveier mellom de ulike visningene av SAMME møte.
+ *
+ * Fantes tidligere ikke som én ting: hver side hadde sitt eget utvalg lenker
+ * (styringssiden hadde seks, live-visningen én, presentasjonsvisningen ingen),
+ * så man måtte stadig via møtesiden for å komme videre. Nå ligger definisjonen
+ * ett sted, og alle sidene får samme meny.
+ *
+ * Kalles med: { mote, aktiv } der `aktiv` er en av nøklene under.
+ * Tilgangen speiler `kreverMoteRedigering` på selve rutene — en lenke som
+ * bare fører til en avvisning er verre enn ingen lenke.
+ */
+const _rolle = session.user ? session.user.rolle : null;
+const _kanRedigere = ['admin', 'ansatt', 'moteleder'].includes(_rolle) || session.masterAdmin;
+
+const _punkter = [
+    { key: 'visning', url: `${tenant.basePath}/mote/${mote.id}`, tekst: t('motenav.oversikt'), vis: true },
+    /* Notestativet sto tidligere skjult med mindre kjøreplanen hadde et punkt
+       av typen «sang». To grunner til at den regelen måtte vekk:
+       1) Den var SNEVRERE enn siden selv, som også tar med ethvert punkt med
+          vedlegg eller akkordtekst — et spesialnummer typet «annet» kunne ha
+          et notark uten at det fantes noen vei dit.
+       2) Et møte man ikke har lagt inn sanger på ennå ga ingen fane, så
+          funksjonen så ut til å mangle. Siden har en tydelig tomtilstand;
+          den er bedre enn en usynlig knapp. */
+    { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: true },
+    { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: true },
+    { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere },
+    { key: 'rediger', url: `${tenant.basePath}/mote/${mote.id}/rediger`, tekst: t('motenav.rediger'), vis: _kanRedigere },
+    { key: 'program', url: `${tenant.basePath}/mote/${mote.id}/program`, tekst: t('motenav.program'), vis: _kanRedigere },
+].filter(function (p) { return p.vis; });
+%>
+<nav class="mote-nav" aria-label="<%= t('motenav.merke') %>">
+    <% _punkter.forEach(function (p) { %>
+        <a href="<%= p.url %>"
+           class="mote-nav-lenke <%= aktiv === p.key ? 'aktiv' : '' %>"
+           <% if (aktiv === p.key) { %>aria-current="page"<% } %>><%= p.tekst %></a>
+    <% }); %>
+</nav>
+<script>
+// På telefon er fanene én linje som kan dras sidelengs — da skal den aktive
+// synes uten at man må lete etter den.
+(function () {
+    var aktiv = document.querySelector('.mote-nav [aria-current="page"]');
+    var nav = aktiv && aktiv.parentElement;
+    if (nav && nav.scrollWidth > nav.clientWidth) {
+        // scrollLeft, ikke scrollIntoView: den kan også dra siden loddrett.
+        var a = aktiv.getBoundingClientRect(), n = nav.getBoundingClientRect();
+        nav.scrollLeft += (a.left + a.width / 2) - (n.left + n.width / 2);
+    }
+})();
+</script>

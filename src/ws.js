@@ -1,16 +1,26 @@
 const { WebSocketServer } = require('ws');
 const { URL } = require('url');
-const { config } = require('./config');
-const { hentMoter, finnMote, finnPunkt } = require('./db');
+const meetingsRepo = require('./repos/meetings');
+const punktNotaterRepo = require('./repos/punktNotater');
+const usersRepo = require('./repos/users');
 const { kjoreplanTypeNavn } = require('./helpers');
+const { lagOversetter } = require('./i18n');
+const { verifiserLiveToken, verifiserChatToken } = require('./liveAuth');
+const samtalerRepo = require('./repos/samtaler');
+const standSync = require('./standSync');
 
 // Hvilke websocket-klienter som følger med på hvilket møte
 const klienterPerMote = new Map(); // moteId -> Set<ws>
 
+// Chatten er nøklet på PERSON, ikke på samtale: du skal få melding om en ny
+// samtale du nettopp ble lagt til i, uten å måtte være «inne i» den først.
+// Én person kan ha flere faner åpne, derfor et sett.
+const chatKlienter = new Map(); // userId -> Set<ws>
+
 function settOpp(server) {
     const wss = new WebSocketServer({ noServer: true });
 
-    server.on('upgrade', (req, socket, head) => {
+    server.on('upgrade', async (req, socket, head) => {
         let url;
         try {
             url = new URL(req.url, 'http://localhost');
@@ -18,19 +28,108 @@ function settOpp(server) {
             socket.destroy();
             return;
         }
+        if (url.pathname === '/ws/chat') {
+            const verifisertChat = verifiserChatToken(url.searchParams.get('token') || '');
+            if (!verifisertChat) {
+                socket.destroy();
+                return;
+            }
+            wss.handleUpgrade(req, socket, head, (ws) => {
+                ws.userId = verifisertChat.userId;
+                ws.tenantId = verifisertChat.tenantId;
+                if (!chatKlienter.has(ws.userId)) chatKlienter.set(ws.userId, new Set());
+                chatKlienter.get(ws.userId).add(ws);
+
+                ws.on('close', () => {
+                    const settet = chatKlienter.get(ws.userId);
+                    if (settet) {
+                        settet.delete(ws);
+                        if (settet.size === 0) chatKlienter.delete(ws.userId);
+                    }
+                });
+                ws.on('error', () => ws.close());
+
+                // Eneste innkommende melding er «jeg skriver». Den lagres
+                // aldri, og videresendes bare til folk som faktisk er med i
+                // samtalen — deltakelsen sjekkes her, ikke i tokenet.
+                ws.on('message', async (raa) => {
+                    let data;
+                    try { data = JSON.parse(raa.toString()); } catch { return; }
+                    if (data.type !== 'skriver' || !data.samtaleId) return;
+                    try {
+                        if (!(await samtalerRepo.erDeltaker(data.samtaleId, ws.userId))) return;
+                        const andre = (await samtalerRepo.deltakerIder(data.samtaleId))
+                            .filter((u) => u !== ws.userId);
+                        tilBrukere(andre, {
+                            type: 'skriver',
+                            samtaleId: Number(data.samtaleId),
+                            userId: ws.userId,
+                            navn: String(data.navn || '').slice(0, 80),
+                        });
+                    } catch { /* en tapt skriveindikator er ikke verdt å krasje for */ }
+                });
+            });
+            return;
+        }
         if (url.pathname !== '/ws/live') {
             return; // la andre ev. upgrade-handlers ta den
         }
-        const nokkel = url.searchParams.get('nokkel') || '';
+        const token = url.searchParams.get('token') || '';
         const moteId = url.searchParams.get('id') || '';
 
-        if (nokkel !== config.liveNokkel || !moteId) {
+        if (!moteId) {
+            socket.destroy();
+            return;
+        }
+
+        // Tokenet er personlig og møte-spesifikt (se src/liveAuth.js) —
+        // erstatter den gamle delte nøkkelen, siden vi nå må vite HVEM som
+        // kobler til (for å vise deres egne private notater).
+        const verifisert = verifiserLiveToken(token, moteId);
+        if (!verifisert) {
+            socket.destroy();
+            return;
+        }
+
+        let moteMedTenant;
+        try {
+            moteMedTenant = await meetingsRepo.hentForWs(moteId);
+        } catch {
+            socket.destroy();
+            return;
+        }
+        if (!moteMedTenant) {
+            socket.destroy();
+            return;
+        }
+
+        // Tokenet beviser HVEM du er og HVILKET møte det gjelder, men ikke at
+        // de to hører sammen. Rutene som utsteder token er tenant-scopet, så
+        // et token på tvers av organisasjoner kan ikke skaffes gjennom appen
+        // i dag — men den garantien ligger et helt annet sted i koden enn
+        // her. Uten denne sjekken ville isolasjonen på live-visningen hvile
+        // på at ingen fremtidig rute noen gang utsteder token løsere.
+        // Slår samtidig opp brukerens språkvalg (sprak) — samme spørring som
+        // uansett måtte kjøres for medlemskapssjekken, se kommentaren over.
+        // Uten dette ble kjøreplan-typenavnene («Sang», «Tale» ...) som sendes
+        // over WS ALLTID på norsk, uavhengig av brukerens faktiske språk —
+        // i motsetning til resten av siden, som er korrekt oversatt.
+        let bruker = null;
+        try {
+            bruker = await usersRepo.finn(moteMedTenant.tenantId, verifisert.userId);
+        } catch {
+            socket.destroy();
+            return;
+        }
+        if (!bruker) {
             socket.destroy();
             return;
         }
 
         wss.handleUpgrade(req, socket, head, (ws) => {
             ws.moteId = moteId;
+            ws.userId = verifisert.userId;
+            ws.sprak = bruker.sprak;
             if (!klienterPerMote.has(moteId)) {
                 klienterPerMote.set(moteId, new Set());
             }
@@ -42,57 +141,169 @@ function settOpp(server) {
                     settet.delete(ws);
                     if (settet.size === 0) klienterPerMote.delete(moteId);
                 }
+                // Var denne fanen lederen for Notestativ-sidesynken, slippes
+                // ledelsen automatisk — ellers ville resten av bandet stått
+                // fast på siste side for alltid fordi ingen kan ta over.
+                const forVarSomLeder = standSync.hent(moteId);
+                if (forVarSomLeder && forVarSomLeder.lederUserId === ws.userId) {
+                    standSync.fjernHvisLeder(moteId, ws.userId);
+                    kringkastOppdatering(moteId).catch(() => {});
+                }
             });
             ws.on('error', () => ws.close());
 
-            sendStatusTil(ws, moteId).catch(() => {});
+            // .catch() som i kringkastOppdatering — feiler DB-oppslaget av det
+            // private notatet her, skal klienten stå igjen med en åpen socket
+            // og få neste kringkasting, ikke gi en ufanget avvisning.
+            sendStatusTil(ws, moteMedTenant).catch((feil) => {
+                console.error('Klarte ikke sende første live-status:', feil.message);
+            });
         });
     });
 
     return wss;
 }
 
-/** Bygger og sender gjeldende status for ett møte til én websocket-klient. */
-async function sendStatusTil(ws, moteId) {
+async function sendStatusTil(ws, moteMedTenant) {
     if (ws.readyState !== 1 /* OPEN */) return;
-    const status = await byggStatus(moteId);
+    const status = await byggStatus(moteMedTenant, ws.userId, ws.sprak);
     ws.send(JSON.stringify(status));
+}
+
+/**
+ * Sender KUN Notestativets leder/følger-posisjon, uten å bygge full status.
+ *
+ * Når lederen ruller gjennom et akkordark kommer det flere oppdateringer i
+ * sekundet. Full `kringkastOppdatering` gjør ett databaseoppslag for møtet
+ * pluss ett per tilkoblet klient (private notater) — helt uforsvarlig å kjøre
+ * i den takten. Denne rører ikke databasen i det hele tatt.
+ *
+ * Meldingen er merket med `type` slik at live-visningen kan se bort fra den:
+ * uten det ville moteLive.ejs tolket en melding uten `aktivt` som «møtet har
+ * ikke startet» og tømt skjermen midt i en sang.
+ */
+function kringkastStandSide(moteId) {
+    const settet = klienterPerMote.get(String(moteId));
+    if (!settet || settet.size === 0) return;
+    const melding = JSON.stringify({ type: 'standSide', standSide: standSync.hent(moteId) });
+    for (const klient of settet) {
+        if (klient.readyState === 1 /* OPEN */) {
+            try { klient.send(melding); } catch { /* klienten er på vei ned */ }
+        }
+    }
 }
 
 /** Kalles fra kontrollsiden når aktivt punkt endres — pusher til alle som ser på dette møtet. */
 async function kringkastOppdatering(moteId) {
-    const settet = klienterPerMote.get(moteId);
+    const settet = klienterPerMote.get(String(moteId));
     if (!settet || settet.size === 0) return;
-    const status = await byggStatus(moteId);
-    const melding = JSON.stringify(status);
+    const moteMedTenant = await meetingsRepo.hentForWs(moteId);
+    if (!moteMedTenant) return;
+    // Hver klient får sin EGEN versjon av statusen (med sitt eget private
+    // notat på det aktive punktet) — kan ikke sende én delt melding til alle.
     for (const klient of settet) {
-        if (klient.readyState === 1) {
-            klient.send(melding);
-        }
+        sendStatusTil(klient, moteMedTenant).catch(() => {});
     }
 }
 
-async function byggStatus(moteId) {
-    const moter = await hentMoter();
-    const mote = finnMote(moter, moteId);
+async function byggStatus(mote, userId, sprak) {
+    const t = lagOversetter(sprak);
     if (!mote) {
-        return { feil: 'Fant ikke møtet' };
+        return { feil: t('feilside.mote') };
     }
-    const aktivt = finnPunkt(mote, mote.aktivtPunktId);
+    const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
+    const aktivt = indeks !== -1 ? mote.kjoreplan[indeks] : null;
     let neste = null;
     if (aktivt) {
-        const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
-        if (indeks !== -1 && mote.kjoreplan[indeks + 1]) {
-            neste = mote.kjoreplan[indeks + 1];
-        }
+        if (mote.kjoreplan[indeks + 1]) neste = mote.kjoreplan[indeks + 1];
     } else if (mote.kjoreplan.length > 0) {
         neste = mote.kjoreplan[0];
     }
 
+    // Hele kjøreplanen sendes med, ikke bare det aktive punktet. Listevisningen
+    // ble tidligere bygget ÉN gang server-side ved sidelasting, og sto derfor
+    // tom for alltid hvis man åpnet live-visningen før kjøreplanen var laget —
+    // mens «nå»-visningen fylte seg fint, siden den alltid har kommet herfra.
+    const mineNotater = await punktNotaterRepo.hentForBrukerOgMote(mote.tenantId, userId, mote.id);
+    const mittNotat = aktivt ? mineNotater[aktivt.id] || '' : '';
+
+    // Rollene DENNE brukeren er satt opp på i møtet. Sendes med slik at
+    // klienten kan slå «vis kun mine punkter» av og på uten å spørre serveren
+    // på nytt — dataene er de samme uansett, hele kjøreplanen er allerede
+    // synlig for alle med tilgang til møtet.
+    const mineRolleIder = (mote.tildelinger || [])
+        .filter((tl) => tl.userId === userId)
+        .map((tl) => tl.roleId);
+
     return {
-        aktivt: aktivt ? { tittel: aktivt.tittel, type: kjoreplanTypeNavn(aktivt.type), notat: aktivt.notat } : null,
-        neste: neste ? { tittel: neste.tittel, type: kjoreplanTypeNavn(neste.type) } : null,
+        aktivtPunktId: mote.aktivtPunktId,
+        mineRolleIder,
+        kjoreplan: mote.kjoreplan.map((k) => ({
+            id: k.id,
+            tittel: k.tittel,
+            type: kjoreplanTypeNavn(k.type, t),
+            typeKey: k.type,
+            notat: k.notat || null,
+            varighetMin: k.varighetMin || null,
+            rolleIder: k.rolleIder || [],
+            rolleNavn: k.rolleNavn || [],
+            mittNotat: mineNotater[k.id] || null,
+        })),
+        aktivt: aktivt
+            ? {
+                  id: aktivt.id,
+                  tittel: aktivt.tittel,
+                  type: kjoreplanTypeNavn(aktivt.type, t),
+                  typeKey: aktivt.type,
+                  notat: aktivt.notat,
+                  varighetMin: aktivt.varighetMin || null,
+                  startetAt: mote.aktivtPunktStartetAt,
+                  mittNotat: mittNotat || null,
+              }
+            : null,
+        // typeKey er den rå DB-verdien ('sang','tale',...), uavhengig av
+        // språk — brukes til å velge riktig emoji/ikon klient-side (se
+        // typeIkon()/typeIkonStand()), som IKKE kan gjøres ved å matche mot
+        // den oversatte visningsteksten i `type` når den kan komme i hvilket
+        // som helst av appens 8 språk.
+        neste: neste ? { tittel: neste.tittel, type: kjoreplanTypeNavn(neste.type, t), typeKey: neste.type } : null,
+        // Notestativ sin leder/følger-sidetilstand — se src/standSync.js.
+        // Tas med i SAMME statusmelding som alt annet (i stedet for en egen
+        // kanal), slik at både live-visningen (som bare ignorerer feltet) og
+        // Notestativet leser fra én og samme kringkasting.
+        standSide: standSync.hent(mote.id),
     };
 }
 
-module.exports = { settOpp, kringkastOppdatering };
+/**
+ * Sender en melding til alle åpne faner hos de oppgitte personene.
+ *
+ * Kalleren har alltid slått opp mottakerne fra `samtale_deltakere` først —
+ * denne funksjonen gjør ingen tilgangssjekk selv, og skal aldri kalles med
+ * en liste som ikke kommer derfra.
+ */
+function tilBrukere(brukerIder, melding) {
+    const tekst = JSON.stringify(melding);
+    for (const userId of brukerIder) {
+        const settet = chatKlienter.get(Number(userId));
+        if (!settet) continue;
+        for (const ws of settet) {
+            if (ws.readyState === 1 /* OPEN */) {
+                try { ws.send(tekst); } catch { /* lukket under utsending */ }
+            }
+        }
+    }
+}
+
+/** Sanntidsvarsel om noe som skjedde i én samtale. */
+async function kringkastSamtale(samtaleId, melding, utenomUserId) {
+    try {
+        const mottakere = (await samtalerRepo.deltakerIder(samtaleId))
+            .filter((u) => u !== utenomUserId);
+        tilBrukere(mottakere, { ...melding, samtaleId: Number(samtaleId) });
+    } catch (feil) {
+        console.error('Klarte ikke kringkaste samtale:', feil.message);
+    }
+}
+
+module.exports = { settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale };

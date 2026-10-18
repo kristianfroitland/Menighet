@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('mst.tittel') }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= t('mst.tittel') %></h1></div>
+    <p class="undertekst"><%= t('konto.bekreftAtDetErDeg') %></p>
+    <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+    <form method="post" action="/master/logg-inn/kode" class="kort">
+        <label for="kode"><%= t('innlogging.kode') %></label>
+        <input type="text" id="kode" name="kode" inputmode="numeric" autocomplete="one-time-code"
+               maxlength="11" placeholder="000000" required autofocus>
+        <p class="hjelpetekst"><%= t('konto.harDuIkkeTelefonenSkriv') %></p>
+        <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('innlogging.loggInn') %></button>
+    </form>
+    <p class="undertekst"><a href="/master"><%= t('innlogging.avbryt') %></a></p>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

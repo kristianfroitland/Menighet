@@ -1,4 +1,3 @@
-const { config } = require('./config');
 const { kjoreplanTypeNavn } = require('./helpers');
 
 /** Konverterer en lokal Europe/Oslo-dato+tid til et UTC Date-objekt (håndterer sommer-/vintertid korrekt). */
@@ -27,7 +26,10 @@ function icsTidsstempel(dato) {
 
 /** Escaper spesialtegn og bryter en linje til maks 75 oktetter (bytes), slik ICS-spesifikasjonen krever. */
 function icsLinje(tekst) {
-    const escaped = String(tekst).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    // Tekstfelt fra nettleseren har \r\n som linjeskift. Uten dette ble \n
+    // escapet og \r stod igjen løst midt i linja — og strenge kalenderapper
+    // brøt beskrivelsen der.
+    const escaped = String(tekst).replace(/\r\n?/g, '\n').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
     const bytes = Buffer.from(escaped, 'utf-8');
 
     if (bytes.length <= 75) {
@@ -57,17 +59,28 @@ function icsLinje(tekst) {
 
 /**
  * Bygger hele .ics-innholdet for en liste med møter.
- * moter: liste med møteobjekter (fra db.hentMoter, evt. filtrert)
+ * moter: liste med møteobjekter (fra repos/meetings.hentAlle, evt. filtrert)
  * roller/personer: fulle lister, for oppslag av navn
  * kalendernavn: vises som kalenderens navn i abonnentens app
+ * tenantSlug/kalenderDomene: brukt til å bygge kollisjonstrygge UID-er på tvers av tenants
+ * moteVarighetMin: møtevarighet i minutter, brukt til å beregne DTEND
+ * personId: den kalenderen tilhører (lenkene er personlige fra 1.44). Da
+ * står møtets tittel og DENNE personens roller i navnet — «Gudstjeneste –
+ * Lyd» — ikke alle rollene som er bemannet. Hele bemanningen står i beskrivelsen.
+ * baseUrl/tenantBasePath: brukt til å bygge en direkte lenke til
+ * live-visningen av hvert møte, lagt inn i kalenderoppføringen (URL-felt +
+ * i beskrivelsen, siden ikke alle kalender-apper viser URL-feltet like tydelig).
+ * Live-visningen krever nå innlogging (ikke lenger en nøkkel i URL-en), så
+ * lenken peker rett dit — den som klikker og ikke er logget inn ennå blir
+ * bedt om å logge inn først, helt som forventet.
  */
-function bygIcs({ moter, roller, personer, kalendernavn }) {
+function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDomene, moteVarighetMin, baseUrl, tenantBasePath, personId }) {
     const linjer = [];
     const push = (t) => linjer.push(icsLinje(t));
 
     push('BEGIN:VCALENDAR');
     push('VERSION:2.0');
-    push(`PRODID:-//${config.kalenderDomene}//Teknikerkalender//NO`);
+    push(`PRODID:-//${kalenderDomene}//Showflow//NO`);
     push('CALSCALE:GREGORIAN');
     push('METHOD:PUBLISH');
     push('X-WR-CALNAME:' + kalendernavn);
@@ -79,14 +92,14 @@ function bygIcs({ moter, roller, personer, kalendernavn }) {
 
     for (const m of moter) {
         const start = tilUtcDato(m.dato, m.tid);
-        const slutt = new Date(start.getTime() + config.moteVarighetMin * 60000);
+        const slutt = new Date(start.getTime() + moteVarighetMin * 60000);
 
         const rolleTekster = [];
         for (const rolle of roller) {
             const navnListe = m.tildelinger
                 .filter((t) => t.roleId === rolle.id)
                 .map((t) => {
-                    const p = personer.find((x) => x.id === t.personId);
+                    const p = personer.find((x) => x.id === t.userId);
                     return p ? p.navn : 'ikke satt';
                 });
             if (navnListe.length > 0) {
@@ -94,9 +107,13 @@ function bygIcs({ moter, roller, personer, kalendernavn }) {
             }
         }
         const bemanningTekst = rolleTekster.length > 0 ? rolleTekster.join(' · ') : 'Ingen roller bemannet ennå';
-        const tittel = rolleTekster.length > 0
-            ? 'Møte – ' + rolleTekster.map((r) => r.split(':')[0]).join(', ')
-            : 'Møte';
+        const rollenavn = roller
+            .filter((r) => m.tildelinger.some((t) => t.roleId === r.id && (!personId || t.userId === personId)))
+            .map((r) => r.navn);
+        const moteNavn = m.tittel || 'Møte';
+        const tittel = rollenavn.length > 0 ? `${moteNavn} – ${rollenavn.join(', ')}` : moteNavn;
+
+        const liveUrl = `${baseUrl}${tenantBasePath}/live/${m.id}`;
 
         let beskrivelse = bemanningTekst;
         if (m.kjoreplan.length > 0) {
@@ -109,14 +126,16 @@ function bygIcs({ moter, roller, personer, kalendernavn }) {
         if (m.notat) {
             beskrivelse += '\n' + m.notat;
         }
+        beskrivelse += '\n\nLive-visning (følg møtet nå): ' + liveUrl;
 
         push('BEGIN:VEVENT');
-        push(`UID:${m.id}@${config.kalenderDomene}`);
+        push(`UID:meeting-${m.id}@${tenantSlug}.${kalenderDomene}`);
         push('DTSTAMP:' + naa);
         push('DTSTART:' + icsTidsstempel(start));
         push('DTEND:' + icsTidsstempel(slutt));
         push('SUMMARY:' + tittel);
         push('DESCRIPTION:' + beskrivelse);
+        push('URL:' + liveUrl);
         push('END:VEVENT');
     }
 

@@ -1,14 +1,14 @@
-const express = require('express');
 const crypto = require('crypto');
-const router = express.Router();
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
 
-const { config } = require('../config');
 const { hentBruker, tilgangOk } = require('../oauth');
+const usersRepo = require('../repos/users');
+const tenantsRepo = require('../repos/tenants');
 
 router.get('/callback', async (req, res) => {
-    const modus = req.session.oauthModus || '';
     const leverandor = req.session.oauthLeverandor || '';
-    const tilbakeTil = modus === 'admin' ? '/admin' : '/';
+    const tilbakeTil = `${req.tenant.basePath}/logg-inn`;
 
     const state = req.query.state || '';
     const forventetState = req.session.oauthState || '';
@@ -19,46 +19,57 @@ router.get('/callback', async (req, res) => {
         crypto.timingSafeEqual(Buffer.from(state), Buffer.from(forventetState));
 
     if (!stateOk) {
-        return visFeil(res, 'Innloggingsforsøket var ugyldig eller utløpt. Prøv på nytt.', tilbakeTil);
+        return visFeil(res, res.locals.t('innlogging.ssoUgyldig'), tilbakeTil);
     }
     req.session.oauthState = null;
 
     if (req.query.error) {
-        return visFeil(res, 'Innlogging ble avbrutt eller nektet.', tilbakeTil);
+        return visFeil(res, res.locals.t('innlogging.ssoAvbrutt'), tilbakeTil);
     }
 
     const code = req.query.code || '';
     if (!code || !['google', 'microsoft'].includes(leverandor)) {
-        return visFeil(res, 'Mangler nødvendig informasjon fra innloggingen. Prøv på nytt.', tilbakeTil);
+        return visFeil(res, res.locals.t('innlogging.ssoMangler'), tilbakeTil);
     }
 
-    const bruker = await hentBruker(req, leverandor, code);
+    const bruker = await hentBruker(req, req.tenant, leverandor, code);
     if (!bruker) {
-        return visFeil(res, 'Klarte ikke bekrefte innloggingen hos leverandøren. Prøv på nytt.', tilbakeTil);
+        return visFeil(res, res.locals.t('innlogging.ssoBekreft'), tilbakeTil);
     }
 
-    const ok =
-        modus === 'admin'
-            ? tilgangOk(bruker.epost, config.adminTillatteEposter, config.adminTillatteDomener)
-            : tilgangOk(bruker.epost, config.teamTillatteEposter, config.teamTillatteDomener);
-
-    if (!ok) {
+    const { eposter, domener } = await tenantsRepo.hentSsoAllowlist(req.tenant.id);
+    if (!tilgangOk(bruker.epost, eposter, domener)) {
         return visFeil(
             res,
-            `Kontoen ${bruker.epost} har ikke tilgang. Be en administrator legge e-posten din til i tillatelseslisten.`,
+            res.locals.t('innlogging.ssoIkkeTillatt', { epost: bruker.epost }),
             tilbakeTil
         );
     }
 
-    if (modus === 'admin') {
-        req.session.adminInnlogget = true;
-    } else {
-        req.session.teamInnlogget = true;
+    const eksisterendeBruker = await usersRepo.finnVedEpost(req.tenant.id, bruker.epost);
+    if (!eksisterendeBruker || eksisterendeBruker.status === 'disabled') {
+        return visFeil(
+            res,
+            res.locals.t('innlogging.ssoIkkeBruker', { epost: bruker.epost }),
+            tilbakeTil
+        );
     }
-    req.session.innloggetEpost = bruker.epost;
-    req.session.innloggetNavn = bruker.navn;
 
-    res.redirect(tilbakeTil);
+    if (eksisterendeBruker.status === 'invited') {
+        await usersRepo.aktiverViaSso(eksisterendeBruker.id);
+    }
+
+    req.session.user = {
+        id: eksisterendeBruker.id,
+        tenantId: req.tenant.id,
+        rolle: eksisterendeBruker.rolle,
+        navn: bruker.navn,
+        epost: bruker.epost,
+        sprak: eksisterendeBruker.sprak || null,
+        tema: eksisterendeBruker.tema || null,
+    };
+
+    res.redirect(eksisterendeBruker.rolle === 'admin' ? `${req.tenant.basePath}/admin` : `${req.tenant.basePath}/`);
 });
 
 function visFeil(res, melding, tilbakeTil) {

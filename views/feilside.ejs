@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: tittel }) %>
+</head>
+<body>
+<%# Se src/feilside.js. Bevisst uten meny: siden vises også for dem som ikke er
+    logget inn, og for en organisasjon som ikke finnes. %>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= tittel %></h1></div>
+    <div class="melding <%= status >= 500 ? 'feil' : '' %>"><%= tekst %></div>
+    <a href="<%= tilbake %>" class="knapp utvidet" style="margin-top:1rem;"><%= t('feilside.tilForsiden') %></a>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

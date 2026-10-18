@@ -1,0 +1,28 @@
+<%# Demolinja (v1.58): bare i en demo fra /demo. Sier at alt slettes, lar deg bytte
+    mellom de fire personene, og lenker til «Bestill en demo» på salgssiden.
+    demoCsrf og demoPersona settes av middleware/tenant.js#demoSperre. %>
+<% if (typeof tenant !== 'undefined' && tenant && tenant.demo && typeof demoCsrf === 'string') { %>
+<%
+    const demoValg = [
+        ['admin', t('demo.persona.admin')],
+        ['moteleder', t('demo.persona.moteleder')],
+        ['musiker', t('demo.persona.musiker')],
+        ['frivillig', t('demo.persona.frivillig')],
+    ];
+    const naaPersona = typeof demoPersona === 'string' ? demoPersona : null;
+%>
+<div class="demo-linje" role="region" aria-label="<%= t('demo.region') %>">
+    <span class="demo-linje-tekst"><%= t('demo.linje') %></span>
+    <form method="post" action="<%= tenant.basePath %>/demo/bytt" class="demo-linje-skjema">
+        <input type="hidden" name="csrf" value="<%= demoCsrf %>">
+        <label for="demo-persona"><%= t('demo.provSom') %></label>
+        <select id="demo-persona" name="persona">
+            <% demoValg.forEach(function (valg) { %>
+            <option value="<%= valg[0] %>"<% if (naaPersona === valg[0]) { %> selected<% } %>><%= valg[1] %></option>
+            <% }) %>
+        </select>
+        <button type="submit" class="knapp"><%= t('demo.bytt') %></button>
+    </form>
+    <a href="<%= t.sprak === 'nb' ? '/no#contact' : '/#contact' %>" class="demo-linje-lenke"><%= t('demo.bestill') %></a>
+</div>
+<% } %>

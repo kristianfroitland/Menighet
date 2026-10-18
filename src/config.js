@@ -1,94 +1,180 @@
 require('dotenv').config();
-const bcrypt = require('bcryptjs');
-
-/** Splitter en kommaseparert env-variabel til en ren liste (tomme verdier fjernes). */
-function liste(verdi) {
-    return (verdi || '')
-        .split(',')
-        .map((v) => v.trim())
-        .filter((v) => v !== '');
-}
-
-function boolsk(verdi) {
-    return String(verdi).toLowerCase() === 'true';
-}
-
-/**
- * Godtar enten et ferdig bcrypt-hash (ADMIN_PASSORD_HASH, laget med
- * "npm run generate-hash") ELLER et vanlig passord i klartekst
- * (ADMIN_PASSORD), som i så fall hashes automatisk her ved oppstart.
- *
- * Poenget med klartekst-varianten er Coolify (og lignende deploy-paneler)
- * sine auto-genererte "magic" passord — de kan lage et ekte tilfeldig
- * passord for deg, men ikke en bcrypt-hash av det. Med denne støtten
- * trenger du ikke noe manuelt hash-steg når du deployer på Coolify.
- */
-function lesPassordHash(hashEnvNavn, klartekstEnvNavn) {
-    const hash = process.env[hashEnvNavn] || '';
-    if (hash) return hash;
-    const klartekst = process.env[klartekstEnvNavn] || '';
-    if (klartekst) return bcrypt.hashSync(klartekst, 10);
-    return '';
-}
 
 const config = {
     port: parseInt(process.env.PORT || '3000', 10),
 
-    siteNavn: process.env.SITE_NAVN || 'Teknikeransvar',
-    siteUndertekst: process.env.SITE_UNDERTEKST || 'Se hvilken søndag du har teknikeransvar på møte.',
-    moteVarighetMin: parseInt(process.env.MOTE_VARIGHET_MIN || '120', 10),
-
     sessionSecret: process.env.SESSION_SECRET || '',
-
-    adminPassordHash: lesPassordHash('ADMIN_PASSORD_HASH', 'ADMIN_PASSORD'),
-    teamPassordHash: lesPassordHash('TEAM_PASSORD_HASH', 'TEAM_PASSORD'),
-
-    feedNokkel: process.env.FEED_NOKKEL || '',
-    liveNokkel: process.env.LIVE_NOKKEL || '',
-
-    kalenderDomene: process.env.KALENDER_DOMENE || 'teknikerkalender.local',
-
-    google: {
-        palogget: boolsk(process.env.GOOGLE_PALOGGET),
-        clientId: process.env.GOOGLE_CLIENT_ID || '',
-        clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    },
-    microsoft: {
-        palogget: boolsk(process.env.MS_PALOGGET),
-        clientId: process.env.MS_CLIENT_ID || '',
-        clientSecret: process.env.MS_CLIENT_SECRET || '',
-        tenant: process.env.MS_TENANT || 'common',
-    },
-
-    teamTillatteEposter: liste(process.env.TEAM_TILLATTE_EPOSTER),
-    teamTillatteDomener: liste(process.env.TEAM_TILLATTE_DOMENER),
-    adminTillatteEposter: liste(process.env.ADMIN_TILLATTE_EPOSTER),
-    adminTillatteDomener: liste(process.env.ADMIN_TILLATTE_DOMENER),
-
     baseUrlOverride: process.env.BASE_URL || '',
 
-    dataDir: require('path').join(__dirname, '..', 'data'),
+    // Hvilke proxyer appen stoler på når den leser X-Forwarded-For/-Proto/-Host
+    // (Express «trust proxy»). Var `true` (alle) til 1.58 — da kunne hvem som helst
+    // skrive sin egen IP i X-Forwarded-For og komme rundt grensene per IP (demoen,
+    // demoskjemaet). `loopback` = nginx på samme maskin, som på aaPanel. Står det en
+    // proxy til foran (f.eks. Cloudflare), legg den til her: «loopback, 173.245.48.0/20».
+    trustProxy: (() => {
+        const v = String(process.env.TRUST_PROXY || 'loopback').trim();
+        if (v === 'true') return true;
+        if (v === 'false') return false;
+        if (/^\d+$/.test(v)) return Number(v);
+        return v;
+    })(),
+
+    // Tillat SMTP mot interne adresser (egen e-posttjener på samme maskin eller
+    // i samme nett). Av som standard — se smtpMaal() i src/mailer.js.
+    smtpTillatInterne: process.env.SMTP_TILLAT_INTERNE === '1',
+
+    // Demoene på /demo (v1.58): høyst så mange levende om gangen, og høyst så mange
+    // nye i timen totalt (i tillegg til grensen per IP i src/routes/salg.js).
+    demo: {
+        maksAktive: parseInt(process.env.DEMO_MAKS || '200', 10),
+        maksPerTime: parseInt(process.env.DEMO_PER_TIME || '60', 10),
+    },
+
+    // Demoskjemaet på salgssiden (v1.57, POST /api/contact). Installasjonens egen
+    // e-post, IKKE en organisasjons — verdiene er de som sto i salgssidens gamle
+    // server/.env. Mangler host, svarer skjemaet 503 og siden åpner besøkerens
+    // e-postprogram med forespørselen ferdig utfylt i stedet (til `til`).
+    kontakt: {
+        smtpHost: process.env.KONTAKT_SMTP_HOST || '',
+        smtpPort: parseInt(process.env.KONTAKT_SMTP_PORT || '587', 10),
+        smtpBruker: process.env.KONTAKT_SMTP_BRUKER || '',
+        smtpPassord: process.env.KONTAKT_SMTP_PASSORD || '',
+        fra: process.env.KONTAKT_FRA || '',
+        til: process.env.KONTAKT_TIL || 'post@wlg.no',
+        // Bare for en e-posttjener på samme maskin (og testene): send uten TLS.
+        utenTls: process.env.KONTAKT_SMTP_UTEN_TLS === '1',
+    },
+
+    // Nøkkelen som krypterer hemmeligheter som må kunne leses tilbake
+    // (SMTP-passord, SSO client secrets — se src/krypto.js). Faller tilbake
+    // på SESSION_SECRET hvis den ikke er satt, slik at eksisterende
+    // installasjoner ikke stopper ved oppgradering. MERK: bytter du denne
+    // (eller SESSION_SECRET når den brukes som reserve), kan lagrede
+    // hemmeligheter ikke lenger dekrypteres og må legges inn på nytt.
+    krypteringsnokkel: process.env.KRYPTERINGSNOKKEL || process.env.SESSION_SECRET || '',
+
+    /**
+     * Web Push. Nøkkelparet (VAPID) identifiserer DENNE installasjonen overfor
+     * Apple/Google/Mozilla sine push-tjenester. Genereres én gang med
+     * `npm run push-nokler` og legges i .env.
+     *
+     * Byttes de ut, slutter alle eksisterende abonnementer å virke og hver
+     * bruker må skru på varsler igjen — samme type enveisdør som
+     * KRYPTERINGSNOKKEL. Er de ikke satt, er push bare avslått; appen fungerer
+     * ellers som før.
+     */
+    push: {
+        offentligNokkel: process.env.VAPID_OFFENTLIG_NOKKEL || '',
+        privatNokkel: process.env.VAPID_PRIVAT_NOKKEL || '',
+        // Push-tjenestene krever en kontaktadresse i VAPID-tokenet, slik at de
+        // kan si fra hvis noe er galt med utsendingen vår.
+        kontakt: process.env.VAPID_KONTAKT || 'mailto:post@wlg.no',
+        /**
+         * Tjenestekonto for Firebase Cloud Messaging — push til den
+         * nedlastbare appen (App Store / Google Play). Enten hele JSON-en
+         * som én linje, eller en sti til filen.
+         *
+         * FCM dekker BÅDE Android og iPhone: Firebase videresender til Apples
+         * APNs. Er den ikke satt, er native push bare avslått, og Web Push
+         * virker som før.
+         */
+        fcmTjenestekonto: process.env.FCM_TJENESTEKONTO || '',
+    },
+
+    db: {
+        // '127.0.0.1' i stedet for 'localhost' som standard — unngår at Node
+        // noen ganger løser 'localhost' til IPv6 (::1) når MySQL kun lytter
+        // på IPv4, som gir sporadiske ECONNREFUSED-feil.
+        host: process.env.DB_HOST || '127.0.0.1',
+        port: parseInt(process.env.DB_PORT || '3306', 10),
+        bruker: process.env.DB_BRUKER || '',
+        passord: process.env.DB_PASSORD || '',
+        navn: process.env.DB_NAVN || '',
+    },
+
+    masterAdmin: {
+        epost: process.env.MASTER_ADMIN_EPOST || '',
+        passord: process.env.MASTER_ADMIN_PASSORD || '',
+        passordHash: process.env.MASTER_ADMIN_PASSORD_HASH || '',
+        navn: process.env.MASTER_ADMIN_NAVN || 'Master-admin',
+    },
+
+    // Valgfritt — kun for automatisk opprettelse av nettsted/SSL for
+    // tenant-egendomener via aaPanel sitt API (se src/aapanel.js). Stå tomt
+    // for å holde den funksjonen helt av (ingen automatikk kjører da, kun
+    // de manuelle instruksjonene i admin-url-siden).
+    aapanel: {
+        url: (process.env.AAPANEL_URL || '').replace(/\/$/, ''),
+        apiKey: process.env.AAPANEL_API_KEY || '',
+    },
 };
 
-// ---------- Enkel oppstartssjekk med tydelige feilmeldinger ----------
+/**
+ * Enkel oppstartssjekk for det som fortsatt er ekte global config (ikke
+ * tenant-data — det valideres per-tenant i UI, ikke her, siden én
+ * feilkonfigurert tenant ikke skal ta ned hele den delte installasjonen).
+ */
+// Verdiene som står i .env.example. Blir de stående, er de offentlig kjent
+// (malen ligger i kildekoden) — og en «hemmelighet» alle kan lese er ingen
+// hemmelighet. Lengdesjekken alene fanger ikke dette, siden malverdiene er
+// lange nok til å se legitime ut.
+const MALVERDIER = ['bytt-denne-til-noe-tilfeldig-og-langt'];
+
 function sjekkOppsett() {
     const feil = [];
     if (!config.sessionSecret || config.sessionSecret.length < 16) {
         feil.push('SESSION_SECRET mangler eller er for kort (minst 16 tegn) — sett en lang, tilfeldig verdi i .env');
+    } else if (MALVERDIER.includes(config.sessionSecret)) {
+        feil.push(
+            'SESSION_SECRET er fortsatt eksempelverdien fra .env.example. Den er offentlig kjent, og med den kan\n' +
+                '    hvem som helst forfalske en innlogging som en hvilken som helst bruker — også master-admin.\n' +
+                '    Lag en ny med: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'
+        );
     }
-    if (!config.adminPassordHash) {
-        feil.push('ADMIN_PASSORD (eller ADMIN_PASSORD_HASH) er ikke satt — se .env.example');
+    if (config.krypteringsnokkel && MALVERDIER.includes(config.krypteringsnokkel)) {
+        feil.push('KRYPTERINGSNOKKEL er fortsatt eksempelverdien fra .env.example — sett en egen, tilfeldig verdi.');
     }
-    if (!config.teamPassordHash) {
-        feil.push('TEAM_PASSORD (eller TEAM_PASSORD_HASH) er ikke satt — se .env.example');
+    if (!config.db.navn) {
+        feil.push('DB_NAVN mangler — se .env.example');
     }
-    if (!config.feedNokkel || config.feedNokkel.length < 12) {
-        feil.push('FEED_NOKKEL mangler eller er for kort — se .env.example for hvordan du genererer en');
-    }
-    if (!config.liveNokkel || config.liveNokkel.length < 12) {
-        feil.push('LIVE_NOKKEL mangler eller er for kort — se .env.example for hvordan du genererer en');
+    // Kun e-posten er påkrevd. Passordet brukes BARE til å opprette
+    // master-admin-raden første gang (se repos/masterAdmins.sikreBootstrap,
+    // som aldri overskriver en konto som allerede finnes) — og et
+    // klartekstpassord som ikke lenger trengs, bør kunne fjernes fra .env.
+    // Finnes det ingen master-admin i databasen ennå, sier oppstarten fra om
+    // det der i stedet, hvor vi faktisk kan sjekke sannheten.
+    if (!config.masterAdmin.epost) {
+        feil.push('MASTER_ADMIN_EPOST må være satt — se .env.example');
     }
     return feil;
 }
 
-module.exports = { config, sjekkOppsett };
+/**
+ * Ting som ikke skal stoppe oppstart, men som du bør vite om. Skrives ut én
+ * gang ved start.
+ */
+function oppstartsAdvarsler() {
+    const advarsler = [];
+
+    // Uten egen KRYPTERINGSNOKKEL brukes SESSION_SECRET til å kryptere lagrede
+    // hemmeligheter. Det VIRKER, men binder to uavhengige ting sammen: bytter
+    // du SESSION_SECRET for å logge ut alle (helt legitimt), blir samtidig
+    // alle SMTP-passord og SSO-nøkler uleselige. Verdt en advarsel FØR det
+    // skjer, ikke en feilsøkingsrunde etterpå.
+    if (!process.env.KRYPTERINGSNOKKEL) {
+        advarsler.push(
+            'KRYPTERINGSNOKKEL er ikke satt — lagrede hemmeligheter (SMTP-passord, SSO-nøkler) krypteres da med\n' +
+                '    SESSION_SECRET. Bytter du SESSION_SECRET senere, blir de uleselige og må legges inn på nytt.\n' +
+                '    Sett en egen nøkkel NÅ, mens det er få hemmeligheter lagret:\n' +
+                '    node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'
+        );
+    }
+    return advarsler;
+}
+
+// Leses fra package.json slik at versjonen finnes ÉTT sted — bumpes den ved
+// utgivelse, følger bunnteksten og endringsloggen automatisk etter.
+const appVersjon = require('../package.json').version;
+
+module.exports = {
+    appVersjon, config, sjekkOppsett, oppstartsAdvarsler };

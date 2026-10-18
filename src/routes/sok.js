@@ -1,0 +1,61 @@
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
+
+const sokRepo = require('../repos/sok');
+const { kreverInnlogget } = require('../middleware/tenant');
+const { tolkSok, markerTreff, utdrag, inneholderOrd } = require('../sok');
+const { formaterDato, iDag } = require('../helpers');
+
+router.use(kreverInnlogget);
+
+const GRENSE = 30;
+
+/**
+ * Søk i møter, personer og sanger (src/sok.js, src/repos/sok.js). Åpent for
+ * alle innloggede — det søkes bare i det de uansett kan se, og lenkene går
+ * dit rollen får gå (sjekket av test-crawl).
+ */
+router.get('/', async (req, res) => {
+    const q = String(req.query.q || '').slice(0, 200);
+    const tolket = tolkSok(q, res.locals.t.sprak);
+    const idag = iDag();
+    const T = req.tenant.id;
+    const [kommende, tidligere, personer, sanger] = await Promise.all([
+        sokRepo.moter(T, tolket, { idag, retning: 'kommende', grense: GRENSE }),
+        sokRepo.moter(T, tolket, { idag, retning: 'tidligere', grense: GRENSE }),
+        sokRepo.personer(T, tolket.ord, { idag, grense: GRENSE }),
+        sokRepo.sanger(T, tolket.ord, { idag, grense: GRENSE }),
+    ]);
+
+    // Hvor traff det? Tittelen vises uansett; resten bare når ordet står der.
+    for (const m of [...kommende, ...tidligere]) {
+        m.treff = [];
+        if (inneholderOrd(m.notat, tolket.ord)) m.treff.push({ felt: 'beskrivelse', tekst: utdrag(m.notat, tolket.ord) });
+        const punkter = m.punkter.filter((p) => inneholderOrd(p, tolket.ord));
+        if (punkter.length) m.treff.push({ felt: 'moteplan', tekst: punkter.join(' · ') });
+        const folk = m.bemanning.filter((b) => inneholderOrd(b, tolket.ord));
+        if (folk.length) m.treff.push({ felt: 'bemanning', tekst: folk.join(' · ') });
+    }
+    for (const s of sanger) {
+        s.iTeksten = !inneholderOrd([s.tittel, s.artist, s.ccli_nummer].join(' '), tolket.ord);
+    }
+
+    const rolle = (res.locals.session.user || {}).rolle;
+    const avkort = (liste) => ({ rader: liste.slice(0, GRENSE), flere: liste.length > GRENSE });
+    res.render('sok', {
+        q,
+        tolket,
+        sokt: tolket.ord.length > 0 || !!tolket.dato,
+        kommende: avkort(kommende),
+        tidligere: avkort(tidligere),
+        personer: avkort(personer),
+        sanger: avkort(sanger),
+        // Sangbiblioteket er for ansatte; andre får sangens siste møte i stedet.
+        kanSeSangbibliotek: ['admin', 'ansatt'].includes(rolle) || !!res.locals.session.masterAdmin,
+        markerTreff,
+        formaterDato,
+        aktivFane: 'sok',
+    });
+});
+
+module.exports = router;

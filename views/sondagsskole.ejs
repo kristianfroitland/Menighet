@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('ss.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side side-bred">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('ss.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('ss.tittel') %></h2>
+        <p class="forklaring"><%= t('ss.forklaring') %></p>
+
+        <% if (roller.length === 0) { %>
+            <div class="tom-tilstand">
+                <%= t('ss.ingenRoller') %>
+                <p style="margin-top:0.75rem;">
+                    <a href="<%= tenant.basePath %>/admin-roller" class="knapp liten"><%= t('nav.roller') %></a>
+                </p>
+            </div>
+        <% } else if (moter.length === 0) { %>
+            <div class="tom-tilstand"><%= t('matrise.ingenMoter') %></div>
+        <% } else { %>
+            <p class="matrise-tegnforklaring">
+                <% if (tenant.settings.krevSvar) { %>
+                <span class="svar-ja">✓</span> <%= t('svar.tagBekreftet') %>
+                <span class="svar-nei">✕</span> <%= t('svar.tagAvslatt') %>
+                <span class="svar-venter">?</span> <%= t('svar.tagVenter') %>
+                <% } %>
+                <span class="ss-dobbel-merke">⚠</span> <%= t('ss.dobbeltForklaring') %>
+            </p>
+
+            <div class="tabell-omslag">
+                <table class="matrise" data-ss-tabell>
+                    <thead>
+                        <tr>
+                            <th class="matrise-hjorne"><%= t('matrise.mote') %></th>
+                            <% roller.forEach(function (r) { %>
+                                <th scope="col"><%= r.navn %></th>
+                            <% }); %>
+                            <th scope="col"><%= etiketter.eldre %></th>
+                            <th scope="col"><%= etiketter.yngre %></th>
+                            <th scope="col"><%= etiketter.mat %></th>
+                            <th scope="col"><%= etiketter.notat %></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% rader.forEach(function (rad) { %>
+                            <tr>
+                                <th scope="row" class="matrise-mote">
+                                    <a href="<%= tenant.basePath %>/mote/<%= rad.mote.id %><%= kanRedigereMote ? '/rediger' : '' %>">
+                                        <span class="matrise-dato"><%= formaterDato(rad.mote.dato, t) %></span>
+                                        <span class="matrise-tid"><%= rad.mote.tid %><% if (rad.mote.tittel) { %> · <%= rad.mote.tittel %><% } %></span>
+                                    </a>
+                                </th>
+
+                                <% rad.celler.forEach(function (celle) { %>
+                                    <td class="<%= celle.folk.length === 0 ? 'matrise-hull' : '' %>"
+                                        data-celle data-mote-id="<%= rad.mote.id %>" data-rolle-id="<%= celle.rolleId %>">
+                                        <button type="button" class="matrise-celle" data-apne>
+                                            <% if (celle.folk.length === 0) { %>
+                                                <span class="matrise-tom"><%= t('matrise.tomCelle') %></span>
+                                            <% } else { %>
+                                                <% celle.folk.forEach(function (f) { %>
+                                                    <%
+                                                        const visSvar = tenant.settings.krevSvar;
+                                                        const merke = !visSvar ? ''
+                                                                    : f.svar === 'bekreftet' ? 'svar-ja'
+                                                                    : f.svar === 'avslatt' ? 'svar-nei' : 'svar-venter';
+                                                        const tegn = f.svar === 'bekreftet' ? '✓'
+                                                                   : f.svar === 'avslatt' ? '✕' : '?';
+                                                        const tittel = f.svar === 'bekreftet' ? t('svar.tagBekreftet')
+                                                                     : f.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter');
+                                                    %>
+                                                    <span class="matrise-person <%= merke %> <%= f.dobbelt ? 'dobbelt' : '' %>"
+                                                          data-user-id="<%= f.userId %>"
+                                                          title="<%= f.navn %><%= visSvar ? ' — ' + tittel : '' %><%= f.dobbelt ? ' · ' + t('ss.dobbelt') : '' %>"><%= f.navn %><% if (f.dobbelt) { %><span class="ss-dobbel-merke" role="img" aria-label="<%= t('ss.dobbelt') %>">⚠</span><% } %><% if (visSvar) { %><span class="svar-merke" role="img" aria-label="<%= tittel %>"><%= tegn %></span><% } %></span>
+                                                <% }); %>
+                                            <% } %>
+                                        </button>
+                                    </td>
+                                <% }); %>
+
+                                <%# Tema og mat. Lagres når feltet forlates, slik at man kan
+                                    fylle ut en hel kolonne uten å trykke lagre for hver rad. %>
+                                <% ['tema_eldre', 'tema_yngre', 'mat', 'notat'].forEach(function (felt) { %>
+                                    <td class="ss-tekst-celle">
+                                        <input type="text" class="ss-tekst" maxlength="255"
+                                               data-mote-id="<%= rad.mote.id %>" data-felt="<%= felt %>"
+                                               value="<%= rad.tekst[felt] || '' %>"
+                                               aria-label="<%= { tema_eldre: etiketter.eldre, tema_yngre: etiketter.yngre, mat: etiketter.mat, notat: etiketter.notat }[felt] %>">
+                                    </td>
+                                <% }); %>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="matrise-velger" data-velger hidden>
+                <div class="matrise-velger-topp">
+                    <strong data-velger-tittel></strong>
+                    <button type="button" class="matrise-velger-lukk" data-lukk aria-label="<%= t('matrise.lukk') %>">✕</button>
+                </div>
+                <div class="matrise-velger-liste" data-velger-liste></div>
+                <div class="matrise-velger-bunn">
+                    <span class="hjelpetekst" data-velger-status></span>
+                    <button type="button" class="knapp liten" data-lagre><%= t('felles.lagre') %></button>
+                </div>
+            </div>
+        <% } %>
+    </div>
+    <% if (kanEndreEtiketter) { %>
+        <p class="hjelpetekst">
+            <a href="<%= tenant.basePath %>/admin-oppsett"><%= t('ss.settOppKolonner') %></a>
+        </p>
+    <% } %>
+
+</main>
+    </div>
+
+<script>
+(function () {
+    var tabell = document.querySelector('[data-ss-tabell]');
+    if (!tabell) return;
+
+    var PERSONER = <%- jsonForScript(personer) %>;
+    var UTILGJENGELIG = <%- jsonForScript(utilgjengelighet) %>;
+    var OPPTATT = <%- jsonForScript(opptatt) %>;
+    var SS_ROLLER = <%- jsonForScript(ssRolleIder) %>;
+    var ROLLENAVN = <%- jsonForScript(Object.fromEntries(roller.map(function (r) { return [r.id, r.navn]; }))) %>;
+    var URL_BEMANNING = <%- jsonForScript(tenant.basePath + '/sondagsskole/bemanning') %>;
+    var URL_TEKST = <%- jsonForScript(tenant.basePath + '/sondagsskole/tekst') %>;
+    var CSRF = <%- jsonForScript(csrf) %>;
+    var KREV_SVAR = <%- jsonForScript(!!tenant.settings.krevSvar) %>;
+    var TEKST = <%- jsonForScript({
+        tom: t('matrise.tomCelle'),
+        lagrer: t('matrise.lagrer'),
+        feilet: t('matrise.lagringFeilet'),
+        utilgjengelig: t('matrise.utilgjengelig'),
+        staarPaa: t('matrise.staarPaa'),
+        ogsaaPaa: t('ss.ogsaaPaa'),
+        ingenPersoner: t('matrise.ingenPersoner'),
+        oversett: t('matrise.oversett'),
+        dobbelt: t('ss.dobbelt'),
+        bekreftet: t('svar.tagBekreftet'),
+        avslatt: t('svar.tagAvslatt'),
+        venter: t('svar.tagVenter'),
+    }) %>;
+
+    var velger = document.querySelector('[data-velger]');
+    var liste = velger.querySelector('[data-velger-liste]');
+    var tittel = velger.querySelector('[data-velger-tittel]');
+    var status = velger.querySelector('[data-velger-status]');
+    var lagreKnapp = velger.querySelector('[data-lagre]');
+    var apenCelle = null;
+
+    function celleFor(moteId, rolleId) {
+        return tabell.querySelector('[data-mote-id="' + moteId + '"][data-rolle-id="' + rolleId + '"]');
+    }
+    function valgteI(celle) {
+        return [].slice.call(celle.querySelectorAll('.matrise-person'))
+            .map(function (e) { return Number(e.dataset.userId); }).filter(Boolean);
+    }
+
+    function tegnCelle(celle, folk) {
+        var merker = { bekreftet: ['svar-ja', '✓', TEKST.bekreftet], avslatt: ['svar-nei', '✕', TEKST.avslatt] };
+        var knapp = celle.querySelector('.matrise-celle');
+        if (folk.length === 0) {
+            knapp.innerHTML = '<span class="matrise-tom"></span>';
+            knapp.querySelector('.matrise-tom').textContent = TEKST.tom;
+            celle.classList.add('matrise-hull');
+            return;
+        }
+        celle.classList.remove('matrise-hull');
+        knapp.innerHTML = '';
+        folk.forEach(function (f) {
+            var m = merker[f.svar] || ['svar-venter', '?', TEKST.venter];
+            var el = document.createElement('span');
+            el.className = 'matrise-person' + (KREV_SVAR ? ' ' + m[0] : '') + (f.dobbelt ? ' dobbelt' : '');
+            el.dataset.userId = f.userId;
+            el.title = f.navn + (KREV_SVAR ? ' — ' + m[2] : '') + (f.dobbelt ? ' · ' + TEKST.dobbelt : '');
+            el.textContent = f.navn;
+            if (f.dobbelt) {
+                var d = document.createElement('span');
+                d.className = 'ss-dobbel-merke';
+                d.setAttribute('role', 'img');
+                d.setAttribute('aria-label', TEKST.dobbelt);
+                d.textContent = '⚠';
+                el.appendChild(d);
+            }
+            if (KREV_SVAR) {
+                var tegn = document.createElement('span');
+                tegn.className = 'svar-merke';
+                tegn.setAttribute('role', 'img');
+                tegn.setAttribute('aria-label', m[2]);
+                tegn.textContent = m[1];
+                el.appendChild(tegn);
+            }
+            knapp.appendChild(el);
+        });
+    }
+
+    function apne(celle) {
+        apenCelle = celle;
+        var moteId = celle.dataset.moteId;
+        var rolleId = Number(celle.dataset.rolleId);
+        var valgte = valgteI(celle);
+        var borte = UTILGJENGELIG[moteId] || [];
+        var opptattHer = OPPTATT[moteId] || {};
+
+        tittel.textContent = ROLLENAVN[rolleId] || '';
+        status.textContent = '';
+        liste.innerHTML = '';
+        if (PERSONER.length === 0) liste.textContent = TEKST.ingenPersoner;
+
+        PERSONER.forEach(function (p) {
+            var rad = document.createElement('label');
+            rad.className = 'matrise-velg-rad';
+            var boks = document.createElement('input');
+            boks.type = 'checkbox';
+            boks.value = p.id;
+            boks.checked = valgte.indexOf(p.id) !== -1;
+
+            var merknad = '';
+            if (borte.indexOf(p.id) !== -1) {
+                boks.disabled = true;
+                rad.classList.add('utilgjengelig');
+                merknad = TEKST.utilgjengelig;
+            } else if (opptattHer[p.id] !== undefined && opptattHer[p.id] !== rolleId) {
+                var annenRolle = opptattHer[p.id];
+                var iSs = SS_ROLLER.indexOf(annenRolle) !== -1;
+                // Står de på en ANNEN søndagsskolerolle, flyttes de hit hvis
+                // man huker av. Står de i hovedmøtet, er det lov å ha begge —
+                // men det skal være synlig at det blir to roller samme dag.
+                rad.classList.add(iSs ? 'opptatt' : 'ogsaa');
+                merknad = iSs
+                    ? TEKST.staarPaa.replace('{rolle}', ROLLENAVN[annenRolle] || '')
+                    : TEKST.ogsaaPaa;
+            }
+
+            rad.appendChild(boks);
+            var navn = document.createElement('span');
+            navn.textContent = p.navn;
+            rad.appendChild(navn);
+            if (merknad) {
+                var em = document.createElement('em');
+                em.textContent = merknad;
+                rad.appendChild(em);
+            }
+            liste.appendChild(rad);
+        });
+
+        velger.hidden = false;
+        plasser();
+        var forste = liste.querySelector('input:not(:disabled)');
+        if (forste) forste.focus();
+    }
+
+    /* Samme grunn som i matrisen: panelet må ligge fast i vinduet, ellers
+       klippes det av tabellens rullefelt. */
+    function plasser() {
+        if (!apenCelle || velger.hidden) return;
+        var r = apenCelle.getBoundingClientRect();
+        var b = velger.getBoundingClientRect();
+        var marg = 8;
+        var venstre = Math.max(marg, Math.min(r.left, window.innerWidth - b.width - marg));
+        var topp = r.bottom + 4;
+        if (topp + b.height > window.innerHeight - marg) topp = Math.max(marg, r.top - b.height - 4);
+        velger.style.left = Math.round(venstre) + 'px';
+        velger.style.top = Math.round(topp) + 'px';
+    }
+    window.addEventListener('resize', plasser);
+    window.addEventListener('scroll', plasser, true);
+
+    function lukk() { velger.hidden = true; apenCelle = null; }
+
+    tabell.addEventListener('click', function (e) {
+        var knapp = e.target.closest('[data-apne]');
+        if (!knapp) return;
+        var celle = knapp.closest('[data-celle]');
+        if (apenCelle === celle) { lukk(); return; }
+        apne(celle);
+    });
+    velger.querySelector('[data-lukk]').addEventListener('click', lukk);
+    velger.addEventListener('click', function (e) { e.stopPropagation(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !velger.hidden) lukk(); });
+    document.addEventListener('click', function (e) {
+        if (velger.hidden) return;
+        if (velger.contains(e.target) || e.target.closest('[data-apne]')) return;
+        lukk();
+    });
+
+    lagreKnapp.addEventListener('click', function () {
+        if (!apenCelle) return;
+        var celle = apenCelle;
+        var moteId = celle.dataset.moteId;
+        var valgte = [].slice.call(liste.querySelectorAll('input:checked')).map(function (b) { return Number(b.value); });
+
+        status.textContent = TEKST.lagrer;
+        lagreKnapp.disabled = true;
+        fetch(URL_BEMANNING, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csrf: CSRF, moteId: moteId, roleId: Number(celle.dataset.rolleId), userIder: valgte }),
+        }).then(function (r) {
+            if (!r.ok) throw new Error('avvist');
+            return r.json();
+        }).then(function (d) {
+            OPPTATT[moteId] = {};
+            var perRolle = {};
+            d.tildelinger.forEach(function (t) {
+                (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t);
+                OPPTATT[moteId][t.userId] = t.roleId;
+            });
+            // Hele raden tegnes om: flyttes noen mellom roller, endres to celler.
+            Object.keys(ROLLENAVN).forEach(function (rid) {
+                var c = celleFor(moteId, rid);
+                if (c) tegnCelle(c, perRolle[rid] || []);
+            });
+            lagreKnapp.disabled = false;
+            lukk();
+            if (d.antallOversett > 0) alert(TEKST.oversett.replace('{n}', d.antallOversett));
+        }).catch(function () {
+            status.textContent = TEKST.feilet;
+            lagreKnapp.disabled = false;
+        });
+    });
+
+    /* Tema og mat lagres når feltet forlates, og bare hvis noe faktisk ble
+       endret — ellers ville hvert tabulatortrykk gitt et nettverkskall. */
+    tabell.addEventListener('focusin', function (e) {
+        if (e.target.classList.contains('ss-tekst')) e.target.dataset.forrige = e.target.value;
+    });
+    tabell.addEventListener('focusout', function (e) {
+        var felt = e.target;
+        if (!felt.classList.contains('ss-tekst')) return;
+        if (felt.value === felt.dataset.forrige) return;
+
+        var rad = felt.closest('tr');
+        var verdier = { csrf: CSRF, moteId: felt.dataset.moteId };
+        rad.querySelectorAll('.ss-tekst').forEach(function (f) { verdier[f.dataset.felt] = f.value; });
+
+        felt.classList.add('lagrer');
+        fetch(URL_TEKST, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(verdier),
+        }).then(function (r) {
+            if (!r.ok) throw new Error('avvist');
+            felt.dataset.forrige = felt.value;
+            felt.classList.remove('lagrer');
+            felt.classList.add('lagret');
+            setTimeout(function () { felt.classList.remove('lagret'); }, 1200);
+        }).catch(function () {
+            felt.classList.remove('lagrer');
+            felt.classList.add('feilet');
+        });
+    });
+})();
+</script>
+</body>
+</html>

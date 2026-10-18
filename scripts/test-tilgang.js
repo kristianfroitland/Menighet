@@ -1,0 +1,2273 @@
+/**
+ * Tilgangskontroll-tester.
+ *
+ * Alt som skiller kunder fra hverandre, og folk fra hverandres samtaler, er
+ * håndtestet med curl underveis i utviklingen — men håndtesting kjøres ikke
+ * på nytt neste gang noen endrer en repo-funksjon. Det er nettopp der en
+ * regresjon er både sannsynlig og alvorlig: en glemt `WHERE tenant_id = ?`
+ * lekker én kundes data til en annen uten at noe ser galt ut i UI-et.
+ *
+ * Kjøres med: npm run test-tilgang
+ *
+ * Testene bruker den vanlige databasen fra .env, men lager sine egne
+ * organisasjoner med prefikset `zz-test-`. ALT i appen henger på tenants med
+ * ON DELETE CASCADE, så én sletting av testorganisasjonen fjerner hver rad
+ * testene har laget. Ryddingen skjer i `finally`, og ved oppstart feies også
+ * rester fra en tidligere avbrutt kjøring bort.
+ */
+
+require('dotenv').config();
+const { pool } = require('../src/db');
+
+const tenantsRepo = require('../src/repos/tenants');
+const usersRepo = require('../src/repos/users');
+const staffingRepo = require('../src/repos/staffingRoles');
+const meetingsRepo = require('../src/repos/meetings');
+const samtalerRepo = require('../src/repos/samtaler');
+const bytteRepo = require('../src/repos/bytteforesporsler');
+const brukerVisning = require('../src/repos/brukerVisningsvalg');
+const besokRepo = require('../src/repos/besokstall');
+const designRepo = require('../src/repos/design');
+const designFiler = require('../src/designFiler');
+const matRepo = require('../src/repos/mat');
+const kalenderRepo = require('../src/repos/kalender');
+const { revaliderBruker, revaliderMasterAdmin } = require('../src/middleware/tenant');
+const { sjekkliste } = require('../src/oppsettsjekk');
+const { innstillingssider } = require('../src/innstillinger');
+
+const PREFIKS = 'zz-test-';
+let bestått = 0;
+const feilet = [];
+
+function sjekk(beskrivelse, faktisk, forventet) {
+    const a = JSON.stringify(faktisk);
+    const b = JSON.stringify(forventet);
+    if (a === b) {
+        bestått++;
+    } else {
+        feilet.push(`${beskrivelse}\n      forventet: ${b}\n      fikk:      ${a}`);
+    }
+}
+
+function sjekkSant(beskrivelse, verdi) {
+    sjekk(beskrivelse, Boolean(verdi), true);
+}
+
+function overskrift(tekst) {
+    console.log('\n' + tekst);
+}
+
+/** Oppretter en komplett testorganisasjon med roller, brukere og ett møte. */
+async function lagOrganisasjon(navn) {
+    const slug = PREFIKS + navn + '-' + Math.random().toString(36).slice(2, 8);
+    const tenantId = await tenantsRepo.opprett({
+        slug, navn: 'Test ' + navn, kalenderDomene: 'test.local', opprettetAv: null,
+    });
+
+    // staffingRoles.opprett returnerer ingen id — rollen må slås opp etterpå.
+    await staffingRepo.opprett(tenantId, 'Lyd');
+    const roller = await staffingRepo.hentAlle(tenantId);
+    const rolleId = roller[0].id;
+
+    const brukere = {};
+    for (const [nokkel, rolleNavn] of [['admin', 'admin'], ['a', 'member'], ['b', 'member'], ['c', 'member']]) {
+        const u = await usersRepo.opprettInvitasjon(tenantId, {
+            navn: `${nokkel}-${navn}`,
+            epost: `${nokkel}@${slug}.local`,
+            rolle: rolleNavn,
+        });
+        brukere[nokkel] = u.id !== undefined ? u.id : u;
+    }
+
+    const moteId = await meetingsRepo.opprett(tenantId, {
+        dato: '2099-01-01', tid: '11:00', tittel: 'Testmøte', notat: '',
+    });
+
+    return { tenantId, slug, rolleId, brukere, moteId };
+}
+
+// Demoer testene lager (v1.58) — «demo-»-adresser, så PREFIKS fanger dem ikke.
+const testDemoer = [];
+
+async function ryddBort() {
+    for (const id of testDemoer.splice(0)) await pool.query("DELETE FROM tenants WHERE id = ? AND slug LIKE 'demo-%'", [id]);
+    const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
+    for (const r of rader) {
+        await pool.query('DELETE FROM tenants WHERE id = ?', [r.id]);
+    }
+    // Master-admin-kontoer testene lager (se «Sesjon-revalidering: master-admin»).
+    await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
+    await pool.query("DELETE FROM feillogg WHERE melding LIKE '%zz-test-feil%'");
+    return rader.length;
+}
+
+async function kjor() {
+    // Rester fra en avbrutt kjøring skal ikke forstyrre denne.
+    const gamle = await ryddBort();
+    if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
+
+    const A = await lagOrganisasjon('a');
+    const B = await lagOrganisasjon('b');
+
+    // ---------------------------------------------------------------
+    overskrift('Isolasjon mellom organisasjoner');
+    // ---------------------------------------------------------------
+
+    sjekk('møte i B finnes ikke via A sin tenant-id',
+        await meetingsRepo.finn(A.tenantId, B.moteId), null);
+    sjekk('møte i A finnes ikke via B sin tenant-id',
+        await meetingsRepo.finn(B.tenantId, A.moteId), null);
+
+    sjekk('bruker i B finnes ikke via A sin tenant-id',
+        await usersRepo.finn(A.tenantId, B.brukere.a), null);
+    sjekk('finnesITenant sier nei på tvers',
+        await usersRepo.finnesITenant(A.tenantId, B.brukere.a), false);
+
+    sjekk('rolle i B finnes ikke via A sin tenant-id',
+        await staffingRepo.finn(A.tenantId, B.rolleId), null);
+
+    const aMoter = await meetingsRepo.hentAlle(A.tenantId);
+    sjekk('hentAlle i A returnerer kun A sine møter',
+        aMoter.every((m) => m.id !== B.moteId), true);
+
+    const aBrukere = await usersRepo.hentAlle(A.tenantId);
+    sjekk('hentAlle brukere i A inneholder ingen fra B',
+        aBrukere.some((u) => u.id === B.brukere.a), false);
+
+    // Nøklene som beskytter feed og live-visning må være ulike per kunde.
+    const tA = await tenantsRepo.hentTenantVedId(A.tenantId);
+    const tB = await tenantsRepo.hentTenantVedId(B.tenantId);
+    sjekkSant('feed-nøklene er ulike', tA.settings.feedNokkel !== tB.settings.feedNokkel);
+    sjekkSant('live-nøklene er ulike', tA.settings.liveNokkel !== tB.settings.liveNokkel);
+
+    // ---------------------------------------------------------------
+    overskrift('Chat: deltakelse er tilgangen');
+    // ---------------------------------------------------------------
+
+    const samtaleId = await samtalerRepo.finnEllerOpprettDirekte(A.tenantId, A.brukere.a, A.brukere.b);
+    await samtalerRepo.send(A.tenantId, samtaleId, A.brukere.a, 'hemmelig');
+
+    sjekkSant('deltaker finner samtalen',
+        await samtalerRepo.finn(A.tenantId, samtaleId, A.brukere.a));
+    sjekk('utenforstående i SAMME organisasjon finner den ikke',
+        await samtalerRepo.finn(A.tenantId, samtaleId, A.brukere.c), null);
+    sjekk('bruker i ANNEN organisasjon finner den ikke',
+        await samtalerRepo.finn(B.tenantId, samtaleId, B.brukere.a), null);
+    sjekk('erDeltaker sier nei for utenforstående',
+        await samtalerRepo.erDeltaker(samtaleId, A.brukere.c), false);
+
+    const innboksC = await samtalerRepo.hentInnboks(A.tenantId, A.brukere.c);
+    sjekk('samtalen dukker ikke opp i utenforståendes innboks',
+        innboksC.some((s) => s.id === samtaleId), false);
+
+    sjekk('utenforstående kan ikke reagere',
+        await samtalerRepo.reager(A.tenantId, 1, A.brukere.c, '👍'), null);
+
+    // Samme direktesamtale skal aldri bli to.
+    const igjen = await samtalerRepo.finnEllerOpprettDirekte(A.tenantId, A.brukere.b, A.brukere.a);
+    sjekk('direktesamtale er den samme uansett hvem som starter', igjen, samtaleId);
+    sjekk('man kan ikke starte en samtale med seg selv',
+        await samtalerRepo.finnEllerOpprettDirekte(A.tenantId, A.brukere.a, A.brukere.a), null);
+
+    // En gruppe skal ikke kunne dra inn folk fra en annen organisasjon.
+    const gruppeId = await samtalerRepo.opprettGruppe(
+        A.tenantId, A.brukere.a, 'Testgruppe', [A.brukere.b, B.brukere.a], null
+    );
+    const deltakere = await samtalerRepo.hentDeltakere(gruppeId);
+    sjekk('gruppe siler bort deltaker fra annen organisasjon',
+        deltakere.some((d) => d.id === B.brukere.a), false);
+    sjekk('gruppen har oppretter + den gyldige deltakeren', deltakere.length, 2);
+
+    // Uleste skal aldri telle egne meldinger.
+    sjekk('avsender har ingen uleste av egen melding',
+        await samtalerRepo.antallUleste(A.tenantId, A.brukere.a), 0);
+    sjekkSant('mottaker har uleste',
+        (await samtalerRepo.antallUleste(A.tenantId, A.brukere.b)) > 0);
+
+    // ---------------------------------------------------------------
+    overskrift('Bytteforespørsler');
+    // ---------------------------------------------------------------
+
+    async function bemanning() {
+        const m = await meetingsRepo.finn(A.tenantId, A.moteId);
+        return m.tildelinger.filter((t) => t.roleId === A.rolleId).map((t) => t.userId).sort();
+    }
+    async function settPaa(userId) {
+        await meetingsRepo.settTildelinger(A.tenantId, A.moteId, [{ roleId: A.rolleId, userId }]);
+    }
+
+    await settPaa(A.brukere.a);
+    sjekk('man kan ikke be om bytte på en rolle man ikke har',
+        await bytteRepo.opprett(A.tenantId, A.moteId, A.rolleId, A.brukere.c, null), null);
+
+    let bytteId = await bytteRepo.opprett(A.tenantId, A.moteId, A.rolleId, A.brukere.a, 'syk');
+    sjekkSant('forespørsel opprettet', bytteId);
+    sjekk('samme person kan ikke ha to åpne på samme rolle',
+        await bytteRepo.opprett(A.tenantId, A.moteId, A.rolleId, A.brukere.a, null), null);
+
+    // To som trykker samtidig: nøyaktig én skal vinne.
+    const [u1, u2] = await Promise.all([
+        bytteRepo.taOver(A.tenantId, bytteId, A.brukere.b),
+        bytteRepo.taOver(A.tenantId, bytteId, A.brukere.c),
+    ]);
+    sjekk('kun én av to samtidige overtakelser lykkes',
+        [u1, u2].filter((u) => u === 'ok').length, 1);
+    sjekk('rollen står med nøyaktig én person etter kappløpet',
+        (await bemanning()).length, 1);
+
+    // Vakten flyttet mens forespørselen lå ute.
+    await settPaa(A.brukere.a);
+    bytteId = await bytteRepo.opprett(A.tenantId, A.moteId, A.rolleId, A.brukere.a, null);
+    await settPaa(A.brukere.b); // en ansvarlig setter inn en annen
+    sjekk('overtakelse av en vakt som alt er besatt avvises',
+        await bytteRepo.taOver(A.tenantId, bytteId, A.brukere.c), 'ikke_lenger_aktuell');
+    sjekk('rollen står fortsatt med én person', await bemanning(), [A.brukere.b]);
+    const etterpaa = await bytteRepo.finn(A.tenantId, bytteId);
+    sjekk('forespørselen ble lukket', etterpaa.status, 'trukket');
+    sjekk('ingen står oppført som mottaker', etterpaa.til_user_id, null);
+
+    // Den som alt står på møtet i en ANNEN rolle får lov til å ta over, men
+    // skal få vite det. Før fulgte denne stien en strengere regel enn
+    // matrisen, så en ansvarlig kunne sette samme person på to roller mens
+    // personen selv ble avvist — to regler for samme sak.
+    {
+        const B2 = await lagOrganisasjon('dobbelbytte');
+        await staffingRepo.opprett(B2.tenantId, 'Lys');
+        const roller = await staffingRepo.hentAlle(B2.tenantId);
+        const lyd = roller[0].id;
+        const lys = roller.find((r) => r.id !== lyd).id;
+
+        // a har Lyd og ber om bytte. c har allerede Lys på samme møte.
+        await meetingsRepo.settTildelinger(B2.tenantId, B2.moteId, [
+            { roleId: lyd, userId: B2.brukere.a },
+            { roleId: lys, userId: B2.brukere.c },
+        ]);
+        const id = await bytteRepo.opprett(B2.tenantId, B2.moteId, lyd, B2.brukere.a, null);
+
+        sjekk('den som alt er på møtet får ta over, men varsles',
+            await bytteRepo.taOver(B2.tenantId, id, B2.brukere.c), 'ok_dobbeltbooket');
+
+        const etter = await meetingsRepo.finn(B2.tenantId, B2.moteId);
+        const cSine = etter.tildelinger.filter((t) => t.userId === B2.brukere.c).map((t) => t.roleId).sort();
+        sjekk('personen står nå på begge rollene', cSine, [lyd, lys].sort());
+        sjekk('avsenderen er tatt av rollen',
+            etter.tildelinger.some((t) => t.roleId === lyd && t.userId === B2.brukere.a), false);
+
+        // En som IKKE står på møtet fra før skal fortsatt få det vanlige svaret.
+        await meetingsRepo.settTildelinger(B2.tenantId, B2.moteId, [{ roleId: lyd, userId: B2.brukere.a }]);
+        const id2 = await bytteRepo.opprett(B2.tenantId, B2.moteId, lyd, B2.brukere.a, null);
+        sjekk('den som ikke er på møtet fra før får vanlig ok',
+            await bytteRepo.taOver(B2.tenantId, id2, B2.brukere.b), 'ok');
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Innstillingssidene');
+    // ---------------------------------------------------------------
+
+    {
+        const t2 = (n) => n;
+        const antall = (rolle, master) => innstillingssider('/t/x', t2, rolle, master).length;
+        sjekk('admin ser alle innstillingssidene', antall('admin'), 12); // 12 fra 1.54 (aktivitetsloggen)
+        sjekk('ansatt ser færre enn admin', antall('ansatt') < antall('admin'), true);
+        sjekk('møteleder ser kun besøkstall',
+            innstillingssider('/t/x', t2, 'moteleder').map((p) => p.key), ['besok']);
+        // En vanlig bruker har ingenting her. Ville lista vært ikke-tom, hadde
+        // menypunktet dukket opp for folk som uansett blir avvist på sidene.
+        sjekk('vanlig bruker ser ingenting', antall('member'), 0);
+        sjekk('søndagsskoleleder ser ingenting', antall('sondagsskoleleder'), 0);
+        sjekk('master-admin regnes som admin', antall(null, true), antall('admin'));
+
+        // Eksportsiden manglet i menyen helt fram til v1.38 — den var kun
+        // nåbar ved å skrive adressen. Denne sjekken hindrer at en side blir
+        // usynlig igjen uten at noen merker det.
+        sjekkSant('eksportsiden er med i lista',
+            innstillingssider('/t/x', t2, 'admin').some((p) => p.key === 'eksport'));
+        sjekkSant('alle punkter har en forklaring',
+            innstillingssider('/t/x', t2, 'admin').every((p) => p.beskrivelse && p.url && p.tekst));
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Oppstart-sjekkliste');
+    // ---------------------------------------------------------------
+
+    {
+        const t2 = (n) => n; // sjekklista bryr seg ikke om selve teksten
+        const tom = sjekkliste('/t/x', t2, { roller: [], personer: [{}], settings: {} });
+        sjekk('en fersk organisasjon får sjekklista', tom.ferdig, false);
+        sjekk('to påkrevde punkter gjenstår', tom.gjenstaarPaakrevd, 2);
+
+        // Én person er den som satte opp organisasjonen. Teller den som nok,
+        // forsvinner lista før noen er invitert.
+        const bareAdmin = sjekkliste('/t/x', t2, { roller: [{}], personer: [{}], settings: {} });
+        sjekk('kun én person teller ikke som ferdig', bareAdmin.ferdig, false);
+
+        const klar = sjekkliste('/t/x', t2, { roller: [{}], personer: [{}, {}], settings: {} });
+        sjekk('roller + flere personer er nok', klar.ferdig, true);
+
+        // De valgfrie punktene skal ALDRI holde kortet i live — ellers står
+        // det der for alltid hos en menighet som ikke vil ha e-post.
+        sjekk('valgfrie punkter holder ikke lista i live', klar.gjenstaarPaakrevd, 0);
+        sjekk('men de vises fortsatt som ugjort',
+            klar.punkter.filter((p) => !p.ferdig && !p.paakrevd).length, 3);
+
+        const alt = sjekkliste('/t/x', t2, {
+            roller: [{}], personer: [{}, {}], harKalenderfeed: true,
+            settings: { smtp: { aktivert: true }, logoUrl: 'x' },
+        });
+        sjekk('alt satt opp gir alle punkter ferdige', alt.antallFerdig, alt.antallTotalt);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Besøkstall');
+    // ---------------------------------------------------------------
+
+    {
+        const X = await lagOrganisasjon('besok-a');
+        const Y = await lagOrganisasjon('besok-b');
+        const kX = await besokRepo.opprettKategori(X.tenantId, 'Voksne');
+        const kY = await besokRepo.opprettKategori(Y.tenantId, 'Voksne');
+
+        // Kjernen i isolasjonen: en kategori-id fra en ANNEN organisasjon
+        // skal ikke kunne treffe, selv om den sendes inn i skjemaet.
+        await besokRepo.settForMote(X.tenantId, X.moteId, { [kX]: 62, [kY]: 999 }, X.brukere.admin);
+        const tall = await besokRepo.hentForMote(X.tenantId, X.moteId);
+        sjekk('eget tall lagres', tall[kX], 62);
+        sjekk('en annen organisasjons kategori treffer ikke', tall[kY], undefined);
+
+        // Tomt felt betyr «ikke talt», ikke null. Lagres det som 0, ser en
+        // glemt telling ut som at ingen kom, og trekker snittet ned.
+        await besokRepo.settForMote(X.tenantId, X.moteId, { [kX]: '' }, X.brukere.admin);
+        sjekk('tomt felt fjerner raden i stedet for å lagre 0',
+            Object.keys(await besokRepo.hentForMote(X.tenantId, X.moteId)).length, 0);
+
+        // Ugyldige verdier skal ignoreres, ikke lagres eller kaste.
+        await besokRepo.settForMote(X.tenantId, X.moteId, { [kX]: '-5' }, X.brukere.admin);
+        sjekk('negativt tall avvises',
+            Object.keys(await besokRepo.hentForMote(X.tenantId, X.moteId)).length, 0);
+        await besokRepo.settForMote(X.tenantId, X.moteId, { [kX]: 'tolv' }, X.brukere.admin);
+        sjekk('tekst avvises',
+            Object.keys(await besokRepo.hentForMote(X.tenantId, X.moteId)).length, 0);
+
+        // En kategori med tall skal arkiveres, ikke slettes — ellers
+        // forsvinner historikken sammen med den.
+        await besokRepo.settForMote(X.tenantId, X.moteId, { [kX]: 40 }, X.brukere.admin);
+        sjekk('kategori med tall arkiveres', await besokRepo.slettKategori(X.tenantId, kX), 'arkivert');
+        sjekk('tallet står igjen etter arkivering',
+            (await besokRepo.hentForMote(X.tenantId, X.moteId))[kX], 40);
+
+        const ubrukt = await besokRepo.opprettKategori(X.tenantId, 'Ubrukt');
+        sjekk('kategori uten tall slettes helt', await besokRepo.slettKategori(X.tenantId, ubrukt), 'slettet');
+
+        // Historikken skal ta med arkiverte kategorier.
+        const hist = await besokRepo.hentHistorikk(X.tenantId);
+        sjekk('historikken tar med arkiverte kategorier', hist.length && hist[0].sum, 40);
+
+        // Og aldri se inn i en annen organisasjon.
+        sjekk('historikken er tom for den andre organisasjonen',
+            (await besokRepo.hentHistorikk(Y.tenantId)).length, 0);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Visningsvalg: brukeren kan skjule, aldri slå på');
+    // ---------------------------------------------------------------
+
+    await brukerVisning.sett(A.brukere.a, ['vis_merknader']);
+    const skjulte = await brukerVisning.hentSkjulte(A.brukere.a);
+    sjekk('brukerens valg er lagret', skjulte.has('vis_merknader'), true);
+
+    let settings = { visMerknader: true, visAutoscroll: true };
+    brukerVisning.slaSammen(settings, skjulte);
+    sjekk('skjult av brukeren slår gjennom', settings.visMerknader, false);
+    sjekk('det brukeren ikke skjulte er urørt', settings.visAutoscroll, true);
+
+    // Det viktige: organisasjonen har skrudd av, brukeren har IKKE skjult.
+    settings = { visMerknader: false, visAutoscroll: true };
+    brukerVisning.slaSammen(settings, new Set());
+    sjekk('brukeren kan ikke slå på igjen det organisasjonen har skrudd av',
+        settings.visMerknader, false);
+
+    sjekk('oppdiktet feltnavn fra skjemaet lagres ikke',
+        (await (async () => {
+            await brukerVisning.sett(A.brukere.b, ['slett_alt', 'vis_autoscroll']);
+            return [...(await brukerVisning.hentSkjulte(A.brukere.b))].sort();
+        })()),
+        ['vis_autoscroll']);
+
+    // ---------------------------------------------------------------
+    overskrift('Menigheter uten ja/nei på bemanning');
+
+    {
+        const o = await lagOrganisasjon('krevsvar');
+
+        // Standard: uendret oppførsel — nye tildelinger venter på svar.
+        await meetingsRepo.settTildelinger(o.tenantId, o.moteId,
+            [{ roleId: o.rolleId, userId: o.brukere.a }]);
+        sjekk('standard er at bemanning må bekreftes',
+            await meetingsRepo.finn(o.tenantId, o.moteId).then((m) => m.tildelinger[0].svar),
+            'venter');
+
+        // Én takker nei før innstillingen slås av.
+        await meetingsRepo.settTildelinger(o.tenantId, o.moteId,
+            [{ roleId: o.rolleId, userId: o.brukere.a }, { roleId: o.rolleId, userId: o.brukere.b }]);
+        await meetingsRepo.settSvar(o.tenantId, o.moteId, o.brukere.b, o.rolleId, 'avslatt', '');
+
+        const { ryddet } = await tenantsRepo.settKrevSvar(o.tenantId, false);
+        sjekk('de ubesvarte ryddes når ja/nei slås av', ryddet, 1);
+
+        const etter = await meetingsRepo.finn(o.tenantId, o.moteId);
+        const svarFor = (userId) => etter.tildelinger.find((t) => t.userId === userId).svar;
+        sjekk('den ubesvarte ble bekreftet', svarFor(o.brukere.a), 'bekreftet');
+
+        // Det viktigste: et nei skal ALDRI bli et ja. Å sette noen opp på en
+        // vakt de uttrykkelig har takket nei til er verre enn et «?».
+        sjekk('et avslag blir stående som avslag', svarFor(o.brukere.b), 'avslatt');
+
+        // Nye tildelinger opprettes ferdig bekreftet, ellers ville de blitt
+        // hengende som «venter» der ingen har noe sted å svare fra.
+        await meetingsRepo.settTildelinger(o.tenantId, o.moteId,
+            [{ roleId: o.rolleId, userId: o.brukere.c }]);
+        sjekk('ny tildeling opprettes bekreftet når ja/nei er av',
+            await meetingsRepo.finn(o.tenantId, o.moteId).then((m) => m.tildelinger[0].svar),
+            'bekreftet');
+
+        // Og tilbake igjen.
+        await tenantsRepo.settKrevSvar(o.tenantId, true);
+        await meetingsRepo.settTildelinger(o.tenantId, o.moteId,
+            [{ roleId: o.rolleId, userId: o.brukere.a }]);
+        sjekk('slås den på igjen, venter nye tildelinger på svar',
+            await meetingsRepo.finn(o.tenantId, o.moteId).then((m) => m.tildelinger[0].svar),
+            'venter');
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Designbestillinger: hvem ser hva');
+    // ---------------------------------------------------------------
+
+    {
+        const D = await lagOrganisasjon('design');
+        const E = await lagOrganisasjon('designfremmed');
+        const T = D.tenantId;
+        const bestiller = D.brukere.a;
+        const designer = D.brukere.b;
+        const utenTilgang = D.brukere.c;
+        const B = { id: bestiller, erDesigner: false };
+        const Des = { id: designer, erDesigner: true };
+        const Ingen = { id: utenTilgang, erDesigner: false };
+
+        // Brukerne opprettes som «invitert». Tilgangen gjelder bare aktive
+        // kontoer: en invitert har ingen innlogging, og en deaktivert skal ikke
+        // beholde tilgang bare fordi avkryssingen står igjen.
+        sjekk('ingen har design-tilgang som standard',
+            await usersRepo.hentDesignTilgang(T, bestiller), { kanBestille: false, erDesigner: false });
+        await usersRepo.settDesignTilgang(T, bestiller, { kanBestille: true, erDesigner: false });
+        sjekk('en invitert konto får ikke tilgang selv om avkryssingen står',
+            await usersRepo.hentDesignTilgang(T, bestiller), { kanBestille: false, erDesigner: false });
+
+        for (const id of [bestiller, designer, utenTilgang]) await usersRepo.settStatus(T, id, 'active');
+        await usersRepo.settDesignTilgang(T, designer, { kanBestille: false, erDesigner: true });
+        sjekk('aktiv bestiller får tilgang',
+            await usersRepo.hentDesignTilgang(T, bestiller), { kanBestille: true, erDesigner: false });
+        sjekk('aktiv designer får tilgang',
+            await usersRepo.hentDesignTilgang(T, designer), { kanBestille: false, erDesigner: true });
+        sjekk('uten avkryssing: ingen tilgang',
+            await usersRepo.hentDesignTilgang(T, utenTilgang), { kanBestille: false, erDesigner: false });
+        sjekk('en annen organisasjon ser ikke avkryssingene',
+            await usersRepo.hentDesignTilgang(E.tenantId, bestiller), { kanBestille: false, erDesigner: false });
+        sjekk('bare aktive designere varsles',
+            await usersRepo.hentDesignere(T), [designer]);
+
+        // ---- Opprette ----
+        const id = await designRepo.opprett(T, {
+            bestiltAv: bestiller, meetingId: D.moteId, type: 'plakat',
+            tittel: '  Høstfest  ', beskrivelse: 'Stor plakat', frist: '2099-01-01',
+        });
+        sjekkSant('bestilling opprettes', id);
+        sjekk('tittelen trimmes', (await designRepo.finnForBruker(T, id, B)).tittel, 'Høstfest');
+        sjekk('en bestilling uten tittel opprettes ikke',
+            await designRepo.opprett(T, { bestiltAv: bestiller, tittel: '   ' }), null);
+
+        const rar = await designRepo.opprett(T, {
+            bestiltAv: bestiller, type: 'ikke-en-type', tittel: 'Rar', frist: '2026-02-31',
+            meetingId: E.moteId, // et møte i EN ANNEN organisasjon
+        });
+        const rarRad = await designRepo.finnForBruker(T, rar, B);
+        sjekk('ukjent type blir «annet»', rarRad.type, 'annet');
+        sjekk('en dato som ikke finnes lagres ikke', rarRad.frist, null);
+        sjekk('et møte i en annen organisasjon kobles ikke til', rarRad.meeting_id, null);
+
+        // ---- Frist ----
+        sjekk('uten egen frist brukes møtets dato',
+            (await designRepo.finnForBruker(T, (await designRepo.opprett(T, {
+                bestiltAv: bestiller, meetingId: D.moteId, tittel: 'Uten frist',
+            })), B)).effektiv_frist, '2099-01-01');
+        const egenFrist = await designRepo.opprett(T, {
+            bestiltAv: bestiller, meetingId: D.moteId, tittel: 'Egen frist', frist: '2098-06-01',
+        });
+        sjekk('egen frist går foran møtets dato',
+            (await designRepo.finnForBruker(T, egenFrist, B)).effektiv_frist, '2098-06-01');
+
+        // ---- Synlighet ----
+        sjekkSant('bestilleren ser sin egen bestilling', await designRepo.finnForBruker(T, id, B));
+        sjekkSant('designeren ser bestillingen', await designRepo.finnForBruker(T, id, Des));
+        sjekk('en annen i SAMME organisasjon ser den ikke',
+            await designRepo.finnForBruker(T, id, Ingen), null);
+        sjekk('en ANNEN bestiller ser den ikke',
+            await designRepo.finnForBruker(T, id, { id: D.brukere.admin, erDesigner: false }), null);
+        sjekk('en designer i en annen organisasjon ser den ikke',
+            await designRepo.finnForBruker(E.tenantId, id, { id: E.brukere.b, erDesigner: true }), null);
+        sjekk('en id fra en annen organisasjon gir ikke treff',
+            await designRepo.finnForBruker(E.tenantId, id, Des), null);
+        sjekk('ugyldig id gir null, ikke feil', await designRepo.finnForBruker(T, 'abc', Des), null);
+        sjekk('uten bruker gir null, ikke tilgang', await designRepo.finnForBruker(T, id, null), null);
+
+        const listeB = await designRepo.hentListe(T, B);
+        const listeDes = await designRepo.hentListe(T, Des);
+        const listeIngen = await designRepo.hentListe(T, Ingen);
+        sjekkSant('bestillerens liste har bestillingen', listeB.apne.some((b) => b.id === id));
+        sjekk('en uten tilgang ser en tom liste', [listeIngen.apne.length, listeIngen.ferdige.length], [0, 0]);
+        sjekk('designeren ser alle bestillingene', listeDes.apne.length, 4);
+        sjekk('mote-visningen respekterer synligheten',
+            [(await designRepo.hentForMote(T, D.moteId, Ingen)).length,
+                (await designRepo.hentForMote(T, D.moteId, Des)).length > 0], [0, true]);
+        sjekk('en annen organisasjons møte gir ingen treff',
+            (await designRepo.hentForMote(E.tenantId, D.moteId, { id: E.brukere.b, erDesigner: true })).length, 0);
+
+        // ---- Statusflyt ----
+        sjekk('«ny» kan startes', await designRepo.settStatus(T, id, ['ny'], 'pagar'), true);
+        sjekk('den kan ikke startes to ganger', await designRepo.settStatus(T, id, ['ny'], 'pagar'), false);
+        sjekk('en ukjent status avvises', await designRepo.settStatus(T, id, ['pagar'], 'hemmelig'), false);
+        sjekk('en annen organisasjon kan ikke endre statusen',
+            await designRepo.settStatus(E.tenantId, id, ['pagar'], 'levert'), false);
+        sjekk('fortsatt «pagar» etter de avviste forsøkene',
+            (await designRepo.finnForBruker(T, id, B)).status, 'pagar');
+
+        // Kappløp: bestilleren avbryter i samme øyeblikk som designeren leverer.
+        // Nøyaktig én skal vinne, og den andre skal få vite at den tapte.
+        const [x, y] = await Promise.all([
+            designRepo.settStatus(T, id, ['ny', 'pagar'], 'levert'),
+            designRepo.settStatus(T, id, ['ny', 'pagar'], 'avbrutt'),
+        ]);
+        sjekk('nøyaktig én av to samtidige statusendringer vinner', [x, y].filter(Boolean).length, 1);
+
+        // Fra her av vet vi ikke hvem som vant; sett en kjent tilstand.
+        await pool.query("UPDATE design_bestillinger SET status = 'levert' WHERE id = ?", [id]);
+        sjekk('en levert bestilling kan ikke avbrytes',
+            await designRepo.settStatus(T, id, ['ny', 'pagar'], 'avbrutt'), false);
+        sjekk('en levert bestilling kan ikke skrives om',
+            await designRepo.oppdater(T, id, { tittel: 'Endret', type: 'plakat' }), false);
+        sjekk('tittelen er uendret', (await designRepo.finnForBruker(T, id, B)).tittel, 'Høstfest');
+        sjekk('bestilleren kan be om endring', await designRepo.settStatus(T, id, ['levert'], 'pagar'), true);
+        sjekk('en åpen bestilling kan skrives om',
+            await designRepo.oppdater(T, id, { tittel: 'Høstfest 2', type: 'video', frist: '2099-02-02' }), true);
+        sjekk('endringen kom med',
+            (await designRepo.finnForBruker(T, id, B)).tittel, 'Høstfest 2');
+        sjekk('en tom tittel avvises ved redigering',
+            await designRepo.oppdater(T, id, { tittel: ' ', type: 'plakat' }), false);
+
+        // ---- Hva får hvem gjøre? ----
+        const hvaFor = (status, bruker) => designRepo.hva({ bestilt_av: bestiller, status }, bruker);
+        const pick = (r, ...navn) => navn.map((n) => r[n]);
+        sjekk('bestiller på «ny»: redigere og avbryte, ikke starte eller levere',
+            pick(hvaFor('ny', B), 'kanRedigere', 'kanAvbryte', 'kanStarte', 'kanLevere', 'kanSlette'),
+            [true, true, false, false, false]);
+        sjekk('designer på «ny»: starte, levere og slette, ikke redigere',
+            pick(hvaFor('ny', Des), 'kanStarte', 'kanLevere', 'kanSlette', 'kanRedigere', 'kanBeOmEndring'),
+            [true, true, true, false, false]);
+        sjekk('designer kan ikke starte en bestilling som allerede pågår',
+            hvaFor('pagar', Des).kanStarte, false);
+        sjekk('bare bestilleren ber om endring, og bare på «levert»',
+            [hvaFor('levert', B).kanBeOmEndring, hvaFor('levert', Des).kanBeOmEndring, hvaFor('pagar', B).kanBeOmEndring],
+            [true, false, false]);
+        sjekk('en levert bestilling kan få flere filer av designeren, men ikke redigeres',
+            [hvaFor('levert', Des).kanLevere, hvaFor('levert', B).kanRedigere], [true, false]);
+        sjekk('en avbrutt bestilling kan åpnes igjen, men ikke leveres',
+            [hvaFor('avbrutt', B).kanApneIgjen, hvaFor('avbrutt', Des).kanLevere], [true, false]);
+        sjekk('en som verken bestilte eller designer kan ingenting',
+            Object.values(hvaFor('ny', Ingen)).filter((v) => v === true).length, 0);
+
+        // ---- Filer ----
+        const referanse = await designRepo.leggTilFil(T, {
+            bestillingId: id, rolle: 'referanse', opprinneligNavn: 'logo.png', lagretFilnavn: 'a.png',
+            mimetype: 'image/png', storrelseBytes: 10, lastetOppAv: bestiller,
+        });
+        const levert = await designRepo.leggTilFil(T, {
+            bestillingId: id, rolle: 'levert', opprinneligNavn: 'plakat.pdf', lagretFilnavn: 'b.pdf',
+            mimetype: 'application/pdf', storrelseBytes: 20, lastetOppAv: designer,
+        });
+        const annenBestilling = await designRepo.opprett(T, { bestiltAv: bestiller, tittel: 'Annen' });
+        sjekkSant('filen finnes via sin egen bestilling', await designRepo.finnFil(T, id, referanse));
+        sjekk('filen finnes ikke via en ANNEN bestilling',
+            await designRepo.finnFil(T, annenBestilling, referanse), null);
+        sjekk('filen finnes ikke via en annen organisasjon',
+            await designRepo.finnFil(E.tenantId, id, referanse), null);
+        sjekk('ugyldig fil-id gir null', await designRepo.finnFil(T, id, 'x'), null);
+
+        const filRef = await designRepo.finnFil(T, id, referanse);
+        const filLevert = await designRepo.finnFil(T, id, levert);
+        const bestillingRad = await designRepo.finnForBruker(T, id, B);
+        sjekk('bestilleren kan fjerne sitt eget referansemateriale mens det er åpent',
+            designRepo.kanSletteFil(filRef, bestillingRad, B), true);
+        sjekk('bestilleren kan ikke fjerne en levert fil',
+            designRepo.kanSletteFil(filLevert, bestillingRad, B), false);
+        // Reglene skal stå på egne bein: at bestilleren ikke kan fjerne en levert fil
+        // skal gjelde også når det var bestilleren selv som lastet den opp.
+        sjekk('bestilleren kan aldri fjerne en LEVERT fil, heller ikke sin egen opplasting',
+            designRepo.kanSletteFil({ ...filLevert, lastet_opp_av: bestiller }, bestillingRad, B), false);
+        sjekk('designeren kan fjerne begge deler',
+            [designRepo.kanSletteFil(filRef, bestillingRad, Des), designRepo.kanSletteFil(filLevert, bestillingRad, Des)],
+            [true, true]);
+        sjekk('en som ikke er part kan ikke fjerne noe',
+            designRepo.kanSletteFil(filRef, bestillingRad, Ingen), false);
+        sjekk('bestilleren kan ikke fjerne referansemateriale etter levering',
+            designRepo.kanSletteFil(filRef, { ...bestillingRad, status: 'levert' }, B), false);
+        sjekk('bestilleren kan ikke fjerne en ANNENS referansefil',
+            designRepo.kanSletteFil({ ...filRef, lastet_opp_av: designer }, bestillingRad, B), false);
+
+        // ---- Tråd ----
+        await designRepo.leggTilKommentar(T, id, bestiller, 'Første', null);
+        await designRepo.leggTilKommentar(T, id, designer, '', 'start');
+        await designRepo.leggTilKommentar(T, id, designer, 'Tredje', null);
+        sjekk('en tom kommentar uten hendelse lagres ikke',
+            await designRepo.leggTilKommentar(T, id, designer, '   ', null), null);
+        const trad = await designRepo.hentTrad(T, id);
+        sjekk('tråden kommer i rekkefølge, med hendelser', trad.map((k) => k.hendelse || k.tekst), ['Første', 'start', 'Tredje']);
+        sjekk('tråden i en annen organisasjon er tom', (await designRepo.hentTrad(E.tenantId, id)).length, 0);
+
+        // ---- Sletting og kaskade ----
+        sjekk('antall nye teller bare «ny»',
+            await designRepo.antallNye(T), (await designRepo.hentListe(T, Des)).apne.filter((b) => b.status === 'ny').length);
+        const slettet = await designRepo.slett(T, id);
+        sjekk('slett gir tilbake filene som lå på bestillingen', slettet.length, 2);
+        const [[rester]] = await pool.query(
+            `SELECT (SELECT COUNT(*) FROM design_filer WHERE bestilling_id = ?) AS filer,
+                    (SELECT COUNT(*) FROM design_kommentarer WHERE bestilling_id = ?) AS trad`, [id, id]);
+        sjekk('filer og tråd forsvinner med bestillingen', [rester.filer, rester.trad], [0, 0]);
+        sjekk('en annen organisasjon kan ikke slette',
+            (await designRepo.slett(E.tenantId, annenBestilling)).length, 0);
+        sjekkSant('bestillingen overlevde forsøket fra en annen organisasjon',
+            await designRepo.finnForBruker(T, annenBestilling, B));
+
+        // ---- Møte og bruker forsvinner: bestillingen består ----
+        await meetingsRepo.slett(T, D.moteId);
+        sjekk('slettes møtet, står bestillingen igjen uten kobling',
+            (await designRepo.finnForBruker(T, egenFrist, B)).meeting_id, null);
+        await usersRepo.slett(T, bestiller);
+        const foreldreløs = await designRepo.finnForBruker(T, egenFrist, Des);
+        sjekkSant('slettes bestilleren, ser designeren fortsatt bestillingen', foreldreløs);
+        sjekk('...uten en bestiller', foreldreløs.bestilt_av, null);
+        sjekk('...og ingen andre får se den',
+            await designRepo.finnForBruker(T, egenFrist, { id: utenTilgang, erDesigner: false }), null);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Designbestillinger: tallene på forsiden');
+    // ---------------------------------------------------------------
+
+    {
+        const S = await lagOrganisasjon('sammendrag');
+        const F = await lagOrganisasjon('sammendragfremmed');
+        const T = S.tenantId;
+        const B1 = { id: S.brukere.a, erDesigner: false };
+        const B2 = { id: S.brukere.b, erDesigner: false };
+        const Des = { id: S.brukere.c, erDesigner: true };
+        const Ingen = { id: S.brukere.admin, erDesigner: false };
+        const idag = '2026-09-20';
+
+        const gammeltMote = await meetingsRepo.opprett(T, { dato: '2026-09-05', tid: '11:00', tittel: 'Passert', notat: '' });
+        const lag = async (bestiltAv, felt, status) => {
+            const id = await designRepo.opprett(T, { bestiltAv, type: 'annet', tittel: 'x', ...felt });
+            if (status && status !== 'ny') await designRepo.settStatus(T, id, ['ny'], status);
+            return id;
+        };
+
+        // Bestiller 1: to som venter (én forsinket), fire som pågår (framtid, i går, i dag,
+        // og forsinket via MØTETS dato), to leverte (én for tre uker siden), én avbrutt.
+        await lag(B1.id, {}, 'ny');
+        await lag(B1.id, { frist: '2026-09-10' }, 'ny');
+        await lag(B1.id, { frist: '2026-12-01' }, 'pagar');
+        await lag(B1.id, { frist: '2026-09-19' }, 'pagar');
+        await lag(B1.id, { frist: idag }, 'pagar');
+        await lag(B1.id, { meetingId: gammeltMote }, 'pagar');
+        await lag(B1.id, {}, 'levert');
+        const gammelLevert = await lag(B1.id, {}, 'levert');
+        await pool.query('UPDATE design_bestillinger SET endret = DATE_SUB(NOW(), INTERVAL 20 DAY) WHERE id = ?', [gammelLevert]);
+        await lag(B1.id, { frist: '2026-09-01' }, 'avbrutt');
+        // Bestiller 2: én som venter og én nylig levert.
+        await lag(B2.id, {}, 'ny');
+        await lag(B2.id, {}, 'levert');
+
+        sjekk('bestilleren ser bare sine egne, med riktige tall',
+            await designRepo.hentSammendrag(T, B1, idag), { ny: 2, pagar: 4, levertNylig: 1, forsinket: 3 });
+        sjekk('en annen bestiller ser bare sine',
+            await designRepo.hentSammendrag(T, B2, idag), { ny: 1, pagar: 0, levertNylig: 1, forsinket: 0 });
+        sjekk('designeren ser alt',
+            await designRepo.hentSammendrag(T, Des, idag), { ny: 3, pagar: 4, levertNylig: 2, forsinket: 3 });
+        sjekk('en uten tilgang ser bare nuller',
+            await designRepo.hentSammendrag(T, Ingen, idag), { ny: 0, pagar: 0, levertNylig: 0, forsinket: 0 });
+        sjekk('uten bruker gir nuller, ikke feil',
+            await designRepo.hentSammendrag(T, null, idag), { ny: 0, pagar: 0, levertNylig: 0, forsinket: 0 });
+
+        // Forsinket: strengt før i dag (frist = i dag er ikke forsinket), og bare for åpne.
+        sjekk('en frist som er i dag er ikke forsinket', (await designRepo.hentSammendrag(T, B1, '2026-09-19')).forsinket, 2);
+        sjekk('dagen etter blir den det', (await designRepo.hentSammendrag(T, B1, '2026-09-21')).forsinket, 4);
+        // Med 2099 som «i dag» er alle ÅPNE bestillinger med frist forsinket: fem. Den avbrutte
+        // (frist 1. september) ville gjort det til seks hvis den tellet.
+        sjekk('en avbrutt bestilling er aldri forsinket', (await designRepo.hentSammendrag(T, B1, '2099-01-01')).forsinket, 5);
+        sjekk('en ugyldig dato gir ingen forsinkede, ikke feil',
+            (await designRepo.hentSammendrag(T, B1, 'i går')).forsinket, 0);
+
+        // Organisasjonene holdes fra hverandre.
+        await designRepo.opprett(F.tenantId, { bestiltAv: F.brukere.a, type: 'annet', tittel: 'fremmed' });
+        sjekk('en annen organisasjon påvirker ikke tallene',
+            await designRepo.hentSammendrag(T, Des, idag), { ny: 3, pagar: 4, levertNylig: 2, forsinket: 3 });
+        // I organisasjon F finnes bare bestillingen som ble lagt inn der (én som venter). Hadde
+        // S sine tre nye lekket inn, ville det stått fire.
+        sjekk('en designer ser bare sin egen organisasjons bestillinger',
+            await designRepo.hentSammendrag(F.tenantId, Des, idag), { ny: 1, pagar: 0, levertNylig: 0, forsinket: 0 });
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Designbestillinger: opprydding og filsjekk');
+    // ---------------------------------------------------------------
+
+    {
+        // Å slette en organisasjon må ta ALT med seg. En fremmednøkkel med
+        // RESTRICT ville sperret sletting av hele organisasjonen (som skjedde
+        // med besøkstallene, migrering 047) — og det vises ikke før noen prøver.
+        const O = await lagOrganisasjon('designkaskade');
+        const bestillingId = await designRepo.opprett(O.tenantId, { bestiltAv: O.brukere.a, tittel: 'Kaskade' });
+        await designRepo.leggTilKommentar(O.tenantId, bestillingId, O.brukere.a, 'hei', null);
+        await designRepo.leggTilFil(O.tenantId, {
+            bestillingId, rolle: 'levert', opprinneligNavn: 'x.png', lagretFilnavn: 'x.png',
+            mimetype: 'image/png', storrelseBytes: 1, lastetOppAv: O.brukere.a,
+        });
+        let sletteFeil = null;
+        try {
+            await pool.query('DELETE FROM tenants WHERE id = ?', [O.tenantId]);
+        } catch (feil) {
+            sletteFeil = feil.message;
+        }
+        sjekk('en organisasjon med designbestillinger kan slettes', sletteFeil, null);
+        const [[igjen]] = await pool.query(
+            `SELECT (SELECT COUNT(*) FROM design_bestillinger WHERE id = ?) AS b,
+                    (SELECT COUNT(*) FROM design_kommentarer WHERE bestilling_id = ?) AS k,
+                    (SELECT COUNT(*) FROM design_filer WHERE bestilling_id = ?) AS f`,
+            [bestillingId, bestillingId, bestillingId]);
+        sjekk('ingenting blir igjen etter sletting av organisasjonen', [igjen.b, igjen.k, igjen.f], [0, 0, 0]);
+    }
+
+    {
+        // Filnavn og filsjekk: rene funksjoner, men sikkerhetskritiske.
+        sjekk('sti og linjeskift fjernes fra filnavn',
+            designFiler.visningsnavn('../../etc/passwd\r\nX-Evil: 1.png'), 'passwdX-Evil: 1.png');
+        sjekk('Windows-stier fjernes', designFiler.visningsnavn('C:\\Users\\a\\Plakat.PNG'), 'Plakat.PNG');
+        sjekk('anførselstegn fjernes', designFiler.visningsnavn('a"b.png'), 'ab.png');
+        sjekk('et tomt navn får et navn', designFiler.visningsnavn('   '), 'fil');
+        sjekk('navnet kuttes ved 255 tegn', designFiler.visningsnavn('a'.repeat(400) + '.png').length, 255);
+
+        const disp = designFiler.innholdsDisposisjon(false, "Kari's (ny) plakat*.png\r\nX: 1");
+        sjekk('Content-Disposition har ingen linjeskift', /[\r\n]/.test(disp), false);
+        sjekkSant('Content-Disposition har ingen ukodet apostrof i verdien', !/UTF-8''.*['()*]/.test(disp));
+        sjekkSant('nedlasting merkes «attachment»', disp.startsWith('attachment;'));
+        sjekkSant('bilder kan vises innebygd', designFiler.innholdsDisposisjon(true, 'a.png').startsWith('inline;'));
+
+        // Innholdssjekken leser de første bytene av en fil på disk.
+        const os = require('os');
+        const fs = require('fs');
+        const path = require('path');
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'design-test-'));
+        const skriv = (navn, innhold) => { const p = path.join(tmp, navn); fs.writeFileSync(p, innhold); return p; };
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+        try {
+            sjekk('ekte PNG godtas', await designFiler.sjekkFil({ originalname: 'a.png', path: skriv('a', png) }), null);
+            sjekk('HTML kalt .png avvises',
+                await designFiler.sjekkFil({ originalname: 'a.png', path: skriv('b', '<script>alert(1)</script>') }), 'innhold');
+            sjekk('HTML kalt .pdf avvises',
+                await designFiler.sjekkFil({ originalname: 'a.pdf', path: skriv('c', '<html>') }), 'innhold');
+            sjekk('ekte PDF godtas',
+                await designFiler.sjekkFil({ originalname: 'a.pdf', path: skriv('d', '%PDF-1.7\n...') }), null);
+            sjekk('GIF godtas', await designFiler.sjekkFil({ originalname: 'a.gif', path: skriv('e', 'GIF89a....') }), null);
+            sjekk('falsk WEBP avvises',
+                await designFiler.sjekkFil({ originalname: 'a.webp', path: skriv('f', 'RIFF....NOPE') }), 'innhold');
+            sjekk('.html er ikke en tillatt type',
+                await designFiler.sjekkFil({ originalname: 'a.html', path: skriv('g', '<html>') }), 'type');
+            sjekk('.exe er ikke en tillatt type',
+                await designFiler.sjekkFil({ originalname: 'a.exe', path: skriv('h', 'MZ') }), 'type');
+            sjekk('.js er ikke en tillatt type',
+                await designFiler.sjekkFil({ originalname: 'a.js', path: skriv('i', 'x') }), 'type');
+            sjekk('en fil uten endelse er ikke tillatt',
+                await designFiler.sjekkFil({ originalname: 'README', path: skriv('j', 'x') }), 'type');
+            sjekk('dobbel endelse går på den siste',
+                await designFiler.sjekkFil({ originalname: 'a.png.html', path: skriv('k', png) }), 'type');
+            sjekk('en zip godtas uten signatursjekk (lastes bare ned)',
+                await designFiler.sjekkFil({ originalname: 'a.zip', path: skriv('l', 'PK') }), null);
+            sjekk('kun bilder og PDF vises innebygd',
+                ['.png', '.pdf', '.svg', '.zip', '.mp4', '.psd'].map((e) => designFiler.visesInnebygd(e)),
+                [true, true, false, false, false, false]);
+        } finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Matplanlegging: kjøkkentjeneste, mal-kopiering og tilgang');
+    // ---------------------------------------------------------------
+
+    {
+        const M = await lagOrganisasjon('mat');
+        const N = await lagOrganisasjon('matfremmed');
+        const T = M.tenantId;
+
+        await staffingRepo.opprett(T, 'Kjøkken', null, true);
+        await staffingRepo.opprett(T, 'Lys', null, false);
+        const roller = await staffingRepo.hentAlle(T);
+        const kjokkenRolle = roller.find((r) => r.navn === 'Kjøkken');
+        const lysRolle = roller.find((r) => r.navn === 'Lys');
+        const matRolleIder = new Set([kjokkenRolle.id]);
+
+        const kokk = M.brukere.a;      // tildeles kjøkkenrollen under
+        const vanlig = M.brukere.b;    // tildeles en ANNEN rolle
+        const utenTildeling = M.brukere.c;
+        await usersRepo.settStatus(T, M.brukere.admin, 'active');
+        for (const id of [kokk, vanlig, utenTildeling]) await usersRepo.settStatus(T, id, 'active');
+
+        const mote = await meetingsRepo.finn(T, M.moteId);
+        await meetingsRepo.settTildelinger(T, M.moteId, [
+            { roleId: kjokkenRolle.id, userId: kokk },
+            { roleId: lysRolle.id, userId: vanlig },
+        ]);
+        const moteEtterTildeling = await meetingsRepo.finn(T, M.moteId);
+
+        // ---------- hvemHarTilgang ----------
+        sjekk('ingen bruker gir ingen tilgang',
+            matRepo.hvemHarTilgang(null, moteEtterTildeling, matRolleIder), false);
+        sjekk('admin har alltid tilgang, uten tildeling',
+            matRepo.hvemHarTilgang({ id: M.brukere.admin, rolle: 'admin' }, moteEtterTildeling, matRolleIder), true);
+        sjekk('ansatt har alltid tilgang, uten tildeling',
+            matRepo.hvemHarTilgang({ id: 999999, rolle: 'ansatt' }, moteEtterTildeling, matRolleIder), true);
+        sjekk('tildelt kjøkkenrollen på DETTE møtet gir tilgang',
+            matRepo.hvemHarTilgang({ id: kokk, rolle: 'member' }, moteEtterTildeling, matRolleIder), true);
+        sjekk('tildelt en ANNEN (ikke-mat) rolle gir ikke tilgang',
+            matRepo.hvemHarTilgang({ id: vanlig, rolle: 'member' }, moteEtterTildeling, matRolleIder), false);
+        sjekk('ingen tildeling i det hele tatt gir ikke tilgang',
+            matRepo.hvemHarTilgang({ id: utenTildeling, rolle: 'member' }, moteEtterTildeling, matRolleIder), false);
+        sjekk('tom matrolle-mengde gir ingen medlem tilgang (selv om tildelt kjøkken)',
+            matRepo.hvemHarTilgang({ id: kokk, rolle: 'member' }, moteEtterTildeling, new Set()), false);
+
+        // ---------- Mal-CRUD (Innstillinger → Oppsett) ----------
+        sjekk('ny organisasjon har ingen mal-oppgaver', await matRepo.hentMaler(T), []);
+        const m1 = await matRepo.leggTilMal(T, 'Handle inn kaffe');
+        const m2 = await matRepo.leggTilMal(T, 'Rydde etter møtet');
+        sjekk('malen returneres i rekkefølge', (await matRepo.hentMaler(T)).map((x) => x.tekst),
+            ['Handle inn kaffe', 'Rydde etter møtet']);
+        sjekk('tom tekst oppretter ingen mal-linje', await matRepo.leggTilMal(T, '   '), null);
+        await matRepo.flyttMal(T, m2, 'opp');
+        sjekk('flytt bytter rekkefølgen', (await matRepo.hentMaler(T)).map((x) => x.tekst),
+            ['Rydde etter møtet', 'Handle inn kaffe']);
+        await matRepo.flyttMal(T, m2, 'opp'); // tilbake — utenfor lista, skal ikke krasje eller endre noe
+        sjekk('flytt utenfor lista er en no-op', (await matRepo.hentMaler(T)).map((x) => x.tekst),
+            ['Rydde etter møtet', 'Handle inn kaffe']);
+        await matRepo.endreMal(T, m1, 'Handle inn kaffe og kjeks');
+        sjekk('endring av mal-tekst', (await matRepo.hentMaler(T)).find((x) => x.id === m1).tekst,
+            'Handle inn kaffe og kjeks');
+        sjekk('endreMal med tom tekst returnerer false', await matRepo.endreMal(T, m1, '   '), false);
+        sjekk('...og teksten fra før står urørt', (await matRepo.hentMaler(T)).find((x) => x.id === m1).tekst,
+            'Handle inn kaffe og kjeks');
+
+        // ---------- Isolasjon: organisasjon N ser og rører ingenting i M ----------
+        sjekk('en annen organisasjon har sin egen (tomme) mal', await matRepo.hentMaler(N.tenantId), []);
+        sjekk('leggTilOppgave med FEIL organisasjons id treffer ikke møtet',
+            await matRepo.leggTilOppgave(N.tenantId, M.moteId, 'Skal ikke lagres'), null);
+        sjekk('den falske oppgaven ble aldri opprettet',
+            (await matRepo.hentOppgaver(T, M.moteId)).some((o) => o.tekst === 'Skal ikke lagres'), false);
+        await matRepo.settMeny(N.tenantId, M.moteId, 'Hacket meny', N.brukere.admin);
+        sjekk('settMeny med feil organisasjons id endrer ikke møtets meny',
+            (await matRepo.hentMeny(T, M.moteId)).meny, '');
+
+        // ---------- Kopiering fra mal til møte ----------
+        sjekk('møtet har ingen mat-oppgaver før kopiering', await matRepo.hentOppgaver(T, M.moteId), []);
+        await matRepo.kopierMalTilMote(T, M.moteId);
+        const kopiert = await matRepo.hentOppgaver(T, M.moteId);
+        sjekk('malens rekkefølge og tekst kopieres inn i møtet',
+            kopiert.map((o) => o.tekst), ['Rydde etter møtet', 'Handle inn kaffe og kjeks']);
+        sjekk('kopierte oppgaver starter ikke fullført', kopiert.every((o) => !o.fullfort), true);
+
+        // Møtets EGEN kopi er løsrevet fra malen — se filkommentaren i src/repos/mat.js.
+        await matRepo.settFullfort(T, M.moteId, kopiert[0].id, true, kokk);
+        await matRepo.endreMal(T, m2, 'Endret i malen etterpå');
+        sjekk('å endre malen etterpå endrer IKKE møtets allerede kopierte tekst',
+            (await matRepo.hentOppgaver(T, M.moteId)).find((o) => o.id === kopiert[0].id).tekst,
+            'Rydde etter møtet');
+        await matRepo.slettMal(T, m2);
+        sjekk('å slette mal-linjen fjerner IKKE møtets allerede kopierte rad',
+            (await matRepo.hentOppgaver(T, M.moteId)).length, 2);
+        sjekk('avkrysning på møtets kopi ble stående', (await matRepo.hentOppgaver(T, M.moteId))
+            .find((o) => o.id === kopiert[0].id).fullfort, true);
+
+        // Legg til/fjern/flytt egne oppgaver på selve møtet, uten å røre malen
+        const ekstra = await matRepo.leggTilOppgave(T, M.moteId, 'Sette fram stoler');
+        await matRepo.slettOppgave(T, M.moteId, kopiert[1].id);
+        sjekk('møtet har nå 2: den gjenværende kopien + den nye',
+            (await matRepo.hentOppgaver(T, M.moteId)).map((o) => o.id).sort(),
+            [kopiert[0].id, ekstra].sort());
+        sjekk('malen (nå bare m1) er urørt av møtets egne endringer',
+            (await matRepo.hentMaler(T)).map((x) => x.id), [m1]);
+
+        // ---------- Forventet antall og forslag fra besøkstall ----------
+        sjekk('ingen historikk gir ingen forslag', await matRepo.foreslattAntall(T, M.moteId), null);
+        const kat = await besokRepo.opprettKategori(T, 'Voksne');
+        const lagMote = async (dagerFor, tittel, antall) => {
+            const d = new Date(); d.setDate(d.getDate() - dagerFor);
+            const id = await meetingsRepo.opprett(T, { dato: d.toISOString().slice(0, 10), tid: '11:00', tittel, notat: '' });
+            if (antall !== null) await besokRepo.settForMote(T, id, { [kat]: antall }, M.brukere.admin);
+            return id;
+        };
+        await lagMote(30, 'Testmøte', 60);
+        await lagMote(20, 'Testmøte', 80);
+        await lagMote(10, 'Testmøte', 70);
+        await lagMote(5, 'En helt annen tittel', 1000); // skal IKKE telle med
+        sjekk('forslaget er snittet av SAMME tittel, som et heltall (regresjon: streng-sammenslåing ga et 6-sifret tall her)',
+            await matRepo.foreslattAntall(T, M.moteId), 70);
+
+        await matRepo.settForventetAntall(T, M.moteId, '55', kokk);
+        sjekk('eksplisitt antall lagres', (await matRepo.hentMeny(T, M.moteId)).forventetAntall, 55);
+        await matRepo.settForventetAntall(T, M.moteId, '-5', kokk);
+        sjekk('negativt tall avvises stille (verdien fra før står urørt)',
+            (await matRepo.hentMeny(T, M.moteId)).forventetAntall, 55);
+        await matRepo.settForventetAntall(T, M.moteId, 'null', kokk);
+        sjekk('ikke-tall avvises stille (verdien fra før står urørt)',
+            (await matRepo.hentMeny(T, M.moteId)).forventetAntall, 55);
+        await matRepo.settForventetAntall(T, M.moteId, '', kokk);
+        sjekk('tomt felt sletter tallet (viser forslaget igjen, ikke 0)',
+            (await matRepo.hentMeny(T, M.moteId)).forventetAntall, null);
+
+        // ---------- Kalenderimport kopierer også malen inn ----------
+        await matRepo.leggTilMal(T, 'Kaffe til det importerte møtet');
+        await kalenderRepo.registrerForekomst(T, { nokkel: 'test-import-1', tittel: 'Importert møte', dato: '2099-06-01', tid: '11:00' });
+        const forslag = (await kalenderRepo.hentForslag(T)).find((f) => f.ekstern_nokkel === 'test-import-1');
+        const importertMoteId = await kalenderRepo.godta(T, forslag);
+        sjekk('et møte godtatt fra kalenderimport får også mal-oppgavene kopiert inn',
+            (await matRepo.hentOppgaver(T, importertMoteId)).map((o) => o.tekst),
+            ['Handle inn kaffe og kjeks', 'Kaffe til det importerte møtet']);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Egendomene: en organisasjon kan ikke registrere en annens vertsnavn');
+    // ---------------------------------------------------------------
+    // Funnet ved faktisk testing (se CHANGELOG): uten disse sjekkene kunne en
+    // organisasjons admin registrere installasjonens EGET vertsnavn som «sitt»
+    // egendomene, og fra da av gikk hele DEN organisasjonens ruter på det
+    // navnet — master-panelet forsvant, og en helt annen organisasjon ble
+    // kastet ut av sin egen innlogging på det domenet.
+    {
+        const { normaliserEgendomene } = tenantsRepo;
+        sjekk('ekte domene, med https:// og en sti, normaliseres til bare domenet',
+            normaliserEgendomene('HTTPS://Kirken-Din.NO/sti?x=1', new Set()), 'kirken-din.no');
+        sjekk('en portspesifikasjon fjernes', normaliserEgendomene('kirken-din.no:8443', new Set()), 'kirken-din.no');
+        sjekk('tomt felt betyr «fjern egendomenet», ikke en feil', normaliserEgendomene('', new Set()), '');
+        sjekk('kun mellomrom er det samme som tomt', normaliserEgendomene('   ', new Set()), '');
+        sjekk('to ord uten punktum er ikke et domene', normaliserEgendomene('to ord', new Set()), null);
+        sjekk('en sti uten domene er ikke et domene', normaliserEgendomene('evil.com/sti', new Set()), 'evil.com');
+        sjekk('en IPv4-adresse avvises alltid', normaliserEgendomene('127.0.0.1', new Set()), null);
+        sjekk('en IPv6-adresse avvises alltid', normaliserEgendomene('::1', new Set()), null);
+        sjekk('localhost avvises', normaliserEgendomene('localhost', new Set()), null);
+        for (const suffiks of ['.local', '.localhost', '.test', '.invalid', '.example']) {
+            sjekk(`RFC 2606-suffikset ${suffiks} avvises`, normaliserEgendomene('noe' + suffiks, new Set()), null);
+        }
+        sjekk('et altfor langt domene avvises', normaliserEgendomene('a'.repeat(300) + '.no', new Set()), null);
+        sjekk('et gyldig domene som IKKE er i egneVerter, godtas',
+            normaliserEgendomene('kirken-din.no', new Set(['teknikker.wlg.no'])), 'kirken-din.no');
+        sjekk('DENNE INSTALLASJONENS eget vertsnavn avvises (selve hendelsen som skjedde)',
+            normaliserEgendomene('teknikker.wlg.no', new Set(['teknikker.wlg.no'])), null);
+        sjekk('samme sjekk er ikke store/små bokstaver-følsom',
+            normaliserEgendomene('TEKNIKKER.WLG.NO', new Set(['teknikker.wlg.no'])), null);
+
+        // ---------- settCustomDomain: samme vern på selve skrivingen ----------
+        const O = await lagOrganisasjon('egendomene');
+        sjekkSant('gyldig domene lagres', await tenantsRepo.settCustomDomain(O.tenantId, 'kirken-o.no', new Set()));
+        sjekk('...og faktisk står lagret', (await tenantsRepo.hentTenantVedId(O.tenantId)).customDomain, 'kirken-o.no');
+        sjekk('forsøk på installasjonens eget vertsnavn returnerer false (ikke en kastet feil)',
+            await tenantsRepo.settCustomDomain(O.tenantId, 'teknikker.wlg.no', new Set(['teknikker.wlg.no'])), false);
+        sjekk('...og det forrige, gyldige domenet står FORTSATT lagret (ikke overskrevet av forsøket)',
+            (await tenantsRepo.hentTenantVedId(O.tenantId)).customDomain, 'kirken-o.no');
+        sjekk('en IP-adresse avvises av settCustomDomain selv uten noen egneVerter oppgitt',
+            await tenantsRepo.settCustomDomain(O.tenantId, '127.0.0.1', new Set()), false);
+
+        // En annen organisasjon kan fortsatt hentes/logge inn på SITT eget
+        // vertsnavn selv om A prøvde (og feilet) å ta et reservert navn.
+        const P = await lagOrganisasjon('egendomeneandre');
+        sjekkSant('en annen organisasjons egendomene kan fortsatt settes normalt',
+            await tenantsRepo.settCustomDomain(P.tenantId, 'kirken-p.no', new Set()));
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Sesjon-revalidering: rolle og status leses friskt, ikke fra kaken');
+    // ---------------------------------------------------------------
+    // `revaliderBruker` kalles av BÅDE kreverInnlogget og kreverRolle, FØR
+    // resten av forespørselen behandles — se src/middleware/tenant.js. Uten
+    // den ville en deaktivert, nedgradert eller slettet bruker beholdt den
+    // gamle tilgangen i inntil 30 dager (sesjonskakens levetid), siden
+    // `session.user.rolle` ellers bare er det som ble satt ved innlogging.
+    {
+        const R = await lagOrganisasjon('revalidering');
+        const T = R.tenantId;
+        await usersRepo.settStatus(T, R.brukere.a, 'active'); // opprettes «invited» — aktiver for testen
+
+        const lagFalskReq = (userId, tenantId, rolle) => ({
+            session: { user: { id: userId, tenantId: T, rolle, navn: 'Gammelt Navn', epost: 'gammel@e.no' } },
+            tenant: { id: tenantId },
+        });
+
+        // ---------- Aktiv bruker: godkjennes, og sesjonen synkes mot databasen ----------
+        const reqAktiv = lagFalskReq(R.brukere.a, T, 'member');
+        sjekkSant('aktiv bruker revalideres til true', await revaliderBruker(reqAktiv));
+        sjekk('...rollen synkes fra databasen (var «member» i kaken, er «member» i DB — uendret her)',
+            reqAktiv.session.user.rolle, 'member');
+
+        // ---------- Rollen endret i mellomtiden (admin nedgraderte/oppgraderte) ----------
+        await usersRepo.oppdater(T, R.brukere.a, { navn: 'A A', epost: `a@${R.slug}.local`, telefon: '', notat: '', rolle: 'admin' });
+        const reqGammelRolle = lagFalskReq(R.brukere.a, T, 'member'); // kaken sier fortsatt «member»
+        sjekkSant('bruker som er FORFREMMET i DB revalideres fortsatt til true', await revaliderBruker(reqGammelRolle));
+        sjekk('...og sesjonens rolle oppdateres til den NYE («admin»), ikke den kaken husket («member»)',
+            reqGammelRolle.session.user.rolle, 'admin');
+        sjekk('...navnet selvhelbreder også', reqGammelRolle.session.user.navn, 'A A');
+
+        // ---------- Deaktivert ----------
+        await usersRepo.settStatus(T, R.brukere.a, 'disabled');
+        const reqDeaktivert = lagFalskReq(R.brukere.a, T, 'admin');
+        sjekk('deaktivert bruker (fortsatt med gyldig, gammel kake) revalideres til false',
+            await revaliderBruker(reqDeaktivert), false);
+
+        // ---------- Reaktivert: fungerer igjen uten ny innlogging ----------
+        await usersRepo.settStatus(T, R.brukere.a, 'active');
+        sjekkSant('reaktivert bruker revalideres til true igjen', await revaliderBruker(lagFalskReq(R.brukere.a, T, 'admin')));
+
+        // ---------- Slettet ----------
+        await usersRepo.slett(T, R.brukere.a);
+        const reqSlettet = lagFalskReq(R.brukere.a, T, 'admin');
+        sjekk('slettet bruker (fortsatt med gyldig, gammel kake) revalideres til false',
+            await revaliderBruker(reqSlettet), false);
+
+        // ---------- Ingen bruker i sesjonen i det hele tatt ----------
+        sjekk('ingen session.user gir false uten å kaste', await revaliderBruker({ session: {}, tenant: { id: T } }), false);
+
+        // ---------- Isolasjon: en id som finnes, men i en ANNEN tenant ----------
+        const S = await lagOrganisasjon('revalideringandre');
+        await usersRepo.settStatus(S.tenantId, S.brukere.a, 'active');
+        const reqFeilTenant = { session: { user: { id: S.brukere.a, tenantId: S.tenantId, rolle: 'admin', navn: 'X', epost: 'x@e.no' } }, tenant: { id: T } };
+        sjekk('en aktiv bruker i EN ANNEN tenant revalideres til false når req.tenant peker på en tredje',
+            await revaliderBruker(reqFeilTenant), false);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Varsler og e-post på mottakerens språk');
+    // ---------------------------------------------------------------
+    // Før 1.49 ble teksten lagret som ferdig norsk setning. Se src/varseltekst.js.
+    {
+        const { lagVarselTekst, medTekst } = require('../src/varseltekst');
+        const { lagOversetter } = require('../src/i18n');
+        const varsling = require('../src/varsling');
+        const varslerRepo = require('../src/repos/varsler');
+        const mailer = require('../src/mailer');
+        const { paaminnelseFor } = require('../src/paaminnelser');
+        const nb = lagOversetter('nb');
+        const en = lagOversetter('en');
+        const bemanning = { nokkel: 'varseltekst.bemanning', verdier: { rolle: 'Lyd', mote: { tittel: 'Gudstjeneste', dato: '2026-05-17' } } };
+
+        sjekk('norsk tekst er nøyaktig den gamle setningen (gamle og nye varsler leses likt)',
+            lagVarselTekst(bemanning, nb), 'Du er satt opp som Lyd på Gudstjeneste (Søndag 17. mai 2026).');
+        sjekkSant('engelsk leser får engelsk — også datoen', /^You are scheduled as Lyd for Gudstjeneste \(Sunday, 17 May 2026\)\.$/.test(lagVarselTekst(bemanning, en)));
+        sjekk('et gammelt varsel uten nøkkel vises med sin lagrede tekst', lagVarselTekst({ tekst: 'Gammel tekst' }, en), 'Gammel tekst');
+        sjekk('en ukjent nøkkel (f.eks. etter nedgradering) viser lagret tekst, ikke nøkkelen',
+            lagVarselTekst({ nokkel: 'varseltekst.finnesIkke', verdier: {}, tekst: 'Reserve' }, en), 'Reserve');
+        sjekk('mangler rolle eller navn, står et ord på leserens språk',
+            [lagVarselTekst({ nokkel: 'varseltekst.bemanning', verdier: { mote: { tittel: 'M', dato: '2026-05-17' } } }, en),
+                lagVarselTekst({ nokkel: 'varseltekst.omtale', verdier: { mote: { tittel: 'M', dato: '2026-05-17' } } }, nb)].map((x) => x.split(' (')[0]),
+            ['You are scheduled as participant for M', 'Noen nevnte deg i beskrivelsen på M']);
+        sjekk('verdier brukerne har skrevet, fylles aldri inn på nytt ({mote} i et rollenavn står som det står)',
+            lagVarselTekst({ nokkel: 'varseltekst.bemanning', verdier: { rolle: '{mote}', mote: { tittel: 'X', dato: '2026-05-17' } } }, nb),
+            'Du er satt opp som {mote} på X (Søndag 17. mai 2026).');
+        sjekk('verdier som JSON-tekst (slik de kommer fra databasen), og ødelagt JSON uten krasj',
+            [lagVarselTekst({ nokkel: 'varseltekst.kalenderFlere', verdier: '{"n":3}' }, nb),
+                lagVarselTekst({ nokkel: 'varseltekst.kalenderFlere', verdier: '{ødelagt', tekst: 'r' }, nb)],
+            ['3 nye møter fra kalenderen venter på godkjenning.', '{n} nye møter fra kalenderen venter på godkjenning.']);
+
+        // Hele veien: varsel opprettet → lagret som nøkkel → vist på hver sitt språk, push på mottakerens.
+        const V = await lagOrganisasjon('varsel');
+        await usersRepo.settSprak(V.tenantId, V.brukere.a, 'en');
+        await varsling.varsleOmBemanning({ id: V.tenantId, basePath: '/t/x' }, { id: V.moteId, tittel: 'Gudstjeneste', dato: '2026-05-17' },
+            V.brukere.admin, [], [{ roleId: V.rolleId, userId: V.brukere.a }, { roleId: V.rolleId, userId: V.brukere.b }],
+            [{ id: V.rolleId, navn: 'Lyd' }]);
+        const [[rad]] = await pool.query('SELECT * FROM varsler WHERE tenant_id = ? AND user_id = ?', [V.tenantId, V.brukere.a]);
+        sjekk('varselet lagres som nøkkel og verdier, med norsk tekst som reserve',
+            [rad.nokkel, JSON.parse(rad.verdier).rolle, rad.tekst], ['varseltekst.bemanning', 'Lyd', 'Du er satt opp som Lyd på Gudstjeneste (Søndag 17. mai 2026).']);
+        sjekk('bjella viser det på leserens språk', medTekst([rad], en)[0].tekst.startsWith('You are scheduled as Lyd'), true);
+        sjekk('push går på MOTTAKERENS språk (engelsk for a, norsk for b som ikke har valgt)',
+            [(await varslerRepo.pushTekst(V.tenantId, V.brukere.a, rad)).split(' ')[0], (await varslerRepo.pushTekst(V.tenantId, V.brukere.b, rad)).split(' ')[0]],
+            ['You', 'Du']);
+        await varsling.varsleOmKalenderforslag({ id: V.tenantId, basePath: '/t/x' }, [V.brukere.c], 2);
+        await varsling.varsleOmKalenderforslag({ id: V.tenantId, basePath: '/t/x' }, [V.brukere.c], 2);
+        const [[{ n: kalender }]] = await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND type = 'kalender-forslag'", [V.brukere.c]);
+        sjekk('samme kalenderforslag to runder på rad gir fortsatt ett varsel', Number(kalender), 1);
+        await pool.query("INSERT INTO varsler (tenant_id, user_id, type, tekst) VALUES (?, ?, 'kalender-forslag', ?)",
+            [V.tenantId, V.brukere.b, '4 nye møter fra kalenderen venter på godkjenning.']);
+        await varsling.varsleOmKalenderforslag({ id: V.tenantId, basePath: '/t/x' }, [V.brukere.b], 4);
+        const [[{ n: gammelNy }]] = await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND type = 'kalender-forslag'", [V.brukere.b]);
+        sjekk('...også mot et varsel fra FØR oppgraderingen (samme norske tekst)', Number(gammelNy), 1);
+
+        // E-post
+        const tenant = { settings: { siteNavn: 'Kirke <b>&</b> Co' } };
+        const inv = mailer.lagEpost('invitasjon', tenant, { mottakerNavn: 'Kari', lenke: 'https://k.no/i/1', t: en });
+        sjekk('invitasjonen på avsenderens språk, med «gyldig i 7 dager»',
+            [inv.subject, /Hi Kari!/.test(inv.text), /valid for 7 days/.test(inv.html)], ['You are invited to Kirke <b>&</b> Co', true, true]);
+        sjekk('...og organisasjonsnavnet escapes i HTML-en', [inv.html.includes('<b>&</b>'), inv.html.includes('<strong>Kirke &lt;b&gt;&amp;&lt;/b&gt; Co</strong>')], [false, true]);
+        const selv = mailer.lagEpost('passord', tenant, { mottakerNavn: 'Kari', lenke: 'x', selv: true });
+        const admin = mailer.lagEpost('passord', tenant, { mottakerNavn: 'Kari', lenke: 'x' });
+        sjekk('«Glemt passord» sier ikke «en administrator» — det gjør bare den admin sender',
+            [/administrator/.test(selv.text), /Du \(eller noen/.test(selv.text), /En administrator/.test(admin.text)], [false, true, true]);
+        const p = paaminnelseFor({ epost: 'a@b', navn: 'Kari', tittel: '', dato: '2026-05-17', tid: '11:00:00', roller: ['Lyd', 'Vert'], meeting_id: 5, sprak: 'en' },
+            { basePath: '/t/x' }, 'https://k.no');
+        const pa = mailer.lagEpost('paaminnelse', tenant, p);
+        sjekk('påminnelsen på mottakerens språk — også dato og klokkeslett',
+            [pa.subject, pa.text.split('\n')[2]],
+            ['Reminder: you are scheduled for Sunday, 17 May 2026', 'You are scheduled as Lyd, Vert for the meeting, Sunday, 17 May 2026 at 11:00.']);
+        sjekk('...uten «gyldig i 7 dager» (lenken til møtet utløper ikke)', /7 days|7 dager/.test(pa.html + pa.text), false);
+        sjekk('uten språk: norsk', mailer.lagEpost('test', tenant, {}).subject, 'Test-e-post fra Kirke <b>&</b> Co');
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Søk: tolkning, treff og organisasjonsgrensen');
+    // ---------------------------------------------------------------
+    {
+        const sok = require('../src/sok');
+        const sokRepo = require('../src/repos/sok');
+        const sangerRepo = require('../src/repos/sanger');
+
+        // ---------- Tolkningen (ren logikk) ----------
+        sjekk('ord og dato skilles: «dåp mai 2026», «17. mai», «17.05.26», «2026-05-17»',
+            ['dåp mai 2026', '17. mai', '17.05.26', '2026-05-17'].map((q) => sok.tolkSok(q, 'nb')),
+            [{ ord: ['dåp'], dato: { maaned: 5, aar: 2026 } }, { ord: [], dato: { dag: 17, maaned: 5 } },
+                { ord: [], dato: { dag: 17, maaned: 5, aar: 2026 } }, { ord: [], dato: { aar: 2026, maaned: 5, dag: 17 } }]);
+        sjekk('«jul» er et ord, ikke juli (bare fulle månedsnavn)', sok.tolkSok('jul', 'nb'), { ord: ['jul'], dato: null });
+        sjekk('månedsnavn på brukerens språk, og alltid på norsk og engelsk',
+            [sok.tolkSok('März', 'de').dato, sok.tolkSok('mars', 'de').dato, sok.tolkSok('march', 'de').dato], [{ maaned: 3 }, { maaned: 3 }, { maaned: 3 }]);
+        sjekk('én bokstav er ikke et søk', sok.tolkSok('x', 'nb'), { ord: [], dato: null });
+        sjekk('% og _ er vanlige tegn i LIKE, ikke jokertegn', sok.likeMonster('100% a_b'), '%100\\% a\\_b%');
+        sjekk('treffene merkes, og teksten escapes bit for bit (ingen tag slipper gjennom)',
+            sok.markerTreff('<script>x</script> Dåp', ['dåp']), '&lt;script&gt;x&lt;/script&gt; <mark>Dåp</mark>');
+        sjekk('et ord kan ikke treffe midt i en HTML-entitet', sok.markerTreff('a & b', ['amp']), 'a &amp; b');
+        const lang = 'x '.repeat(100) + 'her er dåp ' + 'y '.repeat(100);
+        sjekkSant('utdrag av en lang tekst viser treffet', /….*dåp.*…/.test(sok.utdrag(lang, ['dåp'])));
+
+        // ---------- Spørringene ----------
+        const S = await lagOrganisasjon('sok');
+        const U = await lagOrganisasjon('sok2');
+        const T = S.tenantId;
+        const IDAG = '2030-06-01';
+        const moteMed = async (tenantId, dato, tittel, notat = '') => meetingsRepo.opprett(tenantId, { dato, tid: '11:00', tittel, notat });
+        const daap = await moteMed(T, '2030-03-08', 'Gudstjeneste med dåp', 'To barn døpes');
+        const mai25 = await moteMed(T, '2029-05-17', 'Nasjonaldag');
+        const mai26 = await moteMed(T, '2030-05-17', 'Nasjonaldag');
+        const kommende = await moteMed(T, '2030-12-24', 'Julaften', 'Barnekor');
+        const juledag = await moteMed(T, '2030-12-25', 'Juledag');
+        const mai1 = await moteMed(T, '2030-05-01', 'Dugnad');
+        const prosent = await moteMed(T, '2030-01-10', 'Gi 100% i dag');
+        const ikkeProsent = await moteMed(T, '2030-01-11', 'Gi 1000 i dag');
+        const sang = await sangerRepo.opprett(T, { tittel: 'Amazing Grace', artist: 'John Newton', chordproTekst: '[G]Amazing grace, how [C]sweet the sound' }, null);
+        const arkivert = await sangerRepo.opprett(T, { tittel: 'Gammel grace-sang' }, null);
+        await sangerRepo.settArkivert(T, arkivert, true);
+        await meetingsRepo.leggTilPunkter(T, daap, [{ tittel: 'Amazing Grace', type: 'sang', sangId: sang }, { tittel: 'Dåpshandling', type: 'annet' }]);
+        await usersRepo.settStatus(T, S.brukere.a, 'active');
+        await pool.query("UPDATE users SET navn = 'Kari Nordmann' WHERE id = ?", [S.brukere.a]);
+        await meetingsRepo.settTildelinger(T, daap, [{ roleId: S.rolleId, userId: S.brukere.a }]);
+        await meetingsRepo.settTildelinger(T, kommende, [{ roleId: S.rolleId, userId: S.brukere.a }]);
+        await moteMed(U.tenantId, '2030-03-08', 'Hemmelig dåp i en annen menighet');
+        await sangerRepo.opprett(U.tenantId, { tittel: 'Amazing Grace (annen menighet)' }, null);
+
+        const ider = async (q, retning = 'tidligere') => (await sokRepo.moter(T, sok.tolkSok(q, 'nb'), { idag: IDAG, retning })).map((m) => m.id);
+        sjekk('treff i tittel og beskrivelse — men aldri i en annen organisasjon', [await ider('dåp'), await ider('døpes')], [[daap], [daap]]);
+        sjekk('treff i møteplanen, på sangens tittel og på den som er satt opp', [await ider('dåpshandling'), await ider('grace'), await ider('kari')], [[daap], [daap], [daap]]);
+        sjekk('treff på rollen (bemanningsrollen «Lyd»)', await ider('lyd'), [daap]);
+        sjekk('alle ordene må treffe (hvert ord i samme møte)', [await ider('dåp barnekor'), await ider('dåp finnesikke'), await ider('dåp barn')], [[], [], [daap]]);
+        sjekk('...hvert sitt sted: «dåp» i tittelen og «kari» i bemanningen', await ider('dåp kari'), [daap]);
+        sjekk('«dap» uten å finner «dåp» (databasens sammenligning)', await ider('dap'), [daap]);
+        sjekk('100% betyr 100%, ikke «100 og hva som helst»', await ider('100%'), [prosent]);
+        sjekk('datoer: «17. mai» alle år, «mai 2030» ett år, «2029» et helt år',
+            [await ider('17. mai'), await ider('mai 2030'), await ider('2029')], [[mai26, mai25], [mai26, mai1], [mai25]]);
+        sjekk('kommende nærmest først, tidligere nyest først', [await ider('jul', 'kommende'), await ider('gi', 'tidligere')], [[kommende, juledag], [ikkeProsent, prosent]]);
+        const flere = await sokRepo.moter(T, sok.tolkSok('i', 'nb'), { idag: IDAG, retning: 'tidligere', grense: 1 });
+        sjekk('en tom tolkning søker ikke', flere, []);
+        const toGrense = await sokRepo.moter(T, sok.tolkSok('gi dag', 'nb'), { idag: IDAG, retning: 'tidligere', grense: 1 });
+        sjekk('grensen + 1 rad hentes, så siden vet at det finnes flere', toGrense.length, 2);
+        const m = (await sokRepo.moter(T, sok.tolkSok('dåp', 'nb'), { idag: IDAG, retning: 'tidligere' }))[0];
+        sjekk('møtet kommer med møteplan og bemanning, til visning av hvor det traff', [m.punkter, m.bemanning], [['Amazing Grace', 'Dåpshandling'], ['Lyd: Kari Nordmann']]);
+
+        const personer = async (q) => sokRepo.personer(T, sok.tolkSok(q, 'nb').ord, { idag: IDAG });
+        const kari = await personer('kari nord');
+        sjekk('personer på navn, med neste vakter (bare kommende)', [kari.map((p) => p.navn), kari[0].vakter.map((v) => v.mote_id)], [['Kari Nordmann'], [kommende]]);
+        sjekk('aldri på e-post (et medlem skal ikke kunne sjekke om en adresse finnes)', (await personer(`a@${S.slug}.local`)).length, 0);
+        // FØR deaktiveringen under — ellers er Kari borte uansett, og sjekken beviser ingenting.
+        sjekk('personer i en annen organisasjon vises ikke', (await sokRepo.personer(U.tenantId, ['kari'], { idag: IDAG })).length, 0);
+        await usersRepo.settStatus(T, S.brukere.a, 'disabled');
+        sjekk('deaktiverte personer vises ikke', (await personer('kari')).length, 0);
+
+        const sanger = async (q) => sokRepo.sanger(T, sok.tolkSok(q, 'nb').ord, { idag: IDAG });
+        const grace = await sanger('grace');
+        sjekk('sanger: tittel, men ikke arkiverte og ikke andre organisasjoners', grace.map((x) => x.tittel), ['Amazing Grace']);
+        sjekk('...med når den sist ble brukt', [grace[0].sist_mote_id, grace[0].sist_brukt], [daap, '2030-03-08']);
+        sjekk('treff i sangteksten', (await sanger('how sweet')).map((x) => x.tittel), ['Amazing Grace']);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Feillogg: vasket, gruppert, med sted, og aldri selv en feil');
+    // ---------------------------------------------------------------
+    // Før 1.47 havnet uventede feil bare i serverloggen. Se src/feillogg.js.
+    {
+        const path = require('path');
+        const feillogg = require('../src/feillogg');
+        const feilloggRepo = require('../src/repos/feillogg');
+        const merke = `zz-test-feil-${Date.now()}`;
+        const radFor = async (tekst) => (await pool.query('SELECT * FROM feillogg WHERE melding LIKE ?', [`%${tekst}%`]))[0];
+        const original = console.error;
+        const stille = () => {};
+
+        sjekk('e-postadresser og nøkler vaskes bort',
+            feillogg.vask('Duplicate entry kari.nordmann@kirken.no for SuXhui58Y8ybBqsK88_O7uVb2oT6VIbe og 0123456789abcdef0123456789abcdef'),
+            'Duplicate entry <e-post> for <nøkkel> og <nøkkel>');
+        sjekk('vanlige ord, stier og lange navn med tall står urørt',
+            feillogg.vask('teknikerkalender-prosjekt/src/routes/mote.js:12:5 /t/familiegudstjeneste-2026-10/'),
+            'teknikerkalender-prosjekt/src/routes/mote.js:12:5 /t/familiegudstjeneste-2026-10/');
+        sjekk('stien lagres uten spørreparametre (kalenderlenkens ?k=)', feillogg.renSti('/t/kirke/feed.ics?k=hemmelig123&type=alle#x'), '/t/kirke/feed.ics');
+        sjekk('samme feil med ulike tall er samme feil, ulik kilde er ulik',
+            [feillogg.fingeravtrykk('logget', 'Vedlegg 12 mangler', null) === feillogg.fingeravtrykk('logget', 'Vedlegg 13 mangler', null),
+                feillogg.fingeravtrykk('logget', 'X', null) === feillogg.fingeravtrykk('feilside', 'X', null)], [true, false]);
+
+        const e1 = new Error(`${merke} A kari@kirken.no`);
+        feillogg.registrer({ kilde: 'logget', feil: e1 });
+        feillogg.registrer({ kilde: 'logget', feil: e1 });
+        feillogg.registrer({ kilde: 'logget', tekst: `${merke} B` });
+        await feillogg.tomNaa();
+        const a = await radFor(`${merke} A`);
+        sjekk('samme feil to ganger = én rad med antall 2', [a.length, a[0] && a[0].antall], [1, 2]);
+        sjekk('meldingen er vasket før lagring, og stacken har ingen full sti',
+            [a[0].melding.includes('kari@'), a[0].stack.includes(path.join(__dirname, '..'))], [false, false]);
+        sjekk('en annen feil får sin egen rad', (await radFor(`${merke} B`)).length, 1);
+
+        const falskReq = { method: 'POST', originalUrl: '/t/zz-test-x/mote/5/rediger?k=SuXhui58Y8ybBqsK88_O7uVb2oT6VIbe', tenant: { id: A.tenantId } };
+        await new Promise((ferdig) => feillogg.mellomvare(falskReq, {}, () => setTimeout(() => { feillogg.registrer({ tekst: `${merke} D` }); ferdig(); }, 5)));
+        feillogg.registrer({ tekst: `${merke} U` }); // utenfor enhver forespørsel
+        await feillogg.tomNaa();
+        const d = (await radFor(`${merke} D`))[0];
+        sjekk('forespørselen feilen skjedde under huskes — også etter en venting',
+            [d.metode, d.sti, d.siste_tenant_id], ['POST', '/t/zz-test-x/mote/5/rediger', A.tenantId]);
+        sjekk('...og en feil utenfor en forespørsel har ingen', [(await radFor(`${merke} U`))[0].sti, (await radFor(`${merke} U`))[0].siste_tenant_id], [null, null]);
+
+        await feilloggRepo.markerLost(a[0].id);
+        sjekk('markert som løst', (await radFor(`${merke} A`))[0].lost_tid !== null, true);
+        feillogg.registrer({ kilde: 'logget', feil: e1 });
+        await feillogg.tomNaa();
+        const a2 = (await radFor(`${merke} A`))[0];
+        sjekk('skjer den igjen, er den tilbake på lista', [a2.lost_tid, a2.antall], [null, 3]);
+
+        console.error = stille;
+        try {
+            feillogg.installer();
+            console.error(`${merke} E`, new Error('indre feil'));
+            feillogg.utenOpptak(() => console.error(`${merke} F`));
+            await feillogg.tomNaa();
+        } finally {
+            console.error = original;
+        }
+        const e = (await radFor(`${merke} E`))[0];
+        sjekk('console.error hvor som helst havner i loggen, med feilens stack',
+            [!!e, e && e.melding, e && /indre feil/.test(e.stack || '')], [true, `${merke} E indre feil`, true]);
+        sjekk('...men ikke det som alt er registrert (utenOpptak)', (await radFor(`${merke} F`)).length, 0);
+
+        let kastet = false;
+        try { feillogg.registrer({ feil: { get message() { throw new Error('x'); } } }); } catch { kastet = true; }
+        sjekk('registrer kaster aldri, uansett hva den får', kastet, false);
+
+        // Feilsiden (1.51): en ekte Express-app med de ekte malene og den ekte
+        // feilbehandleren, så det som prøves er siden brukeren faktisk får. Ren
+        // http (ikke fetch), så skriptet fortsatt kjører på Node 17.
+        const express = require('express');
+        const { lagOversetter } = require('../src/i18n');
+        const { visFeil } = require('../src/feilside');
+        const app = express();
+        app.set('view engine', 'ejs');
+        app.set('views', path.join(__dirname, '..', 'views'));
+        app.locals.appVersjon = 'test';
+        app.locals.jsonForScript = require('../src/helpers').jsonForScript;
+        app.use((req, res, next) => { res.locals.t = lagOversetter(req.query.sprak); res.locals.session = {}; next(); });
+        app.get('/kast', () => { throw new Error(`${merke} G`); });
+        app.post('/json', express.json(), (req, res) => res.json({}));
+        app.get('/vedlegg', (req, res) => {
+            res.set('Content-Disposition', 'attachment; filename="noter.pdf"');
+            visFeil(res, 404, 'feilside.fil');
+        });
+        // En tenant uten settings får head-partialen til å kaste: feilsiden selv feiler.
+        app.get('/odelagt', (req, res) => { res.locals.tenant = {}; visFeil(res, 403); });
+        app.use(feillogg.feilbehandler);
+        const tjener = app.listen(0, '127.0.0.1');
+        await new Promise((r) => tjener.once('listening', r));
+        const hent = (sti, valg = {}) => new Promise((ok, avvis) => {
+            const foresporsel = require('http').request(`http://127.0.0.1:${tjener.address().port}${sti}`,
+                { method: valg.method || 'GET', headers: valg.headers || {} }, (r) => {
+                    let tekst = '';
+                    r.setEncoding('utf8');
+                    r.on('data', (d) => { tekst += d; });
+                    r.on('end', () => ok({ status: r.statusCode, type: r.headers['content-type'] || '', disp: r.headers['content-disposition'], tekst }));
+                });
+            foresporsel.on('error', avvis);
+            foresporsel.end(valg.body);
+        });
+        let s500, s500en, s400, sVedlegg, sOdelagt;
+        console.error = stille;
+        try {
+            s500 = await hent('/kast');
+            s500en = await hent('/kast?sprak=en');
+            s400 = await hent('/json?sprak=en', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
+            sVedlegg = await hent('/vedlegg?sprak=en');
+            sOdelagt = await hent('/odelagt?sprak=en');
+            await feillogg.tomNaa();
+        } finally {
+            console.error = original;
+            tjener.close();
+        }
+        const en = lagOversetter('en');
+        sjekk('en feil i appen gir 500 og en feilside på brukerens språk, med <html lang>',
+            [s500.status, /text\/html/.test(s500.type), s500.tekst.includes('<h1>Noe gikk galt</h1>'),
+                s500en.tekst.includes('<h1>Something went wrong</h1>'), s500en.tekst.includes('<html lang="en">')],
+            [500, true, true, true, true]);
+        sjekk('...uten at brukeren ser feilens tekst, og registreres som feilside',
+            [s500.tekst.includes(merke) || s500en.tekst.includes(merke), ((await radFor(`${merke} G`))[0] || {}).kilde, ((await radFor(`${merke} G`))[0] || {}).antall],
+            [false, 'feilside', 2]);
+        sjekk('ugyldig JSON fra klienten gir 400 (ikke 500) på brukerens språk, og er ingen feil i appen',
+            [s400.status, s400.tekst.includes(en('feilside.ugyldigTittel'))], [400, true]);
+        sjekk('en manglende vedleggsfil gir en feilside, ikke en nedlasting med vedleggets navn',
+            [sVedlegg.status, sVedlegg.disp, /text\/html/.test(sVedlegg.type), sVedlegg.tekst.includes(en('feilside.fil'))],
+            [404, undefined, true, true]);
+        sjekk('feiler selve feilsiden, kommer teksten fram likevel (ren tekst, samme status, ingen ny 500)',
+            [sOdelagt.status, /text\/plain/.test(sOdelagt.type), sOdelagt.tekst], [403, true, en('feilside.ingenTilgang')]);
+        const sperre = require('../src/innloggingssperre');
+        sjekk('sperremeldingene ved innlogging følger språket (før 1.51 alltid norsk)',
+            [sperre.sperremelding({ laast_ute_til: new Date(Date.now() + 5 * 60000) }, en), sperre.deaktivertMelding(en)],
+            ['Too many failed attempts. Try again in 5 min.', en('innlogging.laast')]);
+
+        // Stoppes prosessen, skrives det som venter først. En ekte prosess, som
+        // logger en feil og får SIGTERM før 60-sekunders-timeren rekker å gå.
+        {
+            const { spawn } = require('child_process');
+            const barn = spawn(process.execPath, ['-e', `
+                const f = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'feillogg.js'))});
+                console.error = () => {};
+                f.installer();
+                console.error(${JSON.stringify(merke + ' S')});
+                process.send('klar');
+                setInterval(() => {}, 1000);`], {
+                env: Object.assign({}, process.env, { FEILLOGG_FLUSH_MS: '60000' }), stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+            });
+            await new Promise((r) => barn.once('message', r));
+            const kode = await new Promise((r) => { barn.once('exit', r); barn.kill('SIGTERM'); });
+            sjekk('stoppes prosessen (SIGTERM), skrives ventende feil før den avslutter', [kode, (await radFor(`${merke} S`)).length], [0, 1]);
+        }
+
+        await pool.query('UPDATE feillogg SET sist_sett = NOW() - INTERVAL 100 DAY WHERE melding LIKE ?', [`%${merke} B%`]);
+        await feilloggRepo.rydd({ dager: 90, maksRader: 1e9 });
+        sjekk('en feil som ikke er sett på 90 dager, slettes', [(await radFor(`${merke} B`)).length, (await radFor(`${merke} A`)).length], [0, 1]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Sesjon-revalidering: master-admin');
+    // ---------------------------------------------------------------
+    // Samme hull som 1.43.2 tettet for vanlige brukere: en fjernet master-admin
+    // beholdt tilgangen (til ALLE organisasjoner) så lenge kaken levde.
+    {
+        const [res] = await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)',
+            [`${PREFIKS}master-${Date.now()}@system.local`, 'x', 'Testmaster']);
+        const req = { session: { masterAdmin: { id: res.insertId, epost: 'gammel@e.no', navn: 'Gammelt navn' } } };
+        sjekk('en eksisterende master-admin godtas', await revaliderMasterAdmin(req), true);
+        sjekk('...og navnet i økten friskes opp fra databasen', req.session.masterAdmin.navn, 'Testmaster');
+        await pool.query('DELETE FROM master_admins WHERE id = ?', [res.insertId]);
+        sjekk('en fjernet master-admin avvises', await revaliderMasterAdmin(req), false);
+        sjekk('...og master-admin-delen av økten fjernes', req.session.masterAdmin, null);
+        sjekk('ingen id / ingen økt avvises', [await revaliderMasterAdmin({ session: { masterAdmin: {} } }), await revaliderMasterAdmin({ session: {} })], [false, false]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Kalenderlenker: én per tjeneste, alltid https for en ekte vert');
+    // ---------------------------------------------------------------
+    // Forsiden hadde én webcal://-knapp som bare Apple Kalender forstår — på
+    // Android, i Chrome og i appen skjedde det ingenting. Og på egendomener uten
+    // X-Forwarded-Proto i nginx ble den kopierbare lenken http://. Se
+    // kalenderLenker() i src/helpers.js.
+    {
+        const { kalenderLenker, erLokalVert, grunnUrlFraForesporsel } = require('../src/helpers');
+        const sti = '/feed.ics?type=person&person=5&nokkel=a-b_c';
+        const l = kalenderLenker('http://kirken-min.no', sti, 'Kirken min');
+        sjekk('ekte vert over http oppgraderes til https (manglende X-Forwarded-Proto)',
+            l.https, 'https://kirken-min.no' + sti);
+        sjekk('ekte vert som allerede er https står urørt',
+            kalenderLenker('https://kirken-min.no', sti, 'K').https, 'https://kirken-min.no' + sti);
+        sjekk('Apple får webcal:// (det eneste den forstår som «abonner»)',
+            l.apple, 'webcal://kirken-min.no' + sti);
+        sjekk('Google får hele webcal-adressen kodet i cid — også & i nøkkelspørringen',
+            l.google, 'https://calendar.google.com/calendar/render?cid=' + encodeURIComponent('webcal://kirken-min.no' + sti));
+        sjekkSant('...så cid ikke deles opp ved &', !/cid=[^&]*&person/.test(l.google));
+        sjekk('Outlook (jobb/skole) får https-adressen kodet i url',
+            new URL(l.outlook365).searchParams.get('url'), 'https://kirken-min.no' + sti);
+        sjekk('Outlook.com får samme https-adresse',
+            new URL(l.outlookCom).searchParams.get('url'), 'https://kirken-min.no' + sti);
+        sjekk('Outlook får kalendernavnet', new URL(l.outlookCom).searchParams.get('name'), 'Kirken min');
+        sjekk('Outlook-lenkene går til riktige Microsoft-verter',
+            [new URL(l.outlook365).host, new URL(l.outlookCom).host], ['outlook.office.com', 'outlook.live.com']);
+        sjekk('lokal utvikling beholder http (localhost med port)',
+            kalenderLenker('http://localhost:3000', '/t/x/feed.ics', 'K').https, 'http://localhost:3000/t/x/feed.ics');
+        sjekk('lokale verter gjenkjennes', ['localhost', '127.0.0.1', '[::1]', 'noe.local', 'noe.test'].map(erLokalVert),
+            [true, true, true, true, true]);
+        sjekk('ekte verter gjenkjennes som offentlige', ['kirken-min.no', 'teknikker.wlg.no'].map(erLokalVert), [false, false]);
+
+        const falskReq = (headere) => ({ headers: headere, protocol: 'http', get: (h) => (h === 'host' ? 'intern:3000' : undefined) });
+        sjekk('X-Forwarded-Proto som liste (flere proxyer) — den første er klientens',
+            grunnUrlFraForesporsel(falskReq({ 'x-forwarded-proto': 'https, http', 'x-forwarded-host': 'kirken-min.no' })), 'https://kirken-min.no');
+        sjekk('uten X-Forwarded-* brukes Host og req.protocol som før',
+            grunnUrlFraForesporsel(falskReq({})), 'http://intern:3000');
+        // 1.46: egendomener fra aaPanel sender ikke X-Forwarded-Proto.
+        const medVert = (headere, vert) => ({ headers: headere, protocol: 'http', get: (h) => (h === 'host' ? vert : undefined) });
+        sjekk('ekte domene uten X-Forwarded-Proto og uten port → https (invitasjoner, passordlenker, SSO)',
+            grunnUrlFraForesporsel(medVert({}, 'kirken-min.no')), 'https://kirken-min.no');
+        sjekk('...men står det uttrykkelig http, respekteres det',
+            grunnUrlFraForesporsel(medVert({ 'x-forwarded-proto': 'http' }, 'kirken-min.no')), 'http://kirken-min.no');
+        sjekk('localhost, IP og vert:port (direkte mot Node) beholder http',
+            ['localhost:3000', '127.0.0.1', 'server:3000', 'noe.test'].map((v) => grunnUrlFraForesporsel(medVert({}, v))),
+            ['http://localhost:3000', 'http://127.0.0.1', 'http://server:3000', 'http://noe.test']);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('SMTP: bare e-postporter, ingen interne adresser, ingen rå feiltekst');
+    // ---------------------------------------------------------------
+    // Funnet 21. sept med en sonde: «Send test-e-post» koblet til hvilken som
+    // helst vert og port, og feilteksten skilte åpne porter fra lukkede — og
+    // viste de første bytene fra tjenesten (MySQL sin hilsen). Se src/mailer.js.
+    {
+        const net = require('net');
+        const mailer = require('../src/mailer');
+        const kode = async (smtp, valg) => { try { await mailer.smtpMaal(smtp, valg); return 'ok'; } catch (e) { return e.kode || e.message; } };
+        sjekk('andre porter enn e-postporter avvises (MySQL, SSH, http, tilfeldig)',
+            [await kode({ host: '8.8.8.8', port: 3306 }), await kode({ host: '8.8.8.8', port: 22 }), await kode({ host: '8.8.8.8', port: 80 }), await kode({ host: '8.8.8.8', port: 49152 })],
+            ['port', 'port', 'port', 'port']);
+        sjekk('vanlige e-postporter godtas, og tom port betyr 587/465 som før',
+            [await kode({ host: '8.8.8.8', port: 587 }), await kode({ host: '8.8.8.8', port: 465 }), await kode({ host: '8.8.8.8', port: 2525 }),
+                (await mailer.smtpMaal({ host: '8.8.8.8', port: null })).port, (await mailer.smtpMaal({ host: '8.8.8.8', port: null, sikker: true })).port],
+            ['ok', 'ok', 'ok', 587, 465]);
+        sjekk('interne adresser avvises — også via et navn (localhost) og IPv6-innpakket',
+            [await kode({ host: '127.0.0.1', port: 587 }), await kode({ host: 'localhost', port: 25 }), await kode({ host: '[::ffff:127.0.0.1]', port: 587 }),
+                await kode({ host: '169.254.169.254', port: 587 }), await kode({ host: '10.1.2.3', port: 25 }), await kode({ host: '192.168.1.1', port: 587 })],
+            ['intern', 'intern', 'intern', 'intern', 'intern', 'intern']);
+        sjekk('tom host', await kode({ host: '', port: 587 }), 'vert');
+        sjekk('...men driften kan tillate interne (SMTP_TILLAT_INTERNE)', await kode({ host: '127.0.0.1', port: 25 }, { tillatInterne: true }), 'ok');
+
+        const tr = await mailer.byggTransport({ host: 'localhost', port: 2525 }, { tillatInterne: true });
+        sjekk('tilkoblingen går til den SJEKKEDE adressen, sertifikatet kontrolleres mot navnet, og den gir opp etter 10 s',
+            [['127.0.0.1', '::1'].includes(tr.transporter.options.host), tr.transporter.options.servername, tr.transporter.options.connectionTimeout],
+            [true, 'localhost', 10000]);
+
+        sjekk('feil blir koder, ikke tjenerens tekst — alt om tilkoblingen blir samme kode',
+            [{ code: 'EAUTH' }, { responseCode: 530, code: 'EENVELOPE' }, { code: 'EENVELOPE', responseCode: 550 }, { code: 'ETLS' },
+                { message: 'certificate has expired' }, { code: 'ECONNECTION', message: 'connect ECONNREFUSED 127.0.0.1:25' },
+                { code: 'ETIMEDOUT' }, { code: 'EPROTOCOL', message: 'Invalid greeting. response=R' }, { message: 'Unexpected socket close' }].map(mailer.feilKode),
+            ['innlogging', 'innlogging', 'mottaker', 'tls', 'tls', 'kontakt', 'kontakt', 'kontakt', 'kontakt']);
+
+        // Ingen tilkobling i det hele tatt mot en intern adresse på en lovlig port.
+        const lytter = net.createServer((sock) => { lytter.antall = (lytter.antall || 0) + 1; sock.destroy(); });
+        const ledigPort = await new Promise((r) => { lytter.once('error', () => r(null)); lytter.listen(2525, '127.0.0.1', () => r(2525)); });
+        if (ledigPort) {
+            const svar = await mailer.sendTest({ id: 0, settings: { siteNavn: 'X' }, smtp: { host: '127.0.0.1', port: 2525, fraEpost: 'a@b.no' } }, 'x@example.com');
+            sjekk('«Send test-e-post» mot 127.0.0.1:2525 kobler aldri til', [svar, lytter.antall || 0], [{ sendt: false, kode: 'intern' }, 0]);
+            await new Promise((r) => lytter.close(r));
+        } else {
+            console.log('  (port 2525 opptatt — hopper over tilkoblingstesten)');
+        }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Kalenderfila: møtets tittel og DIN rolle i navnet, rene linjeskift');
+    // ---------------------------------------------------------------
+    // Før 1.45.1 het alle oppføringer «Møte – <alle bemannede roller>». Og
+    // linjeskift fra et tekstfelt (\r\n) etterlot en løs \r midt i linja.
+    {
+        const { bygIcs } = require('../src/ics');
+        const felles = {
+            roller: [{ id: 1, navn: 'Lyd' }, { id: 2, navn: 'Lys' }, { id: 3, navn: 'Vert' }],
+            personer: [{ id: 5, navn: 'Per' }, { id: 6, navn: 'Kari' }],
+            kalendernavn: 'K', tenantSlug: 'x', kalenderDomene: 'd', moteVarighetMin: 90, baseUrl: 'https://a', tenantBasePath: '/t/x',
+        };
+        const moter = [
+            { id: 1, dato: '2026-10-04', tid: '11:00', tittel: 'Gudstjeneste', notat: 'Linje 1\r\nLinje 2\rLinje 3', kjoreplan: [],
+                tildelinger: [{ roleId: 1, userId: 5 }, { roleId: 3, userId: 5 }, { roleId: 2, userId: 6 }] },
+            { id: 2, dato: '2026-10-11', tid: '11:00', tittel: '', notat: '', kjoreplan: [], tildelinger: [{ roleId: 2, userId: 5 }] },
+            { id: 3, dato: '2026-10-18', tid: '11:00', tittel: 'Bønn; lovsang, og fest', notat: '', kjoreplan: [], tildelinger: [{ roleId: 1, userId: 5 }] },
+        ];
+        const ics = bygIcs({ ...felles, moter, personId: 5 });
+        const navn = ics.split('\r\n').filter((l) => l.startsWith('SUMMARY:'));
+        sjekk('møtets tittel og bare DINE roller (Per har Lyd og Vert, Kari har Lys)', navn[0], 'SUMMARY:Gudstjeneste – Lyd\\, Vert');
+        sjekk('uten tittel: «Møte – rolle» som før', navn[1], 'SUMMARY:Møte – Lys');
+        sjekk('semikolon og komma i tittelen escapes', navn[2], 'SUMMARY:Bønn\\; lovsang\\, og fest – Lyd');
+        sjekk('ingen løs \\r igjen (\\r\\n og \\r fra tekstfeltet blir \\n)', (ics.match(/\r(?!\n)/g) || []).length, 0);
+        sjekkSant('...og beskrivelsen har alle tre linjene', ics.includes('Linje 1\\nLinje 2\\nLinje 3'));
+        sjekkSant('hele bemanningen står fortsatt i beskrivelsen', ics.includes('Lyd: Per · Lys: Kari · Vert: Per'));
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Møteserier: datoene, utfylling, endre hele serien, stopp');
+    // ---------------------------------------------------------------
+    // «Hver søndag kl. 11». Serien er en oppskrift — møtene er vanlige rader.
+    // Se src/repos/moteserier.js for de tre reglene som testes her.
+    {
+        const m = require('../src/moteserie');
+        const serierRepo = require('../src/repos/moteserier');
+        const malerRepo = require('../src/repos/kjoreplanMaler');
+        const monster = (gjentas, startDato, sluttDato) => m.lesMonster({ gjentas, startDato, sluttDato }).serie;
+
+        // ---------- Datoene (ren logikk) ----------
+        sjekk('hver søndag over sommertidens slutt (25. okt 2026, 25-timersdøgn) hopper ingen dag',
+            m.datoerForSerie(monster('uke1', '2026-10-18'), '2026-10-18', '2026-11-01'), ['2026-10-18', '2026-10-25', '2026-11-01']);
+        sjekk('annenhver uke holder takten fra startdatoen selv når «fra» ligger mellom',
+            m.datoerForSerie(monster('uke2', '2026-10-04'), '2026-10-12', '2026-11-01'), ['2026-10-18', '2026-11-01']);
+        sjekk('første søndag i måneden over nyttår',
+            m.datoerForSerie(monster('maaned', '2026-11-01'), '2026-11-01', '2027-01-31'), ['2026-11-01', '2026-12-06', '2027-01-03']);
+        sjekk('siste søndag i måneden (ulike månedslengder)',
+            m.datoerForSerie(monster('maanedSiste', '2026-10-25'), '2026-10-01', '2027-02-28'),
+            ['2026-10-25', '2026-11-29', '2026-12-27', '2027-01-31', '2027-02-28']);
+        sjekk('en 5. søndag blir «siste» (finnes ikke hver måned)', monster('maaned', '2026-11-29').ukeIMaaned, -1);
+        sjekkSant('skuddår: siste tirsdag i februar 2028 er den 29.',
+            m.datoerForSerie(monster('maanedSiste', '2028-01-25'), '2028-01-01', '2028-03-31').includes('2028-02-29'));
+        sjekk('sluttdatoen er med', m.datoerForSerie(monster('uke1', '2026-10-04', '2026-10-18'), '2026-10-01', '2027-01-01'),
+            ['2026-10-04', '2026-10-11', '2026-10-18']);
+        sjekk('ugyldige skjemaverdier avvises',
+            [m.lesMonster({ gjentas: 'uke1', startDato: '2026-10-04', sluttDato: '2026-10-01' }).feil,
+                m.lesMonster({ gjentas: 'uke1', startDato: '2026-02-30' }).feil,
+                m.lesMonster({ gjentas: 'uke5', startDato: '2026-10-04' }).feil,
+                m.lesMonster({ gjentas: 'maanedSiste', startDato: '2026-10-18' }).feil,
+                m.lesMonster({ gjentas: "uke1' OR 1=1", startDato: '2026-10-04' }).feil],
+            ['slutt', 'dato', 'monster', 'monster', 'monster']);
+        const tNb = (k) => ({ 'serie.hverUke': 'hver {dag}', 'serie.maanedlig': '{nr} {dag} i måneden', 'serie.nr1': 'første' })[k];
+        tNb.sprak = 'nb';
+        sjekk('beskrivelsen leses som norsk', [m.beskrivMonster(monster('uke1', '2026-10-04'), tNb), m.beskrivMonster(monster('maaned', '2026-10-04'), tNb)],
+            ['Hver søndag', 'Første søndag i måneden']);
+
+        // ---------- Utfylling ----------
+        const S = await lagOrganisasjon('serie');
+        const U = await lagOrganisasjon('serie2');
+        const T = S.tenantId;
+        const IDAG = '2030-01-06'; // en søndag; horisonten blir 2030-07-07
+        await matRepo.leggTilMal(T, 'Sett på kaffe');
+        const malId = await malerRepo.opprettMedPunkter(T, { navn: 'Søndag' }, [{ tittel: 'Velkommen', type: 'annet' }, { tittel: 'Tale', type: 'tale' }]);
+        const lagSerie = async (tenantId, gjentas, start, ekstra = {}) =>
+            serierRepo.opprett(tenantId, { ...monster(gjentas, start, ekstra.sluttDato), tittel: 'Gudstjeneste', tid: '11:00', notat: '', ...ekstra }, null);
+        const moterI = async (serieId) => (await pool.query(
+            'SELECT id, dato, tid, tittel, serie_id FROM meetings WHERE serie_id = ? ORDER BY dato', [serieId]))[0];
+
+        const s1 = await lagSerie(T, 'uke1', IDAG, { kjoreplanMalId: malId });
+        const nye = await serierRepo.fyllFram(T, s1, { idag: IDAG });
+        const rader = await moterI(s1);
+        sjekk('et halvår fram: 27 søndager fra 6. jan til 7. juli', [nye.length, rader.length, rader[0].dato, rader[26].dato], [27, 27, '2030-01-06', '2030-07-07']);
+        sjekkSant('alle med seriens tittel og tid', rader.every((r) => r.tittel === 'Gudstjeneste' && r.tid === '11:00:00'));
+        const forsteMote = await meetingsRepo.finn(T, rader[0].id);
+        sjekk('møtet får møteplanen fra malen', forsteMote.kjoreplan.map((p) => p.tittel), ['Velkommen', 'Tale']);
+        sjekk('...og matoppgavene fra matmalen', (await matRepo.hentOppgaver(T, rader[0].id)).map((o) => o.tekst), ['Sett på kaffe']);
+        sjekk('møtet vet at det hører til serien', forsteMote.serieId, s1);
+        sjekk('utfylling to ganger gir ingen nye', (await serierRepo.fyllFram(T, s1, { idag: IDAG })).length, 0);
+
+        const sParallell = await lagSerie(T, 'uke1', IDAG);
+        await Promise.all([serierRepo.fyllFram(T, sParallell, { idag: IDAG }), serierRepo.fyllFram(T, sParallell, { idag: IDAG }),
+            serierRepo.fyllFram(T, sParallell, { idag: IDAG })]);
+        sjekk('tre samtidige utfyllinger (timesjobb + admin) gir ingen duplikater', (await moterI(sParallell)).length, 27);
+
+        await meetingsRepo.slett(T, rader[5].id); // en avlyst søndag
+        const etterTo = await serierRepo.fyllFram(T, s1, { idag: '2030-01-20' });
+        const naa = (await moterI(s1)).map((r) => r.dato);
+        sjekk('to uker senere kommer nøyaktig to nye søndager', etterTo.length, 2);
+        sjekk('...og den slettede søndagen kommer ikke tilbake', naa.includes(rader[5].dato), false);
+
+        // ---------- Endre hele serien ----------
+        const s2 = await lagSerie(T, 'uke1', '2029-12-02');
+        await serierRepo.fyllFram(T, s2, { idag: '2029-12-01' });
+        const r2 = await moterI(s2);
+        const tidligere = r2.filter((r) => r.dato < IDAG);
+        const egen = r2.find((r) => r.dato === '2030-02-03');
+        await pool.query("UPDATE meetings SET tittel = 'Familiegudstjeneste' WHERE id = ?", [egen.id]);
+        await serierRepo.oppdater(T, s2, { tittel: 'Søndagsmøte', tid: '11:30', notat: '', sluttDato: '' }, { idag: IDAG });
+        const r2b = await moterI(s2);
+        const kommende2 = r2b.filter((r) => r.dato >= IDAG && r.id !== egen.id);
+        sjekkSant('kommende møter får ny tittel og tid', kommende2.length > 0 && kommende2.every((r) => r.tittel === 'Søndagsmøte' && r.tid === '11:30:00'));
+        sjekk('et møte endret for seg beholder sin tittel (men får ny tid, den var fortsatt seriens)',
+            [r2b.find((r) => r.id === egen.id).tittel, r2b.find((r) => r.id === egen.id).tid], ['Familiegudstjeneste', '11:30:00']);
+        sjekkSant('tidligere møter røres ikke', tidligere.length > 0
+            && r2b.filter((r) => r.dato < IDAG).every((r) => r.tittel === 'Gudstjeneste' && r.tid === '11:00:00'));
+
+        // Kortet ned: urørte etter ny slutt forsvinner, bemannede blir.
+        const bemannet = r2b.find((r) => r.dato === '2030-03-03');
+        await meetingsRepo.settTildelinger(T, bemannet.id, [{ roleId: S.rolleId, userId: S.brukere.a }]);
+        const kort = await serierRepo.oppdater(T, s2, { tittel: 'Søndagsmøte', tid: '11:30', notat: '', sluttDato: '2030-02-17' }, { idag: IDAG });
+        const r2c = (await moterI(s2)).map((r) => r.dato);
+        sjekk('ny slutt: urørte møter etter den slettes, det bemannede blir', [r2c.filter((d) => d > '2030-02-17'), kort.beholdt], [['2030-03-03'], 1]);
+        await serierRepo.oppdater(T, s2, { tittel: 'Søndagsmøte', tid: '11:30', notat: '', sluttDato: '' }, { idag: IDAG });
+        await serierRepo.fyllFram(T, s2, { idag: IDAG });
+        const r2d = (await moterI(s2)).map((r) => r.dato);
+        sjekk('slutten fjernet igjen: fylles på fra der den var, uten tvilling for det bemannede',
+            [r2d.includes('2030-02-24'), r2d.filter((d) => d === '2030-03-03').length, r2d[r2d.length - 1]], [true, 1, '2030-07-07']);
+
+        // Slutt satt til en dato som har vært, en søndag slettet, slutten fjernet:
+        // påfyllingen skal ikke lage søndagen på nytt i fortiden.
+        const s6 = await lagSerie(T, 'uke1', '2029-12-02');
+        await serierRepo.fyllFram(T, s6, { idag: '2029-12-01' });
+        const r6 = await moterI(s6);
+        await serierRepo.oppdater(T, s6, { tittel: 'Gudstjeneste', tid: '11:00', notat: '', sluttDato: '2029-12-09' }, { idag: IDAG });
+        await meetingsRepo.slett(T, r6.find((r) => r.dato === '2029-12-30').id);
+        await serierRepo.oppdater(T, s6, { tittel: 'Gudstjeneste', tid: '11:00', notat: '', sluttDato: '' }, { idag: IDAG });
+        await serierRepo.fyllFram(T, s6, { idag: IDAG });
+        const r6b = (await moterI(s6)).map((r) => r.dato);
+        sjekk('påfylling går aldri bakover: en slettet søndag i fortiden kommer ikke tilbake',
+            [r6b.includes('2029-12-30'), r6b.includes(IDAG), r6b[r6b.length - 1]], [false, true, '2030-07-07']);
+
+        // ---------- Stopp ----------
+        const s3 = await lagSerie(T, 'uke1', '2029-12-02');
+        await serierRepo.fyllFram(T, s3, { idag: '2029-12-01' });
+        const r3 = await moterI(s3);
+        const holdt = r3.find((r) => r.dato === '2030-02-10');
+        await meetingsRepo.settTildelinger(T, holdt.id, [{ roleId: S.rolleId, userId: S.brukere.b }]);
+        const medChat = r3.find((r) => r.dato === '2030-02-17');
+        await pool.query('INSERT INTO mote_meldinger (tenant_id, meeting_id, user_id, tekst) VALUES (?, ?, ?, ?)', [T, medChat.id, S.brukere.b, 'hei']);
+        const stopp = await serierRepo.stopp(T, s3, { idag: IDAG });
+        const [igjen] = await pool.query('SELECT id, dato, serie_id FROM meetings WHERE id IN (?)', [r3.map((r) => r.id)]);
+        sjekk('stopp: bemannet og chattet kommende møte blir, resten av de kommende slettes',
+            igjen.filter((r) => r.dato > IDAG).map((r) => r.dato).sort(), ['2030-02-10', '2030-02-17']);
+        sjekkSant('...tidligere møter blir', igjen.filter((r) => r.dato < IDAG).length === r3.filter((r) => r.dato < IDAG).length);
+        sjekk('...de som blir er vanlige møter nå, og serien er borte',
+            [igjen.every((r) => r.serie_id === null), await serierRepo.finn(T, s3), stopp.beholdt], [true, null, 2]);
+
+        // ---------- Organisasjonsgrensen ----------
+        const s4 = await lagSerie(T, 'uke1', IDAG);
+        sjekk('serien finnes ikke via en annen organisasjon', await serierRepo.finn(U.tenantId, s4), null);
+        sjekk('...kan ikke fylles fram derfra', [(await serierRepo.fyllFram(U.tenantId, s4, { idag: IDAG })).length, (await moterI(s4)).length], [0, 0]);
+        sjekk('...kan ikke endres derfra', await serierRepo.oppdater(U.tenantId, s4, { tittel: 'Kapret', tid: '03:00', notat: '', sluttDato: '' }), null);
+        sjekk('...kan ikke stoppes derfra', await serierRepo.stopp(U.tenantId, s4), null);
+        sjekk('...og er urørt', [(await serierRepo.finn(T, s4)).tittel, (await serierRepo.finn(T, s4)).tid], ['Gudstjeneste', '11:00']);
+        const fremmedMal = await malerRepo.opprettMedPunkter(U.tenantId, { navn: 'Fremmed' }, [{ tittel: 'Hemmelig', type: 'annet' }]);
+        const s5 = await lagSerie(T, 'uke1', IDAG, { kjoreplanMalId: fremmedMal });
+        sjekk('en mal fra en annen organisasjon blir ikke brukt', (await serierRepo.finn(T, s5)).kjoreplanMalId, null);
+        await malerRepo.slett(T, malId);
+        sjekk('en slettet mal fjernes fra serien (utfyllingen virker videre)',
+            [(await serierRepo.finn(T, s1)).kjoreplanMalId, (await serierRepo.fyllFram(T, s1, { idag: '2030-02-03' })).length], [null, 2]);
+
+        // ---------- Timesjobben ----------
+        const V = await lagOrganisasjon('serie3');
+        const sJobb = await lagSerie(T, 'uke1', require('../src/helpers').iDag());
+        const sSuspendert = await lagSerie(V.tenantId, 'uke1', require('../src/helpers').iDag());
+        await tenantsRepo.settStatus(V.tenantId, 'suspended');
+        await serierRepo.fyllFramAlle();
+        sjekk('timesjobben fyller fram en ny serie, men ikke i en suspendert organisasjon',
+            [(await moterI(sJobb)).length > 20, (await moterI(sSuspendert)).length], [true, 0]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Personlige kalendernøkler: egen per person, kan byttes, stopper ved deaktivering');
+    // ---------------------------------------------------------------
+    // Før 1.44 delte hele organisasjonen én feed-nøkkel, og person=<id> i lenken
+    // kunne byttes av hvem som helst som hadde én. Se migrering 050.
+    {
+        const K = await lagOrganisasjon('kal');
+        const L = await lagOrganisasjon('kal2');
+        const T = K.tenantId;
+        for (const id of [K.brukere.a, K.brukere.b]) await usersRepo.settStatus(T, id, 'active');
+        await usersRepo.settStatus(L.tenantId, L.brukere.a, 'active');
+
+        const nA = await usersRepo.hentEllerLagKalenderNokkel(T, K.brukere.a);
+        sjekkSant('en nøkkel lages første gang (32 tegn base64url)', /^[A-Za-z0-9_-]{32}$/.test(nA || ''));
+        sjekk('...og er den samme neste gang (lenken i kalenderen skal ikke slutte å virke av seg selv)',
+            await usersRepo.hentEllerLagKalenderNokkel(T, K.brukere.a), nA);
+        const nB = await usersRepo.hentEllerLagKalenderNokkel(T, K.brukere.b);
+        sjekkSant('to personer får ulike nøkler', nB && nB !== nA);
+        sjekk('nøkkelen gir riktig person', (await usersRepo.finnVedKalenderNokkel(T, nA) || {}).id, K.brukere.a);
+        sjekk('en annen persons nøkkel gir den andre personen', (await usersRepo.finnVedKalenderNokkel(T, nB) || {}).id, K.brukere.b);
+
+        // Samtidige førstegangsvisninger (to faner, eller forsiden + appen).
+        const [p1, p2] = await Promise.all([
+            usersRepo.hentEllerLagKalenderNokkel(L.tenantId, L.brukere.a),
+            usersRepo.hentEllerLagKalenderNokkel(L.tenantId, L.brukere.a),
+        ]);
+        sjekkSant('to samtidige førstegangsvisninger gir SAMME nøkkel (ingen lenke som dør med én gang)', p1 && p1 === p2);
+
+        // Promise.all over treffer sjelden selve vinduet (begge leser ofte etter at
+        // begge har skrevet). Her tvinges den verste rekkefølgen fram: en annen fane
+        // lagrer sin nøkkel MELLOM vår lesing (NULL) og vår skriving.
+        {
+            const fane = await usersRepo.opprettInvitasjon(L.tenantId, { navn: 'Fane', epost: `fane@${L.slug}.local`, rolle: 'member' });
+            const fanensNokkel = 'annenfane' + Math.random().toString(36).slice(2, 12);
+            const ektePool = pool.query;
+            let forstyrret = false;
+            pool.query = async function (sql, ...resten) {
+                const svar = await ektePool.call(this, sql, ...resten);
+                if (!forstyrret && /^SELECT kalender_nokkel FROM users/.test(sql)) {
+                    forstyrret = true;
+                    await ektePool.call(this, 'UPDATE users SET kalender_nokkel = ? WHERE id = ?', [fanensNokkel, fane.id]);
+                }
+                return svar;
+            };
+            let vist;
+            try { vist = await usersRepo.hentEllerLagKalenderNokkel(L.tenantId, fane.id); } finally { pool.query = ektePool; }
+            sjekk('en nøkkel en annen fane rakk å lagre, overskrives ikke — begge viser den samme', vist, fanensNokkel);
+        }
+
+        sjekk('nøkkelen virker ikke i en annen organisasjon', await usersRepo.finnVedKalenderNokkel(L.tenantId, nA), null);
+        sjekk('nøkkel fra en annen organisasjon kan ikke lages via feil tenant-id',
+            await usersRepo.hentEllerLagKalenderNokkel(L.tenantId, K.brukere.a), null);
+        sjekk('nøkkel kan ikke byttes via feil tenant-id', await usersRepo.byttKalenderNokkel(L.tenantId, K.brukere.a), null);
+        sjekk('...og den opprinnelige virker fortsatt etter forsøket', (await usersRepo.finnVedKalenderNokkel(T, nA) || {}).id, K.brukere.a);
+        sjekk('tom, manglende og for lang nøkkel gir ingen',
+            [await usersRepo.finnVedKalenderNokkel(T, ''), await usersRepo.finnVedKalenderNokkel(T, undefined),
+                await usersRepo.finnVedKalenderNokkel(T, ['x']), await usersRepo.finnVedKalenderNokkel(T, 'a'.repeat(65))],
+            [null, null, null, null]);
+
+        const nA2 = await usersRepo.byttKalenderNokkel(T, K.brukere.a);
+        sjekkSant('«Lag ny lenke» gir en ny nøkkel', nA2 && nA2 !== nA);
+        sjekk('...den gamle virker ikke lenger', await usersRepo.finnVedKalenderNokkel(T, nA), null);
+        sjekk('...den nye gjør det', (await usersRepo.finnVedKalenderNokkel(T, nA2) || {}).id, K.brukere.a);
+        sjekk('...og forsiden viser den nye', await usersRepo.hentEllerLagKalenderNokkel(T, K.brukere.a), nA2);
+        sjekk('...uten å røre noen andres', (await usersRepo.finnVedKalenderNokkel(T, nB) || {}).id, K.brukere.b);
+
+        await usersRepo.settStatus(T, K.brukere.b, 'disabled');
+        sjekk('en deaktivert persons lenke slutter å virke', await usersRepo.finnVedKalenderNokkel(T, nB), null);
+        await usersRepo.settStatus(T, K.brukere.b, 'active');
+        sjekk('...og virker igjen hvis kontoen aktiveres (samme lenke)', (await usersRepo.finnVedKalenderNokkel(T, nB) || {}).id, K.brukere.b);
+        await usersRepo.settStatus(T, K.brukere.c, 'invited');
+        const nC = await usersRepo.hentEllerLagKalenderNokkel(T, K.brukere.c);
+        sjekk('en invitert (ikke aktivert) persons lenke virker ikke ennå', await usersRepo.finnVedKalenderNokkel(T, nC), null);
+
+        // Organisasjonens felles nøkkel — bare for lenker fra før 1.44.
+        const forK = (await tenantsRepo.hentTenantVedId(T)).settings.feedNokkel;
+        const forL = (await tenantsRepo.hentTenantVedId(L.tenantId)).settings.feedNokkel;
+        await tenantsRepo.byttFeedNokkel(T);
+        const etterK = (await tenantsRepo.hentTenantVedId(T)).settings.feedNokkel;
+        sjekkSant('admin kan bytte organisasjonens felles nøkkel', etterK && etterK !== forK);
+        sjekk('...uten å røre andre organisasjoners', (await tenantsRepo.hentTenantVedId(L.tenantId)).settings.feedNokkel, forL);
+        sjekk('...eller noens personlige lenke', (await usersRepo.finnVedKalenderNokkel(T, nA2) || {}).id, K.brukere.a);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Kalenderimport: ingen interne adresser, maks størrelse, maks tid');
+    // ---------------------------------------------------------------
+    // Funnet 21. sept med en sonde: 127.0.0.1 ble godtatt, 120 MB løftet hele
+    // prosessen til 709 MB, og en tjeneste som aldri svarer holdt synken i
+    // minutter. Se src/tryggHenting.js.
+    {
+        const http = require('http');
+        const net = require('net');
+        const { hentTrygt, erPrivatAdresse } = require('../src/tryggHenting');
+        const kalenderimport = require('../src/kalenderimport');
+
+        const privateSaker = { '127.0.0.1': true, '10.1.2.3': true, '172.20.0.1': true, '172.32.0.1': false, '192.168.0.5': true,
+            '169.254.169.254': true, '100.64.0.1': true, '8.8.8.8': false, '::1': true, '::ffff:7f00:1': true, '::ffff:127.0.0.1': true,
+            '::7f00:1': true, '64:ff9b::7f00:1': true, '2002:7f00:1::': true, 'fc00::1': true, 'fe80::1': true, 'ff02::1': true,
+            '2001:4860:4860::8888': false, '::ffff:808:808': false };
+        sjekk('private/interne adresser gjenkjennes — også IPv4 pakket inn i IPv6 på heksform',
+            Object.entries(privateSaker).filter(([ip, forventet]) => erPrivatAdresse(ip) !== forventet).map(([ip]) => ip), []);
+
+        const lytt = (h) => new Promise((r) => { const srv = h instanceof net.Server ? h : http.createServer(h); srv.listen(0, '127.0.0.1', () => r(srv)); });
+        const tjenere = [];
+        const ny = async (h) => { const srv = await lytt(h); tjenere.push(srv); return srv; };
+        const adr = (srv, sti = '/') => `http://127.0.0.1:${srv.address().port}${sti}`;
+        const kodeFra = async (p) => { try { await p; return 'ok'; } catch (e) { return e.kode || e.message; } };
+        try {
+            const gyldig = await ny((q, r) => { r.writeHead(200); r.end('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n'); });
+            const gp = gyldig.address().port;
+
+            sjekk('127.0.0.1 skrevet rett inn avvises', await kodeFra(hentTrygt(adr(gyldig))), 'privat');
+            sjekk('localhost (vertsnavn som peker internt) avvises i DNS-oppslaget', await kodeFra(hentTrygt(`http://localhost:${gp}/`)), 'privat');
+            sjekk('[::ffff:127.0.0.1] avvises (URL-parseren skriver den om til heksform)', await kodeFra(hentTrygt(`http://[::ffff:127.0.0.1]:${gp}/`)), 'privat');
+            sjekk('skyens metadata-adresse avvises', await kodeFra(hentTrygt('http://169.254.169.254/')), 'privat');
+            sjekk('ftp:// og file:// avvises', [await kodeFra(hentTrygt('ftp://x/')), await kodeFra(hentTrygt('file:///etc/passwd'))], ['adresse', 'adresse']);
+            sjekk('webcal:// til en intern adresse avvises også via hentFeed', await kodeFra(kalenderimport.hentFeed(`webcal://127.0.0.1:${gp}/`)), 'privat');
+
+            // Grensene — testmodus slipper til 127.0.0.1 så de kan måles.
+            sjekkSant('en gyldig liten kalender hentes og parses', typeof (await kalenderimport.hentFeed(adr(gyldig), { tillatPrivat: true })) === 'object');
+            // Påstår 50 MB og sender så INGENTING: skal avvises på headeren alene,
+            // ikke få holde forbindelsen åpen til tidsfristen går ut.
+            const paastaarMye = await ny((q, r) => { r.writeHead(200, { 'Content-Length': 50 * 1024 * 1024 }); r.flushHeaders(); });
+            sjekk('en server som PÅSTÅR for stor størrelse avvises på headeren, uten å vente',
+                await kodeFra(hentTrygt(adr(paastaarMye), { tillatPrivat: true, maksBytes: 1000, tidsavbruddMs: 3000 })), 'storrelse');
+            const utenLengde = await ny((q, r) => { r.writeHead(200); for (let i = 0; i < 50; i++) r.write('x'.repeat(100)); r.end(); });
+            sjekk('for stor UTEN Content-Length (strømmet) stoppes underveis', await kodeFra(hentTrygt(adr(utenLengde), { tillatPrivat: true, maksBytes: 1000 })), 'storrelse');
+            const hengende = await ny(net.createServer((so) => so.on('error', () => {})));
+            const t0 = Date.now();
+            sjekk('en tjeneste som aldri svarer gir opp ved fristen', await kodeFra(hentTrygt(adr(hengende), { tillatPrivat: true, tidsavbruddMs: 400 })), 'tid');
+            sjekkSant('...og ikke lenge etter', Date.now() - t0 < 2000);
+            const lokke = await ny((q, r) => { r.writeHead(302, { Location: '/igjen' + Math.random() }); r.end(); });
+            sjekk('en omdirigeringsløkke stoppes', await kodeFra(hentTrygt(adr(lokke), { tillatPrivat: true })), 'omdirigering');
+            const videre = await ny((q, r) => { r.writeHead(302, { Location: adr(gyldig) }); r.end(); });
+            sjekk('en TILLATT adresse som omdirigerer til en ANNEN intern adresse stoppes ved omdirigeringen',
+                await kodeFra(hentTrygt(adr(videre), { tillatPrivat: [`127.0.0.1:${videre.address().port}`] })), 'privat');
+            sjekk('...mens samme omdirigering følges når begge er tillatt', await kodeFra(hentTrygt(adr(videre), { tillatPrivat: true })), 'ok');
+
+            // Synk-låsen: en MISLYKKET synk må frigjøre organisasjonen igjen.
+            const K = await lagOrganisasjon('kalenderimport');
+            await kalenderRepo.lagreFeed(K.tenantId, { url: adr(gyldig), aktivert: true });
+            const r1 = await kalenderimport.synkroniserTenant(K.tenantId);
+            sjekkSant('synk mot en intern adresse feiler med en forståelig melding', /internt nettverk/.test(r1.feil || ''));
+            sjekkSant('...som også lagres på feeden (vises for admin)', /internt nettverk/.test((await kalenderRepo.hentFeed(K.tenantId)).siste_feil || ''));
+            sjekk('...og ingen forslag ble laget', (await kalenderRepo.hentForslag(K.tenantId)).length, 0);
+            sjekk('en mislykket synk frigjør låsen (ellers låst for alltid)', kalenderimport._synkPagar.has(K.tenantId), false);
+            kalenderimport._synkPagar.add(K.tenantId);
+            sjekk('en synk som allerede pågår startes ikke én gang til', await kalenderimport.synkroniserTenant(K.tenantId), { pagar: true });
+            kalenderimport._synkPagar.delete(K.tenantId);
+        } finally {
+            for (const srv of tjenere) srv.close();
+        }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Møtelista i biter: nærmest først, nyeste gamle først, riktige antall');
+    // ---------------------------------------------------------------
+    // Før 1.51 hentet «Planlegg møte» alle møtene med kjøreplan og bemanning.
+    {
+        const L = await lagOrganisasjon('liste');
+        const Annen = await lagOrganisasjon('liste-annen');
+        const iDag = '2030-06-15';
+        const dag = (n) => new Date(Date.UTC(2030, 5, 15 + n)).toISOString().slice(0, 10);
+        for (let n = -25; n <= 34; n++) {
+            if (n === 0) continue;
+            await meetingsRepo.opprett(L.tenantId, { dato: dag(n), tid: '11:00', tittel: `Liste ${n}`, notat: '' });
+        }
+        // I dag, to klokkeslett: begge er kommende, og det tidligste står først.
+        await meetingsRepo.opprett(L.tenantId, { dato: iDag, tid: '18:00', tittel: 'Liste 0 kveld', notat: '' });
+        await meetingsRepo.opprett(L.tenantId, { dato: iDag, tid: '09:00', tittel: 'Liste 0 morgen', notat: '' });
+        await meetingsRepo.opprett(Annen.tenantId, { dato: dag(1), tid: '10:00', tittel: 'Annen organisasjon', notat: '' });
+        await meetingsRepo.opprett(Annen.tenantId, { dato: dag(-1), tid: '10:00', tittel: 'Annen organisasjon gammel', notat: '' });
+
+        const side = await meetingsRepo.hentForListe(L.tenantId, iDag, { kommende: 5, tidligere: 3 });
+        sjekk('kommende: nærmest først, dagens møter med (tidligste klokkeslett først)',
+            side.kommende.map((m) => m.tittel), ['Liste 0 morgen', 'Liste 0 kveld', 'Liste 1', 'Liste 2', 'Liste 3']);
+        sjekk('tidligere: nyeste først', side.tidligere.map((m) => m.tittel), ['Liste -1', 'Liste -2', 'Liste -3']);
+        // 34 + 2 i dag + «Testmøte» 2099 fra lagOrganisasjon = 37 kommende.
+        sjekk('antallene er for hele organisasjonen (og tall, ikke strenger)',
+            [side.antallKommende, side.antallTidligere], [37, 25]);
+        sjekkSant('møtene har kjøreplan og bemanning som før', side.kommende.every((m) => Array.isArray(m.kjoreplan) && Array.isArray(m.tildelinger)));
+        const alt = await meetingsRepo.hentForListe(L.tenantId, iDag, { kommende: 1000, tidligere: 1000 });
+        sjekk('ber man om mer enn det finnes, får man alt — og ingenting fra en annen organisasjon',
+            [alt.kommende.length, alt.tidligere.length, [...alt.kommende, ...alt.tidligere].some((m) => /Annen/.test(m.tittel))], [37, 25, false]);
+        const tom = await meetingsRepo.hentForListe(L.tenantId, '2000-01-01');
+        sjekk('ingen tidligere møter gir 0, ikke NaN/null', [tom.antallTidligere, tom.tidligere.length, tom.kommende.length], [0, 0, 30]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Master-admin: redigere en organisasjon, bytte adresse, gamle adresser');
+    // ---------------------------------------------------------------
+    // Før 1.52 kunne navn, adresse og innstillinger bare endres i databasen.
+    {
+        const tolk = tenantsRepo.tolkOrganisasjon;
+        const lag = (o, felt = {}) => Object.assign({ navn: 'Kirke', slug: o.slug, siteNavn: 'Kirke', siteUndertekst: '',
+            kalenderDomene: 'kirke.no', moteVarighetMin: 120 }, felt);
+        sjekk('skjemaet: trimmet, små bokstaver i adresse og domene, møtelengden som tall',
+            tolk({ navn: ' Ny Kirke ', slug: ' ZZ-Ny ', siteNavn: ' Ny kirke ', siteUndertekst: ' Under ', kalenderDomene: ' Kirken.NO ', moteVarighetMin: '90' }),
+            { verdier: { navn: 'Ny Kirke', slug: 'zz-ny', siteNavn: 'Ny kirke', siteUndertekst: 'Under', kalenderDomene: 'kirken.no', moteVarighetMin: 90 }, feil: [] });
+        sjekk('hvert ugyldig felt gir sin egen kode',
+            tolk({ navn: '', slug: 'å b', siteNavn: '', siteUndertekst: 'x'.repeat(256), kalenderDomene: 'kirke no', moteVarighetMin: '10' }).feil,
+            ['navn', 'slug', 'siteNavn', 'siteUndertekst', 'kalenderDomene', 'varighet']);
+        sjekk('grensene: møtelengde 15 og 1440 er lov, 1441/90.5/tom ikke; adresse maks 64, uten bindestrek først/sist',
+            [['15', '1440', '1441', '90.5', ''].map((v) => tolk(lag({ slug: 'a' }, { moteVarighetMin: v })).feil.includes('varighet')),
+                ['a'.repeat(64), 'a'.repeat(65), '-a', 'a-', 'a--b', 'a_b'].map((v) => tolk(lag({ slug: v })).feil.includes('slug')),
+                ['kirke.no', 'localhost', 'kirke.no.', 'kirke@no', '<b>.no'].map((v) => tolk(lag({ slug: 'a' }, { kalenderDomene: v })).feil.includes('kalenderDomene'))],
+            [[false, false, true, true, true], [false, true, true, true, true, true], [false, false, true, true, true]]);
+
+        const O = await lagOrganisasjon('org-a');
+        const P = await lagOrganisasjon('org-b');
+        const nySlug = O.slug + '-ny';
+        const r = await tenantsRepo.oppdaterOrganisasjon(O.tenantId, lag(O, { navn: 'Ny', slug: nySlug, siteNavn: 'Vis', siteUndertekst: 'Under', kalenderDomene: 'ny.no', moteVarighetMin: 90 }));
+        const etter = await tenantsRepo.hentTenantVedId(O.tenantId);
+        sjekk('alt lagres, og den gamle adressen peker til den nye',
+            [r, etter.navn, etter.slug, etter.settings.siteNavn, etter.settings.siteUndertekst, etter.settings.kalenderDomene, etter.settings.moteVarighetMin, await tenantsRepo.nySlugFor(O.slug)],
+            [{ ok: true, gammelSlug: O.slug }, 'Ny', nySlug, 'Vis', 'Under', 'ny.no', 90, nySlug]);
+        const pFor = await tenantsRepo.hentTenantVedId(P.tenantId);
+        sjekk('en annen organisasjon er urørt', [pFor.navn, pFor.slug, pFor.settings.kalenderDomene], ['Test org-b', P.slug, 'test.local']);
+        sjekk('en annen organisasjon kan ikke ta den GAMLE adressen, heller ikke den nåværende',
+            [(await tenantsRepo.oppdaterOrganisasjon(P.tenantId, lag(P, { slug: O.slug }))).feil,
+                (await tenantsRepo.oppdaterOrganisasjon(P.tenantId, lag(P, { slug: nySlug }))).feil], ['slug-opptatt', 'slug-opptatt']);
+        const pEtter = await tenantsRepo.hentTenantVedId(P.tenantId);
+        sjekk('...og et avslag endrer ingenting hos den (heller ikke navnet i samme skjema)', [pEtter.slug, pEtter.navn], [P.slug, 'Test org-b']);
+        let kode = null;
+        try { await tenantsRepo.opprett({ slug: O.slug, navn: 'Snylter', kalenderDomene: 'x.no', opprettetAv: null }); } catch (e) { kode = e.code; }
+        sjekk('en NY organisasjon kan heller ikke ta en gammel adresse (de gamle lenkene ville ført dit)',
+            [kode, (await pool.query('SELECT COUNT(*) AS n FROM tenants WHERE navn = ?', ['Snylter']))[0][0].n], ['ER_DUP_ENTRY', 0]);
+
+        const tilbake = await tenantsRepo.oppdaterOrganisasjon(O.tenantId, lag(O, { slug: O.slug }));
+        sjekk('tilbake til sin EGEN gamle adresse er lov — og da er den ikke lenger «gammel»',
+            [tilbake.ok, await tenantsRepo.nySlugFor(O.slug), await tenantsRepo.nySlugFor(nySlug), (await tenantsRepo.hentSlugHistorikk(O.tenantId)).map((h) => h.slug)],
+            [true, null, O.slug, [nySlug]]);
+        const uendret = await tenantsRepo.oppdaterOrganisasjon(O.tenantId, lag(O, { navn: 'Igjen' }));
+        sjekk('lagring uten adressebytte rører ikke historikken', [uendret, (await tenantsRepo.hentSlugHistorikk(O.tenantId)).length], [{ ok: true, gammelSlug: null }, 1]);
+        sjekk('en organisasjon som ikke finnes', (await tenantsRepo.oppdaterOrganisasjon(999999999, lag(O, { slug: 'zz-test-finnes-ikke' }))).feil, 'finnes-ikke');
+
+        const Q = await lagOrganisasjon('org-c');
+        const felles = P.slug + '-felles';
+        const [a, b] = await Promise.all([
+            tenantsRepo.oppdaterOrganisasjon(P.tenantId, lag(P, { slug: felles })),
+            tenantsRepo.oppdaterOrganisasjon(Q.tenantId, lag(Q, { slug: felles })),
+        ]);
+        sjekk('to samtidige bytter til samme adresse: nøyaktig én vinner, den andre får «opptatt»',
+            [[a.ok, b.ok].filter(Boolean).length, [a.feil, b.feil].filter(Boolean)], [1, ['slug-opptatt']]);
+
+        const qUndertekstFor = (await tenantsRepo.hentTenantVedId(Q.tenantId)).settings.siteUndertekst;
+        sjekk('visningsnavn (Merkevare): tomt avvises og lagrer ingenting, ellers trimmet',
+            [await tenantsRepo.lagreVisningsnavn(Q.tenantId, { siteNavn: '  ', siteUndertekst: 'x' }),
+                (await tenantsRepo.hentTenantVedId(Q.tenantId)).settings.siteUndertekst,
+                await tenantsRepo.lagreVisningsnavn(Q.tenantId, { siteNavn: ' Qkirka ', siteUndertekst: ' Møteplan ' }),
+                (await tenantsRepo.hentTenantVedId(Q.tenantId)).settings.siteNavn,
+                (await tenantsRepo.hentTenantVedId(Q.tenantId)).settings.siteUndertekst],
+            [false, qUndertekstFor, true, 'Qkirka', 'Møteplan']);
+
+        await pool.query('DELETE FROM tenants WHERE id = ?', [O.tenantId]);
+        sjekk('slettes organisasjonen, forsvinner også de gamle adressene (og kan tas av andre)', await tenantsRepo.nySlugFor(nySlug), null);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Utlevering: alle organisasjonens data som zip — uten hemmeligheter og private ting');
+    // ---------------------------------------------------------------
+    // Når en menighet sier opp (v1.53). Se src/utlevering.js. Pakkes ut med
+    // `unzip`, så det er det et vanlig verktøy leser som sjekkes, ikke vår egen tolkning.
+    {
+        const fs = require('fs');
+        const os = require('os');
+        const path = require('path');
+        const { execFileSync } = require('child_process');
+        const { skrivUtlevering, DATASETT } = require('../src/utlevering');
+        const vedleggMod = require('../src/vedlegg');
+        const { lagOversetter } = require('../src/i18n');
+
+        sjekk('hvitelisten: ingen SELECT *, og nøyaktig én «?» (organisasjonen) i hver spørring',
+            DATASETT.filter(([, sql]) => /SELECT\s+\*|\.\*/i.test(sql) || (sql.match(/\?/g) || []).length !== 1).map(([navn]) => navn), []);
+
+        const U = await lagOrganisasjon('utlevering');
+        const Annen = await lagOrganisasjon('utlevering-annen');
+        const merke = `zzmerke${Date.now()}`;
+        const hemmelig = { hash: `$2a$04$${merke}HASH`, totp: `${merke}TOTP`, reserve: `${merke}RESERVE`, kal: `${merke}KAL`, inv: `${merke}INV` };
+        await pool.query('UPDATE users SET passord_hash = ?, totp_hemmelighet = ?, totp_reservekoder = ?, kalender_nokkel = ?, invite_token = ?, telefon = ? WHERE id = ?',
+            [hemmelig.hash, hemmelig.totp, hemmelig.reserve, hemmelig.kal, hemmelig.inv, '40000000', U.brukere.a]);
+        await pool.query("INSERT INTO users (tenant_id, navn, epost, rolle, status, skjult) VALUES (?, ?, ?, 'admin', 'active', TRUE)",
+            [U.tenantId, `${merke} systembruker`, `${merke}-master@system.local`]);
+        const [[settings]] = await pool.query('SELECT feed_nokkel, live_nokkel FROM tenant_settings WHERE tenant_id = ?', [U.tenantId]);
+
+        await pool.query('INSERT INTO mote_meldinger (tenant_id, meeting_id, user_id, tekst) VALUES (?, ?, ?, ?)', [U.tenantId, U.moteId, U.brukere.a, `${merke} MØTECHAT`]);
+        await pool.query("INSERT INTO design_bestillinger (tenant_id, bestilt_av, type, tittel, status) VALUES (?, ?, 'plakat', ?, 'ny')", [U.tenantId, U.brukere.a, `${merke} DESIGN`]);
+        const [sam] = await pool.query("INSERT INTO samtaler (tenant_id, type, opprettet_av) VALUES (?, 'gruppe', ?)", [U.tenantId, U.brukere.a]);
+        await pool.query('INSERT INTO samtale_meldinger (tenant_id, samtale_id, user_id, tekst) VALUES (?, ?, ?, ?)', [U.tenantId, sam.insertId, U.brukere.a, `${merke} PRIVATCHAT`]);
+        await pool.query('INSERT INTO mote_notater (tenant_id, user_id, meeting_id, notat) VALUES (?, ?, ?, ?)', [U.tenantId, U.brukere.a, U.moteId, `${merke} PRIVATNOTAT`]);
+        await meetingsRepo.opprett(Annen.tenantId, { dato: '2099-02-02', tid: '10:00', tittel: `${merke} ANNEN`, notat: '' });
+
+        await meetingsRepo.leggTilPunkter(U.tenantId, U.moteId, [{ tittel: 'Sang med noter', type: 'sang' }]);
+        const punktId = (await meetingsRepo.finn(U.tenantId, U.moteId)).kjoreplan[0].id;
+        const innhold = Buffer.from(`%PDF-1.4 ${merke} noter`);
+        const lagret = 'a'.repeat(32) + '.pdf';
+        fs.mkdirSync(path.dirname(vedleggMod.stiTil(U.tenantId, punktId, lagret)), { recursive: true });
+        fs.writeFileSync(vedleggMod.stiTil(U.tenantId, punktId, lagret), innhold);
+        const vedleggRad = async (navn, fil) => (await pool.query(
+            `INSERT INTO kjoreplan_vedlegg (tenant_id, kjoreplan_item_id, type, etikett, rekkefolge, opprinnelig_navn, lagret_filnavn, mimetype, storrelse_bytes)
+             VALUES (?, ?, 'node', '', 0, ?, ?, 'application/pdf', ?)`, [U.tenantId, punktId, navn, fil, innhold.length]))[0].insertId;
+        const medFil = await vedleggRad('Blåbær/noter:1.pdf', lagret);
+        const utenFil = await vedleggRad('Borte.pdf', 'b'.repeat(32) + '.pdf');
+        // En rad som (mot formodning) peker ut av mappa, inn i en ANNEN organisasjons filer.
+        const fremmed = path.join(vedleggMod.LAGRINGSROT, String(Annen.tenantId), 'sang', '1', 'hemmelig.pdf');
+        fs.mkdirSync(path.dirname(fremmed), { recursive: true });
+        fs.writeFileSync(fremmed, `${merke} FREMMED FIL`);
+        const utAvMappa = await vedleggRad('Lur.pdf', `../../${Annen.tenantId}/sang/1/hemmelig.pdf`);
+
+        const zipSti = path.join(os.tmpdir(), `${merke}.zip`);
+        try {
+            const resultat = await skrivUtlevering(U.tenantId, fs.createWriteStream(zipSti), lagOversetter('nb'));
+            const unzip = (...a) => execFileSync('unzip', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+            let hel = true;
+            try { unzip('-tq', zipSti); } catch { hel = false; }
+            // Navnene leses rett fra innholdsfortegnelsen: unzip på macOS er bygd uten
+            // UTF-8 og viser «Blåbær» som «Bl+?b+?r» (Windows og macOS' Arkivverktøy leser bit 11).
+            const utf8Merket = [];
+            const navn = ((buf) => {
+                const slutt = buf.length - 22;
+                const ut = [];
+                for (let i = 0, p = buf.readUInt32LE(slutt + 16); i < buf.readUInt16LE(slutt + 10); i++) {
+                    const l = buf.readUInt16LE(p + 28);
+                    ut.push(buf.toString('utf8', p + 46, p + 46 + l));
+                    utf8Merket.push((buf.readUInt16LE(p + 8) & 0x0800) !== 0);
+                    p += 46 + l + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+                }
+                return ut;
+            })(fs.readFileSync(zipSti));
+            const json = (n) => JSON.parse(unzip('-p', zipSti, `data/${n}.json`));
+            const alleData = navn.filter((n) => n.startsWith('data/')).map((n) => unzip('-p', zipSti, n)).join('\n');
+            sjekk('zip-fila er hel (unzip -t) og har LESMEG, data, csv og fila',
+                [hel, ['LESMEG.txt', 'data/personer.json', 'data/moter.json', 'data/aktivitetslogg.json', 'csv/personer.csv', 'csv/bemanning.csv'].every((n) => navn.includes(n)),
+                    navn.filter((n) => n.startsWith('filer/')).length], [true, true, 1]);
+            sjekk('ingen hemmeligheter: passord, tofaktor, reservekoder, kalender-, invitasjons-, feed- og live-nøkler',
+                [hemmelig.hash, hemmelig.totp, hemmelig.reserve, hemmelig.kal, hemmelig.inv, settings.feed_nokkel, settings.live_nokkel,
+                    'passord_hash', 'totp', 'kalender_nokkel', 'invite_token'].filter((h) => alleData.includes(h)), []);
+            const personer = json('personer');
+            sjekk('personene er med (e-post og telefon), men ikke master-admins systembruker',
+                [personer.some((p) => p.id === U.brukere.a && p.telefon === '40000000'), personer.some((p) => /systembruker/.test(p.navn))], [true, false]);
+            sjekk('møtechatten er med — private samtaler, notater og designbestillinger er ikke',
+                [`${merke} MØTECHAT`, `${merke} PRIVATCHAT`, `${merke} PRIVATNOTAT`, `${merke} DESIGN`].map((m) => alleData.includes(m)), [true, false, false, false]);
+            sjekk('ingenting fra en annen organisasjon', alleData.includes(`${merke} ANNEN`), false);
+            const vedlegg = json('vedlegg');
+            const v1 = vedlegg.find((v) => v.id === medFil);
+            const v2 = vedlegg.find((v) => v.id === utenFil);
+            sjekk('vedlegget peker på fila i arkivet, med trygt og lesbart navn; det lagrede navnet er ikke med',
+                [v1.fil, navn.includes(v1.fil), 'lagret_filnavn' in v1, unzip('-p', zipSti, `filer/${medFil}-*`) === innhold.toString()],
+                [`filer/${medFil}-Blåbær_noter_1.pdf`, true, false, true]);
+            sjekk('alle navn er merket som UTF-8 (bit 11), ellers blir «Blåbær» rot i Windows', utf8Merket.every(Boolean), true);
+            const v3 = vedlegg.find((v) => v.id === utAvMappa);
+            sjekk('en lagret sti som peker ut av mappa (inn til en annen organisasjon) blir ALDRI lest',
+                [v3.fil, v3.mangler, navn.some((n) => n.includes('Lur')), alleData.includes('FREMMED')], [null, true, false, false]);
+            sjekk('en fil som mangler på disk stopper ikke utleveringen, men merkes og telles',
+                [v2.fil, v2.mangler, resultat.manglerFiler, /: 2 /.test(unzip('-p', zipSti, 'LESMEG.txt'))], [null, true, 2, true]);
+        } finally {
+            fs.rmSync(zipSti, { force: true });
+            fs.rmSync(path.join(vedleggMod.LAGRINGSROT, String(U.tenantId)), { recursive: true, force: true });
+            fs.rmSync(path.join(vedleggMod.LAGRINGSROT, String(Annen.tenantId)), { recursive: true, force: true });
+        }
+
+        // fs.promises.rm byttes ut med en opptaker mens dette prøves: går vernet i
+        // stykker, skal testen feile — ikke slette hele uploads-mappa.
+        const ekteRm = fs.promises.rm;
+        const slettet = [];
+        const kastet = [];
+        fs.promises.rm = async (sti) => { slettet.push(sti); };
+        try {
+            for (const ugyldig of ['', 0, -1, 'abc', null, '1/..']) {
+                try { await vedleggMod.fjernOrganisasjonensFiler(ugyldig); } catch { kastet.push(ugyldig); }
+            }
+            await vedleggMod.fjernOrganisasjonensFiler(U.tenantId);
+        } finally {
+            fs.promises.rm = ekteRm;
+        }
+        sjekk('fjerning av filer nekter en tom eller ugyldig id (ville ellers tatt ALLE organisasjoners filer), og tar bare egen mappe',
+            [kastet.length, slettet], [6, [path.join(vedleggMod.LAGRINGSROT, String(U.tenantId))]]);
+        sjekk('en AKTIV organisasjon slettes ikke, selv om den spørres om', [await tenantsRepo.slettOrganisasjon(U.tenantId), !!(await tenantsRepo.hentTenantVedId(U.tenantId))], [false, true]);
+        await tenantsRepo.settStatus(U.tenantId, 'suspended');
+        sjekk('en suspendert slettes — med alt som hører til',
+            [await tenantsRepo.slettOrganisasjon(U.tenantId), await tenantsRepo.hentTenantVedId(U.tenantId),
+                (await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE tenant_id = ?', [U.tenantId]))[0][0].n,
+                (await pool.query('SELECT COUNT(*) AS n FROM users WHERE tenant_id = ?', [U.tenantId]))[0][0].n,
+                !!(await tenantsRepo.hentTenantVedId(Annen.tenantId))], [true, null, 0, 0, true]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Aktivitetslogg: tekst på leserens språk, filter, organisasjonsgrensen, rydding');
+    // ---------------------------------------------------------------
+    // v1.54. Se src/aktivitet.js, src/aktivitetstekst.js og src/repos/aktivitet.js.
+    {
+        const aktivitetRepo = require('../src/repos/aktivitet');
+        const aktivitet = require('../src/aktivitet');
+        const { lagAktivitetTekst, bemanningsendring, handlingerI } = require('../src/aktivitetstekst');
+        const { lagOversetter } = require('../src/i18n');
+        const nb = lagOversetter('nb');
+        const en = lagOversetter('en');
+        const rad = (handling, verdier) => ({ handling, verdier: JSON.stringify(verdier) });
+
+        sjekk('teksten lages på leserens språk, med datoen formatert der og da',
+            [lagAktivitetTekst(rad('mote.slettet', { mote: { tittel: 'Gudstjeneste', dato: '2030-06-16' } }), nb),
+                lagAktivitetTekst(rad('mote.slettet', { mote: { tittel: 'Gudstjeneste', dato: '2030-06-16' } }), en)],
+            ['Slettet møtet Gudstjeneste (Søndag 16. juni 2030)', 'Deleted the meeting Gudstjeneste (Sunday, 16 June 2030)']);
+        sjekk('tilgangsnivå og eksporttype oversettes; hvem som ble lagt til og fjernet, kommer etter',
+            [lagAktivitetTekst(rad('person.rolle', { navn: 'Kari', fra: 'member', til: 'admin' }), en),
+                lagAktivitetTekst(rad('eksport.lastetNed', { hva: 'personer' }), nb),
+                lagAktivitetTekst(rad('mote.bemanning', { mote: { tittel: 'M', dato: '2030-06-16' }, lagtTil: ['Kari (Lyd)'], fjernet: ['Ola (Lys)', 'Per (Lys)'] }), nb)],
+            ['Changed the access of Kari from User to Admin', 'Lastet ned Personer (CSV)',
+                'Endret bemanningen på M (Søndag 16. juni 2030). La til: Kari (Lyd). Fjernet: Ola (Lys), Per (Lys).']);
+        sjekk('en ukjent handling (etter en nedgradering) vises som koden, ikke som ingenting', lagAktivitetTekst(rad('noe.nytt', {}), nb), 'noe.nytt');
+        const roller = [{ id: 1, navn: 'Lyd' }, { id: 2, navn: 'Lys' }];
+        const personer = [{ id: 10, navn: 'Kari' }, { id: 11, navn: 'Ola' }];
+        sjekk('bemanningsendring: hvem ble satt på og tatt av (flyttet til en annen rolle = begge deler)',
+            bemanningsendring([{ roleId: 1, userId: 10 }, { roleId: 2, userId: 11 }], [{ roleId: 2, userId: 10 }, { roleId: 2, userId: 11 }], roller, personer),
+            { lagtTil: ['Kari (Lys)'], fjernet: ['Kari (Lyd)'] });
+
+        const A1 = await lagOrganisasjon('aktivitet');
+        const A2 = await lagOrganisasjon('aktivitet-annen');
+        const reqFor = (o) => ({ tenant: { id: o.tenantId } });
+        const resFor = (id, navn) => ({ locals: { session: { user: { id, navn } } } });
+        await aktivitet.logg(reqFor(A1), resFor(A1.brukere.admin, 'Admin Aktiv'), 'mote.slettet', { mote: { tittel: 'Borte', dato: '2030-06-16' } });
+        await aktivitet.logg(reqFor(A1), resFor(A1.brukere.a, 'Person A'), 'person.invitert', { navn: 'Ny' });
+        await aktivitet.logg(reqFor(A2), resFor(A2.brukere.admin, 'Annen admin'), 'mote.slettet', { mote: { tittel: 'Annens', dato: '2030-06-16' } });
+        const ekteFeil = console.error;
+        let loggetFeil = '';
+        console.error = (...a) => { loggetFeil += a.join(' '); };
+        let kastet = false;
+        try {
+            await aktivitet.logg(reqFor(A1), resFor(A1.brukere.admin, 'X'), 'mote.skrivefeil', {});
+            await aktivitet.logg({}, resFor(1, 'X'), 'mote.slettet', {}); // uten organisasjon
+        } catch { kastet = true; } finally { console.error = ekteFeil; }
+        sjekk('en ukjent handling eller en feil kaster ALDRI (handlingen skal ikke stoppe) — men logges som feil',
+            [kastet, /Ukjent handling/.test(loggetFeil)], [false, true]);
+
+        const alle = await aktivitetRepo.hent(A1.tenantId);
+        sjekk('bare egen organisasjon, nyeste først, med navnet slik det var',
+            [alle.antall, alle.rader.map((r) => r.bruker_navn), alle.rader.some((r) => /Annens/.test(r.verdier))], [2, ['Person A', 'Admin Aktiv'], false]);
+        const moter = await aktivitetRepo.hent(A1.tenantId, { handlinger: handlingerI('moter') });
+        sjekk('filteret: bare møter', [moter.antall, moter.rader.map((r) => r.handling)], [1, ['mote.slettet']]);
+        sjekk('en ukjent kategori betyr «alt» (ikke en tom liste)', handlingerI('tull'), null);
+
+        await usersRepo.slett(A1.tenantId, A1.brukere.a);
+        const etterSletting = (await aktivitetRepo.hent(A1.tenantId)).rader.find((r) => r.handling === 'person.invitert');
+        sjekk('en slettet person står fortsatt i loggen, med navn', [etterSletting.bruker_navn, etterSletting.user_id], ['Person A', null]);
+
+        await pool.query('UPDATE aktivitetslogg SET opprettet = NOW() - INTERVAL 366 DAY WHERE tenant_id = ? AND handling = ?', [A1.tenantId, 'mote.slettet']);
+        await aktivitetRepo.rydd();
+        sjekk('ryddingen tar det som er eldre enn ett år, ikke resten', (await aktivitetRepo.hent(A1.tenantId)).rader.map((r) => r.handling), ['person.invitert']);
+        await pool.query('DELETE FROM tenants WHERE id = ?', [A1.tenantId]);
+        sjekk('slettes organisasjonen, forsvinner loggen dens', (await pool.query('SELECT COUNT(*) AS n FROM aktivitetslogg WHERE tenant_id = ?', [A1.tenantId]))[0][0].n, 0);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Migreringer: bruker aldri navn databasen har valgt selv');
+    // ---------------------------------------------------------------
+    // 047 slettet fremmednøkkelen «2» — navnet MariaDB 12 ga en nøkkel uten navn. I
+    // produksjonen (eldre MariaDB) het den «besokstall_ibfk_2», og migreringen stoppet
+    // (v1.55.1). En DROP skal derfor bare treffe et navn en tidligere migrering ga selv.
+    {
+        const fs = require('fs');
+        const path = require('path');
+        const mappe = path.join(__dirname, '..', 'migrations');
+        const egne = new Set();
+        const brudd = [];
+        for (const f of fs.readdirSync(mappe).filter((x) => x.endsWith('.sql')).sort()) {
+            const sql = fs.readFileSync(path.join(mappe, f), 'utf8').replace(/--[^\n]*/g, '');
+            for (const m of sql.matchAll(/\bDROP\s+(?:FOREIGN\s+KEY|INDEX|KEY|CONSTRAINT|CHECK)\s+(?:IF\s+EXISTS\s+)?`?(\w+)`?/gi)) {
+                if (!egne.has(m[1])) brudd.push(`${f}: ${m[1]}`);
+            }
+            for (const m of sql.matchAll(/\b(?:CONSTRAINT\s+IF\s+NOT\s+EXISTS|CONSTRAINT|FOREIGN\s+KEY\s+IF\s+NOT\s+EXISTS|INDEX\s+IF\s+NOT\s+EXISTS|INDEX|KEY)\s+`?(\w+)`?/gi)) {
+                egne.add(m[1]);
+            }
+        }
+        sjekk('hver DROP av en nøkkel/indeks gjelder et navn en tidligere migrering ga selv', brudd, []);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Demoer: innholdet, organisasjonsgrensen, oppryddingen');
+    // ---------------------------------------------------------------
+    {
+        const demo = require('../src/demo');
+        const { PERSONER, SANGER } = require('../src/demodata');
+        const vedlegg = require('../src/vedlegg');
+        const fs = require('fs');
+        const path = require('path');
+
+        const nb = await demo.lagDemo({ dataSprak: 'nb', uiSprak: 'nb', persona: 'musiker' });
+        testDemoer.push(nb.tenantId);
+        const en = await demo.lagDemo({ dataSprak: 'en', uiSprak: 'sv', persona: 'frivillig' });
+        testDemoer.push(en.tenantId);
+        const tenant = await tenantsRepo.hentTenantVedId(nb.tenantId);
+        sjekk('en demo: «demo-»-adresse, merket som demo, utløper om et døgn',
+            [/^demo-[0-9a-f]{12}$/.test(nb.slug), !!tenant.demo, tenant.demo.minutterIgjen > 23 * 60 && tenant.demo.minutterIgjen <= 24 * 60], [true, true, true]);
+        const brukere = await usersRepo.hentAlle(nb.tenantId);
+        sjekk(`${PERSONER.length} personer, alle aktive, uten passord, med adresser som aldri kan leveres`,
+            [brukere.length, brukere.every((b) => b.status === 'active' && !b.passord_hash && b.epost.endsWith('@demo.invalid'))], [PERSONER.length, true]);
+        const amalie = brukere.find((b) => b.epost === 'amalie@demo.invalid');
+        sjekk('du blir den personen du valgte (musiker = Amalie), med språket ditt', [nb.brukerId, amalie.sprak], [amalie.id, 'nb']);
+        sjekk('...og en engelsk demo får besøkerens språk i appen (svensk), men engelsk innhold',
+            [(await usersRepo.finn(en.tenantId, en.brukerId)).sprak, (await tenantsRepo.hentTenantVedId(en.tenantId)).settings.siteNavn], ['sv', 'Nordbyen Church']);
+        const roller = await staffingRepo.hentAlle(nb.tenantId);
+        sjekk('roller med søndagsskole og kjøkken', [roller.length, roller.some((r) => r.gruppe === 'sondagsskole'), roller.some((r) => r.er_matrolle)], [12, true, true]);
+        const [sanger] = await pool.query('SELECT tittel, chordpro_tekst FROM sanger WHERE tenant_id = ? ORDER BY id', [nb.tenantId]);
+        const [sangerEn] = await pool.query('SELECT chordpro_tekst FROM sanger WHERE tenant_id = ? ORDER BY id', [en.tenantId]);
+        sjekk('sangene (fri for opphavsrett) har seksjonsnavn på demoens språk',
+            [sanger.length, sanger[0].chordpro_tekst.startsWith('{comment: Vers 1}'), sangerEn[0].chordpro_tekst.startsWith('{comment: Verse 1}'), sanger.map((s) => s.tittel)],
+            [SANGER.length, true, true, SANGER.map((s) => s.tittel)]);
+
+        const moter = await meetingsRepo.hentAlle(nb.tenantId);
+        const neste = moter.find((m) => m.dato === demo.sondag(0));
+        const tidligere = moter.filter((m) => m.dato < demo.sondag(0));
+        sjekk('sju søndager: tre som har vært, fire framover, med kjøreplan og sanger fra biblioteket',
+            [moter.length, tidligere.length, neste.kjoreplan.filter((p) => p.sangId).length, neste.kjoreplan.length > 5], [7, 3, 3, true]);
+        const egne = neste.tildelinger.filter((x) => x.userId === amalie.id);
+        sjekk('førstkommende søndag: du har ikke svart ennå, alle andre har sagt ja',
+            [egne.length > 0 && egne.every((x) => x.svar === 'venter'), neste.tildelinger.filter((x) => x.userId !== amalie.id).every((x) => x.svar === 'bekreftet')], [true, true]);
+        const [[chat]] = await pool.query('SELECT COUNT(*) AS n FROM mote_meldinger WHERE meeting_id = ?', [neste.id]);
+        const [[varsel]] = await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND nokkel = 'varseltekst.bemanning'", [amalie.id]);
+        const besok = await besokRepo.hentForMote(nb.tenantId, tidligere[0].id);
+        sjekk('chat, kjøkkenoppgaver og varsel om bemanningen; besøkstall på det som har vært',
+            [Number(chat.n), (await matRepo.hentOppgaver(nb.tenantId, neste.id)).length, Number(varsel.n), Object.values(besok).map(Number).sort((x, y) => y - x)],
+            [5, 3, 1, [84, 21]]);
+
+        sjekk('demoene står ikke i master-panelets liste, men telles', [
+            (await tenantsRepo.listAlle()).some((x) => x.id === nb.tenantId),
+            (await tenantsRepo.antallAktiveDemoer()) >= 2,
+        ], [false, true]);
+        sjekk('«finn organisasjonen din» finner ingen demo', (await usersRepo.finnTenantsForEpost('amalie@demo.invalid')).length, 0);
+        sjekk('«demo-» er reservert: en ekte organisasjon kan ikke få en slik adresse',
+            [tenantsRepo.gyldigSlug('demo-abc'), tenantsRepo.gyldigSlug('demokirken'), tenantsRepo.tolkOrganisasjon({ navn: 'X', slug: 'demo-x', siteNavn: 'X', kalenderDomene: 'x.no', moteVarighetMin: '90' }).feil],
+            [false, true, ['slug']]);
+        sjekk('personbyttet finner bare de fire personene, og bare i sin egen demo', [
+            (await demo.personaBruker(nb.tenantId, 'admin')).epost,
+            await demo.personaBruker(nb.tenantId, 'kari'),
+            (await demo.personaBruker(en.tenantId, 'musiker')).tenant_id,
+        ], ['mari@demo.invalid', null, en.tenantId]);
+        sjekk('innstillingene skjuler det som er sperret i en demo',
+            innstillingssider('/t/x', (k) => k, 'admin', false, true).map((s) => s.key).filter((k) => ['smtp', 'sso', 'url', 'kalender'].includes(k)), []);
+
+        // Oppryddingen: bare utløpte demoer, med filene — aldri en ekte organisasjon.
+        // ALLTID med `bare`: testen kjører mot den delte utviklingsdatabasen, og en
+        // sabotasje av vilkårene skal bare kunne slette testens egne organisasjoner.
+        const ekte = await lagOrganisasjon('demo-rydd');
+        const filer = path.join(vedlegg.LAGRINGSROT, String(nb.tenantId));
+        fs.mkdirSync(filer, { recursive: true });
+        fs.writeFileSync(path.join(filer, 'x.txt'), 'x');
+        sjekk('en demo som ikke er utløpt, røres ikke', [await demo.ryddUtlopte({ bare: [nb.tenantId, en.tenantId, ekte.tenantId] }) >= 0, !!(await tenantsRepo.hentTenantVedId(nb.tenantId))], [true, true]);
+        await pool.query('UPDATE tenants SET demo_utloper = NOW() - INTERVAL 1 MINUTE WHERE id = ?', [nb.tenantId]);
+        sjekk('utløpt: stengt med én gang (minutterIgjen ≤ 0), før oppryddingen har kjørt',
+            (await tenantsRepo.hentTenantVedId(nb.tenantId)).demo.minutterIgjen <= 0, true);
+        await demo.ryddUtlopte({ bare: [nb.tenantId, en.tenantId, ekte.tenantId] });
+        sjekk('oppryddingen sletter den utløpte demoen og filene, men verken den andre demoen eller den ekte organisasjonen',
+            [!!(await tenantsRepo.hentTenantVedId(nb.tenantId)), fs.existsSync(filer), !!(await tenantsRepo.hentTenantVedId(en.tenantId)), !!(await tenantsRepo.hentTenantVedId(ekte.tenantId))],
+            [false, false, true, true]);
+        sjekk('vilkårene står i spørringene: en ekte organisasjon kan verken slettes som utløpt demo eller forkastes', [
+            await tenantsRepo.slettUtloptDemo(ekte.tenantId),
+            (await tenantsRepo.forkastNyDemo(ekte.tenantId), !!(await tenantsRepo.hentTenantVedId(ekte.tenantId))),
+        ], [false, true]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Utseende (mørk modus): hviteliste og organisasjonsgrensen');
+    // ---------------------------------------------------------------
+    {
+        sjekk('bare «lys» og «mork» — alt annet er automatisk (NULL)',
+            ['lys', 'mork', 'auto', '', 'MORK', '"><x>', undefined].map((v) => usersRepo.gyldigTema(v)), ['lys', 'mork', null, null, null, null, null]);
+        const T1 = await lagOrganisasjon('tema');
+        const T2 = await lagOrganisasjon('tema-annen');
+        const tema = async (id) => (await pool.query('SELECT tema FROM users WHERE id = ?', [id]))[0][0].tema;
+        await usersRepo.settTema(T1.tenantId, T1.brukere.a, 'mork');
+        await usersRepo.settTema(T1.tenantId, T2.brukere.a, 'mork'); // en annen organisasjons person
+        sjekk('lagres på personen — og aldri på en person i en annen organisasjon',
+            [await tema(T1.brukere.a), await tema(T2.brukere.a), await tema(T1.brukere.b)], ['mork', null, null]);
+        await usersRepo.settTema(T1.tenantId, T1.brukere.a, 'tull');
+        sjekk('en ukjent verdi nullstiller til automatisk', await tema(T1.brukere.a), null);
+    }
+}
+
+(async () => {
+    let kode = 0;
+    try {
+        await kjor();
+    } catch (feil) {
+        feilet.push('Uventet feil under kjøring: ' + feil.stack);
+    } finally {
+        const ryddet = await ryddBort();
+        console.log(`\n(ryddet bort ${ryddet} testorganisasjon(er))`);
+    }
+
+    if (feilet.length === 0) {
+        console.log(`\nAlle ${bestått} sjekker gikk gjennom.`);
+    } else {
+        console.log(`\n${bestått} gikk gjennom, ${feilet.length} FEILET:\n`);
+        for (const f of feilet) console.log('  ✗ ' + f + '\n');
+        kode = 1;
+    }
+    await pool.end();
+    process.exit(kode);
+})();

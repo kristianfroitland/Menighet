@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: 'Showflow' }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1>Showflow</h1></div>
+
+    <% if (typeof flereTreff !== 'undefined' && flereTreff) { %>
+        <p class="undertekst"><%= t('velg.flereKontoer') %></p>
+        <div class="kort">
+            <ul class="mote-liste">
+                <% if (flereTreff.erMasterAdmin) { %>
+                    <li class="mote-rad">
+                        <div class="mote-dato"><%= t('mst.tittel') %></div>
+                        <a href="/master?epost=<%= encodeURIComponent(epost) %>" class="knapp liten"><%= t('velgorg.fortsett') %></a>
+                    </li>
+                <% } %>
+                <%# Løkkevariabelen heter «org», ikke «t»: «t» er oversetteren, og et navn som skygger den
+                    gjør at t('…') inne i løkken kaller organisasjonsobjektet og krasjer. %>
+                <% flereTreff.tenants.forEach(function(org) { %>
+                    <li class="mote-rad">
+                        <div class="mote-dato"><%= org.navn %></div>
+                        <a href="/t/<%= org.slug %>/logg-inn?epost=<%= encodeURIComponent(epost) %>" class="knapp liten"><%= t('velgorg.fortsett') %></a>
+                    </li>
+                <% }); %>
+            </ul>
+        </div>
+    <% } else { %>
+        <p class="undertekst"><%= t('velg.skrivEpost') %></p>
+        <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+        <form method="post" action="/logg-inn" class="kort">
+            <label for="epost"><%= t('innlogging.epost') %></label>
+            <input type="email" id="epost" name="epost" required autofocus placeholder="navn@epost.no">
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('velgorg.fortsett') %></button>
+        </form>
+    <% } %>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

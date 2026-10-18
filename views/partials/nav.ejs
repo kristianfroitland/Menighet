@@ -1,0 +1,197 @@
+<%
+/**
+ * Hovedmenyen. Rendres TO ganger fra samme liste: som en rad øverst på
+ * skrivebord, og som en fast bunnmeny på mobil. Bunnmenyen er der fordi
+ * appen i praksis brukes med telefonen i hånden på et notestativ eller i en
+ * teknikerbås — tommelen når bunnen av skjermen, ikke toppen.
+ *
+ * Listen bygges ett sted nettopp for at de to ikke skal kunne komme i utakt.
+ */
+const fane = typeof aktivFane !== 'undefined' ? aktivFane : null;
+const rolle = session.user ? session.user.rolle : null;
+const erAdmin = rolle === 'admin';
+const erAnsattEllerHoyere = rolle === 'admin' || rolle === 'ansatt';
+const erMoteredigererEllerHoyere = erAnsattEllerHoyere || rolle === 'moteleder';
+// Egen sjekk: søndagsskolelederen er IKKE en møteredigerer, men skal
+// naturligvis se sitt eget menypunkt. Uten denne var punktet usynlig for
+// nettopp den rollen det ble laget for.
+const harSondagsskoletilgang = erMoteredigererEllerHoyere || rolle === 'sondagsskoleleder';
+const uleste = typeof chatUleste !== 'undefined' ? chatUleste : 0;
+const harSondagsskole = typeof harSondagsskoleroller !== 'undefined' && harSondagsskoleroller;
+// Design: for dem som er merket som bestiller eller designer, uavhengig av
+// tilgangsnivå. Tallet er uåpnede bestillinger og vises bare for designerne.
+const harDesign = typeof designTilgang !== 'undefined' && designTilgang
+    && (designTilgang.kanBestille || designTilgang.erDesigner);
+const designAntallNye = typeof designNye !== 'undefined' ? designNye : 0;
+
+// Nedtrekket er «åpent» når du står på en av sidene inni det, slik at du
+// ser hvor du er uten å måtte åpne menyen.
+// «sanger» står bevisst IKKE her: sangbiblioteket er innhold man er
+// innom hver uke, ikke en innstilling man setter én gang.
+const innstillingsFaner = ['roller', 'maler', 'kalender', 'personer', 'sso', 'smtp', 'merkevare', 'visning', 'url', 'eksport'];
+const iInnstillinger = innstillingsFaner.includes(fane) || fane === 'innstillinger';
+// Møteleder har ingen av sidene inni nedtrekket. Uten denne sjekken ville
+// de fått en «Innstillinger»-meny som åpner seg helt tom.
+const harInnstillinger = erAnsattEllerHoyere || session.masterAdmin;
+
+/* Ikonene er enkle strektegninger i stedet for emoji: emoji ser ulikt ut på
+   Android, iOS og Windows, og en meny som skifter utseende med plattformen
+   ser uferdig ut. currentColor gjør at de arver aktiv/inaktiv-fargen. */
+const IKON = {
+    hjem:   '<path d="M3 9.5L10 4l7 5.5V16a1 1 0 0 1-1 1h-4v-4H8v4H4a1 1 0 0 1-1-1z"/>',
+    datoer: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 3v3M13 3v3"/>',
+    chat:   '<path d="M17 11.5a6.5 6.5 0 0 1-9.4 5.8L3 18.5l1.3-4.4A6.5 6.5 0 1 1 17 11.5z"/>',
+    plan:   '<rect x="4" y="3.5" width="12" height="14" rx="2"/><path d="M7.5 8h5M7.5 11.5h5M7.5 15h3"/>',
+    matrise:'<rect x="3" y="4" width="14" height="13" rx="1.5"/><path d="M3 8.5h14M8 4v13"/>',
+    sanger: '<path d="M8 15.5V5l8-1.5v10"/><circle cx="6" cy="15.5" r="2.2"/><circle cx="14" cy="13.5" r="2.2"/>',
+    mer:    '<path d="M3.5 6h13M3.5 10h13M3.5 14h13"/>',
+    barn:   '<circle cx="10" cy="5" r="2.4"/><path d="M10 7.6v5M6 10.5l4-1 4 1M7.5 17.5L10 12.6l2.5 4.9"/>',
+    design: '<path d="M13.5 3.5l3 3M4 16l.8-3.6L14 3.2l2.8 2.8-9.2 9.2z"/>',
+};
+function ikon(navn) {
+    return '<svg class="nav-ikon" viewBox="0 0 20 20" width="22" height="22" aria-hidden="true" '
+        + 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+        + IKON[navn] + '</svg>';
+}
+
+// `bunn: true` = viktig nok til å ligge i bunnmenyen på mobil. Resten
+// havner bak «Mer».
+const punkter = [
+    { key: 'hjem',        url: `${tenant.basePath}/`,               tekst: t('nav.mineMoter'),    kort: t('nav.kortMoter'),        ikon: 'hjem',    bunn: true,  vis: true },
+    { key: 'datoer',      url: `${tenant.basePath}/mine-datoer`,    tekst: t('nav.mineDatoer'),   kort: t('nav.kortDatoer'),       ikon: 'datoer',  bunn: true,  vis: true },
+    { key: 'chat',        url: `${tenant.basePath}/chat`,           tekst: t('nav.chat'),         ikon: 'chat',    bunn: true,  vis: true, merke: uleste },
+    { key: 'admin-moter', url: `${tenant.basePath}/admin`,          tekst: t('nav.planleggMote'), kort: t('nav.kortPlanlegg'),     ikon: 'plan',    bunn: true,  vis: erMoteredigererEllerHoyere },
+    { key: 'matrise',     url: `${tenant.basePath}/admin/matrise`,  tekst: t('nav.matrise'),      ikon: 'matrise', bunn: false, vis: erMoteredigererEllerHoyere },
+    { key: 'sanger',      url: `${tenant.basePath}/admin-sanger`,   tekst: t('nav.sanger'),       ikon: 'sanger',  bunn: false, vis: erAnsattEllerHoyere },
+    // Åpen for ALLE innloggede, i motsetning til «Sanger» over: den redigerer
+    // biblioteket, denne leser bare fra det. En musiker som skal øve på et
+    // akkordark er ofte bare «Bruker», og har ingen grunn til å måtte gå via
+    // et møte for å finne fram.
+    { key: 'notestativ',  url: `${tenant.basePath}/notestativ`,     tekst: t('motenav.notestativ'), ikon: 'sanger', bunn: false, vis: true },
+    { key: 'design', url: `${tenant.basePath}/design`, tekst: t('nav.design'), ikon: 'design', bunn: false,
+      vis: harDesign, merke: designAntallNye },
+    // Synlig for dem som kan SETTE DEN OPP (admin og ansatt) selv om ingen
+    // roller er merket ennå — ellers er punktet skjult nettopp for dem som
+    // trenger å finne det, og siden som forklarer oppsettet blir uendelig
+    // utilgjengelig. For alle andre vises den først når menigheten faktisk
+    // bruker søndagsskole.
+    { key: 'sondagsskole', url: `${tenant.basePath}/sondagsskole`,   tekst: t('nav.sondagsskole'), kort: t('nav.kortBarn'), ikon: 'barn',    bunn: true,
+      vis: erAnsattEllerHoyere || (harSondagsskoletilgang && harSondagsskole) },
+].filter((p) => p.vis);
+
+// Lista bor i src/innstillinger.js, delt med selve innstillingssiden. To
+// kopier ville betydd at en ny side dukket opp ett sted og ikke det andre.
+const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo);
+
+// Høyst fire i bunnraden, pluss «Mer» = fem. Seks faner på 375 piksler ga
+// trykkflater på 62 px og etiketter som ble kuttet. Det som ikke får plass,
+// havner øverst i «Mer» i samme prioritet (for admin: «Barn»; søndagsskole-
+// lederen har ikke «Planlegg», og beholder «Barn» i raden).
+const BUNN_MAKS = 4;
+const bunnPunkter = punkter.filter((p) => p.bunn).slice(0, BUNN_MAKS);
+const merPunkter = punkter.filter((p) => !bunnPunkter.includes(p));
+const harMer = merPunkter.length > 0 || innstillingsPunkter.length > 0 || session.masterAdmin;
+%>
+
+<%- include('demoLinje') %>
+
+<nav class="admin-nav" aria-label="<%= t('nav.hovedmeny') %>">
+    <% punkter.forEach(function (p, i) { %>
+        <a href="<%= p.url %>" class="admin-nav-lenke <%= i === 0 ? 'hoved' : '' %> <%= fane === p.key ? 'aktiv' : '' %>"
+           <% if (fane === p.key) { %>aria-current="page"<% } %>>
+            <%= p.tekst %><% if (p.merke) { %><span class="nav-merke"><%= p.merke > 99 ? '99+' : p.merke %></span><% } %>
+        </a>
+    <% }); %>
+
+    <% if (erMoteredigererEllerHoyere && harInnstillinger) { %>
+    <details class="nav-nedtrekk">
+        <summary class="admin-nav-lenke <%= iInnstillinger ? 'aktiv' : '' %>">
+            <%= t('nav.innstillinger') %>
+            <svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true" class="nav-pil">
+                <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </summary>
+        <div class="nav-nedtrekk-panel">
+            <% innstillingsPunkter.forEach(function (p) { %>
+                <a href="<%= p.url %>" class="<%= fane === p.key ? 'aktiv' : '' %>"><%= p.tekst %></a>
+            <% }); %>
+            <a href="<%= tenant.basePath %>/innstillinger" class="nav-nedtrekk-skille"><%= t('innst.alle') %></a>
+            <% if (session.masterAdmin) { %>
+                <a href="/master"><%= t('nav.superAdmin') %></a>
+            <% } %>
+        </div>
+    </details>
+    <% } else if (session.masterAdmin) { %>
+        <a href="/master" class="admin-nav-lenke"><%= t('nav.superAdmin') %></a>
+    <% } %>
+</nav>
+
+<%# Bunnmeny for mobil. Skjult over 768 px, der radmenyen over gjelder. %>
+<nav class="bunnmeny" aria-label="<%= t('nav.hovedmeny') %>">
+    <% bunnPunkter.forEach(function (p) { %>
+        <a href="<%= p.url %>" class="bunnmeny-lenke <%= fane === p.key ? 'aktiv' : '' %>"
+           <% if (fane === p.key) { %>aria-current="page"<% } %>>
+            <span class="bunnmeny-ikon">
+                <%- ikon(p.ikon) %>
+                <% if (p.merke) { %><span class="bunnmeny-merke"><%= p.merke > 9 ? '9+' : p.merke %></span><% } %>
+            </span>
+            <%# Kort navn i bunnraden: med fem-seks punkter på 375 piksler ble
+                «Mine møter» og «Mine datoer» begge til «Mine …», og da bærer
+                ikke etiketten noe. Radmenyen på skrivebord beholder de fulle
+                navnene. %>
+            <span class="bunnmeny-tekst"><%= p.kort || p.tekst %></span>
+        </a>
+    <% }); %>
+
+    <% if (harMer) { %>
+        <details class="bunnmeny-mer">
+            <summary class="bunnmeny-lenke <%= iInnstillinger || merPunkter.some(function (p) { return p.key === fane; }) ? 'aktiv' : '' %>">
+                <span class="bunnmeny-ikon"><%- ikon('mer') %></span>
+                <span class="bunnmeny-tekst"><%= t('nav.mer') %></span>
+            </summary>
+            <div class="bunnmeny-ark">
+                <% merPunkter.forEach(function (p) { %>
+                    <a href="<%= p.url %>" class="<%= fane === p.key ? 'aktiv' : '' %>"><%= p.tekst %></a>
+                <% }); %>
+                <%# Én lenke, ikke ti. Innstillingene har sin egen side med plass
+                    til å forklare hva hver av dem er — se routes/innstillinger.js. %>
+                <% if (innstillingsPunkter.length > 0) { %>
+                    <a href="<%= tenant.basePath %>/innstillinger" class="<%= iInnstillinger ? 'aktiv' : '' %>"><%= t('innst.tittel') %></a>
+                <% } %>
+                <%# Min konto og Varsler hører hjemme her også. På telefon er
+                    profilmenyen et lite ikon oppe i hjørnet, og «Varsler på
+                    telefonen» ligger inne på Min konto — den var i praksis
+                    umulig å finne for den som lette i «Mer». %>
+                <a href="<%= tenant.basePath %>/min-konto" class="nav-nedtrekk-skille"><%= t('profil.minKonto') %></a>
+                <a href="<%= tenant.basePath %>/varsler"><%= t('nav.varsler') %></a>
+                <% if (session.masterAdmin) { %>
+                    <a href="/master"><%= t('nav.superAdmin') %></a>
+                <% } %>
+            </div>
+        </details>
+    <% } %>
+</nav>
+
+<script>
+/**
+ * Flytter bunnmenyen ut til <body>.
+ *
+ * Malen inkluderer denne partialen inne i <div class="side">, og da ligger
+ * menyen nestet noen nivåer ned. I en regelrett nettleser spiller det ingen
+ * rolle — position:fixed måles mot vindusflaten uansett — men i Safari på
+ * iPhone er fixed upålitelig når elementet ligger dypt: den løsner under
+ * fartsrulling og når adresselinja gir og tar plass, og menyen «flyter»
+ * midt på skjermen.
+ *
+ * Som direkte barn av <body> holder den seg der den skal. Skriptet står her,
+ * rett etter elementet, slik at flyttingen skjer før første maling — ingen
+ * synlig hopp. Uten JavaScript blir menyen liggende der den er, og fungerer
+ * fortsatt; den kan bare oppføre seg som før på iOS.
+ */
+(function () {
+    var meny = document.currentScript && document.currentScript.previousElementSibling;
+    if (meny && meny.classList.contains('bunnmeny') && meny.parentElement !== document.body) {
+        document.body.appendChild(meny);
+    }
+})();
+</script>

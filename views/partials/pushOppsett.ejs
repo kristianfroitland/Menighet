@@ -1,0 +1,162 @@
+<%
+/**
+ * «Få varsler på telefonen»-kortet i Min konto.
+ *
+ * iPhone er hovedgrunnen til at dette er mer enn én knapp: Safari gir ikke
+ * push til en vanlig fane. Appen MÅ først legges til på hjemskjermen, og først
+ * da finnes knappen i det hele tatt. Derfor sier kortet det rett ut i stedet
+ * for å vise en knapp som ikke gjør noe.
+ */
+%>
+<div class="kort" id="push-kort" data-push-kort
+     data-nokkel="<%= pushNokkel || '' %>"
+     data-abonner="<%= tenant.basePath %>/push/abonner"
+     data-avslutt="<%= tenant.basePath %>/push/avslutt"
+     data-csrf="<%= csrf %>">
+    <h2><%= t('push.tittel') %></h2>
+    <p class="forklaring"><%= t('push.forklaring') %></p>
+
+    <% if (!pushNokkel) { %>
+        <p class="melding"><%= t('push.ikkeSattOpp') %></p>
+    <% } else { %>
+        <div data-push-status></div>
+
+        <button type="button" class="knapp" data-push-pa hidden><%= t('push.slaPa') %></button>
+        <button type="button" class="knapp liten" data-push-av hidden><%= t('push.slaAv') %></button>
+
+        <%# Vises bare på iPhone/iPad som IKKE er lagt til på hjemskjermen. %>
+        <div class="push-ios" data-push-ios hidden>
+            <p><strong><%= t('push.iosTittel') %></strong></p>
+            <ol class="push-steg">
+                <li><%= t('push.iosSteg1') %></li>
+                <li><%= t('push.iosSteg2') %></li>
+                <li><%= t('push.iosSteg3') %></li>
+            </ol>
+        </div>
+    <% } %>
+</div>
+
+<script>
+(function () {
+    var kort = document.querySelector('[data-push-kort]');
+    if (!kort) return;
+    var NOKKEL = kort.dataset.nokkel;
+    if (!NOKKEL) return;
+
+    var status = kort.querySelector('[data-push-status]');
+    var knappPa = kort.querySelector('[data-push-pa]');
+    var knappAv = kort.querySelector('[data-push-av]');
+    var iosHjelp = kort.querySelector('[data-push-ios]');
+    var TEKST = <%- jsonForScript({
+        stotteMangler: t('push.stotteMangler'),
+        avslatt: t('push.avslatt'),
+        pa: t('push.erPa'),
+        av: t('push.erAv'),
+        jobber: t('push.jobber'),
+        feilet: t('push.feilet'),
+    }) %>;
+
+    // iOS gir push KUN når appen er lagt til på hjemskjermen. `standalone`
+    // er Apples egen måte å si «du kjører som hjemskjerm-app» på.
+    var erIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var erInstallert = window.matchMedia('(display-mode: standalone)').matches
+        || window.navigator.standalone === true;
+
+    function vis(tekst, klasse) {
+        status.textContent = tekst;
+        status.className = klasse || '';
+    }
+
+    function base64TilUint8(base64) {
+        var pad = '='.repeat((4 - (base64.length % 4)) % 4);
+        var raa = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+        return Uint8Array.from([...raa].map(function (c) { return c.charCodeAt(0); }));
+    }
+
+    function oppdater(abonnement) {
+        knappPa.hidden = Boolean(abonnement);
+        knappAv.hidden = !abonnement;
+        vis(abonnement ? TEKST.pa : TEKST.av, abonnement ? 'melding' : '');
+    }
+
+    /* iPhone FØRST, før vi rører service workeren i det hele tatt.
+     *
+     * Dette lå tidligere inne i .then()-kjeden under. Feilet registreringen —
+     * som den gjør i Safari på en iPhone der appen ikke er lagt til på
+     * hjemskjermen — hoppet koden rett til .catch() og viste «Noe gikk galt»,
+     * mens oppskriften brukeren faktisk trengte aldri ble vist. Det er en
+     * blindvei akkurat der folk trenger hjelp mest. */
+    if (erIOS && !erInstallert) {
+        iosHjelp.hidden = false;
+        return;
+    }
+
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        vis(TEKST.stotteMangler, 'hjelpetekst');
+        return;
+    }
+
+    // Har brukeren allerede sagt nei, hjelper det ikke å registrere noe —
+    // og «prøv igjen» ville vært et dårlig råd.
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+        vis(TEKST.avslatt, 'melding feil');
+        return;
+    }
+
+    var reg = null;
+    navigator.serviceWorker.register('/sw.js').then(function (r) {
+        reg = r;
+        return r.pushManager.getSubscription();
+    }).then(function (ab) {
+        oppdater(ab);
+    }).catch(function (feil) {
+        // Kommer vi hit, er det en ekte feil — ikke iOS-begrensningen, som er
+        // fanget over. Skriv den til konsollen, ellers er den umulig å
+        // feilsøke på en telefon man ikke sitter med.
+        console.error('Push-oppsett feilet:', feil);
+        vis(TEKST.feilet, 'melding feil');
+    });
+
+    knappPa.addEventListener('click', function () {
+        vis(TEKST.jobber);
+        // Tillatelsen MÅ spørres om fra et ekte klikk — nettleseren avviser
+        // en forespørsel som kommer av seg selv ved sidelasting.
+        Notification.requestPermission().then(function (svar) {
+            if (svar !== 'granted') { vis(TEKST.avslatt, 'melding feil'); return; }
+            return reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: base64TilUint8(NOKKEL),
+            }).then(function (ab) {
+                return fetch(kort.dataset.abonner, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ csrf: kort.dataset.csrf, abonnement: ab }),
+                }).then(function (r) {
+                    if (!r.ok) throw new Error('avvist');
+                    oppdater(ab);
+                });
+            });
+        }).catch(function () {
+            vis(TEKST.feilet, 'melding feil');
+        });
+    });
+
+    knappAv.addEventListener('click', function () {
+        vis(TEKST.jobber);
+        reg.pushManager.getSubscription().then(function (ab) {
+            if (!ab) { oppdater(null); return; }
+            var endpoint = ab.endpoint;
+            return ab.unsubscribe().then(function () {
+                return fetch(kort.dataset.avslutt, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ csrf: kort.dataset.csrf, endpoint: endpoint }),
+                });
+            }).then(function () { oppdater(null); });
+        }).catch(function () {
+            vis(TEKST.feilet, 'melding feil');
+        });
+    });
+})();
+</script>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.merkevare') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1>Admin</h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('nav.merkevare') %></h2>
+        <p class="forklaring"><%= t('mrk.forklaring') %></p>
+        <% if (navnFeil) { %><div class="melding feil"><%= t('mrk.navnMangler') %></div><% } %>
+        <form method="post" action="<%= tenant.basePath %>/admin-merkevare/lagre">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+
+            <label for="siteNavn"><%= t('mst.visningsnavn') %></label>
+            <input type="text" id="siteNavn" name="siteNavn" required maxlength="255" value="<%= tenant.settings.siteNavn %>">
+            <p class="hjelpetekst"><%= t('mrk.visningsnavnHjelp') %></p>
+
+            <label for="siteUndertekst"><%= t('mst.undertekst') %></label>
+            <input type="text" id="siteUndertekst" name="siteUndertekst" maxlength="255" value="<%= tenant.settings.siteUndertekst || '' %>">
+
+            <label for="logoUrl"><%= t('merkevare.logoLenkeTilEtBilde') %></label>
+            <input type="text" id="logoUrl" name="logoUrl" value="<%= tenant.settings.logoUrl || '' %>" placeholder="https://…/logo.png">
+
+            <label for="logoUrlNegativ"><%= t('mrk.logoMork') %></label>
+            <input type="text" id="logoUrlNegativ" name="logoUrlNegativ" value="<%= tenant.settings.logoUrlNegativ || '' %>" placeholder="https://…/logo-negativ.png">
+            <p class="hjelpetekst"><%= t('mrk.logoMorkHjelp') %></p>
+            <p class="hjelpetekst"><%= t('mrk.logoHjelp') %></p>
+
+            <label for="fargePrimaer"><%= t('merkevare.hovedfarge') %></label>
+            <div style="display:flex; gap:0.6rem; align-items:center;">
+                <input type="color" id="fargePrimaer" name="fargePrimaer" value="<%= tenant.settings.fargePrimaer || '#1f3a2e' %>" style="width:3.5rem; padding:0.2rem; height:2.6rem;">
+                <span class="hjelpetekst" style="margin:0;"><%= t('mrk.primaerHjelp') %></span>
+            </div>
+
+            <label for="fargeAksent"><%= t('merkevare.aksentfarge') %></label>
+            <div style="display:flex; gap:0.6rem; align-items:center;">
+                <input type="color" id="fargeAksent" name="fargeAksent" value="<%= tenant.settings.fargeAksent || '#e8a33d' %>" style="width:3.5rem; padding:0.2rem; height:2.6rem;">
+                <span class="hjelpetekst" style="margin:0;"><%= t('mrk.aksentHjelp') %></span>
+            </div>
+
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('mrk.lagre') %></button>
+        </form>
+    </div>
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+</main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

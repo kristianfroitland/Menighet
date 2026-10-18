@@ -3,65 +3,444 @@ const cookieSession = require('cookie-session');
 const path = require('path');
 const http = require('http');
 
-const { config, sjekkOppsett } = require('./src/config');
+const { config, sjekkOppsett, oppstartsAdvarsler } = require('./src/config');
+const { pool } = require('./src/db');
 
 const feil = sjekkOppsett();
 if (feil.length > 0) {
-    console.error('\nTeknikerkalender kan ikke starte — sjekk .env:\n');
+    console.error('\nShowflow kan ikke starte — sjekk .env:\n');
     feil.forEach((f) => console.error('  - ' + f));
     console.error('\nSe .env.example for veiledning.\n');
     process.exit(1);
 }
 
+const advarsler = oppstartsAdvarsler();
+if (advarsler.length > 0) {
+    console.warn('\nAdvarsel — appen kjører, men sjekk dette:\n');
+    advarsler.forEach((a) => console.warn('  - ' + a));
+    console.warn('');
+}
+
+// Feilloggen (src/feillogg.js): fra her av havner console.error også i
+// master-panelet. Etter oppsettsjekken — uten gyldig .env finnes ingen database.
+const feillogg = require('./src/feillogg');
+feillogg.installer();
+
+const masterAdminsRepo = require('./src/repos/masterAdmins');
+const tenantsRepo = require('./src/repos/tenants');
+const { resolveTenant, demoSperre } = require('./src/middleware/tenant');
+const { lagOversetter, tilgjengeligeSprak } = require('./src/i18n');
+const { visFeil } = require('./src/feilside');
+
 const app = express();
+
+// Først av alt: hver forespørsel husker seg selv, så en feil som logges hvor
+// som helst under den vet hvilken organisasjon og side det gjaldt.
+app.use(feillogg.mellomvare);
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
-app.set('trust proxy', true); // for riktig protokoll/host bak reverse proxy
+
+// Brukes av varselbjella, som ligger i en partial inkludert fra hver eneste
+// innloggede side — da er app.locals riktigere enn å sende den med fra 20 ruter.
+app.locals.formaterVarselTid = require('./src/helpers').formaterVarselTid;
+app.locals.rolleEtikett = require('./src/helpers').rolleEtikett;
+app.locals.jsonForScript = require('./src/helpers').jsonForScript;
+app.locals.appVersjon = require('./src/config').appVersjon;
+// Riktig protokoll, vert og klient-IP bak reverse proxyen — men bare fra proxyer vi
+// faktisk står bak (TRUST_PROXY, standard loopback; se src/config.js).
+app.set('trust proxy', require('./src/config').config.trustProxy);
+
+// Sier «Express» til hele verden uten å gi noen noe igjen for det.
+app.disable('x-powered-by');
+
+/**
+ * Sikkerhetshoder.
+ *
+ * Ingen av dem erstatter noe appen allerede gjør — de er et lag til, for det
+ * tilfellet at noe annet svikter.
+ *
+ * `Referrer-Policy: same-origin` er den viktigste her: ICS-feeden har nøkkelen
+ * sin i URL-en (`?nokkel=…`), og tenant-logoen kan peke til en ekstern
+ * server. Uten dette ville nettleseren sendt hele adressen — nøkkelen inkludert
+ * — i Referer-headeren til den eksterne verten.
+ *
+ * CSP-en må tillate `unsafe-inline`: appen har 19 inline `<script>`-blokker,
+ * 134 `style="…"` og 25 `onclick`/`onerror`-attributter, og en nonce-basert
+ * policy ville krevd at alt det skrives om. Den er likevel verdt å ha —
+ * `default-src 'self'` stopper innlasting fra fremmede verter, `object-src
+ * 'none'` stenger plugins, `base-uri 'self'` hindrer at en injisert <base>
+ * omdirigerer alle relative URL-er, og `form-action 'self'` hindrer at et
+ * skjema posteres til en angripers server.
+ *
+ * `img-src` slipper gjennom https: fordi en kunde kan legge inn sin egen logo
+ * fra sin egen webserver (Innstillinger → Merkevare).
+ */
+const CSP = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    // Designskriftene (Fraunces og Work Sans) hentes med @import øverst i
+    // style.css. Uten disse to vertene faller hele appen tilbake til
+    // systemskrift.
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: https:",
+    "media-src 'self'",
+    "connect-src 'self' ws: wss:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    // 'self', ikke 'none': Notestativet viser PDF-noter i en <iframe> mot
+    // appens EGEN vedleggsrute, og frame-ancestors gjelder det dokumentet som
+    // blir rammet inn. Med 'none' ville nettleseren nektet å vise notene, og
+    // musikeren satt igjen med tomme rammer. 'self' stopper fortsatt at en
+    // fremmed side legger appen i en usynlig ramme.
+    "frame-ancestors 'self'",
+].join('; ');
+
+app.use((req, res, next) => {
+    res.set('Content-Security-Policy', CSP);
+    // frame-ancestors dekker moderne nettlesere; X-Frame-Options er for de
+    // eldre. Uten dette kunne appen legges i en usynlig ramme og en admin
+    // lures til å trykke «Slett valgte» uten å se hva de traff.
+    // SAMEORIGIN av samme grunn som frame-ancestors 'self' over.
+    res.set('X-Frame-Options', 'SAMEORIGIN');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'same-origin');
+    // Ingenting i appen bruker kamera, mikrofon eller posisjon.
+    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
+    // Kun over ekte HTTPS. Sendes den over http, ignorerer nettleseren den
+    // uansett — men da er den også bare støy i loggen. Bevisst UTEN preload:
+    // det er en enveisdør som er vanskelig å komme ut av igjen.
+    if (req.secure) {
+        res.set('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    }
+    next();
+});
 
 app.use(express.urlencoded({ extended: false }));
+// Chatten sender meldinger, reaksjoner og lesekvitteringer som JSON via fetch.
+// Grensen er satt bevisst: den største lovlige kroppen her er én chatmelding
+// på 4000 tegn, ikke en filopplasting (de går gjennom multer).
+app.use(express.json({ limit: '64kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use(
     cookieSession({
         name: 'tk_sesjon',
         secret: config.sessionSecret,
-        maxAge: 24 * 60 * 60 * 1000, // 24 timer
+        // 30 dager. Dette er en app frivillige åpner én gang i uka for å se
+        // om de står oppført på søndag — 24 timer betydde i praksis at man
+        // logget inn på nytt HVER gang. Cookien er httpOnly og sameSite=lax,
+        // og «Logg ut» sletter den umiddelbart.
+        maxAge: 30 * 24 * 60 * 60 * 1000,
         httpOnly: true,
         sameSite: 'lax',
-        secure: 'auto', // secure-cookie automatisk når forespørselen er https (også bak trusted proxy)
+        // secure er bevisst IKKE satt her (ikke 'auto' — det er ikke en reell
+        // verdi i 'cookies'-biblioteket og blir tolket som alltid true). Når
+        // secure er udefinert autodetekterer biblioteket selv fra
+        // req.protocol, som med "trust proxy" på respekterer
+        // X-Forwarded-Proto fra reverse proxyen.
     })
 );
 
-// Gjør konfig og hjelpefunksjoner tilgjengelig i alle EJS-views uten å måtte sende dem hver gang
+/**
+ * Forlenger økta ved bruk.
+ *
+ * cookie-session 2.x skriver bare cookien på nytt når selve økta ENDRES, og
+ * har ingen «rolling»-innstilling. Uten dette hadde utløpet vært regnet fra
+ * INNLOGGING, ikke fra siste bruk: en som brukte appen daglig ble likevel
+ * kastet ut på dagen 30 — midt i noe.
+ *
+ * Vi stempler økta på nytt maks én gang i døgnet. Det er nok til å skyve
+ * utløpet framover, og slipper en Set-Cookie på hver eneste respons.
+ */
+const FORNY_ETTER_MS = 24 * 60 * 60 * 1000;
 app.use((req, res, next) => {
-    res.locals.config = config;
-    res.locals.session = req.session;
+    const okt = req.session;
+    if (okt && (okt.user || okt.masterAdmin)) {
+        const naa = Date.now();
+        if (!okt.fornyet || naa - okt.fornyet > FORNY_ETTER_MS) okt.fornyet = naa;
+    }
     next();
 });
 
-// Enkel helsesjekk for Coolify (og docker-compose sin healthcheck) — svarer
-// 200 uten å kreve innlogging, så deploy-panelet vet at appen faktisk kjører.
+/**
+ * Oppdager en reverse proxy som ikke videresender X-Forwarded-Proto.
+ *
+ * Da tror appen at alt kommer over http, og sesjonscookien blir ALDRI merket
+ * Secure — den sendes i klartekst hvis noen når appen over http. Feilen er
+ * usynlig i drift: alt fungerer, cookien mangler bare beskyttelsen sin.
+ *
+ * X-Forwarded-For uten X-Forwarded-Proto er den tydelige signaturen: noe står
+ * foran oss og videresender, men har glemt protokollen. Vi advarer ÉN gang,
+ * ikke per forespørsel — en logg full av samme linje blir bare støy.
+ */
+let harAdvartOmProto = false;
+app.use((req, res, next) => {
+    if (!harAdvartOmProto && req.headers['x-forwarded-for'] && !req.headers['x-forwarded-proto']) {
+        harAdvartOmProto = true;
+        console.warn(
+            '\nAdvarsel: forespørsler kommer gjennom en proxy, men uten X-Forwarded-Proto.\n' +
+                '  Da kan ikke appen se at trafikken er HTTPS, og sesjonscookien blir aldri merket Secure.\n' +
+                '  Legg dette i nginx-konfigurasjonen for domenet, i location-blokken som proxyer til appen:\n' +
+                '      proxy_set_header X-Forwarded-Proto $scheme;\n'
+        );
+    }
+    next();
+});
+
+// Gjør sesjonen tilgjengelig i alle EJS-views uten å måtte sende den hver gang
+app.use((req, res, next) => {
+    res.locals.session = req.session;
+    // Standard oversetter for ALLE sider, også de som rendres før en bruker er
+    // kjent (innlogging, «velg organisasjon»). Tenant-middlewaren bytter den
+    // ut med brukerens eget språk så snart vi vet hvem som er innlogget.
+    // Super-admin har ingen `session.user` — bare `session.masterAdmin`. Uten
+    // det andre leddet her sto /master-området alltid på norsk uansett hva
+    // som lå lagret, og master_admins.sprak var en kolonne ingen leste.
+    const okt = req.session || {};
+    res.locals.t = lagOversetter(
+        (okt.user && okt.user.sprak) || (okt.masterAdmin && okt.masterAdmin.sprak)
+    );
+    res.locals.innstillingssider = require('./src/innstillinger').innstillingssider;
+    res.locals.sprakValg = tilgjengeligeSprak();
+    res.locals.valgtSprak = res.locals.t.sprak;
+    // Utseende (v1.55): 'lys'/'mork' når personen har valgt selv, ellers null — da
+    // følger siden telefonens eller maskinens innstilling (prefers-color-scheme).
+    res.locals.tema = (okt.user && okt.user.tema) || null;
+    next();
+});
+
+// Enkel helsesjekk for deploy-panelet — svarer 200 uten å kreve innlogging
 app.get('/healthz', (req, res) => {
     res.status(200).type('text/plain').send('ok');
 });
 
-app.use('/', require('./src/routes/index'));
-app.use('/admin', require('./src/routes/admin'));
-app.use('/admin-roller', require('./src/routes/adminRoller'));
-app.use('/admin-personer', require('./src/routes/adminPersoner'));
-app.use('/mote', require('./src/routes/mote')); // /mote/:id/rediger, /styring, /program
-app.use('/feed.ics', require('./src/routes/feed'));
-app.use('/oauth', require('./src/routes/oauthCallback'));
-app.use('/live', require('./src/routes/moteLive'));
+const tenantRouter = express.Router({ mergeParams: true });
+tenantRouter.use(resolveTenant);
+tenantRouter.use(demoSperre);
+tenantRouter.use('/', require('./src/routes/tenantAuth'));
+tenantRouter.use('/demo', require('./src/routes/demoRolle'));
+tenantRouter.use('/', require('./src/routes/index'));
+tenantRouter.use('/admin', require('./src/routes/admin'));
+tenantRouter.use('/admin-roller', require('./src/routes/adminStaffingRoles'));
+tenantRouter.use('/admin-personer', require('./src/routes/adminUsers'));
+tenantRouter.use('/admin-sso', require('./src/routes/adminSso'));
+tenantRouter.use('/admin-merkevare', require('./src/routes/adminMerkevare'));
+tenantRouter.use('/admin-smtp', require('./src/routes/adminSmtp'));
+tenantRouter.use('/admin-url', require('./src/routes/adminUrl'));
+tenantRouter.use('/admin-kalender', require('./src/routes/adminKalender'));
+tenantRouter.use('/admin-maler', require('./src/routes/adminMaler'));
+tenantRouter.use('/admin-sanger', require('./src/routes/adminSanger'));
+tenantRouter.use('/notestativ', require('./src/routes/notestativ'));
+tenantRouter.use('/design', require('./src/routes/design'));
+tenantRouter.use('/admin-besok', require('./src/routes/adminBesok'));
+tenantRouter.use('/admin-oppsett', require('./src/routes/adminOppsett'));
+tenantRouter.use('/innstillinger', require('./src/routes/innstillinger'));
+// Innstillingene lå tidligere på /admin-visning. Bokmerker og lenker
+// i gamle e-poster skal fortsatt lande riktig sted.
+tenantRouter.get('/admin-visning', (req, res) => res.redirect(`${req.tenant.basePath}/admin-oppsett`));
+tenantRouter.use('/admin-eksport', require('./src/routes/adminEksport'));
+tenantRouter.use('/admin-aktivitet', require('./src/routes/adminAktivitet'));
+tenantRouter.use('/chat', require('./src/routes/chat'));
+tenantRouter.use('/push', require('./src/routes/push'));
+tenantRouter.use('/sondagsskole', require('./src/routes/sondagsskole'));
+tenantRouter.use('/mote/:moteId/chat', require('./src/routes/moteChat'));
+tenantRouter.use('/mote', require('./src/routes/moteVisning'));
+tenantRouter.use('/mote', require('./src/routes/mote'));
+tenantRouter.use('/feed.ics', require('./src/routes/feed'));
+tenantRouter.use('/live', require('./src/routes/moteLive'));
+tenantRouter.use('/oauth', require('./src/routes/oauthCallback'));
+tenantRouter.use('/invite', require('./src/routes/invite'));
+tenantRouter.use('/mine-datoer', require('./src/routes/mineDatoer'));
+tenantRouter.use('/sok', require('./src/routes/sok'));
+tenantRouter.use('/min-konto', require('./src/routes/minKonto'));
+tenantRouter.use('/varsler', require('./src/routes/varsler'));
+tenantRouter.use('/endringslogg', require('./src/routes/endringslogg'));
+
+// Egendomene (f.eks. betesda-eiken.no): hvis Host-headeren matcher en
+// registrert tenant, kjøres HELE tenant-ruteren direkte på roten av det
+// domenet — ingen /t/<slug>/-prefiks. MÅ stå FØR de generelle '/'-rutene
+// under, ellers fanger de opp roten på ALLE domener (inkludert
+// egendomener) siden Express matcher etter registreringsrekkefølge, ikke
+// Host-header — funnet ved faktisk testing: et egendomenes rot viste
+// "skriv inn e-posten din" i stedet for kundens egen innlogging/merkevare.
+app.use(async (req, res, next) => {
+    const vertsnavn = (req.hostname || '').toLowerCase();
+    if (!vertsnavn) return next();
+    let tenant;
+    try {
+        tenant = await tenantsRepo.hentTenantVedCustomDomain(vertsnavn);
+    } catch (feil) {
+        return next(feil);
+    }
+    if (!tenant || tenant.status !== 'active') return next();
+
+    // MSP-panelet hører KUN hjemme på hovedinstallasjonens domene. Uten denne
+    // sperren faller /master videre til master-ruteren under og svarer med
+    // super-admin-innloggingen på hvert eneste kundedomene — unødvendig
+    // angrepsflate, og forvirrende for kunden som ser vårt panel på sitt navn.
+    if (req.path === '/master' || req.path.startsWith('/master/')) {
+        return visFeil(res, 404);
+    }
+
+    req.tenant = tenant;
+    res.locals.tenant = tenant;
+    tenantRouter.handle(req, res, next);
+});
+
+// Salgssiden (`/`, `/no`), robots.txt, sitemap.xml, demoskjemaet og «finn
+// organisasjonen din» på /logg-inn (v1.57). Etter egendomene-mellomvaren over:
+// på en menighets eget domene skal ingen av disse vises.
+app.use(require('./src/routes/salg'));
+
+app.use('/master', require('./src/routes/masterAdmin'));
+
+app.use('/t/:tenantSlug', tenantRouter);
 
 app.use((req, res) => {
-    res.status(404).send('Fant ikke siden.');
+    visFeil(res, 404);
+});
+
+/**
+ * Siste skanse for feil fra rutene. Alle rutere er bygget med lagRouter()
+ * (se src/ruter.js), som sender både synkrone og async-feil hit i stedet for
+ * å la forespørselen henge uten svar. Se feilbehandler() i src/feillogg.js.
+ */
+app.use(feillogg.feilbehandler);
+
+// Dette er en delt installasjon for flere tenants — en uventet feil i én
+// forespørsel (f.eks. en Puppeteer-krasj) skal aldri ta ned serveren for
+// ALLE tenants. Fanger opp det som måtte glippe gjennom try/catch i rutene.
+process.on('unhandledRejection', (feil) => {
+    feillogg.registrer({ kilde: 'prosess', feil });
+    feillogg.utenOpptak(() => console.error('Ufanget feil i en forespørsel (prosessen fortsetter):', feil));
 });
 
 const server = http.createServer(app);
 require('./src/ws').settOpp(server);
 
+masterAdminsRepo
+    .sikreBootstrap(config.masterAdmin)
+    .catch((feil) => console.error('Klarte ikke bootstrappe master-admin:', feil.message));
+
+/**
+ * Henter inn møter fra kundenes eksterne kalendere (se src/kalenderimport.js).
+ * Kjøres én gang kort tid etter oppstart, deretter hver time. Feil for én
+ * kunde stoppes inne i synkroniseringen og lagres på kundens egen feed-rad,
+ * slik at én ødelagt kalenderlenke aldri stopper importen for de andre.
+ *
+ * Merk: dette forutsetter ÉN app-prosess (samme antakelse som live-visningen
+ * gjør med sitt klient-register). Kjøres appen noen gang i cluster-modus, må
+ * denne flyttes til en egen prosess for å unngå at alle instansene
+ * synkroniserer samtidig.
+ */
+const SYNK_INTERVALL_MS = 60 * 60 * 1000;
+const { synkroniserAlle } = require('./src/kalenderimport');
+
+function kjorPaaminnelser() {
+    require('./src/paaminnelser')
+        .kjorAlle()
+        .then((n) => {
+            if (n > 0) console.log(`Sendte ${n} påminnelse(r) om kommende møter.`);
+        })
+        .catch((feil) => console.error('Påminnelsesjobben feilet:', feil.message));
+}
+
+function kjorKalendersynk() {
+    synkroniserAlle()
+        .then((antall) => {
+            if (antall > 0) console.log(`Kalendersynk kjørt for ${antall} organisasjon(er).`);
+        })
+        .catch((feil) => console.error('Kalendersynk feilet:', feil.message));
+}
+setTimeout(kjorKalendersynk, 30 * 1000).unref();
+setInterval(kjorKalendersynk, SYNK_INTERVALL_MS).unref();
+
+// Påminnelser rir på samme time-rytme som kalendersynken. Forskjøvet et par
+// minutter, slik at de to jobbene ikke banker på databasen samtidig.
+setTimeout(kjorPaaminnelser, 2 * 60 * 1000).unref();
+setInterval(kjorPaaminnelser, SYNK_INTERVALL_MS).unref();
+
+// Faste møter: holder et halvår med møter lagt inn framover (se
+// src/repos/moteserier.js). Stort sett ingenting å gjøre — det skjer noe én
+// gang i døgnet per serie, når horisonten flytter seg en dag.
+function kjorSerier() {
+    require('./src/repos/moteserier')
+        .fyllFramAlle()
+        .then((n) => {
+            if (n > 0) console.log(`La inn ${n} møte(r) fra faste serier.`);
+        })
+        .catch((feil) => console.error('Serie-jobben feilet:', feil.message));
+}
+setTimeout(kjorSerier, 60 * 1000).unref();
+setInterval(kjorSerier, SYNK_INTERVALL_MS).unref();
+
+// Aktivitetsloggen har navn i seg og skal ikke vokse for alltid: rader eldre
+// enn ett år slettes (se src/repos/aktivitet.js).
+function kjorAktivitetsrydding() {
+    require('./src/repos/aktivitet')
+        .rydd()
+        .then((n) => {
+            if (n > 0) console.log(`Ryddet ${n} rad(er) eldre enn ett år fra aktivitetsloggen.`);
+        })
+        .catch((feil) => console.error('Rydding av aktivitetsloggen feilet:', feil.message));
+}
+setTimeout(kjorAktivitetsrydding, 3 * 60 * 1000).unref();
+setInterval(kjorAktivitetsrydding, SYNK_INTERVALL_MS).unref();
+
+// Demoene fra /demo (v1.58) slettes når tiden er ute, med filene sine. Hvert kvarter:
+// en utløpt demo er allerede stengt (resolveTenant sender til /demo), dette rydder
+// bare databasen.
+function kjorDemorydding() {
+    require('./src/demo')
+        .ryddUtlopte()
+        .then((n) => {
+            if (n > 0) console.log(`Slettet ${n} utløpt(e) demo(er).`);
+        })
+        .catch((feil) => console.error('Rydding av demoer feilet:', feil.message));
+}
+setTimeout(kjorDemorydding, 90 * 1000).unref();
+setInterval(kjorDemorydding, 15 * 60 * 1000).unref();
+
+/**
+ * Sier fra hvis skjemaet ikke er oppdatert.
+ *
+ * Uten dette starter appen som normalt, og så feiler den ENE siden som bruker
+ * den nye tabellen med «Det oppsto en uventet feil» — uten noe hint om at
+ * årsaken er en glemt `npm run migrate`. Det har skjedd i praksis, og kostet
+ * en unødvendig feilsøkingsrunde.
+ *
+ * Bare en advarsel, ikke en stopp: en app som nekter å starte fordi noe er
+ * uanvendt ville vært verre enn en som kjører med en tydelig beskjed i loggen.
+ */
+async function sjekkMigreringer() {
+    const fs = require('fs');
+    try {
+        const filer = fs.readdirSync(path.join(__dirname, 'migrations'))
+            .filter((f) => f.endsWith('.sql'));
+        const [rader] = await pool.query('SELECT filename FROM _migrations');
+        const anvendte = new Set(rader.map((r) => r.filename));
+        const mangler = filer.filter((f) => !anvendte.has(f));
+        if (mangler.length > 0) {
+            console.warn(
+                `\nADVARSEL: ${mangler.length} migrering(er) er IKKE kjørt:\n` +
+                mangler.map((f) => '  - ' + f).join('\n') +
+                '\n\nSider som bruker de nye tabellene vil feile med «Det oppsto en\n' +
+                'uventet feil» til du kjører:  npm run migrate\n'
+            );
+        }
+    } catch (feil) {
+        // _migrations finnes ikke ennå (helt ny installasjon), eller databasen
+        // er ikke nåbar. Begge deler sier andre sjekker allerede fra om.
+        if (feil.code !== 'ER_NO_SUCH_TABLE') {
+            console.error('Klarte ikke sjekke migreringsstatus:', feil.message);
+        }
+    }
+}
+
 server.listen(config.port, () => {
-    console.log(`Teknikerkalender kjører på http://localhost:${config.port}`);
+    console.log(`Showflow kjører på http://localhost:${config.port}`);
+    sjekkMigreringer();
 });

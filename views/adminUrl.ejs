@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.url') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1>Admin</h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (feilKode) { %>
+        <div class="melding feil"><%= t(feilKode === 'i-bruk' ? 'urladm.feilIBruk' : feilKode === 'ugyldig' ? 'urladm.feilUgyldig' : 'urladm.feilGenerisk') %></div>
+    <% } %>
+    <% if (provisjon) { %>
+        <div class="melding <%= provisjon.type === 'feil' ? 'feil' : '' %>"><%= provisjon.melding %></div>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('urladm.deltAdresse') %></h2>
+        <p class="forklaring"><%= t('urladm.detteFungererAlltidUtenNoe') %></p>
+        <div class="lenke-boks">
+            <input type="text" readonly value="<%= deltUrl %>" id="lenke-delt" aria-label="<%= t('felles.kopierbarLenke') %>">
+            <button type="button" class="knapp liten" onclick="kopier('lenke-delt', this)"><%= t('felles.kopier') %></button>
+        </div>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('urladm.egetDomeneValgfritt') %></h2>
+        <p class="forklaring"><%= t('url.onsker') %> <em>kirken-din.no</em><%= t('urladm.iStedetForDelt') %></p>
+
+        <form method="post" action="<%= tenant.basePath %>/admin-url/lagre">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="customDomain"><%= t('urladm.domene') %></label>
+            <input type="text" id="customDomain" name="customDomain" value="<%= customDomain %>" placeholder="<%= t('urladm.fEksKirkenDinNo') %>">
+            <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('url.lagre') %></button>
+        </form>
+
+        <% if (customDomain) { %>
+            <div class="melding" style="margin-top:1.25rem;"><%= t('url.domeneRegistrert') %></div>
+        <% } %>
+
+        <h3 style="margin-top:1.5rem; font-size:1rem;"><%= t('url.slikVirker') %></h3>
+        <ol class="hjelpetekst" style="padding-left:1.2rem; line-height:1.7;">
+            <li><strong><%= t('urladm.registrerDomenetHer') %></strong> <%= t('url.skjemaOver') %></li>
+            <li><strong><%= t('urladm.pekDomenetTilOss') %></strong> <%= t('url.aRecord') %></li>
+            <% if (aapanelKonfigurert) { %>
+                <li><strong><%= t('url.fullfor') %></strong> <%= t('url.medKnappene') %></li>
+            <% } else { %>
+                <li><strong><%= t('urladm.giOssBeskjed') %></strong> <%= t('url.saaFullforer') %> <a href="mailto:post@wlg.no">post@wlg.no</a> <%= t('url.naarRegistrert') %></li>
+            <% } %>
+        </ol>
+        <p class="hjelpetekst"><%= t('url.framTil') %></p>
+
+        <% if (aapanelKonfigurert && customDomain) { %>
+            <div style="display:flex; gap:0.6rem; margin-top:1.1rem; flex-wrap:wrap;">
+                <form method="post" action="<%= tenant.basePath %>/admin-url/opprett-nettsted" style="margin:0;">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <button type="submit" class="knapp liten"><%= t('urladm.opprettNettsted') %></button>
+                </form>
+                <form method="post" action="<%= tenant.basePath %>/admin-url/hent-ssl" style="margin:0;">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <button type="submit" class="knapp liten"><%= t('urladm.hentSslSertifikat') %></button>
+                </form>
+            </div>
+        <% } %>
+    </div>
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+</main>
+    <%- include('partials/footer') %>
+</div>
+<script>
+function kopier(feltId, knapp) {
+    const felt = document.getElementById(feltId);
+    felt.select();
+    felt.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(felt.value).then(() => {
+        const gammel = knapp.textContent;
+        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
+        setTimeout(() => { knapp.textContent = gammel; }, 1500);
+    });
+}
+</script>
+</body>
+</html>

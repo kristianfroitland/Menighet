@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.varsler') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.varsler') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <div class="topplinje" style="margin-bottom:1rem;">
+            <h2 style="margin:0;"><%= t('varsler.alleVarsler') %></h2>
+            <% if (varsler.some(function(v){ return !v.lest; })) { %>
+                <form method="post" action="<%= tenant.basePath %>/varsler/les-alle" style="margin:0;">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <input type="hidden" name="tilbake" value="<%= tenant.basePath %>/varsler">
+                    <button type="submit" class="knapp liten"><%= t('varsel.merkAlle') %></button>
+                </form>
+            <% } %>
+        </div>
+
+        <% if (varsler.length === 0) { %>
+            <div class="tom-tilstand">
+                <%= t('varsel.ingen') %>
+            </div>
+        <% } else { %>
+            <ul class="varsel-liste" style="max-height:none;">
+                <% varsler.forEach(function(v) { %>
+                    <li class="varsel-rad <%= v.lest ? '' : 'ulest' %>">
+                        <a href="<%= tenant.basePath %>/varsler/<%= v.id %>">
+                            <span class="varsel-tekst"><%= v.tekst %></span>
+                            <span class="varsel-tid"><%= formaterVarselTid(v.opprettet, t) %></span>
+                        </a>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

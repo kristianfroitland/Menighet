@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: formaterDato(mote.dato, t) + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/"><%= t('mote.tilMineMoter') %></a></p>
+
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+    <%- include('partials/moteNav', { mote: mote, aktiv: 'visning' }) %>
+
+    <div class="kort">
+        <h2><%= mote.tittel || formaterDato(mote.dato, t) %> <span class="mote-tid"><%= mote.tid %></span></h2>
+        <% if (mote.tittel) { %><p class="undertekst" style="margin:0 0 0.75rem;"><%= formaterDato(mote.dato, t) %></p><% } %>
+        <% if (mote.notat) { %><p class="forklaring"><%= mote.notat %></p><% } %>
+        <%
+            /* Notestativet får fortsatt en egen tydelig knapp her, i tillegg
+               til menyen over: det er inngangen musikerne skal finne, og de
+               fleste av dem er ikke vant til å lete i en meny. */
+        %>
+        <% if (mote.kjoreplan.some(function (p) { return p.type === 'sang'; })) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank"
+               class="knapp lampe utvidet"><%= t('stand.apneKnapp') %></a>
+            <p class="knapp-hint"><%= t('stand.apneKnappHint') %></p>
+        <% } %>
+        <%
+            /* Møteplanen redigeres herfra av dem som har lov. Lenken finnes
+               også i møtemenyen over, men den er en rad med små tekstlenker —
+               den som faktisk skal BYGGE møtet leter etter en knapp. Samme
+               tilgangssjekk som moteNav og rutene selv (kreverMoteRedigering);
+               en knapp som bare fører til en avvisning er verre enn ingen. */
+            const _kanRedigereMote = ['admin', 'ansatt', 'moteleder']
+                .includes(session.user ? session.user.rolle : null) || session.masterAdmin;
+        %>
+        <% if (_kanRedigereMote) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/rediger"
+               class="knapp utvidet" style="margin-top:0.6rem;"><%= t('mote.rediger') %></a>
+        <% } %>
+    </div>
+
+    <%
+        /* Rollene DU er satt opp på i dette møtet. Vises øverst fordi det er
+           det første en frivillig lurer på når de åpner siden. */
+        const minId = session.user ? session.user.id : null;
+        const mineTildelinger = minId ? mote.tildelinger.filter(function (x) { return x.userId === minId; }) : [];
+    %>
+    <% if (svart) { %>
+        <div class="melding"><%= t('svar.takk') %></div>
+    <% } %>
+    <% if (byttemelding) { %>
+        <div class="melding <%= byttemelding.feil ? 'feil' : '' %>"><%= byttemelding.tekst %></div>
+    <% } %>
+
+    <% if (byttejegKanTa.length > 0) { %>
+        <div class="kort kort-bytte">
+            <h2>🔁 <%= t('bytte.apneTittel') %></h2>
+            <% byttejegKanTa.forEach(function (b) { %>
+                <div class="min-oppgave">
+                    <div class="min-oppgave-rolle"><%= b.rolle_navn %></div>
+                    <p class="hjelpetekst">
+                        <%= b.fra_navn %><% if (b.begrunnelse) { %> — «<%= b.begrunnelse %>»<% } %>
+                    </p>
+                    <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bytte/<%= b.id %>/ta-over" style="margin:0;">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <button type="submit" class="knapp liten lampe"><%= t('bytte.taOver') %></button>
+                    </form>
+                </div>
+            <% }); %>
+        </div>
+    <% } %>
+
+    <% if (mineTildelinger.length > 0) { %>
+        <div class="kort">
+            <h2><%= t('svar.dinOppgave') %></h2>
+            <% mineTildelinger.forEach(function (min) { %>
+                <% const rolle = roller.find(function (r) { return r.id === min.roleId; }); %>
+                <div class="min-oppgave">
+                    <div class="min-oppgave-rolle">
+                        <%= rolle ? rolle.navn : '' %>
+                        <% if (tenant.settings.krevSvar) { %>
+                            <% if (min.svar === 'bekreftet') { %>
+                                <span class="tag svar-ja"><%= t('svar.tagBekreftet') %></span>
+                            <% } else if (min.svar === 'avslatt') { %>
+                                <span class="tag svar-nei"><%= t('svar.tagAvslatt') %></span>
+                            <% } else { %>
+                                <span class="tag svar-venter"><%= t('svar.tagVenter') %></span>
+                            <% } %>
+                        <% } %>
+                    </div>
+
+                    <%# Uten ja/nei finnes det ikke noe å svare på — da står
+                        bare rollen, og eventuell bytteforespørsel under. %>
+                    <% if (!tenant.settings.krevSvar) { %>
+                    <% } else if (min.svar === 'venter') { %>
+                        <p class="hjelpetekst"><%= t('svar.spm') %></p>
+                        <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/svar" class="svar-skjema">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <input type="hidden" name="roleId" value="<%= min.roleId %>">
+                            <input type="text" name="svarNotat" placeholder="<%= t('svar.notatHint') %>" aria-label="<%= t('svar.notatHint') %>" maxlength="500">
+                            <div class="svar-knapper">
+                                <button type="submit" name="svar" value="bekreftet" class="knapp liten lampe"><%= t('svar.jaKommer') %></button>
+                                <button type="submit" name="svar" value="avslatt" class="knapp liten faresone"><%= t('svar.kanIkke') %></button>
+                            </div>
+                        </form>
+                    <% } else { %>
+                        <p class="hjelpetekst">
+                            <%= min.svar === 'bekreftet' ? t('svar.bekreftet') : t('svar.avslatt') %><% if (min.svarNotat) { %> — <%= min.svarNotat %><% } %>
+                        </p>
+                        <details class="svar-endre">
+                            <summary><%= t('svar.endre') %></summary>
+                            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/svar" class="svar-skjema">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="roleId" value="<%= min.roleId %>">
+                                <input type="text" name="svarNotat" placeholder="<%= t('svar.notatHint') %>" aria-label="<%= t('svar.notatHint') %>" maxlength="500" value="<%= min.svarNotat %>">
+                                <div class="svar-knapper">
+                                    <button type="submit" name="svar" value="bekreftet" class="knapp liten"><%= t('svar.jaKommer') %></button>
+                                    <button type="submit" name="svar" value="avslatt" class="knapp liten"><%= t('svar.kanIkke') %></button>
+                                </div>
+                            </form>
+                        </details>
+                    <% } %>
+
+                        <%
+                            /* Har jeg alt lagt vakten ut? Da viser vi status
+                               i stedet for knappen. */
+                            const minBytte = apneBytter.find(function (b) {
+                                return b.role_id === min.roleId && b.fra_user_id === minId;
+                            });
+                        %>
+                        <% if (minBytte) { %>
+                            <p class="hjelpetekst bytte-venter">🔁 <%= t('bytte.venter') %></p>
+                            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bytte/<%= minBytte.id %>/trekk" style="margin:0 0 0.6rem;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <button type="submit" class="knapp liten"><%= t('bytte.trekk') %></button>
+                            </form>
+                        <% } else { %>
+                            <details class="bytte-skjema">
+                                <summary><%= t('bytte.beOm') %></summary>
+                                <p class="hjelpetekst"><%= t('bytte.beOmHint') %></p>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bytte" class="svar-skjema">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="roleId" value="<%= min.roleId %>">
+                                    <input type="text" name="begrunnelse" maxlength="500" placeholder="<%= t('bytte.begrunnelse') %>" aria-label="<%= t('bytte.begrunnelse') %>">
+                                    <button type="submit" class="knapp liten"><%= t('bytte.beOm') %></button>
+                                </form>
+                            </details>
+                        <% } %>
+
+                </div>
+            <% }); %>
+        </div>
+    <% } %>
+
+    <%# Bemanningen lå nederst, under kjøreplan, notater og chat — nesten
+        1800 piksler ned på en telefon. «Hvem andre er på med meg?» er et av
+        de vanligste spørsmålene en frivillig har, og lista er kort og lett å
+        skumme. Kjøreplanen er lengre og mer detaljert, og tåler å komme etter. %>
+    <div class="kort">
+        <h2><%= t('mote.bemanning') %></h2>
+        <% if (mote.tildelinger.length === 0) { %>
+            <div class="tom-tilstand"><%= t('mote.ingenBemanning') %></div>
+        <% } else { %>
+            <% roller.forEach(function(rolle) { %>
+                <% const paaRollen = mote.tildelinger.filter(function (x) { return x.roleId === rolle.id; }); %>
+                <% if (paaRollen.length === 0) return; %>
+                <div class="rolle-blokk">
+                    <div class="rolle-blokk-tittel"><%= rolle.navn %></div>
+                    <div class="rolle-tildelinger">
+                        <% paaRollen.forEach(function (til) { %>
+                            <% const p = finnPerson(personer, til.userId); %>
+                            <%
+                               /* Svaret vises som et lite merke på navnet, slik at den
+                                  som har ansvaret ser hvem som mangler uten å telle. */
+                               const visSvar = tenant.settings.krevSvar;
+                               const merke = !visSvar ? ''
+                                           : til.svar === 'bekreftet' ? 'svar-ja'
+                                           : til.svar === 'avslatt' ? 'svar-nei' : 'svar-venter';
+                               const merkeTekst = til.svar === 'bekreftet' ? '✓'
+                                                : til.svar === 'avslatt' ? '✕' : '?';
+                               const merkeTittel = til.svar === 'bekreftet' ? t('svar.tagBekreftet')
+                                                 : til.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter');
+                            %>
+                            <span class="tag bemanning-navn <%= merke %>" title="<%= visSvar ? merkeTittel + (til.svarNotat ? ' — ' + til.svarNotat : '') : (p ? p.navn : '') %>">
+                                <%= p ? p.navn : t('motevisning.ikkeSatt') %><% if (visSvar) { %><span class="svar-merke" role="img" aria-label="<%= merkeTittel %>"><%= merkeTekst %></span><% } %>
+                            </span>
+                        <% }); %>
+                    </div>
+                </div>
+            <% }); %>
+            <%# Forklaringen på ✓ ✕ ? — på telefon finnes ingen musepeker å holde over navnet med. %>
+            <% if (tenant.settings.krevSvar) { %>
+                <p class="hjelpetekst svar-forklaring">✓ <%= t('svar.tagBekreftet') %> · ✕ <%= t('svar.tagAvslatt') %> · ? <%= t('svar.tagVenter') %></p>
+            <% } %>
+        <% } %>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('mote.kjoreplan') %></h2>
+        <% if (mote.kjoreplan.length === 0) { %>
+            <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% mote.kjoreplan.forEach(function(punkt) { %>
+                    <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
+                        <div>
+                            <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                            <% if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
+                            <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
+                            <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
+                        </div>
+                        <% if (session.user && session.user.id) { %>
+                            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" style="display:flex; gap:0.4rem; margin-top:0.5rem;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="punktId" value="<%= punkt.id %>">
+                                <input type="text" name="notat" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>" value="<%= mineNotater[punkt.id] || '' %>" style="flex:1;">
+                                <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
+                            </form>
+                        <% } %>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+    <%- include('partials/moteDesign') %>
+
+    <%# Besøkstall. Sammenlagt som standard: det fylles ut ÉN gang etter møtet,
+        mens kjøreplanen og bemanningen leses hver gang noen åpner siden.
+        Kortet folder seg ut av seg selv hvis noe alt er registrert, slik at
+        tallet er synlig uten et ekstra klikk når det først finnes. %>
+    <% if (kanRegistrere && besokKategorier.length > 0) { %>
+        <%
+            const harTall = Object.keys(besokTall).length > 0;
+            let besokSum = 0;
+            for (const k of besokKategorier) besokSum += Number(besokTall[k.id] || 0);
+        %>
+        <% if (besokLagret) { %><div class="melding"><%= t('besok.lagret') %></div><% } %>
+        <details class="kort sammenlagt-kort" <%= harTall ? 'open' : '' %>>
+            <summary>
+                <h2><%= t('besok.tittel') %><% if (harTall) { %> <span class="tag"><%= besokSum %></span><% } %></h2>
+            </summary>
+            <p class="forklaring"><%= t('besok.forklaring') %></p>
+            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/besokstall">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <% besokKategorier.forEach(function (k) { %>
+                    <label for="besok-<%= k.id %>"><%= k.navn %></label>
+                    <input type="number" id="besok-<%= k.id %>" name="besok_<%= k.id %>"
+                           min="0" max="1000000" inputmode="numeric"
+                           value="<%= besokTall[k.id] === undefined ? '' : besokTall[k.id] %>">
+                <% }); %>
+                <p class="hjelpetekst"><%= t('besok.tomtFelt') %></p>
+                <button type="submit" class="knapp utvidet" style="margin-top:0.75rem;"><%= t('felles.lagre') %></button>
+            </form>
+        </details>
+    <% } %>
+
+    <%# Synlig KUN for admin/ansatt eller noen tildelt en matrolle på nettopp
+        DETTE møtet — se src/repos/mat.js#hvemHarTilgang. Resten av teamet
+        ser ingenting om maten, akkurat som designbestillinger. %>
+    <% if (matTilgang) { %>
+        <% const matUfullforte = matOppgaver.filter(function (o) { return !o.fullfort; }).length; %>
+        <% if (matLagret) { %><div class="melding"><%= t('mat.lagret') %></div><% } %>
+        <details class="kort sammenlagt-kort" <%= (matMeny.meny || matMeny.forventetAntall || matOppgaver.length > 0) ? 'open' : '' %>>
+            <summary>
+                <h2>🍽 <%= t('mat.tittel') %><% if (matUfullforte > 0) { %> <span class="tag"><%= matUfullforte %></span><% } %></h2>
+            </summary>
+            <p class="forklaring"><%= t('mat.forklaring') %></p>
+
+            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/detaljer">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="mat-meny"><%= t('mat.meny') %></label>
+                <textarea id="mat-meny" name="meny" rows="3" maxlength="2000" placeholder="<%= t('mat.menyHint') %>"><%= matMeny.meny %></textarea>
+                <label for="mat-antall" style="margin-top:0.75rem;"><%= t('mat.forventetAntall') %></label>
+                <input type="number" id="mat-antall" name="antall" min="0" max="100000" inputmode="numeric"
+                       value="<%= matMeny.forventetAntall === null ? '' : matMeny.forventetAntall %>"
+                       placeholder="<%= matForeslattAntall !== null ? matForeslattAntall : '' %>">
+                <% if (matForeslattAntall !== null && matMeny.forventetAntall === null) { %>
+                    <p class="hjelpetekst"><%= t('mat.forslagForklaring', { antall: matForeslattAntall }) %></p>
+                <% } else { %>
+                    <p class="hjelpetekst"><%= t('mat.tomtFeltForslag') %></p>
+                <% } %>
+                <button type="submit" class="knapp liten" style="margin-top:0.75rem;"><%= t('felles.lagre') %></button>
+            </form>
+
+            <h3 style="margin-top:1.25rem;"><%= t('mat.sjekkliste') %></h3>
+            <% if (matOppgaver.length === 0) { %>
+                <p class="hjelpetekst"><%= t('mat.ingenOppgaverMote') %></p>
+            <% } else { %>
+                <ul class="mote-liste">
+                    <% matOppgaver.forEach(function (o, i) { %>
+                        <li class="mote-rad">
+                            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/oppgave/<%= o.id %>/fullfor"
+                                  style="margin:0; display:flex; align-items:center; gap:0.6rem; flex:1;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="checkbox" name="fullfort" <%= o.fullfort ? 'checked' : '' %> onchange="this.form.submit()" aria-label="<%= o.tekst %>">
+                                <span style="<%= o.fullfort ? 'text-decoration:line-through;color:var(--tekst-lys);' : '' %>"><%= o.tekst %></span>
+                            </form>
+                            <div class="rad-knapper">
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/oppgave/<%= o.id %>/flytt" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="retning" value="opp">
+                                    <button type="submit" class="knapp liten" <%= i === 0 ? 'disabled' : '' %> aria-label="<%= t('besok.flyttOpp') %>">↑</button>
+                                </form>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/oppgave/<%= o.id %>/flytt" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="retning" value="ned">
+                                    <button type="submit" class="knapp liten" <%= i === matOppgaver.length - 1 ? 'disabled' : '' %> aria-label="<%= t('besok.flyttNed') %>">↓</button>
+                                </form>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/oppgave/<%= o.id %>/slett" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten faresone"><%= t('felles.fjern') %></button>
+                                </form>
+                            </div>
+                        </li>
+                    <% }); %>
+                </ul>
+            <% } %>
+            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/oppgave" style="margin-top:0.75rem;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="text" name="tekst" required maxlength="255" placeholder="<%= t('mat.oppgaveHint') %>" aria-label="<%= t('mat.nyOppgave') %>">
+                <button type="submit" class="knapp liten" style="margin-top:0.5rem;"><%= t('mat.leggTilOppgave') %></button>
+            </form>
+        </details>
+    <% } %>
+
+    <% if (session.user && session.user.id) { %>
+        <div class="kort">
+            <h2><%= t('mote.mineNotater') %></h2>
+            <p class="forklaring"><%= t('mote.mineNotaterForklaring') %></p>
+            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mote-notat">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <textarea name="notat" rows="4" placeholder="<%= t('mote.notatPlassholder') %>" aria-label="<%= t('mote.mineNotater') %>"><%= mittMoteNotat %></textarea>
+                <button type="submit" class="knapp liten" style="margin-top:0.75rem;"><%= t('mote.lagre') %></button>
+            </form>
+        </div>
+    <% } %>
+
+    <div class="kort" id="chat">
+        <h2><%= t('chat.tittel') %></h2>
+        <p class="forklaring"><%= t('chat.forklaring') %></p>
+
+        <div class="chat-vindu" id="chat-vindu"
+             data-hent="<%= tenant.basePath %>/mote/<%= mote.id %>/chat/meldinger"
+             data-send="<%= tenant.basePath %>/mote/<%= mote.id %>/chat/send"
+             data-csrf="<%= csrf %>">
+            <p class="chat-tom" id="chat-tom"><%= t('chat.laster') %></p>
+        </div>
+
+        <form class="chat-skjema" id="chat-skjema" autocomplete="off">
+            <input type="text" id="chat-felt" placeholder="<%= t('chat.skrivMelding') %>" maxlength="2000" aria-label="<%= t('chat.nyMelding') %>"
+                   data-omtale data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>">
+            <button type="submit" class="knapp liten"><%= t('chat.send') %></button>
+        </form>
+        <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('mote.omtaleHale') %></p>
+        <p class="hjelpetekst" id="chat-status"></p>
+    </div>
+
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+
+<script>
+/**
+ * Møtechat. Henter nye meldinger med polling i stedet for WebSocket:
+ * WebSocket-oppsettet her er bundet til live-visningen og ett møte om gangen
+ * (se src/ws.js), og chatten skal virke også på møtesiden uten å utvide den
+ * protokollen. Fem sekunder er raskt nok for en samtale rundt et møte, og
+ * pollingen stopper når fanen ligger i bakgrunnen.
+ */
+(function () {
+    var vindu = document.getElementById('chat-vindu');
+    if (!vindu) return;
+    var skjema = document.getElementById('chat-skjema');
+    var felt = document.getElementById('chat-felt');
+    var status = document.getElementById('chat-status');
+    var tom = document.getElementById('chat-tom');
+    var TEKST = {
+        ingen: <%- jsonForScript(t('chat.ingen')) %>,
+        sender: <%- jsonForScript(t('chat.sender')) %>,
+        ikkeSendt: <%- jsonForScript(t('chat.ikkeSendt')) %>,
+        ingenKontakt: <%- jsonForScript(t('chat.ingenKontakt')) %>,
+        forFort: <%- jsonForScript(t('chat.forFort')) %>
+    };
+    var sisteId = 0;
+    var timer = null;
+
+    function klokkeslett(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function tegn(meldinger) {
+        if (meldinger.length === 0) return;
+        if (tom) { tom.remove(); tom = null; }
+        var nederst = vindu.scrollHeight - vindu.scrollTop - vindu.clientHeight < 60;
+        meldinger.forEach(function (m) {
+            var rad = document.createElement('div');
+            rad.className = 'chat-melding' + (m.egen ? ' egen' : '');
+            var hode = document.createElement('div');
+            hode.className = 'chat-meta';
+            hode.textContent = m.avsender + ' · ' + klokkeslett(m.tid);
+            var kropp = document.createElement('div');
+            kropp.className = 'chat-tekst';
+            kropp.textContent = m.tekst;   // textContent, ikke innerHTML — meldinger er brukertekst
+            rad.appendChild(hode);
+            rad.appendChild(kropp);
+            vindu.appendChild(rad);
+            sisteId = Math.max(sisteId, m.id);
+        });
+        if (nederst) vindu.scrollTop = vindu.scrollHeight;
+    }
+
+    function hent() {
+        fetch(vindu.dataset.hent + '?etter=' + sisteId, { credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data || !data.ok) return;
+                if (tom && data.meldinger.length === 0) tom.textContent = TEKST.ingen;
+                tegn(data.meldinger);
+            })
+            .catch(function () { /* nettverkshikke — neste runde prøver igjen */ });
+    }
+
+    skjema.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var tekst = felt.value.trim();
+        if (!tekst) return;
+        felt.value = '';
+        status.textContent = TEKST.sender;
+        fetch(vindu.dataset.send, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            credentials: 'same-origin',
+            body: 'csrf=' + encodeURIComponent(vindu.dataset.csrf) + '&tekst=' + encodeURIComponent(tekst)
+        }).then(function (r) {
+            status.textContent = '';
+            if (!r.ok) {
+                // 429 = takstgrense. Da er meldingen ikke tapt, den må bare
+                // vente litt — si det tydelig i stedet for en generisk feil.
+                status.textContent = r.status === 429 ? TEKST.forFort : TEKST.ikkeSendt;
+                felt.value = tekst;
+                return;
+            }
+            hent();
+        }).catch(function () {
+            status.textContent = TEKST.ingenKontakt;
+            felt.value = tekst;
+        });
+    });
+
+    function start() {
+        if (timer) return;
+        hent();
+        timer = setInterval(hent, 5000);
+    }
+    function stopp() {
+        clearInterval(timer);
+        timer = null;
+    }
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopp(); else start();
+    });
+    start();
+
+    // Kommer man hit fra et varsel (#chat), skal chatten være det man ser.
+    if (location.hash === '#chat') {
+        document.getElementById('chat').scrollIntoView({ block: 'start' });
+    }
+})();
+</script>
+
+<script src="/omtale.js" defer></script>
+</main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

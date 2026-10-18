@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.endringslogg') + ' – ' + tenant.settings.siteNavn }) %>
+<style>
+    .utgivelse { margin-bottom: 2rem; }
+    .utgivelse:last-child { margin-bottom: 0; }
+    .utgivelse-hode {
+        display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap;
+        padding-bottom: 0.5rem; margin-bottom: 0.9rem; border-bottom: 1px solid var(--stein);
+    }
+    .utgivelse-versjon { font-family: var(--skrift-display); font-size: 1.25rem; color: var(--overskrift); }
+    .utgivelse-dato { font-size: 0.85rem; color: var(--tekst-lys); }
+    .utgivelse-naa {
+        font-size: 0.68rem; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 700;
+        background: var(--lampe); color: #2b1c04; padding: 0.15rem 0.5rem; border-radius: 999px;
+    }
+    .seksjon-tittel {
+        font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+        font-weight: 700; color: var(--tekst-lys); margin: 1rem 0 0.4rem;
+    }
+    .endringsliste { margin: 0; padding-left: 1.2rem; }
+    .endringsliste li { margin-bottom: 0.35rem; line-height: 1.5; }
+</style>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.endringslogg') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <p class="forklaring"><%= t('endr.forklaring') %> <strong>v<%= appVersjon %></strong>.</p>
+
+        <% if (utgivelser.length === 0) { %>
+            <div class="tom-tilstand"><%= t('endringslogg.fantIngenEndringslogg') %></div>
+        <% } %>
+
+        <% utgivelser.forEach(function (u) { %>
+            <div class="utgivelse">
+                <div class="utgivelse-hode">
+                    <span class="utgivelse-versjon"><%= u.versjon %></span>
+                    <% if (u.dato) { %><span class="utgivelse-dato"><%= u.dato %></span><% } %>
+                    <% if (u.versjon === appVersjon) { %><span class="utgivelse-naa"><%= t('endr.duKjorer') %></span><% } %>
+                </div>
+                <% u.seksjoner.forEach(function (s) { %>
+                    <% if (s.tittel) { %><div class="seksjon-tittel"><%= s.tittel %></div><% } %>
+                    <ul class="endringsliste">
+                        <% s.punkter.forEach(function (punkt) { %>
+                            <li><%- punkt %></li>
+                        <% }); %>
+                    </ul>
+                <% }); %>
+            </div>
+        <% }); %>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

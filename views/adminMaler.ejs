@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.maler') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.maler') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('mal.tittel') %></h2>
+        <p class="forklaring">
+            <%= t('mal.forklaring') %>
+        </p>
+
+        <% if (maler.length === 0) { %>
+            <div class="tom-tilstand"><%= t('mal.ingen') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% maler.forEach(function (m) { %>
+                    <li class="mote-rad">
+                        <div>
+                            <div class="mote-tittel"><a href="<%= tenant.basePath %>/admin-maler?vis=<%= m.id %>" class="rad-tittel-lenke"><%= m.navn %></a></div>
+                            <div class="mote-dato-liten"><%= t('rediger.antallPunkter', { n: m.antallPunkter }) %></div>
+                            <% if (m.notat) { %><div class="hjelpetekst"><%= m.notat %></div><% } %>
+                        </div>
+                        <div class="rad-knapper">
+                            <a href="<%= tenant.basePath %>/admin-maler?vis=<%= m.id %>" class="knapp liten">
+                                <%= t(apen && apen.id === m.id ? 'felles.skjul' : 'felles.visEndre') %>
+                            </a>
+                            <form method="post" action="<%= tenant.basePath %>/admin-maler/slett"
+                                  data-bekreft="<%= t('maleradm.slettBekreft', { navn: m.navn }) %>" onsubmit="return confirm(this.dataset.bekreft);" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="id" value="<%= m.id %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+                            </form>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+    <% if (apen) { %>
+        <div class="kort">
+            <h2><%= apen.navn %></h2>
+
+            <form method="post" action="<%= tenant.basePath %>/admin-maler/lagre">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="id" value="<%= apen.id %>">
+                <label for="navn"><%= t('felles.navn') %></label>
+                <input type="text" id="navn" name="navn" value="<%= apen.navn %>" required>
+                <label for="notat"><%= t('maleradm.beskrivelseValgfritt') %></label>
+                <input type="text" id="notat" name="notat" value="<%= apen.notat || '' %>" placeholder="<%= t('mal.navnHint') %>">
+                <button type="submit" class="knapp liten" style="margin-top:0.9rem;"><%= t('felles.lagre') %></button>
+            </form>
+
+            <h3 style="margin-top:1.5rem;"><%= t('maleradm.punkterIMalen') %></h3>
+            <p class="hjelpetekst">
+                <%= t('mal.endres') %>
+            </p>
+            <ul class="mote-liste">
+                <% apen.punkter.forEach(function (p, i) { %>
+                    <li class="mote-rad">
+                        <div>
+                            <span class="tag"><%= kjoreplanTypeNavn(p.type, t) %></span>
+                            <% if (p.varighet_min) { %><span class="tag"><%= t('felles.antallMinutter', { n: p.varighet_min }) %></span><% } %>
+                            <div class="mote-dato" style="margin-top:0.3rem;"><%= i + 1 %>. <%= p.tittel %></div>
+                            <% if (p.notat) { %><div class="hjelpetekst"><%= p.notat %></div><% } %>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        </div>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

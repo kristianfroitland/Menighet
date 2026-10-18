@@ -1,0 +1,67 @@
+<%
+/**
+ * Bestillingsskjemaet — brukt både ved ny bestilling og når bestilleren
+ * redigerer en åpen bestilling, slik at de to ikke kan komme i utakt.
+ *
+ * Parametre: skjemaUrl, bestilling (null ved ny), moter, typer, valgtMoteId,
+ * medFiler (bare ved ny), knapp (knappeteksten).
+ *
+ * Rekkefølgen er bevisst: csrf først, alle tekstfelt, og filene SIST. En
+ * opplasting som feiler (for stor fil) avbryter lesingen av skjemaet der den
+ * står — står filene sist, er alt annet allerede lest, og bestillingen kan
+ * lagres uten at bestilleren mister det de skrev.
+ */
+const b = typeof bestilling !== 'undefined' ? bestilling : null;
+// Ingen forhåndsvalgt type ved ny bestilling. «Plakat» som standard ga «Plakat» også
+// til den som bare skrev en tittel og trykket send, selv om det var en video.
+const valgtType = b ? b.type : null;
+const valgtMote = b ? b.meeting_id : (typeof valgtMoteId !== 'undefined' ? valgtMoteId : null);
+%>
+<form method="post" action="<%= skjemaUrl %>" <% if (medFiler) { %>enctype="multipart/form-data" data-opplasting<% } %>>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+
+    <label><%= t('design.skjema.type') %></label>
+    <div class="design-typer" role="radiogroup">
+        <% typer.forEach(function (typeNavn) { %>
+            <label class="design-type">
+                <input type="radio" name="type" value="<%= typeNavn %>" required <%= valgtType === typeNavn ? 'checked' : '' %>>
+                <span><%= t('design.type.' + typeNavn) %></span>
+            </label>
+        <% }); %>
+    </div>
+
+    <label for="design-tittel"><%= t('design.skjema.tittel') %></label>
+    <input type="text" id="design-tittel" name="tittel" required maxlength="200"
+           value="<%= b ? b.tittel : '' %>" placeholder="<%= t('design.skjema.tittelHint') %>">
+
+    <label for="design-beskrivelse"><%= t('design.skjema.beskrivelse') %></label>
+    <textarea id="design-beskrivelse" name="beskrivelse" rows="5" maxlength="5000"
+              placeholder="<%= t('design.skjema.beskrivelseHint') %>"><%= b ? b.beskrivelse || '' : '' %></textarea>
+    <%# Hva designeren trenger å vite. Står som vanlig tekst, ikke som plassholder: en
+        plassholder forsvinner idet man begynner å skrive, altså akkurat når man trenger den. %>
+    <p class="hjelpetekst"><%= t('design.skjema.husk') %></p>
+
+    <label for="design-mote"><%= t('design.skjema.mote') %></label>
+    <select id="design-mote" name="meetingId">
+        <option value=""><%= t('design.skjema.ingenMote') %></option>
+        <% moter.forEach(function (m) { %>
+            <option value="<%= m.id %>" <%= Number(valgtMote) === m.id ? 'selected' : '' %>>
+                <%= formaterDato(m.dato, t) %><%= m.tittel ? ' · ' + m.tittel : '' %>
+            </option>
+        <% }); %>
+    </select>
+
+    <label for="design-frist"><%= t('design.skjema.frist') %></label>
+    <input type="date" id="design-frist" name="frist" value="<%= b && b.frist ? b.frist : '' %>">
+    <p class="hjelpetekst"><%= t('design.skjema.fristHint') %></p>
+
+    <% if (medFiler) { %>
+        <label for="design-filer"><%= t('design.skjema.filer') %></label>
+        <input type="file" class="design-filinput" id="design-filer" name="filer" multiple
+               accept="<%= tillatteEndelser.join(',') %>">
+        <p class="hjelpetekst"><%= t('design.skjema.filerHint', { maks: maksMb, antall: maksFiler }) %></p>
+    <% } %>
+
+    <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"
+            data-sender="<%= t('design.skjema.sender') %>"><%= knapp %></button>
+</form>

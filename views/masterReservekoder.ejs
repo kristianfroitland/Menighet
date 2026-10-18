@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('mst.reservekoderTittel') }) %>
+<style>
+    .reservekoder { list-style: none; padding: 0; margin: 1rem 0;
+                    display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.5rem; }
+    .reservekoder li { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem;
+                       letter-spacing: 0.05em; background: var(--papir-mork); padding: 0.5rem 0.6rem;
+                       border-radius: 6px; text-align: center; }
+    @media print { .skjul-ved-utskrift { display: none !important; } body { background: #fff !important; } }
+</style>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= t('profil.reservekoder') %></h1></div>
+
+    <div class="melding"><%= t('mst.tofaktorNaaPaa') %></div>
+
+    <div class="kort">
+        <h2><%= t('konto.taVarePaa') %></h2>
+        <p class="forklaring">
+            <%= t('konto.superAdminKonto') %> <strong><%= t('konto.ingenOverDeg') %></strong>
+            <%= t('mst.eneseteVei') %>
+        </p>
+        <p class="hjelpetekst"><strong><%= t('konto.detteErEnesteGangKodene') %></strong> <%= t('konto.lukkerSiden') %></p>
+
+        <ul class="reservekoder">
+            <% koder.forEach(function(kode) { %>
+                <li><%= kode %></li>
+            <% }); %>
+        </ul>
+
+        <div class="skjul-ved-utskrift">
+            <button type="button" class="knapp" onclick="window.print()"><%= t('konto.skrivUt') %></button>
+            <a href="/master/tofaktor" class="knapp lampe"><%= t('konto.jegHarLagretKodene') %></a>
+        </div>
+    </div>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

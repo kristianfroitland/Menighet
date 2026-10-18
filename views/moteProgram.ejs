@@ -1,20 +1,22 @@
 <!DOCTYPE html>
-<html lang="no">
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Program – <%= formaterDato(mote.dato) %></title>
+<title><%= t('motenav.program') %> – <%= formaterDato(mote.dato, t) %></title>
 <link rel="stylesheet" href="/style.css">
 <style>
     .program-verktoylinje { max-width: 640px; margin: 0 auto; padding: 1.25rem 1.25rem 0; }
+    .program-knapper { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .program-knapper .sekundar { background: transparent; color: var(--overskrift); border: 1px solid var(--stein); }
     .program-side { max-width: 640px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; font-family: var(--skrift-body); color: var(--tekst); }
     .program-header { text-align: center; margin-bottom: 2.25rem; padding-bottom: 1.5rem; border-bottom: 2px solid var(--grantre); }
     .program-header .eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tekst-lys); }
-    .program-header h1 { font-family: var(--skrift-display); font-size: 2rem; color: var(--grantre); margin: 0.35rem 0 0.15rem; }
+    .program-header h1 { font-family: var(--skrift-display); font-size: 2rem; color: var(--overskrift); margin: 0.35rem 0 0.15rem; }
     .program-header .tid { color: var(--tekst-lys); font-size: 1rem; }
     .program-seksjon { margin-bottom: 2rem; }
-    .program-seksjon h2 { font-family: var(--skrift-display); font-size: 1.05rem; color: var(--grantre); border-bottom: 1px solid var(--stein); padding-bottom: 0.4rem; margin: 0 0 0.9rem; }
+    .program-seksjon h2 { font-family: var(--skrift-display); font-size: 1.05rem; color: var(--overskrift); border-bottom: 1px solid var(--stein); padding-bottom: 0.4rem; margin: 0 0 0.9rem; }
     .medvirkende-liste { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.5rem; list-style: none; padding: 0; margin: 0; }
     .medvirkende-liste li { font-size: 0.94rem; }
     .medvirkende-liste .rolle-navn { color: var(--tekst-lys); font-size: 0.82rem; display: block; }
@@ -37,24 +39,33 @@
 <body>
 <% if (!forUtskrift) { %>
 <div class="program-verktoylinje skjul-ved-utskrift">
-    <p class="undertekst"><a href="/mote/<%= mote.id %>/rediger">← Til møteredigering</a></p>
-    <a href="/mote/<%= mote.id %>/program.pdf" class="knapp lampe">Last ned som PDF</a>
-    <button type="button" class="knapp" style="margin-left:0.5rem; background:transparent; color:var(--grantre); border:1px solid var(--stein);" onclick="window.print()">Skriv ut</button>
-    <p class="hjelpetekst">«Last ned som PDF» genererer filen direkte på serveren (samme utseende, ferdig til å sende videre).</p>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/mote/<%= mote.id %>/rediger"><%= t('prog.tilRedigering') %></a></p>
+    <% const harSanger = mote.kjoreplan.some((p) => p.type === 'sang' || p.chordproTekst); %>
+    <div class="program-knapper">
+        <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf" class="knapp lampe"><%= t('prog.lastNedPdf') %></a>
+        <button type="button" class="knapp sekundar" onclick="window.print()"><%= t('konto.skrivUt') %></button>
+        <% if (harSanger) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/easyworship.ewsx" class="knapp sekundar" download><%= t('prog.lastNedEasyWorship') %></a>
+        <% } %>
+    </div>
+    <p class="hjelpetekst"><%= t('prog.pdfHjelp') %></p>
+    <% if (harSanger) { %>
+        <p class="hjelpetekst"><%= t('prog.easyWorshipHjelp') %></p>
+    <% } %>
 </div>
 <% } %>
 
-<div class="program-side">
+<main class="program-side" id="innhold">
     <div class="program-header">
-        <div class="eyebrow"><%= config.siteNavn %></div>
-        <h1><%= formaterDato(mote.dato) %></h1>
-        <div class="tid"><%= mote.tid %><%= mote.notat ? ' · ' + mote.notat : '' %></div>
+        <div class="eyebrow"><%= tenant.settings.siteNavn %></div>
+        <h1><%= mote.tittel || formaterDato(mote.dato, t) %></h1>
+        <div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %><%= mote.notat ? ' · ' + mote.notat : '' %></div>
     </div>
 
-    <% const perRolle = {}; mote.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.personId); }); %>
+    <% const perRolle = {}; mote.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.userId); }); %>
     <% if (Object.keys(perRolle).length > 0) { %>
         <div class="program-seksjon">
-            <h2>Medvirkende</h2>
+            <h2><%= t('program.medvirkende') %></h2>
             <ul class="medvirkende-liste">
                 <% roller.forEach(function(rolle) { %>
                     <% if (!perRolle[rolle.id]) return; %>
@@ -69,16 +80,16 @@
     <% } %>
 
     <div class="program-seksjon">
-        <h2>Program</h2>
+        <h2><%= t('motenav.program') %></h2>
         <% if (mote.kjoreplan.length === 0) { %>
-            <p class="hjelpetekst">Ingen punkter lagt til ennå.</p>
+            <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
         <% } else { %>
             <ul class="program-liste">
                 <% mote.kjoreplan.forEach(function(punkt) { %>
                     <li class="program-punkt">
                         <span class="program-punkt-nr"></span>
                         <div>
-                            <span class="program-punkt-type"><%= kjoreplanTypeNavn(punkt.type) %></span>
+                            <span class="program-punkt-type"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
                             <div class="program-punkt-tittel"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %>
                                 <div class="program-punkt-notat"><%= punkt.notat %></div>
@@ -89,6 +100,6 @@
             </ul>
         <% } %>
     </div>
-</div>
+</main>
 </body>
 </html>

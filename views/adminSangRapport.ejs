@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('rapport.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('rapport.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/admin-sanger"><%= t('sang.tittelSide') %></a></p>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('rapport.tittel') %></h2>
+        <p class="forklaring"><%= t('rapport.forklaring') %></p>
+
+        <form method="get" action="<%= tenant.basePath %>/admin-sanger/rapport" class="rapport-periode">
+            <div>
+                <label for="fra"><%= t('rapport.fra') %></label>
+                <input type="date" id="fra" name="fra" value="<%= fra %>">
+            </div>
+            <div>
+                <label for="til"><%= t('rapport.til') %></label>
+                <input type="date" id="til" name="til" value="<%= til %>">
+            </div>
+            <button type="submit" class="knapp liten"><%= t('rapport.vis') %></button>
+        </form>
+
+        <% if (ukoblede > 0) { %>
+            <div class="melding feil"><%= t('rapport.ukoblede').replace('{n}', ukoblede) %></div>
+        <% } %>
+
+        <% if (linjer.length === 0) { %>
+            <div class="tom-tilstand"><%= t('rapport.ingenTreff') %></div>
+        <% } else { %>
+            <a class="knapp liten" style="margin-bottom:1rem; display:inline-block;"
+               href="<%= tenant.basePath %>/admin-sanger/rapport.csv?fra=<%= fra %>&til=<%= til %>">
+                <%= t('rapport.lastNed') %>
+            </a>
+
+            <div class="tabell-omslag">
+                <table class="rapport-tabell">
+                    <thead>
+                        <tr>
+                            <th><%= t('sang.tittel') %></th>
+                            <th><%= t('sang.artist') %></th>
+                            <th><%= t('sang.ccli') %></th>
+                            <th class="tall"><%= t('rapport.antallGanger') %></th>
+                            <th><%= t('rapport.datoer') %></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% linjer.forEach(function (l) { %>
+                            <tr>
+                                <td><%= l.tittel %></td>
+                                <td><%= l.artist %></td>
+                                <td><%= l.ccliNummer %></td>
+                                <td class="tall"><%= l.antall %></td>
+                                <td class="rapport-datoer"><%= l.datoer.join(', ') %></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+</body>
+</html>

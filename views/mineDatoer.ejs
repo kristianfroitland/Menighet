@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.mineDatoer') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.mineDatoer') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/"><%= t('datoer.tilbake') %></a></p>
+
+    <%- include('partials/nav', { aktivFane: 'datoer' }) %>
+
+    <main id="innhold">
+
+    <% if (!harPersonligKonto) { %>
+        <div class="melding"><%= t('dat.masterIngen') %></div>
+    <% } else { %>
+        <div class="kort">
+            <h2><%= t('datoer.meldFraOmDatoerDu') %></h2>
+            <p class="forklaring"><%= t('dat.forklaring') %></p>
+            <form method="post" action="<%= tenant.basePath %>/mine-datoer/legg-til">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="datoFra"><%= t('rapport.fra') %></label>
+                <input type="date" id="datoFra" name="datoFra" required>
+                <label for="datoTil"><%= t('dat.tilDato') %></label>
+                <input type="date" id="datoTil" name="datoTil">
+                <label for="notat"><%= t('felles.notatValgfritt') %></label>
+                <input type="text" id="notat" name="notat" placeholder="<%= t('datoer.fEksFerieSyk') %>">
+                <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('felles.leggTil') %></button>
+            </form>
+        </div>
+
+        <div class="kort">
+            <h2><%= t('datoer.dineRegistrertePerioder') %></h2>
+            <% if (perioder.length === 0) { %>
+                <div class="tom-tilstand"><%= t('datoer.ingenPerioderRegistrert') %></div>
+            <% } else { %>
+                <ul class="mote-liste">
+                    <% perioder.forEach(function(p) { %>
+                        <li class="mote-rad">
+                            <div>
+                                <div class="mote-dato"><%= p.dato_fra %><%= p.dato_til !== p.dato_fra ? ' – ' + p.dato_til : '' %></div>
+                                <% if (p.notat) { %><div class="hjelpetekst"><%= p.notat %></div><% } %>
+                            </div>
+                            <form method="post" action="<%= tenant.basePath %>/mine-datoer/slett" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="id" value="<%= p.id %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('felles.fjern') %></button>
+                            </form>
+                        </li>
+                    <% }); %>
+                </ul>
+            <% } %>
+        </div>
+    <% } %>
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+</main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

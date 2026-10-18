@@ -1,138 +1,152 @@
 <!DOCTYPE html>
-<html lang="no">
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
 <%- include('partials/head') %>
 </head>
 <body>
+<%- include('partials/hopplenke') %>
 <div class="side">
 
     <div class="topplinje">
-        <div class="topp"><span class="cue-light"></span><h1><%= config.siteNavn %></h1></div>
-        <a href="/logout" class="knapp liten faresone">Logg ut</a>
+        <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+        <%- include('partials/topphoyre') %>
     </div>
-    <p class="undertekst"><%= config.siteUndertekst %></p>
-    <% if (session.innloggetEpost) { %>
-        <p class="innlogget-som">Logget inn som <%= session.innloggetNavn || session.innloggetEpost %> (<%= session.innloggetEpost %>)</p>
+    <p class="undertekst"><%= tenant.settings.siteUndertekst %></p>
+
+    <%- include('partials/nav', { aktivFane: 'hjem' }) %>
+
+    <main id="innhold">
+
+
+    <%# Hele svar-delen forsvinner for menigheter som har slått av ja/nei.
+        Der er alt bekreftet i det øyeblikket noen settes opp. %>
+    <% if (tenant.settings.krevSvar && bekreftetAntall > 0) { %>
+        <div class="melding"><%= t('svar.bekreftetAlle').replace('{n}', bekreftetAntall) %></div>
     <% } %>
 
-    <div class="kort">
-        <h2>Abonner på alle møter</h2>
-        <p class="forklaring">Får du med bemanning for alle datoer, uansett rolle. Fungerer i Google Kalender, Apple Kalender, Outlook og de fleste andre kalender-apper.</p>
-        <% const alleHttps = baseUrl + '/feed.ics?type=alle&nokkel=' + encodeURIComponent(feedNokkel); %>
-        <% const alleWebcal = alleHttps.replace(/^https?:\/\//, 'webcal://'); %>
-        <a href="<%= alleWebcal %>" class="knapp lampe utvidet">Abonner på alle møter</a>
-        <div class="lenke-boks">
-            <input type="text" readonly value="<%= alleHttps %>" id="lenke-alle">
-            <button type="button" class="knapp liten" onclick="kopier('lenke-alle', this)">Kopier</button>
-        </div>
-    </div>
-
-    <div class="kort">
-        <h2>Hent din personlige lenke</h2>
-        <p class="forklaring">Velg navnet ditt, så får du en lenke som kun viser møtene <em>du</em> er satt opp på.</p>
-
-        <% if (personer.length === 0) { %>
-            <p class="hjelpetekst">Ingen personer er registrert ennå. Be en administrator legge deg til i Personer-oversikten.</p>
-        <% } else { %>
-            <label for="person-valg">Ditt navn</label>
-            <select id="person-valg" onchange="oppdaterPersonligLenke()">
-                <option value="">Velg navn …</option>
-                <% personer.forEach(function(p) { %>
-                    <option value="<%= p.id %>" <%= p.id === forhandsvalgtId ? 'selected' : '' %>><%= p.navn %></option>
-                <% }); %>
-            </select>
-
-            <div id="personlig-resultat" style="display:none; margin-top:1.1rem;">
-                <a href="#" id="personlig-webcal" class="knapp lampe utvidet">Abonner på mine møter</a>
-                <div class="lenke-boks">
-                    <input type="text" readonly id="lenke-personlig">
-                    <button type="button" class="knapp liten" onclick="kopier('lenke-personlig', this)">Kopier</button>
-                </div>
+    <%# Én knapp for hele sesongen. En frivillig som settes opp på et halvt år
+        om gangen fikk ellers tjue møter å bekrefte ett og ett. %>
+    <% if (tenant.settings.krevSvar && antallVentende > 0) { %>
+        <div class="kort ventende-kort">
+            <div>
+                <strong><%= t('svar.ventendeTittel').replace('{n}', antallVentende) %></strong>
+                <p class="hjelpetekst"><%= t('svar.ventendeHjelp') %></p>
             </div>
-        <% } %>
-    </div>
+            <form method="post" action="<%= tenant.basePath %>/bekreft-alle" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp"><%= t('svar.jaPaaAlle') %></button>
+            </form>
+        </div>
+    <% } %>
+
+    <%- include('partials/designForside') %>
 
     <div class="kort">
-        <h2>Kommende møter</h2>
+        <div class="moter-topp">
+            <h2><%= visAlle ? t('moter.alleKommende') : t('moter.mine') %></h2>
+            <%# Bytter mellom «mine» og «alle». Tallet står på knappen, slik at
+                man ser om det finnes noe mer å se på før man trykker. %>
+            <a class="knapp liten <%= visAlle ? '' : 'lampe' %>"
+               href="<%= tenant.basePath %>/<%= visAlle ? '' : '?alle=1' %>">
+                <%= visAlle
+                    ? t('moter.visMine').replace('{n}', antallMine)
+                    : t('moter.visAlle').replace('{n}', antallAlle) %>
+            </a>
+        </div>
         <% if (moter.length === 0) { %>
-            <div class="tom-tilstand">Ingen kommende møter er lagt inn ennå.</div>
+            <div class="tom-tilstand">
+                <%= visAlle ? t('moter.ingenKommende') : t('moter.ingenMine') %>
+            </div>
         <% } else { %>
             <ul class="mote-liste">
                 <% moter.forEach(function(m) { %>
-                    <% const perRolle = {}; m.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.personId); }); %>
                     <li class="mote-rad">
-                        <div style="width:100%;">
-                            <div class="mote-dato"><%= formaterDato(m.dato) %>
-                                <span class="mote-tid"><%= m.tid %></span>
-                            </div>
-                            <div class="mote-teknikere">
-                                <% if (Object.keys(perRolle).length === 0) { %>
-                                    <span class="tom">Ingen roller bemannet ennå</span>
-                                <% } else { %>
-                                    <% roller.forEach(function(rolle) { %>
-                                        <% if (!perRolle[rolle.id]) return; %>
-                                        <% const navnListe = perRolle[rolle.id].map(pid => { const p = personer.find(x => x.id === pid); return p ? p.navn : 'ikke satt'; }); %>
-                                        <span class="tag"><%= rolle.navn %>: <%= navnListe.join(', ') %></span>
-                                    <% }); %>
-                                <% } %>
-                            </div>
-                            <% if (m.kjoreplan.length > 0) { %>
-                                <details class="instruks" style="margin-top:0.5rem;">
-                                    <summary>Se møteplan (<%= m.kjoreplan.length %> punkt<%= m.kjoreplan.length === 1 ? '' : 'er' %>)</summary>
-                                    <ol>
-                                        <% m.kjoreplan.forEach(function(punkt) { %>
-                                            <li><strong><%= kjoreplanTypeNavn(punkt.type) %>:</strong> <%= punkt.tittel %><%= punkt.notat ? ' — ' + punkt.notat : '' %></li>
-                                        <% }); %>
-                                    </ol>
-                                </details>
+                        <div>
+                            <% if (m.tittel) { %>
+                                <div class="mote-tittel"><a href="<%= tenant.basePath %>/mote/<%= m.id %>"><%= m.tittel %></a></div>
+                                <div class="mote-dato-liten"><%= formaterDato(m.dato, t) %> <span class="mote-tid"><%= m.tid %></span></div>
+                            <% } else { %>
+                                <div class="mote-dato"><a href="<%= tenant.basePath %>/mote/<%= m.id %>"><%= formaterDato(m.dato, t) %></a>
+                                    <span class="mote-tid"><%= m.tid %></span>
+                                </div>
                             <% } %>
                         </div>
+                        <% /* Livestyringen er bare synlig for dem som faktisk får bruke den —
+                              samme rollekrav som selve styringssiden håndhever (kreverMoteRedigering). */ %>
+                        <% if (kanStyre) { %>
+                            <div class="rad-knapper">
+                                <a href="<%= tenant.basePath %>/mote/<%= m.id %>/styring" class="knapp liten lampe"><%= t('moter.livestyring') %></a>
+                            </div>
+                        <% } %>
                     </li>
                 <% }); %>
             </ul>
         <% } %>
 
-        <details class="instruks">
-            <summary>Slik abonnerer du manuelt</summary>
-            <ol>
-                <li><strong>Google Kalender:</strong> Åpne kalender.google.com på PC → «Legg til annen kalender» → «Fra URL» → lim inn https-lenken.</li>
-                <li><strong>Apple Kalender (iPhone/Mac):</strong> Trykk på webcal-knappen, eller gå til Innstillinger → Kalender → Kontoer → Legg til abonnementskalender → lim inn lenken.</li>
-                <li><strong>Outlook:</strong> Legg til kalender → Abonner fra internett → lim inn https-lenken.</li>
-            </ol>
-        </details>
     </div>
 
-    <p class="bunntekst"><a href="/admin">Admin</a> · Teknikerkalender</p>
+    <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+
+    <%# Kalenderabonnementet er en ENGANGSJOBB, men lå som et 235 piksler høyt
+        kort øverst på siden hver eneste gang. På en telefon dyttet det «Dine
+        kommende møter» — det man faktisk kom for — ned til 575 piksler, altså
+        under folden. Nå ligger det nederst og sammenlagt: den som har
+        abonnert ser det aldri igjen, den som ikke har det finner det likevel. %>
+    <% if (kalender) { %>
+        <details class="kort sammenlagt-kort" id="din-lenke" <%= nyKalenderlenke ? 'open' : '' %>>
+            <summary><h2><%= t('moter.dinLenke') %></h2></summary>
+            <% if (nyKalenderlenke) { %><div class="melding"><%= t('abonner.nyLenkeLaget') %></div><% } %>
+            <p class="forklaring"><%= t('moter.dinLenkeForklaring') %></p>
+            <%# Én knapp per kalendertjeneste, hver i formatet den faktisk forstår.
+                Tidligere var det ÉN webcal://-knapp, som bare Apple Kalender (og
+                Outlook på Windows) kjenner — på Android, i Chrome og i appen skjedde
+                det ingenting når man trykket. Se kalenderLenker() i src/helpers.js. %>
+            <p class="hjelpetekst"><%= t('abonner.velg') %></p>
+            <div class="kalender-knapper">
+                <a href="<%= kalender.google %>" class="knapp" target="_blank" rel="noopener"><%= t('abonner.google') %></a>
+                <a href="<%= kalender.apple %>" class="knapp"><%= t('abonner.apple') %></a>
+                <a href="<%= kalender.outlook365 %>" class="knapp" target="_blank" rel="noopener"><%= t('abonner.outlook365') %></a>
+                <a href="<%= kalender.outlookCom %>" class="knapp" target="_blank" rel="noopener"><%= t('abonner.outlookCom') %></a>
+            </div>
+            <p class="hjelpetekst"><%= t('abonner.android') %></p>
+            <p class="hjelpetekst"><%= t('abonner.oppdateres') %></p>
+            <div class="lenke-boks">
+                <input type="text" readonly value="<%= kalender.https %>" id="lenke-personlig" aria-label="<%= t('felles.kopierbarLenke') %>">
+                <button type="button" class="knapp liten" onclick="kopier('lenke-personlig', this)"><%= t('moter.kopier') %></button>
+            </div>
+            <details class="instruks">
+                <summary><%= t('moter.slikAbonnerer') %></summary>
+                <ol>
+                    <li><strong><%= t('forside.googleKalender') %></strong> <%= t('ics.google') %></li>
+                    <li><strong><%= t('forside.appleKalenderIphoneMac') %></strong> <%= t('ics.apple') %></li>
+                    <li><strong>Outlook:</strong> <%= t('ics.apple2') %></li>
+                </ol>
+            </details>
+            <%# Lenken er personlig (egen nøkkel, migrering 050). En ny nøkkel gjør den
+                gamle ugyldig med én gang — se src/routes/index.js. %>
+            <form method="post" action="<%= tenant.basePath %>/kalender-lenke/ny" style="margin-top:1rem;"
+                  onsubmit="return confirm('<%= t('abonner.nyLenkeBekreft') %>');">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <p class="hjelpetekst"><%= t('abonner.nyLenkeHint') %></p>
+                <button type="submit" class="knapp liten faresone"><%= t('abonner.nyLenke') %></button>
+            </form>
+        </details>
+    <% } %>
+
+    </main>
+    <%- include('partials/footer') %>
 </div>
 
 <script>
-const base = <%- JSON.stringify(baseUrl) %>;
-const nokkel = <%- JSON.stringify(feedNokkel) %>;
-
 function kopier(feltId, knapp) {
     const felt = document.getElementById(feltId);
     felt.select();
     felt.setSelectionRange(0, 99999);
     navigator.clipboard.writeText(felt.value).then(() => {
         const gammel = knapp.textContent;
-        knapp.textContent = 'Kopiert!';
+        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
         setTimeout(() => { knapp.textContent = gammel; }, 1500);
     }).catch(() => { document.execCommand('copy'); });
-}
-
-function oppdaterPersonligLenke() {
-    const id = document.getElementById('person-valg').value;
-    const resultat = document.getElementById('personlig-resultat');
-    if (!id) { resultat.style.display = 'none'; return; }
-    const httpsLenke = base + '/feed.ics?type=person&person=' + encodeURIComponent(id) + '&nokkel=' + encodeURIComponent(nokkel);
-    const webcalLenke = httpsLenke.replace(/^https?:\/\//, 'webcal://');
-    document.getElementById('lenke-personlig').value = httpsLenke;
-    document.getElementById('personlig-webcal').href = webcalLenke;
-    resultat.style.display = 'block';
-}
-
-if (document.getElementById('person-valg') && document.getElementById('person-valg').value) {
-    oppdaterPersonligLenke();
 }
 </script>
 </body>

@@ -1,0 +1,77 @@
+const { pool } = require('../db');
+
+/**
+ * Feilloggen (migrering 052). Gjelder hele installasjonen, ikke én
+ * organisasjon — derfor ingen tenantId først, som masterAdmins-repoet. Bare
+ * master-admin ser den (routes/masterAdmin.js). Innsamlingen står i
+ * src/feillogg.js.
+ */
+
+/**
+ * Legger til `antall` forekomster av en feil. Samme fingeravtrykk → samme rad
+ * (antall øker, siste forekomst oppdateres). Var feilen markert som løst og
+ * skjer igjen, er den tilbake på lista. Tidene settes av databasen (NOW()),
+ * så Node og databasen aldri blandes med hver sin tidssone.
+ */
+async function lagre(rad) {
+    await pool.query(
+        `INSERT INTO feillogg (fingeravtrykk, kilde, melding, stack, metode, sti, siste_tenant_id, antall)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+            lost_tid = NULL,
+            antall = antall + VALUES(antall),
+            sist_sett = NOW(),
+            melding = VALUES(melding),
+            stack = COALESCE(VALUES(stack), stack),
+            metode = VALUES(metode),
+            sti = VALUES(sti),
+            siste_tenant_id = VALUES(siste_tenant_id)`,
+        [rad.fingeravtrykk, rad.kilde, rad.melding, rad.stack, rad.metode, rad.sti,
+            rad.tenantId || null, rad.antall]
+    );
+}
+
+const VELG = `SELECT f.*, t.navn AS tenant_navn, t.slug AS tenant_slug
+                FROM feillogg f LEFT JOIN tenants t ON t.id = f.siste_tenant_id`;
+
+async function hentAapne() {
+    const [rader] = await pool.query(`${VELG} WHERE f.lost_tid IS NULL ORDER BY f.sist_sett DESC`);
+    return rader;
+}
+
+async function hentLoste(grense = 50) {
+    const [rader] = await pool.query(`${VELG} WHERE f.lost_tid IS NOT NULL ORDER BY f.lost_tid DESC LIMIT ?`, [grense]);
+    return rader;
+}
+
+async function antallAapne() {
+    const [[{ antall }]] = await pool.query('SELECT COUNT(*) AS antall FROM feillogg WHERE lost_tid IS NULL');
+    return Number(antall);
+}
+
+async function markerLost(id) {
+    const [res] = await pool.query('UPDATE feillogg SET lost_tid = NOW() WHERE id = ? AND lost_tid IS NULL', [id]);
+    return res.affectedRows > 0;
+}
+
+async function markerAlleLost() {
+    const [res] = await pool.query('UPDATE feillogg SET lost_tid = NOW() WHERE lost_tid IS NULL');
+    return res.affectedRows;
+}
+
+async function slettLoste() {
+    const [res] = await pool.query('DELETE FROM feillogg WHERE lost_tid IS NOT NULL');
+    return res.affectedRows;
+}
+
+/** Glemmer feil som ikke er sett på `dager` dager, og holder tabellen under `maksRader`. */
+async function rydd({ dager = 90, maksRader = 500 } = {}) {
+    await pool.query('DELETE FROM feillogg WHERE sist_sett < NOW() - INTERVAL ? DAY', [dager]);
+    const [[{ antall }]] = await pool.query('SELECT COUNT(*) AS antall FROM feillogg');
+    const forMange = Number(antall) - maksRader;
+    if (forMange > 0) {
+        await pool.query('DELETE FROM feillogg ORDER BY sist_sett ASC LIMIT ?', [forMange]);
+    }
+}
+
+module.exports = { lagre, hentAapne, hentLoste, antallAapne, markerLost, markerAlleLost, slettLoste, rydd };

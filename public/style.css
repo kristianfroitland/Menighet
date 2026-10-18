@@ -1,11 +1,20 @@
 /* =========================================================
-   Teknikerkalender – delt stilark
+   Showflow – delt stilark
    Palett: dyp grantgrønn + varm lampeglød-amber på papirhvit.
    Tanken: et "cue light" fra kontrollrommet, satt inn i et
    jordnært, enkelt uttrykk.
    ========================================================= */
 
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Work+Sans:wght@400;500;600&display=swap');
+
+/* hidden-attributtet må vinne over enhver display-regel.
+   Nettleserens egen regel er bare `[hidden] { display: none }`, som taper mot
+   en hvilken som helst klasse som setter display — f.eks. `.knapp-live` eller
+   `.stand-program-panel`, som begge er flex. Resultatet var elementer som lå
+   synlige selv med `hidden` satt (programpanelet i Notestativet lå åpent
+   uansett hva brukeren hadde valgt). Dette er samme regel som normalize.css
+   og lignende oppsett bruker. */
+[hidden] { display: none !important; }
 
 :root {
     --grantre: #1f3a2e;
@@ -18,6 +27,22 @@
     --tekst-lys: #666054;
     --stein: #d8d2c4;
     --varsel: #b3452f;
+
+    /* Roller, ikke bare farger (v1.55) — så mørk modus kan bytte dem uten å røre
+       hver regel. Merkefargen (--grantre) er organisasjonens egen og kan være
+       hva som helst; som TEKST brukes derfor --overskrift/--lenke, som i mørk
+       modus lages som en lys tone av den. */
+    --flate: #fff;
+    --overskrift: var(--grantre);
+    --lenke: var(--grantre-lys);
+    --varsel-tekst: var(--varsel);
+    --lampe-mork: #8a6416;
+    --ok-bg: #dff0e4;
+    --ok-tekst: #1f5c39;
+    --feil-bg: #f7dfda;
+    --feil-tekst: #8c3323;
+    --info-bg: #dbe7f5;
+    --info-tekst: #1f3f6b;
 
     --skrift-display: 'Fraunces', Georgia, serif;
     --skrift-body: 'Work Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -36,8 +61,13 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--grantre-lys); }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+a { color: var(--lenke); }
+/* `summary` og `textarea` manglet. Summary brukes som KNAPP mange steder —
+   bunnmenyens «Mer», varselbjella, profilmenyen, sammenlagte kort og
+   verktøy-nedtrekkene — så en som navigerer med tastatur mistet markeringen
+   nettopp på de elementene som åpner noe. */
+a:focus-visible, button:focus-visible, input:focus-visible,
+select:focus-visible, summary:focus-visible, textarea:focus-visible {
     outline: 3px solid var(--lampe);
     outline-offset: 2px;
 }
@@ -48,6 +78,21 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     padding: 2rem 1.25rem 4rem;
 }
 
+/* Bemanningsmatrisen og søndagsskoleplanen er brede tabeller, ikke lesetekst.
+   Begge malene har bedt om .side-bred siden de ble laget, men regelen ble
+   aldri skrevet — så de arvet 640px fra .side og måtte rulles sidelengs i det
+   uendelige på en stor skjerm, selv når vinduet hadde massevis av plass.
+   Tabellen har fortsatt sin egen overflow-x, så den ruller inni kortet når
+   det er flere roller enn det er skjerm. */
+.side-bred {
+    max-width: none;
+    padding-left: 2rem;
+    padding-right: 2rem;
+}
+@media (max-width: 700px) {
+    .side-bred { padding-left: 1.25rem; padding-right: 1.25rem; }
+}
+
 /* ---------- Header ---------- */
 
 .topp {
@@ -55,6 +100,16 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     align-items: center;
     gap: 0.65rem;
     margin-bottom: 0.35rem;
+    min-width: 0;
+}
+
+.tenant-logo {
+    height: 32px;
+    width: auto;
+    max-width: 160px;
+    border-radius: 4px;
+    flex: none;
+    object-fit: contain;
 }
 
 .cue-light {
@@ -78,7 +133,12 @@ h1 {
     font-size: 1.85rem;
     margin: 0;
     letter-spacing: -0.01em;
-    color: var(--grantre);
+    color: var(--overskrift);
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+@media (max-width: 480px) {
+    h1 { font-size: 1.4rem; }
 }
 
 .undertekst {
@@ -90,7 +150,7 @@ h1 {
 /* ---------- Kort ---------- */
 
 .kort {
-    background: #fff;
+    background: var(--flate);
     border: 1px solid var(--stein);
     border-radius: 14px;
     padding: 1.5rem;
@@ -101,13 +161,23 @@ h1 {
     font-family: var(--skrift-display);
     font-size: 1.2rem;
     margin: 0 0 0.75rem;
-    color: var(--grantre);
+    color: var(--overskrift);
 }
 
 .kort p.forklaring {
     color: var(--tekst-lys);
     font-size: 0.94rem;
     margin: 0 0 1.1rem;
+}
+
+/* Kort forklaring rett under en knapp — f.eks. hvorfor man skulle trykke
+   på den, for en funksjon som ikke er selvforklarende av knappeteksten
+   alene (se «Åpne notestativ» i moteVisning.ejs). */
+.knapp-hint {
+    color: var(--tekst-lys);
+    font-size: 0.82rem;
+    text-align: center;
+    margin: 0.4rem 0 0;
 }
 
 /* ---------- Knapper og lenker ---------- */
@@ -151,7 +221,7 @@ h1 {
     justify-content: center;
     gap: 0.6rem;
     width: 100%;
-    background: #fff;
+    background: var(--flate);
     color: var(--tekst);
     border: 1px solid var(--stein);
     border-radius: 9px;
@@ -190,7 +260,9 @@ h1 {
 
 .admin-nav {
     display: flex;
-    gap: 0.4rem;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.25rem;
     margin: 0 0 1.5rem;
     border-bottom: 1px solid var(--stein);
     padding-bottom: 0;
@@ -203,9 +275,11 @@ h1 {
     text-decoration: none;
     border-bottom: 2px solid transparent;
     margin-bottom: -1px;
+    white-space: nowrap;
 }
-.admin-nav-lenke:hover { color: var(--grantre); }
-.admin-nav-lenke.aktiv { color: var(--grantre); border-bottom-color: var(--lampe); }
+.admin-nav-lenke:hover { color: var(--overskrift); }
+.admin-nav-lenke.aktiv { color: var(--overskrift); border-bottom-color: var(--lampe); }
+.admin-nav-lenke.hoved { font-size: 1rem; }
 
 .sjekkboks-gruppe {
     display: flex;
@@ -234,7 +308,7 @@ h1 {
 .rolle-blokk-tittel {
     font-weight: 600;
     font-size: 0.92rem;
-    color: var(--grantre);
+    color: var(--overskrift);
     margin-bottom: 0.5rem;
 }
 .rolle-tildelinger {
@@ -257,7 +331,7 @@ h1 {
     line-height: 1;
     padding: 0;
 }
-.fjern-knapp:hover { color: var(--varsel); }
+.fjern-knapp:hover { color: var(--varsel-tekst); }
 .legg-til-tildeling-form {
     display: flex;
     gap: 0.4rem;
@@ -269,79 +343,401 @@ h1 {
     font-size: 0.85rem;
 }
 
+.rolle-blokk {
+    padding: 0.85rem 0;
+    border-bottom: 1px solid var(--papir-mork);
+}
+.rolle-blokk:last-child { border-bottom: none; }
+.rolle-blokk-tittel {
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+.rolle-tildelinger {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+}
+.rolle-tildelinger:empty { margin-bottom: 0; }
+.tildeling-tag {
+    display: inline-flex;
+    align-items: center;
+    background: var(--papir-mork);
+    border-radius: 999px;
+    padding: 0.2rem 0.3rem 0.2rem 0.75rem;
+    font-size: 0.88rem;
+}
+.tildeling-tag .fjern-knapp {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0.15rem 0.4rem;
+    margin-left: 0.15rem;
+    color: var(--tekst-lys);
+}
+.tildeling-tag .fjern-knapp:hover { color: var(--varsel-tekst); }
+.rolle-blokk input[type="text"] { margin: 0; }
+.bemanning-sok-resultater {
+    position: absolute;
+    z-index: 10;
+    left: 0;
+    right: 0;
+    top: calc(100% + 2px);
+    background: var(--papir);
+    border: 1px solid var(--stein);
+    border-radius: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+}
+.bemanning-sok-rad {
+    padding: 0.5rem 0.75rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+.bemanning-sok-rad:hover { background: var(--papir-mork); }
+.bemanning-sok-rad.deaktivert {
+    color: var(--tekst-lys);
+    font-style: italic;
+    cursor: default;
+}
+.bemanning-sok-rad.deaktivert:hover { background: none; }
+
+/* ---------- Live-nedtelling ---------- */
+
+.live-nedtelling {
+    margin-top: 1.5rem;
+    font-family: var(--skrift-display);
+    font-size: clamp(1.6rem, 5vw, 2.6rem);
+    font-weight: 700;
+    color: var(--lampe-lys);
+    font-variant-numeric: tabular-nums;
+}
+.live-nedtelling.over-tid { color: #e57a63; }
+
 /* ---------- Styring (mote-styring.php) ---------- */
 
 .knapp.stor {
     padding: 1.1rem 1.25rem;
     font-size: 1.05rem;
 }
+/* ---------- Livestyring (egen, fokusert side) ---------- */
+/* Siden arver de mørke live-tokenene fra .live-bakgrunn, slik at styringen og
+   live-visningen ser ut som samme system — og fungerer i et nedlyst rom. */
+.styring-side { min-height: 100vh; margin: 0; }
+.styring-ramme {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 1.5rem 1.25rem 3rem;
+    color: var(--live-tekst);
+}
+.styring-topp {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--live-kant-svakest);
+    margin-bottom: 1.5rem;
+}
+.styring-topp-venstre { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.styring-topp-hoyre { display: flex; align-items: center; gap: 0.9rem; flex: none; }
+.styring-merkerad { display: flex; align-items: center; gap: 0.55rem; }
+.styring-merke {
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--live-aksent);
+    font-weight: 700;
+}
+.styring-mote { font-size: 1rem; font-weight: 600; color: var(--live-tekst-75); }
+.styring-klokke {
+    font-family: var(--skrift-display);
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--live-tekst-90);
+}
+.styring-lukk {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    border: 1px solid var(--live-kant);
+    background: var(--live-flate);
+    color: var(--live-tekst);
+    font-size: 1.6rem;
+    line-height: 1;
+    text-decoration: none;
+}
+.styring-lukk:hover { background: var(--varsel); border-color: var(--varsel); color: #fff; }
+
+.styring-naa {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 1.25rem 1.4rem;
+    border-radius: 12px;
+    background: var(--live-flate);
+    border-left: 4px solid var(--live-aksent);
+    margin-bottom: 1.25rem;
+}
+.styring-naa-etikett {
+    font-size: 0.72rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--live-aksent);
+    font-weight: 700;
+}
+.styring-naa-tittel { font-family: var(--skrift-display); font-size: 1.9rem; line-height: 1.15; }
+.styring-naa-neste { font-size: 0.9rem; color: var(--live-tekst-55); }
+
 .styring-hurtigknapper {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
+    margin-bottom: 1.5rem;
 }
+.styring-hurtigknapper form { margin: 0; }
+.styring-stor {
+    width: 100%;
+    padding: 1.1rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--live-kant);
+    background: var(--live-flate);
+    color: var(--live-tekst);
+    font-family: var(--skrift-body);
+    font-size: 1.15rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.styring-stor:hover { background: var(--live-flate-svak); }
+.styring-stor.primar { background: var(--lampe); border-color: var(--lampe); color: #2b1c04; }
+.styring-stor.primar:hover { background: var(--lampe-lys); }
+
 .styring-liste { list-style: none; padding: 0; margin: 0; }
-.styring-liste li { margin-bottom: 0.5rem; }
+.styring-liste li { margin-bottom: 0.4rem; }
+.styring-liste form { margin: 0; }
 .styring-punkt {
     display: flex;
     align-items: center;
+    gap: 0.75rem;
     width: 100%;
     text-align: left;
-    padding: 0.9rem 1rem;
+    padding: 0.75rem 0.9rem;
     border-radius: 10px;
-    border: 1px solid var(--stein);
-    background: #fff;
+    border: 1px solid transparent;
+    background: var(--live-flate-svak);
     font-family: var(--skrift-body);
-    font-size: 0.96rem;
-    color: var(--tekst);
+    font-size: 1rem;
+    color: var(--live-tekst-75);
     cursor: pointer;
 }
-.styring-punkt:hover { background: var(--papir-mork); }
+.styring-punkt:hover { background: var(--live-flate); color: var(--live-tekst); }
+.styring-punkt.ferdig { opacity: 0.45; }
 .styring-punkt.aktiv {
-    background: var(--grantre);
-    color: #fff;
-    border-color: var(--grantre);
+    background: var(--live-flate);
+    border-color: var(--live-aksent);
+    color: var(--live-tekst);
+    font-weight: 700;
 }
-.styring-punkt.aktiv .tag { background: rgba(255,255,255,0.18); color: #fff; }
-.styring-live-prikk {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--lampe);
-    margin-right: 0.6rem;
+.styring-punkt-nr {
     flex: none;
-    animation: cue-puls 2.6s ease-in-out infinite;
+    width: 1.6rem;
+    font-family: var(--skrift-display);
+    font-size: 0.9rem;
+    color: var(--live-tekst-45);
+}
+.styring-punkt.aktiv .styring-punkt-nr { color: var(--live-aksent); }
+.styring-punkt-type {
+    flex: none;
+    min-width: 6rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--live-tekst-45);
+}
+.styring-punkt-tittel { flex: 1; min-width: 0; }
+.styring-punkt-tid { flex: none; font-size: 0.8rem; color: var(--live-tekst-45); }
+
+.styring-bunn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-top: 1.75rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--live-kant-svakest);
+}
+.styring-bunn form { margin: 0; }
+.styring-lenke {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: var(--skrift-body);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--live-tekst-55);
+    text-decoration: underline;
+    cursor: pointer;
+}
+.styring-lenke:hover { color: var(--live-tekst); }
+.styring-tom {
+    padding: 3rem 1rem;
+    text-align: center;
+    color: var(--live-tekst-55);
+}
+.styring-tom a { color: var(--live-aksent); }
+
+@media (max-width: 560px) {
+    .styring-punkt-type { display: none; }
+    .styring-naa-tittel { font-size: 1.5rem; }
 }
 
 /* ---------- Live-visning (mote-live.php) ---------- */
 
+/* ---------- Live-visning: fargetokens ---------- */
+/* Live-visningen hadde fargene hardkodet som rgba(255,255,255,…), som gjorde
+   en lys variant umulig uten å duplisere hver regel. Nå ligger de som
+   variabler: mørk er standard, og .live-lys bytter bare ut disse. */
 .live-bakgrunn {
-    background: var(--grantre);
+    /* Ekte svart, ikke granfargen: live-visningen står ofte på storskjerm i
+       et nedlyst rom, og en mørk FARGE lyser fortsatt opp lokalet. Svart gir
+       også best kontrast på projektor og OLED. */
+    --live-bunn: #000;
+    --live-flate-bunn: #0d0d0f;
+    --live-tekst: #fff;
+    --live-tekst-90: rgba(255,255,255,0.9);
+    --live-tekst-85: rgba(255,255,255,0.85);
+    --live-tekst-75: rgba(255,255,255,0.75);
+    --live-tekst-60: rgba(255,255,255,0.6);
+    --live-tekst-55: rgba(255,255,255,0.55);
+    --live-tekst-50: rgba(255,255,255,0.5);
+    --live-tekst-45: rgba(255,255,255,0.45);
+    --live-tekst-40: rgba(255,255,255,0.4);
+    --live-tekst-22: rgba(255,255,255,0.22);
+    --live-tekst-20: rgba(255,255,255,0.2);
+    --live-tekst-15: rgba(255,255,255,0.15);
+    --live-kant: rgba(255,255,255,0.28);
+    --live-kant-svak: rgba(255,255,255,0.18);
+    --live-kant-svakest: rgba(255,255,255,0.12);
+    --live-flate: rgba(255,255,255,0.1);
+    --live-flate-svak: rgba(255,255,255,0.08);
+    --live-aksent: var(--lampe-lys);
+    --live-ok: #6fcf97;
+}
+/* Lys modus: samme roller, mørk tekst på papir. Tonene er justert for
+   kontrast — en 22 %% svart er langt mer lesbar enn 22 %% hvit var. */
+.live-bakgrunn.live-lys {
+    /* Faste verdier, ikke appens --papir/--tekst: de blir mørke i mørk modus (v1.55). */
+    --live-bunn: #fbf9f4;
+    --live-flate-bunn: #f1ede3;
+    --live-tekst: #24221d;
+    --live-tekst-90: rgba(26,32,38,0.92);
+    --live-tekst-85: rgba(26,32,38,0.88);
+    --live-tekst-75: rgba(26,32,38,0.78);
+    --live-tekst-60: rgba(26,32,38,0.66);
+    --live-tekst-55: rgba(26,32,38,0.62);
+    --live-tekst-50: rgba(26,32,38,0.58);
+    --live-tekst-45: rgba(26,32,38,0.54);
+    --live-tekst-40: rgba(26,32,38,0.5);
+    --live-tekst-22: rgba(26,32,38,0.38);
+    --live-tekst-20: rgba(26,32,38,0.36);
+    --live-tekst-15: rgba(26,32,38,0.32);
+    --live-kant: rgba(26,32,38,0.22);
+    --live-kant-svak: rgba(26,32,38,0.14);
+    --live-kant-svakest: rgba(26,32,38,0.1);
+    --live-flate: rgba(26,32,38,0.06);
+    --live-flate-svak: rgba(26,32,38,0.04);
+    /* Aksentene er valgt for mørk bakgrunn. --lampe-lys (#f3c06b) på papir
+       er nesten uleselig, så lys modus bruker den mørkere varianten. */
+    --live-aksent: #b5761c;
+    --live-ok: #1f7a4d;
+}
+
+.live-bakgrunn {
+    background: var(--live-bunn);
     min-height: 100vh;
     margin: 0;
 }
 .live-side {
     max-width: 900px;
     margin: 0 auto;
-    padding: 3rem 2rem;
+    /* Notestativet kjøres på nettbrett og telefon i landskap; med
+       viewport-fit=cover ligger hakket og hjemindikatoren inne på flaten. */
+    padding: max(3rem, env(safe-area-inset-top, 0px)) max(2rem, env(safe-area-inset-right, 0px))
+             max(3rem, env(safe-area-inset-bottom, 0px)) max(2rem, env(safe-area-inset-left, 0px));
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    color: #fff;
+    color: var(--live-tekst);
 }
 .live-topp {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    margin-bottom: 2.5rem;
+}
+.live-topp-venstre, .live-topp-hoyre {
+    display: flex;
+    align-items: center;
     gap: 0.75rem;
-    margin-bottom: 3rem;
+    flex-wrap: wrap;
 }
 .live-dato {
     font-family: var(--skrift-body);
     font-weight: 600;
-    text-transform: capitalize;
-    color: rgba(255,255,255,0.75);
+    color: var(--live-tekst-75);
     font-size: 1.05rem;
 }
+.live-klokke {
+    font-family: var(--skrift-display);
+    font-weight: 700;
+    font-size: 1.3rem;
+    color: var(--live-tekst-90);
+}
+.knapp-live {
+    display: inline-flex;
+    align-items: center;
+    background: var(--live-flate);
+    color: var(--live-tekst);
+    border: 1px solid var(--live-kant);
+    border-radius: 8px;
+    padding: 0.5rem 1rem;
+    font-family: var(--skrift-body);
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+.knapp-live:hover { background: var(--live-kant-svak); }
+.live-topp-nedtelling-boks {
+    display: none;
+    align-items: baseline;
+    gap: 0.4rem;
+    background: var(--live-flate-svak);
+    border-radius: 8px;
+    padding: 0.4rem 0.85rem;
+}
+.liste-modus .live-topp-nedtelling-boks { display: inline-flex; }
+.live-topp-nedtelling-etikett {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--live-tekst-55);
+}
+.live-topp-nedtelling {
+    font-family: var(--skrift-display);
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--live-aksent);
+}
+.live-topp-nedtelling.over-tid { color: #e57a63; }
 #live-innhold {
     flex: 1;
     display: flex;
@@ -349,16 +745,17 @@ h1 {
     justify-content: center;
     text-align: center;
 }
+#live-innhold[hidden] { display: none; }
 .live-venter {
     font-family: var(--skrift-display);
     font-size: 1.75rem;
-    color: rgba(255,255,255,0.6);
+    color: var(--live-tekst-60);
 }
 .live-na-etikett {
     font-size: 1.1rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--lampe-lys);
+    color: var(--live-aksent);
     margin-bottom: 0.75rem;
     font-weight: 600;
 }
@@ -371,18 +768,153 @@ h1 {
 .live-notat {
     margin-top: 1.25rem;
     font-size: 1.3rem;
-    color: rgba(255,255,255,0.85);
+    color: var(--live-tekst-85);
+}
+.live-nedtelling-etikett {
+    margin-top: 1.75rem;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--live-tekst-50);
+}
+.live-fremdrift {
+    height: 4px;
+    background: var(--live-flate);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 0.5rem;
+}
+.live-fremdrift-bar {
+    height: 100%;
+    background: var(--lampe);
+    width: 0%;
+    transition: width 0.6s ease;
+}
+.live-liste {
+    margin-top: 1rem;
+    max-height: 60vh;
+    overflow-y: auto;
+    text-align: left;
+}
+.live-liste-ul { list-style: none; margin: 0; padding: 0; }
+.live-liste-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.7rem 1rem;
+    border-radius: 8px;
+    border-left: 4px solid transparent;
+    color: var(--live-tekst-55);
+    scroll-margin-block: 40vh;
+    transition: color 0.3s ease;
+}
+.live-liste-type {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--live-tekst-40);
+    min-width: 5.5rem;
+    flex: none;
+    margin-top: 0.2rem;
+}
+.live-liste-innhold { flex: 1; min-width: 0; }
+.live-liste-tittel-rad {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+.live-liste-tittel { font-size: 1.05rem; }
+.live-liste-privat {
+    font-size: 0.8rem;
+    font-style: italic;
+    font-weight: 400;
+    color: var(--live-aksent);
+    opacity: 0.85;
+}
+.live-liste-notat {
+    font-size: 0.82rem;
+    font-weight: 400;
+    color: var(--live-tekst-40);
+    margin-top: 0.15rem;
+}
+.live-liste-item.fullfort {
+    color: var(--live-tekst-22);
+}
+.live-liste-item.fullfort .live-liste-type { color: var(--live-tekst-15); }
+.live-liste-item.fullfort .live-liste-notat,
+.live-liste-item.fullfort .live-liste-privat { color: var(--live-tekst-20); }
+.live-liste-item.aktiv {
+    background: var(--live-flate);
+    border-left-color: var(--lampe);
+    color: var(--live-tekst);
+    padding-top: 0.95rem;
+    padding-bottom: 0.95rem;
+}
+.live-liste-item.aktiv .live-liste-type { color: var(--live-aksent); }
+.live-liste-item.aktiv .live-liste-tittel { font-weight: 700; font-size: 1.35rem; }
+.live-notat-boks {
+    margin-top: 1.5rem;
+    text-align: left;
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+}
+.live-notat-boks-fast {
+    padding-top: 1.5rem;
+    margin-bottom: 2rem;
+    border-top: 1px solid var(--live-kant-svakest);
+}
+.live-notat-boks label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--live-tekst-60);
+    margin-bottom: 0.4rem;
+}
+.live-notat-boks textarea {
+    width: 100%;
+    min-height: 4.5rem;
+    background: var(--live-flate-svak);
+    border: 1px solid var(--live-tekst-20);
+    border-radius: 8px;
+    padding: 0.7rem 0.9rem;
+    color: var(--live-tekst);
+    font-family: var(--skrift-body);
+    font-size: 1rem;
+    resize: vertical;
+}
+.live-notat-boks textarea::placeholder { color: var(--live-tekst-40); }
+.live-notat-boks textarea:focus { outline: none; border-color: var(--live-aksent); }
+.live-notat-status {
+    font-size: 0.8rem;
+    color: var(--live-tekst-50);
+    margin-top: 0.35rem;
+    height: 1.1em;
 }
 .live-neste {
     margin-top: 2.5rem;
     font-size: 1.05rem;
-    color: rgba(255,255,255,0.55);
+    color: var(--live-tekst-55);
 }
 
 .lenke-boks {
     display: flex;
     gap: 0.5rem;
     margin-top: 0.75rem;
+}
+
+/* Én knapp per kalendertjeneste på forsiden. To i bredden der det er plass,
+   én på en smal telefon — ingen av dem skal kunne presse siden bredere. */
+.kalender-knapper {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
+    margin: 0.5rem 0 0.75rem;
+}
+.kalender-knapper .knapp {
+    justify-content: center;
+    text-align: center;
+    min-height: 44px;
 }
 .lenke-boks input {
     flex: 1;
@@ -405,11 +937,17 @@ label {
     margin: 1rem 0 0.35rem;
 }
 label:first-child { margin-top: 0; }
+/* Seriefeltene ligger i en egen blokk under «Gjentas» — første ledetekst der er ikke skjemaets første. */
+[data-serie-valg] > label:first-child { margin-top: 1rem; }
 
 input[type="date"],
 input[type="time"],
 input[type="text"],
+input[type="email"],
 input[type="password"],
+input[type="number"],
+input[type="tel"],
+input[type="search"],
 select,
 textarea {
     width: 100%;
@@ -418,7 +956,9 @@ textarea {
     border-radius: 8px;
     font-family: var(--skrift-body);
     font-size: 0.98rem;
-    background: #fff;
+    /* Var var(--live-tekst), som bare finnes i live-visningen: ellers var feltet
+       gjennomsiktig, og i lys live-modus mørkt med mørk tekst. */
+    background: var(--flate);
     color: var(--tekst);
 }
 
@@ -441,11 +981,31 @@ textarea {
     border-bottom: 1px solid var(--papir-mork);
 }
 .mote-rad:last-child { border-bottom: none; }
+.serie-merke { font-size: 0.8em; margin-left: 0.25rem; }
 
+/* IKKE text-transform: capitalize her. Klassen brukes ikke bare på datoer,
+   men på rollenavn, personnavn, sangtitler og kjøreplanpunkter — altså tekst
+   brukeren selv har skrevet. «capitalize» gjorde «Welcome and announcements»
+   om til «Welcome And Announcements», og «august» til «August» på språk som
+   skriver måneder med liten forbokstav. Datoene får sin store forbokstav fra
+   formaterDato() i stedet, der den hører hjemme. */
 .mote-dato {
     font-weight: 600;
-    text-transform: capitalize;
 }
+/* Har møtet en tittel, er DEN overskriften — datoen trer tilbake som
+   mindre, dempet understøttende tekst. */
+.mote-tittel {
+    font-family: var(--skrift-display);
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: var(--overskrift);
+}
+.mote-dato-liten {
+    font-size: 0.85rem;
+    color: var(--tekst-lys);
+    margin-top: 0.1rem;
+}
+.mote-dato-liten .mote-tid { font-size: 0.85rem; }
 .mote-tid { color: var(--tekst-lys); font-size: 0.9rem; }
 .mote-teknikere {
     margin-top: 0.2rem;
@@ -462,7 +1022,11 @@ textarea {
     margin: 0.15rem 0.3rem 0 0;
 }
 
-.rad-knapper { display: flex; gap: 0.4rem; flex: none; }
+/* Knappegruppen på en rad kan ha fem knapper (en INVITERT person: Rediger, vis lenke, nytt
+   passord, deaktiver, slett). Den må få brekke og krympe: som «flex: none» uten wrap presset
+   den navnet sammen mellom 420 og 700 px, og sto ut til VENSTRE under 420 px der raden er
+   en kolonne (Rediger havnet utenfor skjermen). */
+.rad-knapper { display: flex; gap: 0.4rem; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
 
 .tom-tilstand {
     text-align: center;
@@ -488,24 +1052,1831 @@ textarea {
     font-size: 0.82rem;
     margin-top: 2.5rem;
 }
+.bunntekst + .bunntekst {
+    margin-top: 0.3rem;
+}
 .bunntekst a { color: var(--tekst-lys); }
+.bunntekst-linje { margin: 0.7rem 0 0; }
 
+/* «Designet og levert av WLG Media» (v1.58), som på WLG Medias andre nettsteder.
+   Logoen er en maske i tekstfargen, så den er mørk på lys flate og lys i mørk modus. */
+.bunntekst .wlg-merke {
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 6px 18px 6px 6px; border-radius: 999px;
+    border: 1px solid var(--stein); background: var(--flate);
+    color: var(--overskrift); text-decoration: none; text-align: left;
+    transition: border-color 0.2s ease;
+}
+.wlg-merke-logo {
+    width: 46px; height: 46px; flex: none; background-color: currentColor;
+    -webkit-mask: url(/wlg-media.png) center / contain no-repeat;
+    mask: url(/wlg-media.png) center / contain no-repeat;
+    transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.wlg-merke-tekst { display: flex; flex-direction: column; line-height: 1.15; }
+.wlg-merke small { font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tekst-lys); }
+.wlg-merke strong { font-size: 17px; font-weight: 700; font-style: italic; letter-spacing: 0.01em; }
+.wlg-merke svg { width: 18px; height: 18px; color: var(--tekst-lys); transition: transform 0.2s ease, color 0.2s ease; }
+.bunntekst .wlg-merke:hover { border-color: var(--lampe); }
+.wlg-merke:hover .wlg-merke-logo { transform: rotate(-12deg) scale(1.06); }
+.wlg-merke:hover svg { transform: translate(2px, -2px); color: var(--overskrift); }
+@media (prefers-reduced-motion: reduce) {
+    .wlg-merke-logo, .wlg-merke svg { transition: none; }
+}
+
+/* Bjella og profilknappen skal ALLTID stå øverst til høyre. Med flex-wrap
+   brøt de ned på egen linje så snart tittelen ble litt for bred på mobil, og
+   havnet da til venstre — der nedtrekkene deres åpnet seg utenfor skjermen og
+   i praksis var ubrukelige. Nå krymper tittelen i stedet for å dytte dem ned. */
 .topplinje {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.75rem;
     margin-bottom: 1.5rem;
 }
+.topplinje > .topp {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+}
+.topplinje > .topp h1 {
+    min-width: 0;
+    /* break-word, ikke anywhere: lange ord brytes bare når de faktisk ikke
+       får plass, i stedet for midt i «Møteplanlegger» så snart det er trangt. */
+    overflow-wrap: break-word;
+}
+@media (max-width: 520px) {
+    /* Logo + tittel + to ikoner skal dele 375 px. Tittelen får plass i én
+       linje ved denne størrelsen; uten nedskaleringen brøt lange navn som
+       «Møteplanlegger» midt i ordet. Bindestrek som siste utvei. */
+    .topplinje > .topp h1 { font-size: 1.1rem; hyphens: auto; }
+    .tenant-logo { height: 24px; max-width: 80px; }
+    .topplinje > .topp { gap: 0.45rem; }
+}
+.topp-hoyre { flex: 0 0 auto; }
 
 details.instruks summary {
     cursor: pointer;
     font-weight: 600;
-    color: var(--grantre-lys);
+    color: var(--lenke);
     margin-top: 0.5rem;
 }
 details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tekst-lys); }
 
 @media (max-width: 420px) {
     .mote-rad { flex-direction: column; }
-    .rad-knapper { align-self: flex-end; }
+    /* stretch, ikke flex-end: en gruppe som skal brekke må ha en bredde å brekke mot. */
+    .rad-knapper { align-self: stretch; }
+}
+
+/* ---------- Varselbjelle og nedtrekksmeny ---------- */
+
+.topp-hoyre {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+/* Både bjella og Innstillinger-menyen er <details> — de trenger ingen
+   JavaScript for å åpne/lukke, og fungerer dermed også hvis et script feiler. */
+.varsel-meny, .nav-nedtrekk { position: relative; }
+.varsel-meny > summary, .nav-nedtrekk > summary { list-style: none; cursor: pointer; }
+.varsel-meny > summary::-webkit-details-marker,
+.nav-nedtrekk > summary::-webkit-details-marker { display: none; }
+
+.varsel-knapp {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    color: var(--tekst-lys);
+    transition: background 0.15s, color 0.15s;
+}
+.varsel-knapp:hover { background: var(--papir-mork); color: var(--overskrift); }
+.varsel-meny[open] .varsel-knapp { background: var(--papir-mork); color: var(--overskrift); }
+
+.varsel-teller {
+    position: absolute;
+    top: -0.1rem;
+    right: -0.1rem;
+    min-width: 1.05rem;
+    height: 1.05rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    background: var(--lampe);
+    /* Mørk tekst på lampe-gult: kontrast 8,5. Var --live-tekst (2,9 — kravet er 4,5). */
+    color: var(--tekst);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.05rem;
+    text-align: center;
+}
+
+.varsel-nedtrekk {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 40;
+    width: min(22rem, calc(100vw - 2rem));
+    background: var(--papir);
+    border: 1px solid var(--stein);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.13);
+    overflow: hidden;
+}
+.varsel-nedtrekk-topp {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border-bottom: 1px solid var(--stein);
+    font-size: 0.9rem;
+}
+.varsel-lenkeknapp {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: 0.8rem;
+    color: var(--tekst-lys);
+    cursor: pointer;
+    text-decoration: underline;
+}
+.varsel-lenkeknapp:hover { color: var(--overskrift); }
+
+.varsel-liste { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; }
+.varsel-rad + .varsel-rad { border-top: 1px solid var(--papir-mork); }
+.varsel-rad a {
+    display: block;
+    padding: 0.7rem 0.9rem;
+    text-decoration: none;
+    color: var(--tekst);
+}
+.varsel-rad a:hover { background: var(--papir-mork); }
+/* Uleste får en tydelig markør i venstremargen — fargen alene ville vært
+   for svak et signal, og usynlig for den som ikke skiller fargene. */
+.varsel-rad.ulest a { border-left: 3px solid var(--lampe); padding-left: calc(0.9rem - 3px); }
+.varsel-rad.ulest .varsel-tekst { font-weight: 600; }
+.varsel-tekst { display: block; font-size: 0.88rem; line-height: 1.35; }
+.varsel-tid { display: block; margin-top: 0.15rem; font-size: 0.76rem; color: var(--tekst-lys); }
+.varsel-tom { margin: 0; padding: 1.25rem 0.9rem; text-align: center; font-size: 0.88rem; color: var(--tekst-lys); }
+.varsel-alle {
+    display: block;
+    padding: 0.65rem 0.9rem;
+    border-top: 1px solid var(--stein);
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--overskrift);
+    text-decoration: none;
+}
+.varsel-alle:hover { background: var(--papir-mork); }
+
+.nav-nedtrekk > summary { display: inline-flex; align-items: center; gap: 0.35rem; }
+.nav-pil { transition: transform 0.15s; }
+.nav-nedtrekk[open] .nav-pil { transform: rotate(180deg); }
+.nav-nedtrekk-panel {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    left: 0;
+    z-index: 40;
+    min-width: 12rem;
+    padding: 0.35rem;
+    background: var(--papir);
+    border: 1px solid var(--stein);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.13);
+}
+.nav-nedtrekk-panel a {
+    display: block;
+    padding: 0.5rem 0.7rem;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--tekst-lys);
+    text-decoration: none;
+    white-space: nowrap;
+}
+.nav-nedtrekk-panel a:hover { background: var(--papir-mork); color: var(--overskrift); }
+.nav-nedtrekk-panel a.aktiv { color: var(--overskrift); background: var(--papir-mork); }
+.nav-nedtrekk-skille { margin-top: 0.35rem; border-top: 1px solid var(--stein); padding-top: 0.6rem !important; }
+
+/* På små skjermer får bjella hele bredden i stedet for å stikke utenfor
+   kanten. Innstillinger-panelet forblir venstrestilt under sin egen knapp —
+   `right: 0` her forankret høyrekanten til knappen og dyttet panelet UT til
+   venstre for skjermen (sett på 375 px). Maksbredden holder det innenfor
+   uansett hvor på raden knappen havner når menyen brytes over flere linjer. */
+@media (max-width: 520px) {
+    .varsel-nedtrekk { position: fixed; left: 1rem; right: 1rem; width: auto; top: auto; }
+    .nav-nedtrekk-panel { left: 0; right: auto; max-width: calc(100vw - 2rem); }
+}
+.live-liste-tom {
+    padding: 1.25rem 1rem;
+    color: var(--live-tekst-45);
+    font-size: 0.95rem;
+}
+
+/* Forventet slutt + om møtet ligger foran eller på overtid */
+/* `hidden` alene taper mot display-regelen under (UA-stilen har lavere
+   spesifisitet), så boksen må skjules eksplisitt. */
+.live-slutt-boks[hidden] { display: none; }
+.live-slutt-boks {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    background: var(--live-flate-svak);
+    border: 1px solid var(--live-kant-svakest);
+}
+.live-slutt-etikett {
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    /* -60, ikke -55: 4,45:1 i lys live-modus, rett under kravet (målt i 1.55). */
+    color: var(--live-tekst-60);
+}
+.live-slutt-tid {
+    font-family: var(--skrift-display);
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: var(--live-tekst-90);
+}
+.live-rute { font-size: 0.78rem; font-weight: 600; }
+.live-rute.foran { color: var(--live-ok); }
+.live-rute.presis { color: var(--live-tekst-60); }
+.live-rute.overtid { color: var(--live-aksent); }
+
+/* ---------- Profilmeny (rund knapp med initialer) ---------- */
+.profil-meny { position: relative; }
+.profil-meny > summary { list-style: none; cursor: pointer; }
+.profil-meny > summary::-webkit-details-marker { display: none; }
+.profil-knapp {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    background: var(--grantre);
+    color: #fff;
+    font-family: var(--skrift-body);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    border: 2px solid transparent;
+    transition: border-color 0.15s;
+}
+.profil-knapp:hover,
+.profil-meny[open] .profil-knapp { border-color: var(--lampe); }
+.profil-nedtrekk {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 40;
+    min-width: 14rem;
+    max-width: calc(100vw - 2rem);
+    padding: 0.35rem;
+    background: var(--papir);
+    border: 1px solid var(--stein);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.13);
+}
+.profil-hode {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.6rem 0.7rem 0.7rem;
+    border-bottom: 1px solid var(--stein);
+    margin-bottom: 0.35rem;
+}
+.profil-navn { font-weight: 700; font-size: 0.92rem; color: var(--tekst); }
+.profil-epost { font-size: 0.8rem; color: var(--tekst-lys); word-break: break-all; }
+.profil-rolle {
+    margin-top: 0.25rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--tekst-lys);
+}
+.profil-nedtrekk a {
+    display: block;
+    padding: 0.5rem 0.7rem;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--tekst-lys);
+    text-decoration: none;
+}
+.profil-nedtrekk a:hover { background: var(--papir-mork); color: var(--overskrift); }
+.profil-nedtrekk a.profil-logg-ut { color: var(--varsel-tekst); }
+.profil-nedtrekk a.profil-logg-ut:hover { background: rgba(168, 66, 47, 0.08); color: var(--varsel-tekst); }
+
+/* Flervalg i møtelista */
+.masse-linje {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    flex-wrap: wrap;
+    padding: 0.6rem 0.75rem;
+    margin-bottom: 0.75rem;
+    background: var(--papir-mork);
+    border-radius: 8px;
+}
+.masse-velg-alle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--tekst-lys);
+    margin: 0;
+    cursor: pointer;
+}
+.masse-linje .hjelpetekst { margin: 0; }
+.mote-rad .mote-velg {
+    margin: 0.25rem 0.85rem 0 0;
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: none;
+    cursor: pointer;
+}
+/* Innholdet skal fylle raden slik at knappene blir stående helt til høyre
+   også når avkryssingsboksen er lagt til foran. */
+.mote-rad > div:not(.rad-knapper) { flex: 1; min-width: 0; }
+.bunntekst-versjon { font-variant-numeric: tabular-nums; }
+.endringsliste code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--papir-mork);
+    padding: 0.1rem 0.32rem;
+    border-radius: 4px;
+}
+
+/* Negativ logo i mørke flater. Litt lavere enn i den lyse toppen, siden den
+   står ved siden av en liten etikett og ikke en overskrift. */
+.tenant-logo-mork { height: 26px; max-width: 130px; }
+@media (max-width: 520px) { .tenant-logo-mork { height: 22px; max-width: 90px; } }
+
+/* ---------- Kjøreplan-editor: verktøy og dra-og-slipp ---------- */
+.kjoreplan-verktoy {
+    margin: 0 0 1rem;
+    border: 1px solid var(--stein);
+    border-radius: 8px;
+    background: var(--papir-mork);
+}
+.kjoreplan-verktoy > summary {
+    cursor: pointer;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--overskrift);
+}
+.kjoreplan-verktoy-innhold { padding: 0 0.85rem 0.85rem; }
+.verktoy-rad { margin: 0 0 0.9rem; }
+.verktoy-rad:last-of-type { margin-bottom: 0.4rem; }
+.verktoy-linje { display: flex; gap: 0.5rem; align-items: stretch; }
+.verktoy-linje select, .verktoy-linje input[type="text"] { flex: 1; min-width: 0; margin: 0; }
+.verktoy-linje .knapp { flex: none; white-space: nowrap; }
+
+.dra-handtak {
+    flex: none;
+    align-self: center;
+    padding: 0.35rem 0.5rem 0.35rem 0;
+    margin-right: 0.2rem;
+    font-size: 1.15rem;
+    line-height: 1;
+    color: var(--tekst-lys);
+    cursor: grab;
+    /* Uten dette ruller siden i stedet for å dra når man holder på håndtaket
+       på en berøringsskjerm. */
+    touch-action: none;
+    user-select: none;
+}
+.dra-handtak:active { cursor: grabbing; }
+.kjoreplan-rad.drar {
+    opacity: 0.6;
+    background: var(--papir-mork);
+    border-radius: 8px;
+}
+.kjoreplan-sorterbar.lagrer { opacity: 0.7; }
+
+/* ---------- Møtechat ---------- */
+.chat-vindu {
+    max-height: 22rem;
+    overflow-y: auto;
+    padding: 0.75rem;
+    border: 1px solid var(--stein);
+    border-radius: 8px;
+    background: var(--papir-mork);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+.chat-tom { margin: 0; padding: 1.5rem 0; text-align: center; color: var(--tekst-lys); font-size: 0.9rem; }
+.chat-melding {
+    max-width: 85%;
+    padding: 0.5rem 0.7rem;
+    border-radius: 10px;
+    background: var(--papir);
+    border: 1px solid var(--stein);
+}
+/* Egne meldinger til høyre — samme mønster folk kjenner fra Messenger, så
+   det er tydelig hvem som sa hva uten å lese navnet hver gang. */
+.chat-melding.egen {
+    align-self: flex-end;
+    background: var(--grantre);
+    border-color: var(--grantre);
+    color: #fff;
+}
+.chat-meta { font-size: 0.72rem; color: var(--tekst-lys); margin-bottom: 0.15rem; }
+.chat-melding.egen .chat-meta { color: rgba(255, 255, 255, 0.7); }
+.chat-tekst { font-size: 0.92rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-skjema { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+.chat-skjema input { flex: 1; min-width: 0; margin: 0; }
+.chat-skjema .knapp { flex: none; }
+
+/* ---------- @-omtale: forslagsliste ---------- */
+.omtale-forslag {
+    position: absolute;
+    z-index: 60;
+    list-style: none;
+    margin: 0;
+    padding: 0.25rem;
+    max-width: 20rem;
+    background: var(--papir);
+    border: 1px solid var(--stein);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.omtale-forslag li {
+    padding: 0.4rem 0.6rem;
+    border-radius: 5px;
+    font-size: 0.9rem;
+    color: var(--tekst);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.omtale-forslag li.aktiv,
+.omtale-forslag li:hover { background: var(--papir-mork); }
+.punkt-rediger { margin-top: 0.5rem; }
+.punkt-rediger > summary {
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--tekst-lys);
+    display: inline-block;
+}
+.punkt-rediger > summary:hover { color: var(--overskrift); }
+.punkt-rediger form {
+    margin-top: 0.6rem;
+    padding: 0.75rem;
+    background: var(--papir-mork);
+    border-radius: 8px;
+}
+
+/* ---------- Svar på tildeling (bekreft / avbud) ---------- */
+.min-oppgave { padding: 0.75rem 0; border-bottom: 1px solid var(--papir-mork); }
+.min-oppgave:last-child { border-bottom: none; }
+.min-oppgave-rolle { font-weight: 700; font-size: 1.05rem; color: var(--overskrift); }
+.min-oppgave .hjelpetekst { margin-top: 0.2rem; }
+.svar-skjema { margin-top: 0.6rem; }
+.svar-skjema input[type="text"] { margin-bottom: 0.5rem; }
+.svar-knapper { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.svar-endre { margin-top: 0.4rem; }
+.svar-endre > summary {
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--tekst-lys);
+    display: inline-block;
+}
+.svar-endre > summary:hover { color: var(--overskrift); }
+
+/* Fargene bærer ikke informasjonen alene — hvert merke har også et tegn
+   (✓ ✕ ?) og en tooltip, slik at det virker uten fargesyn. */
+.tag.svar-ja { background: var(--ok-bg); color: var(--ok-tekst); }
+.tag.svar-nei { background: var(--feil-bg); color: var(--feil-tekst); }
+.tag.svar-venter { background: var(--papir-mork); color: var(--tekst-lys); }
+.svar-merke { margin-left: 0.35rem; font-weight: 700; }
+.bemanning-navn { display: inline-flex; align-items: center; }
+
+/* ---------- Vedlegg (Music Stand) i kjøreplan-editoren ---------- */
+.tag-toneart { background: var(--lampe); color: #2b1c04; font-weight: 700; }
+.tag-vedlegg { background: var(--papir-mork); }
+.vedlegg-seksjon {
+    margin-top: 0.9rem;
+    padding-top: 0.9rem;
+    border-top: 1px dashed var(--stein);
+}
+.vedlegg-seksjon h3 { font-size: 0.85rem; margin: 0 0 0.5rem; color: var(--tekst-lys); text-transform: uppercase; letter-spacing: 0.04em; }
+.vedlegg-liste { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.vedlegg-liste li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; font-size: 0.9rem; }
+.vedlegg-liste a { color: var(--tekst); text-decoration: underline; word-break: break-all; }
+.vedlegg-opplasting { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.vedlegg-opplasting select { flex: none; width: auto; }
+.vedlegg-opplasting input[type="file"] { flex: 1; min-width: 12rem; font-size: 0.85rem; }
+
+/* ---------- Music Stand (visning for musikere) ---------- */
+.stand-topp {
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.5rem;
+    padding-bottom: 1rem; border-bottom: 1px solid var(--live-kant-svakest);
+}
+.stand-topp-venstre { display: flex; flex-direction: column; gap: 0.2rem; }
+.stand-tittel-app { font-family: var(--skrift-display); font-size: 1.3rem; color: var(--live-tekst); }
+.stand-mote-navn { font-size: 0.9rem; color: var(--live-tekst-60); }
+.stand-topp-hoyre { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.stand-tom { padding: 3rem 1rem; text-align: center; color: var(--live-tekst-55); }
+
+.stand-kort {
+    background: var(--live-flate-svak);
+    border: 1px solid var(--live-kant-svakest);
+    border-radius: 12px;
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 1.25rem;
+    transition: border-color 0.2s, background 0.2s;
+}
+.stand-kort.naa-spilles {
+    border-color: var(--live-aksent);
+    background: var(--live-flate);
+}
+.stand-kort-topp { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.stand-kort-tittel { font-family: var(--skrift-display); font-size: 1.5rem; color: var(--live-tekst); }
+.stand-toneart {
+    font-family: var(--skrift-display); font-weight: 700; font-size: 1rem;
+    background: var(--live-aksent); color: #2b1c04; padding: 0.1rem 0.6rem; border-radius: 6px;
+}
+.stand-naa-badge {
+    font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;
+    color: var(--live-aksent); border: 1px solid var(--live-aksent); border-radius: 999px; padding: 0.15rem 0.55rem;
+}
+.stand-notat { color: var(--live-tekst-55); font-size: 0.9rem; margin-bottom: 0.75rem; }
+.stand-gruppe { margin-top: 0.75rem; }
+.stand-gruppe-tittel { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--live-tekst-45); margin-bottom: 0.4rem; }
+.stand-fil-rad { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
+.stand-fil-rad a { color: var(--live-tekst-75); text-decoration: underline; font-size: 0.92rem; }
+.stand-fil-rad audio { max-width: 100%; height: 2.25rem; }
+.stand-bilde-viewer { max-width: 100%; border-radius: 8px; margin-top: 0.4rem; display: block; }
+.stand-pdf-viewer { width: 100%; height: 70vh; border: 1px solid var(--live-kant-svakest); border-radius: 8px; margin-top: 0.4rem; background: #fff; }
+
+/* Vises i stedet for et ødelagt bilde når filen mangler på disk. */
+.stand-fil-mangler {
+    margin: 0.4rem 0 0;
+    padding: 1rem;
+    border: 1px dashed var(--live-kant-svakest);
+    border-radius: 8px;
+    color: var(--live-tekst-75);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+.stand-fil-mangler span { color: var(--live-tekst-45); font-size: 0.82rem; }
+
+/* Tegnforklaring over bemanningsmatrisen. */
+.matrise-tegnforklaring {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    align-items: center;
+    margin: 0 0 0.9rem;
+    font-size: 0.82rem;
+    color: var(--tekst-lys);
+}
+.matrise-tegnforklaring span { font-weight: 700; margin-right: 0.15rem; }
+
+/* Sammenleggbart kort: et høyt skjema man bruker av og til, som ikke skal
+   dytte innholdet man ser på hver gang under folden. Brukes av «Legg til nytt
+   møte» og «Ny sang». */
+.sammenlagt-kort > summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.sammenlagt-kort > summary::-webkit-details-marker { display: none; }
+.sammenlagt-kort > summary h2 { margin: 0; }
+.sammenlagt-kort > summary::before {
+    content: '+';
+    font-size: 1.3rem;
+    line-height: 1;
+    font-weight: 700;
+    color: var(--lampe);
+}
+.sammenlagt-kort[open] > summary::before { content: '–'; }
+
+/* ---------- Tempo/taktart-felt side ved side ---------- */
+.felt-par { display: flex; gap: 0.75rem; }
+.felt-par > div { flex: 1; min-width: 0; }
+.felt-par input { width: 100%; }
+
+/* ---------- Dra-og-slipp for sider i vedleggslista ---------- */
+.vedlegg-rad { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; }
+.vedlegg-rad .dra-handtak { padding: 0.2rem 0.4rem 0.2rem 0; }
+.vedlegg-rad.drar { opacity: 0.6; background: var(--papir-mork); border-radius: 6px; }
+
+/* ---------- Sangvelger i møteredigeringen ---------- */
+.sangvelger { margin-bottom: 0.75rem; }
+.sangvelger-valgt { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.9rem; }
+.sangvelger-valgt .knapp { margin-left: auto; }
+.sangvelger-sok { width: 100%; }
+.sangvelger-treff {
+    list-style: none; margin: 0.25rem 0 0; padding: 0;
+    border: 1px solid var(--stein); border-radius: 8px; overflow: hidden;
+    max-height: 14rem; overflow-y: auto; background: var(--flate);
+}
+.sangvelger-treff li { border-bottom: 1px solid var(--papir-mork); }
+.sangvelger-treff li:last-child { border-bottom: none; }
+.sangvelger-treff-knapp {
+    display: block; width: 100%; text-align: left; padding: 0.5rem 0.7rem;
+    background: none; border: none; cursor: pointer; font: inherit; font-size: 0.88rem; color: var(--tekst);
+}
+.sangvelger-treff-knapp:hover { background: var(--papir-mork); }
+
+/* Konverteringsboks for importerte akkordark */
+.konverter-boks {
+    border: 1px dashed var(--lampe); border-radius: 8px;
+    padding: 0.7rem 0.9rem; margin-top: 0.6rem; background: var(--papir-mork);
+}
+.konverter-boks .hjelpetekst { margin: 0 0 0.5rem; }
+.chordpro-felt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+
+.kort-bytte { border-color: var(--lampe); }
+.bytte-venter { color: var(--lampe-mork); font-weight: 500; }
+.bytte-skjema > summary { cursor: pointer; font-size: 0.88rem; color: var(--overskrift); font-weight: 500; padding: 0.3rem 0; }
+
+/* ---------- Møtemeny: snarveier mellom visningene av samme møte ---------- */
+.mote-nav {
+    display: flex; flex-wrap: wrap; gap: 0.35rem;
+    margin: 0 0 1.25rem; padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--stein);
+}
+.mote-nav-lenke {
+    padding: 0.4rem 0.75rem; border-radius: 999px;
+    border: 1px solid var(--stein); background: var(--flate);
+    font-size: 0.88rem; font-weight: 500; color: var(--tekst); text-decoration: none;
+    white-space: nowrap;
+}
+.mote-nav-lenke:hover { background: var(--papir-mork); }
+.mote-nav-lenke.aktiv {
+    background: var(--grantre); border-color: var(--grantre); color: #fff;
+}
+
+/* ---------- Sangbibliotek ---------- */
+.sang-sok-skjema { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.sang-sok-skjema input { flex: 1; min-width: 0; }
+.sang-sok-skjema .knapp { flex: none; white-space: nowrap; }
+/* Arkiverte sanger tones ned, men skal fortsatt være fullt lesbare — de er
+   lagt bort, ikke slettet. */
+.mote-rad.sang-arkivert { opacity: 0.6; }
+
+/* ---------- Notestativ: tempo/taktart, programpanel, sideviser,
+   leder/følger og frihånds-merknader ---------- */
+
+#stand-program-knapp.aktiv { background: var(--live-aksent); color: #2b1c04; border-color: var(--live-aksent); }
+
+.stand-program-panel {
+    position: sticky; top: 0.75rem; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    background: var(--live-flate); border: 1px solid var(--live-kant);
+    border-radius: 10px; padding: 0.7rem 1rem; margin-bottom: 1.25rem;
+    backdrop-filter: blur(6px);
+}
+.stand-program-status { color: var(--live-tekst-55); font-size: 0.9rem; }
+.stand-program-na { font-family: var(--skrift-display); font-size: 1.1rem; color: var(--live-tekst); }
+.stand-program-nedtelling { font-size: 0.9rem; color: var(--live-tekst-60); font-variant-numeric: tabular-nums; }
+.stand-program-nedtelling.over-tid { color: #e57a63; }
+.stand-program-neste { font-size: 0.85rem; color: var(--live-tekst-45); }
+.stand-program-lenke {
+    flex: none; font-size: 0.82rem; color: var(--live-tekst-75); text-decoration: underline;
+    white-space: nowrap;
+}
+
+.stand-tempo {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    font-size: 0.85rem; color: var(--live-tekst-60);
+}
+.stand-metronom-dot {
+    width: 0.55rem; height: 0.55rem; border-radius: 50%;
+    background: var(--live-aksent);
+    animation-name: stand-metronom-puls; animation-timing-function: ease-in-out; animation-iteration-count: infinite;
+}
+@keyframes stand-metronom-puls {
+    0%, 100% { opacity: 0.25; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .stand-metronom-dot { animation: none; opacity: 0.85; }
+}
+
+.stand-pager-rad, .stand-leder-rad {
+    display: flex; align-items: center; gap: 0.6rem; margin: 0.5rem 0; flex-wrap: wrap;
+}
+.stand-pager-knapp { min-width: 2.5rem; text-align: center; }
+.stand-pager-knapp:disabled { opacity: 0.3; cursor: default; }
+.stand-pager-status { font-size: 0.85rem; color: var(--live-tekst-55); font-variant-numeric: tabular-nums; }
+.stand-leder-knapp.aktiv { background: var(--live-aksent); color: #2b1c04; border-color: var(--live-aksent); }
+.stand-folger-status { font-size: 0.85rem; color: var(--live-tekst-60); }
+
+.stand-bildeliste { position: relative; }
+.stand-bilde-wrap { position: relative; touch-action: pan-y; }
+.stand-merknad-lag {
+    position: absolute; inset: 0; left: 0; top: 0;
+    width: 100%; height: 100%;
+    touch-action: none; cursor: crosshair;
+}
+.stand-notat-lag { position: absolute; inset: 0; left: 0; top: 0; pointer-events: none; }
+.stand-notat-pin {
+    position: absolute; transform: translate(-50%, -50%);
+    width: 1.6rem; height: 1.6rem; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    pointer-events: auto; cursor: pointer; padding: 0;
+}
+.stand-notat-boble {
+    position: absolute; transform: translate(-50%, 1.2rem);
+    background: var(--live-bunn); border: 1px solid var(--live-kant);
+    border-radius: 8px; padding: 0.6rem; width: min(16rem, 70vw);
+    pointer-events: auto; z-index: 30; box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+}
+.stand-notat-boble textarea {
+    width: 100%; min-height: 4rem; resize: vertical; font-family: inherit; font-size: 0.9rem;
+    background: var(--live-flate-svak); color: var(--live-tekst); border: 1px solid var(--live-kant-svakest);
+    border-radius: 6px; padding: 0.4rem;
+}
+.stand-notat-boble-knapper { display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+
+.stand-verktoylinje {
+    display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
+    margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--live-kant-svakest);
+}
+.stand-verktoy {
+    background: var(--live-flate-svak); border: 1px solid var(--live-kant-svakest); border-radius: 6px;
+    padding: 0.35rem 0.55rem; font-size: 1rem; line-height: 1; cursor: pointer;
+}
+.stand-verktoy.aktiv { border-color: var(--live-aksent); background: var(--live-flate); }
+.stand-fargevalg { display: inline-flex; gap: 0.3rem; margin: 0 0.2rem; }
+.stand-farge {
+    width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0;
+}
+.stand-farge.aktiv { border-color: var(--live-tekst); }
+
+/* Notestativet står på et nettbrett, og knappene treffes midt i en sang, ofte
+   uten å se ned. Målt var verktøyknappene 24px og fargeprikkene 21px — under
+   halve Apples anbefalte 44. Vi øker kun på BERØRING (pointer: coarse), slik
+   at den tette verktøylinja beholder tettheten sin på en laptop med mus.
+   40px framfor 44 er et bevisst kompromiss: linja bryter til to rader og
+   spiser av notearket hvis den blir høyere. */
+@media (pointer: coarse) {
+    .stand-verktoy { min-width: 40px; min-height: 40px; padding: 0.5rem 0.7rem; }
+    .stand-farge { width: 2rem; height: 2rem; }
+    .knapp-live { min-height: 40px; }
+}
+.stand-verktoy-knapp { font-size: 0.78rem; padding: 0.35rem 0.6rem; }
+.stand-lagre-status { font-size: 0.78rem; color: var(--live-tekst-45); margin-left: auto; }
+.stand-personvern-hint { font-size: 0.78rem; color: var(--live-tekst-45); margin: 0.5rem 0 0; }
+
+.stand-fart-knapp { flex: none; font-size: 0.78rem; padding: 0.25rem 0.55rem; }
+
+.stand-arr {
+    font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--live-tekst-60); border: 1px solid var(--live-kant-svak);
+    border-radius: 999px; padding: 0.1rem 0.5rem;
+}
+
+.tag-arr { background: var(--lampe); color: #2b1c04; }
+.visning-gruppe { border: 1px solid var(--stein); border-radius: 10px; padding: 0.9rem 1.1rem; margin: 0 0 1rem; }
+.visning-gruppe legend { font-weight: 600; font-size: 0.9rem; color: var(--overskrift); padding: 0 0.4rem; }
+.visning-valg { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.5rem; font-weight: 400; font-size: 0.94rem; }
+.visning-valg:last-child { margin-bottom: 0; }
+.visning-valg input { width: auto; margin: 0; }
+
+.arr-rad { border: 1px solid var(--stein); border-radius: 8px; padding: 0.6rem 0.9rem; margin-bottom: 0.6rem; }
+.arr-rad > summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.arr-knapper { display: flex; gap: 0.5rem; margin-top: 0.7rem; flex-wrap: wrap; }
+
+/* ---------- Flere lydspor ---------- */
+.stand-flerspor-rad { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
+.stand-flerspor-rad .knapp-live.aktiv { background: var(--live-aksent); color: #2b1c04; border-color: var(--live-aksent); }
+.stand-flerspor-tid { font-size: 0.85rem; color: var(--live-tekst-60); font-variant-numeric: tabular-nums; }
+.stand-spor-navn { flex: 0 0 7rem; font-size: 0.85rem; color: var(--live-tekst-75); }
+.stand-demp { font-size: 0.72rem; padding: 0.2rem 0.5rem; }
+.stand-demp.aktiv { background: var(--varsel); color: #fff; border-color: var(--varsel); }
+.vedlegg-etikett { max-width: 12rem; }
+
+/* ---------- Bemanningsmatrise ---------- */
+/* Datoene går NEDOVER og rollene bortover: en menighet har en håndfull roller
+   og mange møter, så tabellen blir høy og smal i stedet for kort og bred.
+   Da slipper man å rulle sidelengs for å se neste søndag. */
+.matrise { border-collapse: separate; border-spacing: 0; font-size: 0.86rem; width: 100%; }
+.matrise th, .matrise td { border-right: 1px solid var(--stein); border-bottom: 1px solid var(--stein); padding: 0; vertical-align: top; }
+.matrise tr > *:first-child { border-left: 1px solid var(--stein); }
+.matrise thead th { border-top: 1px solid var(--stein); }
+
+.matrise thead th {
+    background: var(--papir-mork);
+    padding: 0.55rem 0.7rem;
+    text-align: left;
+    font-weight: 600;
+    white-space: nowrap;
+    /* Rollenavnene blir stående når man ruller nedover i en lang liste. */
+    position: sticky;
+    top: 0;
+    z-index: 3;
+}
+.matrise-hjorne { left: 0; z-index: 4 !important; }
+
+/* Datokolonnen blir stående når man ruller sidelengs på en smal skjerm. */
+.matrise-mote {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--papir);
+    text-align: left;
+    font-weight: 600;
+    padding: 0.5rem 0.7rem;
+    white-space: nowrap;
+    border-right: 2px solid var(--stein);
+}
+.matrise-mote a { color: var(--tekst); text-decoration: none; display: block; }
+.matrise-mote a:hover .matrise-dato { text-decoration: underline; }
+.matrise-dato { display: block; }
+.matrise-tid { display: block; font-size: 0.78rem; font-weight: 400; color: var(--tekst-lys); }
+
+/* Cellen er en knapp, ikke en lenke — den åpner personvelgeren. */
+.matrise-celle {
+    display: block; width: 100%; text-align: left;
+    padding: 0.45rem 0.55rem; min-height: 2.6rem;
+    background: none; border: 0; cursor: pointer;
+    font: inherit; color: inherit;
+}
+.matrise-celle:hover { background: var(--papir-mork); }
+.matrise-celle:focus-visible { outline: 2px solid var(--grantre); outline-offset: -2px; }
+.matrise-hull { background: rgba(179, 69, 47, 0.07); }
+.matrise-tom { color: var(--varsel-tekst); font-size: 0.8rem; }
+
+.matrise-person {
+    display: inline-flex; align-items: center; gap: 0.2rem;
+    margin: 0.1rem 0.2rem 0.1rem 0; padding: 0.1rem 0.4rem;
+    border-radius: 999px; background: var(--papir-mork); color: var(--tekst);
+    font-size: 0.8rem; white-space: nowrap;
+}
+
+/* På telefon spiste datokolonnen nesten hele bredden, og det ble knapt plass
+   til én rolle ved siden av. Her kortes den ned til dag og måned. */
+@media (max-width: 640px) {
+    .matrise { font-size: 0.8rem; }
+    .matrise-mote { padding: 0.4rem 0.45rem; max-width: 7.5rem; white-space: normal; }
+    .matrise-dato { font-size: 0.78rem; line-height: 1.25; }
+    .matrise-tid { font-size: 0.7rem; }
+    .matrise thead th { padding: 0.45rem 0.5rem; }
+    .matrise-celle { padding: 0.35rem 0.4rem; }
+    .matrise-person { font-size: 0.74rem; padding: 0.05rem 0.35rem; }
+}
+
+/* ---------- Klikkbar radtittel ----------
+   Listene hadde tittelen som ren tekst, og en «Rediger»-knapp ved siden av.
+   Å trykke på navnet på det man vil åpne er det folk prøver først — knappen
+   var et ekstra ledd for noe man gjør hver eneste gang.
+
+   Kun TITTELEN er lenke, ikke hele raden: radene inneholder avkryssingsbokser
+   og slette-knapper, og en lenke rundt dem ville tatt trykkene deres. */
+.rad-tittel-lenke {
+    color: inherit; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    min-height: 44px;
+}
+.rad-tittel-lenke:hover { text-decoration: underline; text-decoration-color: var(--lampe); }
+.rad-tittel-lenke:focus-visible { outline: 3px solid var(--lampe); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- Innstillingssiden ----------
+   Én rad per side, med forklaringen under navnet. Hele raden er ikke én
+   lenke: forklaringen skal kunne leses og markeres uten at et uhell tar deg
+   videre. */
+.innst-liste { list-style: none; margin: 1.25rem 0 0; padding: 0; }
+.innst-rad {
+    padding: 0.9rem 0;
+    border-top: 1px solid var(--papir-mork);
+}
+.innst-rad:first-child { border-top: 0; }
+.innst-lenke {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    text-decoration: none; color: var(--overskrift); min-height: 44px;
+}
+.innst-navn { font-family: var(--skrift-display); font-size: 1.1rem; }
+.innst-lenke:hover .innst-navn { text-decoration: underline; }
+.innst-pil { color: var(--tekst-lys); flex: none; }
+.innst-rad .hjelpetekst { margin: 0.1rem 0 0; }
+
+/* ---------- Oppstart-sjekkliste ----------
+   Skiller seg fra de vanlige kortene med en tydelig venstrekant: det er en
+   midlertidig veiviser, ikke en fast del av siden, og skal se ut som noe som
+   kommer til å forsvinne. */
+.oppstart-kort { border-left: 4px solid var(--lampe); }
+.oppstart-liste { list-style: none; margin: 1rem 0 0; padding: 0; }
+.oppstart-punkt {
+    display: flex; gap: 0.7rem; align-items: flex-start;
+    padding: 0.6rem 0; border-top: 1px solid var(--papir-mork);
+}
+.oppstart-punkt:first-child { border-top: 0; }
+.oppstart-merke {
+    flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%;
+    display: grid; place-items: center; font-size: 0.85rem; font-weight: 700;
+    background: var(--papir-mork); color: var(--tekst-lys);
+}
+.oppstart-punkt.ferdig .oppstart-merke { background: var(--grantre); color: #fff; }
+.oppstart-tekst { font-weight: 600; }
+.oppstart-punkt.ferdig .oppstart-tekst { color: var(--tekst-lys); text-decoration: line-through; }
+
+/* ---------- Lukk-knapp ----------
+   Notestativet og live-visningen er fullskjermsvisninger man går INN i, og de
+   trenger en tydelig vei ut. Tekstlenken «Til møtet» gjorde jobben, men lå på
+   linje med alt annet og ble borte i mengden — og etter at knappene havnet i
+   et nedtrekk kostet det to trykk å komme seg ut.
+
+   Rundt kryss framfor tekst: det er den universelle «lukk», og det tåler å stå
+   alene i et hjørne uten å konkurrere med innholdet. 44px, som resten. */
+.lukk-knapp {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; padding: 0; flex: none;
+    border-radius: 50%; cursor: pointer; text-decoration: none;
+    font-size: 1.35rem; line-height: 1;
+    border: 1px solid var(--live-kant); background: var(--live-flate); color: var(--live-tekst);
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.lukk-knapp:hover { background: var(--live-kant-svak); border-color: var(--live-aksent); }
+.lukk-knapp:focus-visible { outline: 2px solid var(--live-aksent); outline-offset: 2px; }
+
+/* ---------- Verktøy-nedtrekk ----------
+   Notestativet og live-visningen hadde begge en rad med knapper stående
+   permanent framme. På et nettbrett på et notestativ spiser den av selve
+   arket, som er det eneste man faktisk skal se på. Knappene ligger nå bak én
+   liten «Verktøy»-knapp.
+
+   <details> framfor egen JS: den husker åpen/lukket uten kode, virker uten
+   JavaScript, og er samme mønster som «Mer» i bunnmenyen. */
+.verktoy-nedtrekk { position: relative; display: inline-block; }
+.verktoy-nedtrekk > summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.45rem 0.8rem; border-radius: 8px; font-size: 0.9rem; font-weight: 600;
+    border: 1px solid var(--live-kant); background: var(--live-flate); color: var(--live-tekst);
+}
+.verktoy-nedtrekk > summary::-webkit-details-marker { display: none; }
+.verktoy-nedtrekk > summary::after { content: '▾'; font-size: 0.8em; }
+.verktoy-nedtrekk[open] > summary::after { content: '▴'; }
+.verktoy-nedtrekk[open] > summary { border-color: var(--live-aksent); }
+.verktoy-panel {
+    position: absolute; z-index: 30; top: calc(100% + 0.4rem); left: 0;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+    padding: 0.7rem; border-radius: 10px; min-width: max-content; max-width: min(92vw, 34rem);
+    background: var(--live-flate); border: 1px solid var(--live-kant);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+/* På en smal skjerm er det ikke plass til et svevende panel ved siden av —
+   det legger seg i flyten i stedet, så det aldri kan havne utenfor kanten. */
+/* Nedtrekk som står i en HØYREJUSTERT topplinje må åpne mot venstre, ikke
+   høyre. Med `left: 0` la panelet seg 426px utover fra en knapp som allerede
+   sto helt til høyre, og stakk dermed utenfor skjermkanten på skrivebord.
+   (Ikke synlig på mobil, der panelet uansett legger seg i flyten.) */
+.live-topp-hoyre .verktoy-panel,
+.stand-topp-hoyre .verktoy-panel { left: auto; right: 0; }
+
+@media (max-width: 560px) {
+    .verktoy-nedtrekk { display: block; }
+    /* `min-width: max-content` over tvinger panelet til innholdets bredde, og
+       min-width VINNER over max-width i CSS. Derfor holdt det ikke å sette
+       max-width: 100% her — panelet ble fortsatt 426px på en 375px skjerm og
+       ga vannrett rulling akkurat der jeg prøvde å spare plass.
+       min-width må nullstilles, ellers gjør max-width ingenting. */
+    .verktoy-panel {
+        position: static;
+        min-width: 0;
+        max-width: 100%;
+        margin-top: 0.4rem;
+    }
+}
+
+/* ---------- Personvelgeren i matrisen ---------- */
+/* Ligger i <body>, ikke i cellen: et absoluttplassert panel inni tabellens
+   rullefelt (overflow:auto) blir klippet av kanten. Posisjonen settes fra
+   skriptet, som flytter den når noe ruller. */
+.matrise-velger {
+    position: fixed; z-index: 60;
+    min-width: 15rem; max-width: 20rem;
+    background: var(--flate); border: 1px solid var(--stein); border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+    padding: 0.6rem;
+    cursor: default;
+}
+.matrise-velger-topp {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 0.5rem; margin-bottom: 0.5rem;
+}
+.matrise-velger-lukk { border: 0; background: none; cursor: pointer; font-size: 0.95rem; color: var(--tekst-lys); }
+.matrise-velger-liste { max-height: 15rem; overflow-y: auto; display: grid; gap: 0.1rem; }
+.matrise-velg-rad {
+    display: flex; align-items: center; gap: 0.5rem;
+    padding: 0.3rem 0.35rem; border-radius: 6px; font-weight: 400; cursor: pointer;
+}
+.matrise-velg-rad:hover { background: var(--papir); }
+.matrise-velg-rad em { margin-left: auto; font-size: 0.74rem; color: var(--tekst-lys); font-style: normal; }
+.matrise-velg-rad.utilgjengelig { opacity: 0.5; cursor: not-allowed; }
+.matrise-velg-rad.opptatt em { color: var(--lampe-mork); }
+.matrise-velger-bunn {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 0.5rem; margin-top: 0.6rem; padding-top: 0.5rem;
+    border-top: 1px solid var(--papir-mork);
+}
+
+/* ---------- Fordeling ---------- */
+.fordeling-liste { list-style: none; margin: 0; padding: 0; }
+.fordeling-liste li { display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0; }
+.fordeling-navn { flex: 0 0 9rem; font-size: 0.9rem; }
+.fordeling-stolpe { height: 0.55rem; border-radius: 999px; background: var(--grantre); max-width: 60%; }
+.fordeling-tall { font-size: 0.82rem; color: var(--tekst-lys); white-space: nowrap; }
+
+/* ---------- Sangrapport ---------- */
+.rapport-periode { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 1.25rem; }
+.rapport-periode label { margin-top: 0; }
+.rapport-periode .knapp { flex: none; }
+/* Datolisten kan bli lang — la tabellen rulle vannrett i stedet for at
+   siden gjør det. */
+.tabell-omslag { overflow-x: auto; }
+.rapport-tabell { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.rapport-tabell th, .rapport-tabell td {
+    text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--papir-mork); vertical-align: top;
+}
+.rapport-tabell th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tekst-lys); }
+.rapport-tabell .tall { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rapport-datoer { color: var(--tekst-lys); font-size: 0.82rem; min-width: 16rem; }
+
+/* ---------- Foreslå bemanning ---------- */
+.bemanning-forslag {
+    border: 1px dashed var(--stein); border-radius: 10px;
+    padding: 0.8rem 1rem; margin-bottom: 1.25rem;
+}
+.bemanning-forslag .hjelpetekst { margin: 0.5rem 0 0; }
+.bemanning-forslag .melding { margin: 0.75rem 0 0; }
+.forslag-liste { list-style: none; margin: 0.5rem 0 0; padding: 0; font-size: 0.88rem; }
+.forslag-liste li { padding: 0.15rem 0; color: var(--tekst); }
+.forslag-mangler { margin-top: 0.5rem; font-size: 0.88rem; color: var(--tekst-lys); }
+
+/* ---------- Rollemerking av kjøreplanpunkter ---------- */
+.tag-punktrolle { background: var(--grantre); color: #fff; }
+.punkt-roller { border: 1px solid var(--stein); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.9rem 0 0; }
+.punkt-roller legend { font-size: 0.8rem; font-weight: 600; color: var(--tekst-lys); padding: 0 0.3rem; }
+.punkt-roller-valg { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+/* margin:0 er nødvendig: den globale `label`-regelen gir 1rem topp-margin for
+   skjemafelter, som her ville gitt store hull mellom avkrysningsboksene. */
+.punkt-rolle-valg {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    font-size: 0.9rem; font-weight: 400; margin: 0;
+}
+.punkt-rolle-valg input { width: auto; margin: 0; }
+
+#live-mine-knapp.aktiv { background: var(--live-aksent); color: #2b1c04; border-color: var(--live-aksent); }
+.live-liste-roller { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.25rem; }
+.live-rollemerke {
+    font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--live-tekst-60); border: 1px solid var(--live-kant-svak);
+    border-radius: 999px; padding: 0.1rem 0.45rem;
+}
+
+/* ---------- Autoscroll, pedal-hint og presentasjonslenke ---------- */
+#stand-autoscroll-knapp.aktiv { background: var(--live-aksent); color: #2b1c04; border-color: var(--live-aksent); }
+#stand-fart { width: 6rem; accent-color: var(--live-aksent); }
+.stand-hjelpelinje {
+    /* -60, ikke -45: 3,6:1 var under kravet på 4,5 i begge modi (målt i 1.55). */
+    font-size: 0.8rem; color: var(--live-tekst-60); margin: 0 0 1.25rem; line-height: 1.6;
+}
+.stand-hjelpelinje a { color: var(--live-tekst-75); text-decoration: underline; }
+/* Tastatur/pedal er irrelevant på en telefon — skjules der. */
+.stand-pedal-hint { display: none; }
+@media (min-width: 768px) { .stand-pedal-hint { display: inline; } }
+
+/* ---------- Presentasjonsvisning (skjerm nummer to) ---------- */
+.presentasjon-side { padding: 2vh 3vw; }
+.presentasjon-tom {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 90vh; font-size: 2rem; color: var(--live-tekst-45); text-align: center;
+}
+.presentasjon-topp {
+    display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+    margin-bottom: 1.5rem; padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--live-kant-svakest);
+}
+.presentasjon-tittel { font-family: var(--skrift-display); font-size: 2.4rem; color: var(--live-tekst); }
+.presentasjon-meta { font-size: 1.1rem; color: var(--live-aksent); }
+.presentasjon-ark {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre; margin: 0; line-height: 1.5; color: var(--live-tekst);
+}
+.presentasjon-bilde { max-width: 100%; display: block; }
+
+/* ---------- Tekstbasert akkordark (ChordPro) ---------- */
+.stand-akkordark-verktoy {
+    display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.6rem;
+}
+.stand-akkordark-verktoy label {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--live-tekst-45);
+}
+.stand-toneart-velger {
+    background: var(--live-flate-svak); color: var(--live-tekst);
+    border: 1px solid var(--live-kant-svak); border-radius: 6px; padding: 0.25rem 0.4rem; font: inherit; font-size: 0.85rem;
+}
+.stand-modusvalg { display: inline-flex; gap: 0.25rem; }
+.stand-modusvalg .stand-verktoy { font-size: 0.78rem; padding: 0.3rem 0.55rem; }
+.stand-akkordark-verktoy .stand-verktoy-knapp.aktiv {
+    background: var(--live-aksent); color: #2b1c04; border-color: var(--live-aksent);
+}
+
+/* Selve arket. Monospace er ikke et stilvalg: akkordraden posisjoneres ved
+   tegnantall, og det stemmer bare når alle tegn er like brede.
+   Skriftstørrelsen settes fra JS (skalerTilBredde) slik at den lengste linjen
+   får plass uten å brytes — bryting ville revet akkordene ut av stilling. */
+.stand-akkordark {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height: 1.45;
+    margin: 0;
+    white-space: pre;
+    overflow-x: auto;
+    color: var(--live-tekst-85);
+}
+.stand-akkord-rad { color: var(--live-aksent); font-weight: 700; }
+/* Advarsel-ish, men rolig: skal fange blikket uten å skrike. */
+.stand-capo-hint {
+    font-size: 0.82rem; color: var(--live-tekst); margin: 0 0 0.6rem;
+    background: var(--live-flate); border-left: 3px solid var(--live-aksent);
+    border-radius: 0 6px 6px 0; padding: 0.4rem 0.6rem;
+}
+.stand-akkord-kommentar { color: var(--live-tekst-45); font-style: italic; }
+
+/* ---------- Gitargrep ---------- */
+.stand-grep-stripe {
+    display: flex; gap: 0.4rem; flex-wrap: wrap;
+    margin-bottom: 0.75rem; padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--live-kant-svakest);
+}
+.stand-grep { width: 54px; height: 68px; flex: none; }
+.stand-grep-navn { font-size: 9px; fill: var(--live-tekst); font-weight: 700; }
+.stand-grep-band { font-size: 7px; fill: var(--live-tekst-45); }
+.stand-grep-strek { stroke: var(--live-tekst-40); stroke-width: 0.7; }
+.stand-grep-prikk { fill: var(--live-tekst); }
+.stand-grep-barre { fill: var(--live-tekst); }
+.stand-grep-apen { font-size: 6px; fill: var(--live-tekst-55); }
+
+/* ==========================================================================
+   Chat — innboks, samtale og bunnmeny for mobil
+   ========================================================================== */
+
+/* ---------- Innboks ---------- */
+.samtale-topp { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.samtale-topp h2 { margin: 0; }
+.samtale-ny > summary { list-style: none; cursor: pointer; }
+.samtale-ny > summary::-webkit-details-marker { display: none; }
+.samtale-ny-panel {
+    margin-top: 1rem; padding: 1rem;
+    border: 1px solid var(--papir-mork); border-radius: 10px; background: var(--papir);
+}
+.samtale-ny-skjema { display: grid; gap: 0.4rem; }
+.samtale-ny-skjema button { justify-self: start; margin-top: 0.5rem; }
+.samtale-skille { border: none; border-top: 1px solid var(--papir-mork); margin: 1.25rem 0; }
+.samtale-personvelger {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 0.3rem; max-height: 220px; overflow-y: auto;
+    border: 1px solid var(--papir-mork); border-radius: 8px; padding: 0.6rem;
+}
+.samtale-person-valg { display: flex; align-items: center; gap: 0.45rem; font-weight: 400; }
+
+.samtale-liste { list-style: none; margin: 1rem 0 0; padding: 0; }
+.samtale-rad {
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.7rem 0.4rem; border-bottom: 1px solid var(--papir-mork);
+    text-decoration: none; color: inherit;
+}
+.samtale-liste li:last-child .samtale-rad { border-bottom: none; }
+.samtale-rad:hover { background: var(--papir); }
+.samtale-avatar {
+    flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%;
+    display: grid; place-items: center; font-weight: 700;
+    background: var(--grantre); color: #fff;
+}
+.samtale-avatar.gruppe { background: var(--lampe); color: #2b1c04; }
+.samtale-rad-tekst { flex: 1; min-width: 0; }
+.samtale-rad-navn { display: block; font-weight: 600; }
+.samtale-rad-siste {
+    display: block; font-size: 0.85rem; color: var(--tekst-lys);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.samtale-rad.ulest .samtale-rad-navn,
+.samtale-rad.ulest .samtale-rad-siste { color: var(--tekst); font-weight: 700; }
+.samtale-stille { opacity: 0.55; font-size: 0.9rem; }
+.samtale-merke, .nav-merke {
+    flex: 0 0 auto; min-width: 20px; height: 20px; padding: 0 0.35rem;
+    border-radius: 10px; background: var(--varsel); color: #fff;
+    font-size: 0.72rem; font-weight: 700; display: inline-grid; place-items: center;
+}
+.nav-merke { margin-left: 0.4rem; }
+
+/* ---------- Samtalen ---------- */
+.samtale-kort { display: flex; flex-direction: column; }
+.samtale-hode { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.samtale-hode h2 { margin: 0; }
+.samtale-deltakerliste { margin: 0.2rem 0 0; font-size: 0.82rem; color: var(--tekst-lys); }
+.samtale-innstillinger > summary { list-style: none; cursor: pointer; }
+.samtale-innstillinger > summary::-webkit-details-marker { display: none; }
+.samtale-innstillinger-panel {
+    margin-top: 0.6rem; padding: 0.9rem; display: grid; gap: 1rem;
+    border: 1px solid var(--papir-mork); border-radius: 10px; background: var(--papir);
+}
+.samtale-innstillinger-panel form { display: grid; gap: 0.35rem; }
+
+.samtale-meldinger {
+    margin: 1rem 0 0; padding: 0.5rem 0.2rem;
+    /* Høy nok til å lese en samtale, men ikke så høy at skrivefeltet
+       forsvinner under folden på en telefon. */
+    max-height: 60vh; min-height: 240px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 0.1rem;
+    border-top: 1px solid var(--papir-mork);
+}
+.samtale-melding {
+    position: relative; align-self: flex-start; max-width: min(80%, 34rem);
+    margin: 0.35rem 0; padding: 0.55rem 0.75rem;
+    border-radius: 14px 14px 14px 4px; background: var(--papir-mork);
+}
+.samtale-melding.egen {
+    align-self: flex-end; background: var(--grantre); color: #fff;
+    border-radius: 14px 14px 4px 14px;
+}
+.samtale-avsender { display: block; font-size: 0.75rem; font-weight: 700; color: var(--overskrift); margin-bottom: 0.15rem; }
+.samtale-tekst { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.samtale-tekst.slettet { font-style: italic; opacity: 0.7; }
+.samtale-meta { display: block; margin-top: 0.25rem; font-size: 0.7rem; opacity: 0.65; }
+.samtale-omtale { font-weight: 700; }
+.samtale-melding:not(.egen) .samtale-omtale { color: var(--overskrift); }
+.samtale-sitat {
+    margin-bottom: 0.35rem; padding: 0.35rem 0.55rem; border-left: 3px solid currentColor;
+    border-radius: 4px; font-size: 0.82rem; opacity: 0.8;
+}
+.samtale-sitat-navn { display: block; font-weight: 700; }
+.samtale-bilde { max-width: 100%; border-radius: 8px; margin-top: 0.35rem; display: block; }
+.samtale-lyd { width: 100%; margin-top: 0.35rem; }
+.samtale-fil { display: inline-block; margin-top: 0.35rem; color: inherit; }
+
+.samtale-reaksjoner { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.35rem; }
+.samtale-reaksjon {
+    border: 1px solid var(--papir-mork); background: var(--papir); color: var(--tekst);
+    border-radius: 999px; padding: 0.05rem 0.45rem; font-size: 0.78rem; cursor: pointer;
+}
+.samtale-reaksjon.min { border-color: var(--grantre); background: var(--grantre); color: #fff; }
+
+/* Handlingene ligger skjult til man peker på meldingen — ellers drukner
+   selve teksten i knapper. På touch vises de når meldingen får fokus. */
+.samtale-handlinger {
+    position: absolute; top: -0.7rem; right: 0.3rem;
+    display: none; gap: 0.1rem; padding: 0.15rem;
+    background: var(--papir); border: 1px solid var(--papir-mork);
+    border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+}
+.samtale-melding:hover .samtale-handlinger,
+.samtale-melding:focus-within .samtale-handlinger { display: flex; }
+.samtale-handlinger button {
+    border: none; background: none; cursor: pointer; font-size: 0.85rem;
+    padding: 0.1rem 0.25rem; border-radius: 999px; color: var(--tekst);
+}
+.samtale-handlinger button:hover { background: var(--papir-mork); }
+.samtale-emojivelger { display: flex; }
+.samtale-sett { align-self: flex-end; margin: 0.1rem 0.3rem 0; font-size: 0.7rem; color: var(--tekst-lys); }
+.samtale-skriver { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--tekst-lys); font-style: italic; }
+
+.samtale-skjema { margin-top: 0.8rem; }
+.samtale-svar-til {
+    display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+    padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; font-size: 0.82rem;
+    background: var(--papir); border-left: 3px solid var(--grantre); border-radius: 4px;
+}
+.samtale-svar-avbryt { border: none; background: none; cursor: pointer; font-size: 0.9rem; color: var(--tekst-lys); }
+.samtale-skrivefelt { display: flex; align-items: flex-end; gap: 0.5rem; }
+.samtale-skrivefelt textarea { flex: 1; resize: none; margin: 0; min-height: 2.6rem; }
+.samtale-vedlegg-knapp {
+    border: 1px solid var(--papir-mork); background: var(--papir); cursor: pointer;
+    border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 1rem; line-height: 1;
+}
+.samtale-vedlegg-skjema { display: none; }
+
+/* ---------- Bunnmeny (mobil) ---------- */
+.bunnmeny { display: none; }
+
+@media (max-width: 767px) {
+    /* ---------- Trykkflater ----------
+       Målt på 375px: «.knapp.liten» var 29px høy, kryss-knappen 21px og et
+       par <summary> nede i 20px. Apple setter 44 punkter som nedre grense,
+       og forskjellen merkes: en 29px slette-knapp treffes ved siden av like
+       ofte som på. Vi øker den FAKTISKE høyden i stedet for å legge et
+       usynlig trykkfelt utenpå — usynlige felt overlapper hverandre når to
+       små knapper står rett over hverandre, og stjeler da hverandres trykk.
+       Skrivebord er urørt; der finnes det en musepeker. */
+    /* .knapp er inline-flex med align-items:center, så min-height alene
+       sentrerer teksten — ingen polstring å justere i tillegg. Dekker både
+       .liten og .utvidet. */
+    .knapp { min-height: 44px; }
+    .fjern-knapp { min-width: 44px; min-height: 44px; padding: 0.6rem; }
+    .varsel-knapp, .profil-knapp { width: 2.75rem; height: 2.75rem; }
+    summary { min-height: 44px; display: flex; align-items: center; }
+    /* Bunnmenyens «Mer» er allerede 62px og styres av sine egne regler. */
+    .bunnmeny-mer > summary { min-height: 0; }
+
+    /* Plassen body må sette av til menylinja. Målt høyde er ~62px; 3.9rem
+       (62.4px) pluss en romslig rem. Arket under regner seg ikke lenger ut
+       fra dette tallet — det forankrer seg til menyen selv — så dette er
+       eneste stedet høyden gjettes, og den gjetter alltid litt for stort. */
+    :root { --bunnmeny-h: 3.9rem; }
+
+    .admin-nav { display: none; }
+
+    /* Mindre luft på toppen enn på skrivebord, men aldri mindre enn hakket
+       krever. En fast 1rem var for lite på en iPhone med hakk: innholdet la
+       seg under statuslinja. `max()` gir det største av de to. */
+    .side {
+        padding-top: max(1rem, env(safe-area-inset-top, 0px));
+        /* Med viewport-fit=cover strekker siden seg ut i hjørnene, så i
+           landskap på en telefon med hakk må teksten skyves inn. */
+        padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+        padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
+    }
+    .topplinje { margin-bottom: 1rem; }
+
+    .bunnmeny {
+        display: flex;
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+        background: var(--flate);
+        border-top: 1px solid var(--papir-mork);
+        /* Hjemindikatoren på iPhone ligger over de nederste pikslene. Menyens
+           hvite flate går HELT ned bak den, mens polstringen løfter ikonene
+           opp av veien — det er slik en native fanelinje ser ut. Krever
+           viewport-fit=cover i viewport-taggen, ellers er env() alltid 0. */
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+        box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
+    }
+    .bunnmeny-lenke, .bunnmeny-mer > summary {
+        flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.2rem;
+        /* Minst 44px høyt trykkfelt — Apples egen nedre grense. Med 0.5rem og
+           20px-ikoner lå hele linja på ~51px inkludert tekst, som er trangt
+           når det er seks knapper ved siden av hverandre. */
+        padding: 0.6rem 0.2rem 0.55rem; text-decoration: none;
+        color: var(--tekst-lys); font-size: 0.7rem; font-weight: 600;
+        list-style: none; cursor: pointer; min-width: 0;
+    }
+    .bunnmeny-mer { flex: 1; display: flex; }
+    .bunnmeny-mer > summary::-webkit-details-marker { display: none; }
+    .bunnmeny-lenke.aktiv { color: var(--overskrift); }
+    .bunnmeny-ikon { position: relative; display: block; line-height: 0; }
+    .bunnmeny-tekst {
+        max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .bunnmeny-merke {
+        position: absolute; top: -4px; right: -8px;
+        min-width: 16px; height: 16px; padding: 0 0.2rem; border-radius: 8px;
+        background: var(--varsel); color: #fff; font-size: 0.62rem; font-weight: 700;
+        display: grid; place-items: center;
+    }
+
+    /* «Mer» åpner et ark oppover, ikke nedover ut av skjermen. */
+    .bunnmeny-ark {
+        /* Arket ligger inni <nav class="bunnmeny">, som er fixed og dermed
+           er posisjoneringsflaten. bottom:100% legger det nøyaktig oppå
+           menyen uansett hvor høy den blir — ingen høyde å holde i synk,
+           og hjemindikatorens polstring er allerede regnet inn. */
+        position: absolute; left: 0; right: 0; bottom: 100%;
+        max-height: 60vh; overflow-y: auto;
+        background: var(--flate); border-top: 1px solid var(--papir-mork);
+        box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.12);
+        display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.15rem; padding: 0.6rem;
+    }
+    .bunnmeny-ark a {
+        padding: 0.7rem 0.6rem; border-radius: 8px; text-decoration: none;
+        color: var(--tekst); font-size: 0.9rem; font-weight: 600; background: var(--papir);
+    }
+    .bunnmeny-ark a.aktiv { background: var(--grantre); color: #fff; }
+
+    /* Plass til bunnmenyen, ellers dekker den det nederste innholdet.
+       Ligger på BODY, ikke .side: bunnteksten («En tjeneste levert av …»)
+       er et søsken av .side, ikke et barn, og ble derfor liggende bak menyen
+       selv når man hadde rullet helt ned. */
+    body { padding-bottom: calc(var(--bunnmeny-h) + 1rem + env(safe-area-inset-bottom, 0px)); }
+    .side { padding-bottom: 1.5rem; }
+
+    .samtale-meldinger { max-height: 52vh; }
+    .samtale-melding { max-width: 88%; }
+    /* På touch finnes ingen :hover. Men å la alle ni knappene stå framme
+       under hver eneste melding gjorde tråden uleselig — derfor trykker man
+       fram handlingene på én melding om gangen (se .apen i skriptet). */
+    .samtale-melding:hover .samtale-handlinger,
+    .samtale-melding:focus-within .samtale-handlinger { display: none; }
+    .samtale-melding.apen .samtale-handlinger {
+        display: flex; flex-wrap: wrap; position: static;
+        margin-top: 0.45rem; padding: 0; border: none; background: none; box-shadow: none;
+    }
+    .samtale-melding.apen .samtale-handlinger button { font-size: 1.05rem; padding: 0.2rem 0.35rem; }
+    .samtale-melding.egen.apen .samtale-handlinger button { color: #fff; }
+}
+
+/* Sammenslåtte tidligere møter på «Planlegg møte». */
+.tidligere-moter { margin-top: 1.25rem; }
+.tidligere-moter > summary {
+    list-style: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+}
+.tidligere-moter > summary::-webkit-details-marker { display: none; }
+.tidligere-moter > ul { margin-top: 0.75rem; }
+/* «Vis flere» under møtelista (v1.51) — en vanlig lenke, virker uten JavaScript. */
+.vis-flere { display: inline-flex; margin-top: 0.75rem; }
+
+/* ---------- Push-oppsett i Min konto ---------- */
+.push-ios {
+    margin-top: 1rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--papir-mork);
+    border-radius: 10px;
+    background: var(--papir);
+}
+.push-ios p { margin: 0 0 0.5rem; }
+.push-steg { margin: 0; padding-left: 1.2rem; color: var(--tekst-lys); line-height: 1.7; }
+#push-kort .knapp { margin-top: 0.9rem; }
+#push-kort [data-push-status]:not(:empty) { margin-bottom: 0.2rem; }
+
+/* Topplinja på «Mine møter»: overskrift til venstre, bytteknapp til høyre. */
+.moter-topp {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem;
+}
+.moter-topp h2 { margin: 0; }
+
+/* ---------- Søndagsskole ---------- */
+/* Markerer at samme person står på flere roller samme dag. Lov, men verdt å se. */
+.ss-dobbel-merke { color: var(--varsel-tekst); font-weight: 700; margin-left: 0.15rem; }
+.matrise-person.dobbelt { box-shadow: inset 0 0 0 1px var(--varsel); }
+.matrise-velg-rad.ogsaa em { color: var(--varsel-tekst); }
+
+.ss-tekst-celle { padding: 0 !important; }
+.ss-tekst {
+    width: 100%; min-width: 9rem; margin: 0; border: 0; border-radius: 0;
+    background: transparent; padding: 0.45rem 0.55rem; font-size: 0.84rem;
+}
+.ss-tekst:focus { outline: 2px solid var(--grantre); outline-offset: -2px; background: var(--flate); }
+.ss-tekst.lagrer { background: var(--papir-mork); }
+.ss-tekst.lagret { background: rgba(111, 207, 151, 0.22); }
+.ss-tekst.feilet { background: rgba(179, 69, 47, 0.15); }
+
+/* «Ja til alle»-kortet på Mine møter. */
+.ventende-kort {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1rem; flex-wrap: wrap;
+}
+.ventende-kort p { margin: 0.25rem 0 0; }
+
+/* ---------- Design: bestillinger ---------- */
+
+.design-topp {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 0.75rem 1rem; flex-wrap: wrap;
+}
+.design-topp h2 { margin: 0; }
+
+/* Type-valget er radioknapper som ser ut som brikker: seks valg på ett blikk
+   er raskere enn et nedtrekk, og «enkelt og raskt» var hele poenget. Selve
+   radioen ligger usynlig OVER brikken, så hele flaten kan trykkes og
+   tastaturet virker som vanlig. */
+.design-typer { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.design-type { position: relative; display: inline-block; margin: 0; font-weight: 400; }
+.design-type input {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    margin: 0; opacity: 0; cursor: pointer;
+}
+.design-type span {
+    display: inline-block; padding: 0.5rem 0.95rem;
+    border: 1px solid var(--stein); border-radius: 999px;
+    background: var(--flate); font-size: 0.92rem;
+}
+.design-type input:checked + span {
+    background: var(--grantre); color: #fff; border-color: var(--grantre);
+}
+.design-type input:focus-visible + span { outline: 3px solid var(--lampe); outline-offset: 2px; }
+
+.design-liste { display: flex; flex-direction: column; margin-top: 0.5rem; }
+.design-rad {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1rem; padding: 0.8rem 0.5rem; min-height: 56px;
+    border-bottom: 1px solid var(--papir-mork);
+    text-decoration: none; color: inherit;
+}
+.design-liste .design-rad:last-child { border-bottom: none; }
+.design-rad:hover { background: var(--papir); }
+.design-rad-tekst { flex: 1; min-width: 0; }
+.design-rad-tittel { display: block; font-weight: 600; overflow-wrap: break-word; }
+.design-rad-meta { display: block; font-size: 0.85rem; color: var(--tekst-lys); margin-top: 0.15rem; }
+.design-rad-hoyre { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; flex: none; }
+
+.design-frist { font-size: 0.82rem; color: var(--tekst-lys); white-space: nowrap; }
+.design-frist.forsinket { color: var(--varsel-tekst); font-weight: 600; }
+
+.design-status { font-weight: 600; margin: 0; }
+.design-status-ny { background: var(--lampe); color: #2b1c04; }
+.design-status-pagar { background: var(--info-bg); color: var(--info-tekst); }
+.design-status-levert { background: var(--ok-bg); color: var(--ok-tekst); }
+.design-status-avbrutt { background: var(--papir-mork); color: var(--tekst-lys); }
+
+/* Statusmerket faller ned på egen linje når tittelen trenger plassen. Uten wrap
+   ble en lang norsk tittel («konfirmantpåmelding») presset til under 200 px og
+   brukket midt i ordet på telefon. break-word brekker bare når ordet ikke får
+   plass på en hel linje; anywhere brekket alltid, og gjorde i tillegg at
+   flex-elementet kunne krympes ned i det uendelige. */
+.design-hode { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem 1rem; flex-wrap: wrap; }
+.design-hode h2 { margin: 0 0 0.25rem; overflow-wrap: break-word; flex: 1 1 14rem; min-width: 0; }
+.design-meta { color: var(--tekst-lys); font-size: 0.9rem; margin: 0 0 1rem; }
+.design-detaljer { margin: 0 0 1rem; display: grid; gap: 0.6rem; }
+.design-detaljer dt {
+    font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--tekst-lys);
+}
+.design-detaljer dd { margin: 0; }
+.design-beskrivelse { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 1rem; }
+.design-handlinger { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.design-underoverskrift { font-size: 1rem; margin: 0 0 0.4rem; color: var(--overskrift); }
+
+.design-filer { display: flex; flex-direction: column; }
+.design-fil {
+    display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;
+    padding: 0.7rem 0; border-bottom: 1px solid var(--papir-mork);
+}
+.design-fil:last-child { border-bottom: none; }
+.design-fil-forhandsvisning {
+    flex: none; width: 64px; height: 64px; border-radius: 8px; overflow: hidden;
+    background: var(--papir-mork); display: grid; place-items: center; text-decoration: none;
+}
+.design-fil-forhandsvisning img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.design-ext { font-weight: 700; font-size: 0.8rem; color: var(--overskrift); letter-spacing: 0.04em; }
+.design-fil-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.design-fil-navn { font-weight: 600; overflow-wrap: break-word; }
+.design-fil-meta { font-size: 0.82rem; color: var(--tekst-lys); }
+/* «Last ned» er en lenke og «Fjern» en knapp; de arver ulik linjehøyde og ble
+   ulikt høye ved siden av hverandre. */
+.design-fil-knapper { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.design-fil-knapper .knapp { line-height: 1.35; }
+
+.design-trad { list-style: none; padding: 0; margin: 0; }
+.design-trad li { padding: 0.7rem 0; border-bottom: 1px solid var(--papir-mork); }
+.design-trad li:last-child { border-bottom: none; }
+.design-hendelse { color: var(--tekst-lys); font-size: 0.9rem; }
+.design-trad-hode { display: flex; justify-content: space-between; gap: 0.25rem 1rem; flex-wrap: wrap; }
+.design-tid { font-size: 0.8rem; color: var(--tekst-lys); font-weight: 400; }
+.design-tekst { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 0.2rem; }
+
+@media (pointer: coarse) {
+    .design-type span { padding: 0.7rem 1rem; }
+}
+@media (max-width: 480px) {
+    .design-fil-knapper { width: 100%; }
+}
+
+/* Filvelgeren er nettleserens egen kontroll og var bare 22 px høy på en telefon,
+   altså for liten å treffe med tommelen. Knappen inni får en ordentlig trykkflate. */
+.design-filinput {
+    width: 100%; padding: 0.45rem; font-family: var(--skrift-body); font-size: 0.92rem;
+    border: 1px dashed var(--stein); border-radius: 8px; background: var(--papir);
+}
+.design-filinput::file-selector-button {
+    margin-right: 0.8rem; padding: 0.55rem 1rem; min-height: 40px;
+    border: none; border-radius: 7px; background: var(--grantre); color: #fff;
+    font-family: var(--skrift-body); font-weight: 600; font-size: 0.9rem; cursor: pointer;
+}
+.design-filinput::file-selector-button:hover { background: var(--grantre-lys); }
+
+/* Design-kortet på forsiden. Brikkene er lenker til bestillingslisten; fargene er de
+   samme som statusmerkene der, slik at «Jobbes med» ser likt ut begge steder. */
+.design-brikker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.5rem; margin-top: 0.5rem; }
+.design-brikke {
+    display: inline-flex; align-items: baseline; gap: 0.4rem;
+    padding: 0.3rem 0.8rem; border-radius: 999px; background: var(--papir-mork);
+    color: inherit; text-decoration: none; font-size: 0.86rem;
+}
+.design-brikke strong { font-size: 0.95rem; }
+.design-brikke.ny { background: var(--lampe); color: #2b1c04; }
+.design-brikke.pagar { background: var(--info-bg); color: var(--info-tekst); }
+.design-brikke.levert { background: var(--ok-bg); color: var(--ok-tekst); }
+.design-brikke.forsinket { background: var(--feil-bg); color: var(--feil-tekst); }
+.design-brikke:hover { filter: brightness(0.96); }
+.design-brikker-lenke { margin-left: auto; font-size: 0.86rem; }
+@media (pointer: coarse) {
+    .design-brikke { padding: 0.55rem 0.9rem; }
+    .design-brikker-lenke { padding: 0.55rem 0; }
+}
+
+/* ---------- Feillogg (master-panelet) ---------- */
+.feillogg-melding { overflow-wrap: anywhere; }
+.feillogg-rad code { overflow-wrap: anywhere; font-size: 0.8rem; }
+.tag.feillogg-feilside { background: var(--varsel); color: #fff; }
+.feillogg-detaljer { margin-top: 0.4rem; }
+.feillogg-detaljer pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.75rem;
+    background: var(--papir-mork);
+    padding: 0.6rem;
+    border-radius: 6px;
+    max-height: 22rem;
+    overflow: auto;
+}
+
+/* ---------- Søk ---------- */
+.sok-skjema { display: flex; gap: 0.5rem; margin: 0.5rem 0 0.25rem; }
+.sok-skjema input[type="search"] { flex: 1; min-width: 0; }
+.sok-treff { overflow-wrap: anywhere; }
+.sok-felt { font-weight: 600; }
+mark { background: var(--lampe); color: inherit; padding: 0 0.1em; border-radius: 2px; }
+
+/* ---------- Tilgjengelighet ---------- */
+/* Hopp-lenken: utenfor skjermen til den får tastaturfokus, da øverst til venstre. */
+.hopp-lenke {
+    position: absolute;
+    left: 0.5rem;
+    top: -4rem;
+    z-index: 1000;
+    background: var(--grantre);
+    color: #fff;
+    padding: 0.6rem 1rem;
+    border-radius: 6px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.hopp-lenke:focus { top: 0.5rem; }
+main:focus { outline: none; }
+
+/* Trykkflater på berøringsskjerm: minst 44 × 44 px (målt: tilbakelenken 19 px,
+   møtets faner 37, felt 41, møtetitler på forsiden 21). Bare der pekeren er en
+   finger — med mus er de små flatene greie, og tettere oppsett er bedre. */
+@media (pointer: coarse) {
+    .knapp, .mote-nav-lenke, .admin-nav-lenke { min-height: 44px; }
+    .mote-nav-lenke { display: inline-flex; align-items: center; }
+    .varsel-knapp { min-width: 44px; min-height: 44px; }
+    input[type="date"], input[type="time"], input[type="text"], input[type="email"], input[type="password"],
+    input[type="number"], input[type="tel"], input[type="search"], select { min-height: 44px; }
+    /* Lenker som står alene (tilbake, møtetitler): større trykkflate uten å flytte noe —
+       padding ut, like stor negativ margin inn. */
+    .undertekst > a:only-child, .mote-tittel > a, .mote-dato > a, .rad-tittel-lenke {
+        display: inline-block;
+        padding-block: 0.75rem;
+        margin-block: -0.75rem;
+    }
+    /* Avkrysningsbokser: 24 px (kravet i WCAG 2.5.8), og raden med teksten
+       kan trykkes i full høyde. */
+    input[type="checkbox"], input[type="radio"], .mote-rad .mote-velg { width: 1.5rem; height: 1.5rem; }
+    label.sjekkboks-rad, .masse-velg-alle { min-height: 44px; display: flex; align-items: center; gap: 0.5rem; }
+}
+
+/* Møtets faner på telefon: én linje man kan dra sidelengs, i stedet for to
+   linjer som skyver innholdet ned. Den aktive rulles fram (partials/moteNav). */
+@media (max-width: 600px) {
+    .mote-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        /* Ut til skjermkanten (sidens luft er 1,25rem), så en halvt synlig fane
+           i kanten viser at det finnes flere. */
+        margin-inline: -1.25rem;
+        padding-inline: 1.25rem;
+        scroll-padding-inline: 1.25rem;
+    }
+    .mote-nav::-webkit-scrollbar { display: none; }
+    .mote-nav-lenke { flex: none; }
+}
+
+/* Notestativet på telefon: sangen er det man kom for. Før startet den midt på
+   skjermen (to rader knapper, presentasjonstips, luftig kort). Nå: knappene på
+   én rad som kan dras sidelengs, presentasjonstipset bort (det handler om å dra
+   visningen til skjerm nummer to), og strammere kort. */
+@media (max-width: 600px) {
+    .stand-topp { margin-bottom: 0.75rem; padding-bottom: 0.6rem; gap: 0.5rem; }
+    .stand-topp-hoyre {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        width: 100%;
+    }
+    .stand-topp-hoyre::-webkit-scrollbar { display: none; }
+    .stand-topp-hoyre > * { flex: none; }
+    .stand-hjelpelinje { display: none; }
+    .stand-kort { padding: 0.8rem 0.9rem; margin-bottom: 1rem; }
+    .stand-leder-rad { margin: 0.35rem 0; }
+    .stand-akkordark-verktoy { margin-bottom: 0.4rem; }
+}
+
+/* Demolinja (v1.58): øverst på alle sider i en demo fra /demo. Info-fargene byttes
+   av mørk modus som alt annet. */
+.demo-linje {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+    padding: 0.55rem 1rem; background: var(--info-bg); color: var(--info-tekst);
+    font-size: 0.9rem; border-bottom: 1px solid var(--stein);
+}
+.demo-linje-skjema { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }
+.demo-linje-skjema label { margin: 0; font-weight: 600; }
+.demo-linje-skjema select { width: auto; margin: 0; padding: 0.3rem 0.5rem; }
+.demo-linje-skjema .knapp { padding: 0.35rem 0.85rem; margin: 0; }
+.demo-linje-lenke { color: var(--info-tekst); font-weight: 600; }
+
+/* Søketreff (<mark>): nettleserens standard fulgte ikke mørk modus — lys tekst på gult.
+   Fast mørk tekst på lampefargen, i begge utseender. */
+mark { background: var(--lampe-lys); color: #2b1c04; border-radius: 3px; padding: 0 0.1em; }
+
+/* =========================================================
+   Mørk modus (v1.55)
+   Standard er telefonens/maskinens innstilling (prefers-color-scheme). Har
+   personen valgt selv (profilmenyen → Utseende), står data-tema="lys"/"mork" på
+   <html> og vinner. Bare variablene byttes — reglene over er de samme.
+   Live-visningen og notestativet har sin egen mørke standard og egen lysbryter.
+   ========================================================= */
+:root[data-tema="mork"] {
+    --papir: #121714;
+    --papir-mork: #1f2622;
+    --flate: #19201c;
+    --tekst: #ebe7de;
+    --tekst-lys: #aaa597;
+    --stein: #39423c;
+    /* En lys tone av organisasjonens egen farge — virker for alle merkefarger,
+       ikke bare standardgrønt. */
+    --overskrift: color-mix(in srgb, var(--grantre) 22%, #eef3ef);
+    --lenke: color-mix(in srgb, var(--grantre) 30%, #cfe6d8);
+    --varsel-tekst: #f08a73;
+    --lampe-mork: #e8b561;
+    --ok-bg: #16311f;
+    --ok-tekst: #9ddcb4;
+    --feil-bg: #3a1e19;
+    --feil-tekst: #f4a898;
+    --info-bg: #182638;
+    --info-tekst: #a9c8f0;
+    color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-tema="lys"]) {
+        --papir: #121714;
+        --papir-mork: #1f2622;
+        --flate: #19201c;
+        --tekst: #ebe7de;
+        --tekst-lys: #aaa597;
+        --stein: #39423c;
+        /* En lys tone av organisasjonens egen farge — virker for alle merkefarger,
+           ikke bare standardgrønt. */
+        --overskrift: color-mix(in srgb, var(--grantre) 22%, #eef3ef);
+        --lenke: color-mix(in srgb, var(--grantre) 30%, #cfe6d8);
+        --varsel-tekst: #f08a73;
+        --lampe-mork: #e8b561;
+        --ok-bg: #16311f;
+        --ok-tekst: #9ddcb4;
+        --feil-bg: #3a1e19;
+        --feil-tekst: #f4a898;
+        --info-bg: #182638;
+        --info-tekst: #a9c8f0;
+        color-scheme: dark;
+    }
+}
+/* Mørke knapper på mørk bakgrunn: en svak kant, så knappen synes som en knapp. */
+:root[data-tema="mork"] .knapp:not(.lampe):not(.faresone) { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-tema="lys"]) .knapp:not(.lampe):not(.faresone) { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); }
+}
+
+/* Utskrift er alltid lys — ellers ble det lys tekst på hvitt papir. */
+@media print {
+    :root, :root[data-tema] {
+        --papir: #fbf9f4;
+        --papir-mork: #f1ede3;
+        --flate: #fff;
+        --tekst: #24221d;
+        --tekst-lys: #666054;
+        --stein: #d8d2c4;
+        --overskrift: var(--grantre);
+        --lenke: var(--grantre-lys);
+        --varsel-tekst: var(--varsel);
+        --lampe-mork: #8a6416;
+        --ok-bg: #dff0e4;
+        --ok-tekst: #1f5c39;
+        --feil-bg: #f7dfda;
+        --feil-tekst: #8c3323;
+        --info-bg: #dbe7f5;
+        --info-tekst: #1f3f6b;
+        color-scheme: light;
+    }
 }

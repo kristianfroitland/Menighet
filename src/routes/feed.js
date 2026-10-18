@@ -1,38 +1,71 @@
-const express = require('express');
 const crypto = require('crypto');
-const router = express.Router();
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
 
-const { config } = require('../config');
-const { hentMoter, hentRoller, hentPersoner, finnPerson } = require('../db');
+const meetingsRepo = require('../repos/meetings');
+const staffingRolesRepo = require('../repos/staffingRoles');
+const usersRepo = require('../repos/users');
 const { bygIcs } = require('../ics');
+const { grunnUrlFraForesporsel } = require('../helpers');
 
-function nokkelOk(gitt) {
+function nokkelOk(gitt, forventet) {
     const a = Buffer.from(gitt || '');
-    const b = Buffer.from(config.feedNokkel || '');
+    const b = Buffer.from(forventet || '');
     if (a.length !== b.length || b.length === 0) return false;
     return crypto.timingSafeEqual(a, b);
 }
 
+const NEKTET = 'Ingen tilgang. Denne kalenderlenken er ugyldig eller byttet ut.\nHent den på nytt under «Din personlige lenke» på forsiden.';
+
+/**
+ * Kalenderfeeden. To slags lenker:
+ *
+ *  - **Personlig (`?k=<nøkkel>`, fra 1.44):** egen nøkkel per person, gir BARE
+ *    den personens egne møter. Kan byttes av personen selv («Lag ny lenke»), og
+ *    slutter å virke når kontoen deaktiveres eller slettes. Et `person=` lagt
+ *    til for hånd ignoreres — hvem det gjelder, bestemmes av nøkkelen alene.
+ *  - **Gammel (`?nokkel=<organisasjonens nøkkel>&type=person&person=<id>`):**
+ *    virker fortsatt, så ingen abonnement brytes uten varsel — men bare for ÉN
+ *    aktiv persons møter. `type=alle` (hele organisasjonen, standard før) er
+ *    stengt; ingenting i appen laget den lenken, men hvem som helst med en
+ *    personlig lenke kunne lage den selv. Admin slår av de gamle lenkene helt
+ *    under Innstillinger → Oppsett (bytter organisasjonens nøkkel).
+ */
 router.get('/', async (req, res) => {
-    if (!nokkelOk(req.query.nokkel)) {
-        return res.status(403).type('text/plain').send('Ingen tilgang. Denne kalenderlenken mangler eller har feil nøkkel.\nHent riktig lenke på nytt fra forsiden.');
+    const nekt = () => res.status(403).type('text/plain').send(NEKTET);
+
+    let person = null;
+    const personligNokkel = typeof req.query.k === 'string' ? req.query.k : '';
+    if (personligNokkel) {
+        person = await usersRepo.finnVedKalenderNokkel(req.tenant.id, personligNokkel);
+    } else if (nokkelOk(req.query.nokkel, req.tenant.settings.feedNokkel)
+        && req.query.type === 'person' && /^\d+$/.test(String(req.query.person || ''))) {
+        const rad = await usersRepo.finn(req.tenant.id, Number(req.query.person));
+        person = rad && rad.status === 'active' ? rad : null;
     }
+    if (!person) return nekt();
 
-    const type = req.query.type || 'alle';
-    const personId = (req.query.person || '').trim();
+    let [moter, roller, personer] = await Promise.all([
+        meetingsRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentAlle(req.tenant.id),
+        usersRepo.hentAlle(req.tenant.id),
+    ]);
+    moter = moter.filter((m) => m.tildelinger.some((t) => t.userId === person.id));
 
-    let [moter, roller, personer] = await Promise.all([hentMoter(), hentRoller(), hentPersoner()]);
-
-    let kalendernavn = config.siteNavn + ' – alle';
-    if (type === 'person' && personId) {
-        const p = finnPerson(personer, personId);
-        moter = moter.filter((m) => m.tildelinger.some((t) => t.personId === personId));
-        kalendernavn = config.siteNavn + ' – ' + (p ? p.navn : 'ukjent');
-    }
-
-    const ics = bygIcs({ moter, roller, personer, kalendernavn });
+    const ics = bygIcs({
+        moter,
+        roller,
+        personer,
+        kalendernavn: req.tenant.settings.siteNavn + ' – ' + person.navn,
+        personId: person.id,
+        tenantSlug: req.tenant.slug,
+        kalenderDomene: req.tenant.settings.kalenderDomene,
+        moteVarighetMin: req.tenant.settings.moteVarighetMin,
+        baseUrl: grunnUrlFraForesporsel(req),
+        tenantBasePath: req.tenant.basePath,
+    });
     res.set('Content-Type', 'text/calendar; charset=utf-8');
-    res.set('Content-Disposition', 'inline; filename="teknikerkalender.ics"');
+    res.set('Content-Disposition', 'inline; filename="showflow.ics"');
     res.send(ics);
 });
 

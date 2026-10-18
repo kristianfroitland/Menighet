@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.aktivitet') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.aktivitet') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('nav.aktivitet') %></h2>
+        <p class="forklaring"><%= t('aktivitet.forklaring') %></p>
+
+        <%# Samme knapperad som møtets faner: én linje som kan dras på telefon. %>
+        <nav class="mote-nav" aria-label="<%= t('aktivitet.filter') %>">
+            <% filtre.forEach(function (f) { %>
+                <a href="<%= f.url %>" class="mote-nav-lenke <%= f.aktiv ? 'aktiv' : '' %>"<% if (f.aktiv) { %> aria-current="page"<% } %>><%= f.tekst %></a>
+            <% }); %>
+        </nav>
+
+        <% if (rader.length === 0) { %>
+            <div class="tom-tilstand"><%= t('aktivitet.ingen') %></div>
+        <% } else { %>
+            <ul class="mote-liste aktivitet-liste">
+                <% rader.forEach(function (r) { %>
+                    <li class="mote-rad">
+                        <div>
+                            <div><%= r.hva %></div>
+                            <div class="hjelpetekst"><%= r.hvem %> · <%= r.naar %></div>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+            <% if (flere) { %>
+                <a href="<%= flere %>" class="knapp liten vis-flere"><%= t('moter.visFlere', { vist: rader.length, totalt: antall }) %></a>
+            <% } %>
+        <% } %>
+        <p class="hjelpetekst"><%= t('aktivitet.lagringstid') %></p>
+    </div>
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

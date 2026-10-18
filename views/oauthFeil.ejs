@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="no">
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: 'Innlogging feilet' }) %>
+<%- include('partials/head', { tittel: t('innlogging.feilet') }) %>
 </head>
 <body>
 <div class="side">
-    <div class="topp"><span class="cue-light"></span><h1>Innlogging feilet</h1></div>
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= t('innlogging.feilet') %></h1></div>
     <div class="melding feil"><%= melding %></div>
-    <a href="<%= tilbakeTil %>" class="knapp utvidet" style="margin-top:1rem;">Tilbake</a>
+    <a href="<%= tilbakeTil %>" class="knapp utvidet" style="margin-top:1rem;"><%= t('mote.tilbake') %></a>
+    </main>
+    <%- include('partials/footer') %>
 </div>
 </body>
 </html>

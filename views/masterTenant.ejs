@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: org.navn + ' – ' + t('mst.tittel') }) %>
+</head>
+<body>
+<%# Én organisasjon i master-panelet (v1.52). Se POST /master/tenants/:id og
+    tenantsRepo.oppdaterOrganisasjon. `tenant` er bevisst IKKE satt: siden hører
+    til master-panelet, ikke til organisasjonen (ingen merkevare, ingen meny). %>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= org.navn %> <span class="tag"><%= t(org.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert') %></span></h1></div>
+        <div class="rad-knapper">
+            <a href="/master" class="knapp liten">← <%= t('masteradm.alleOrganisasjoner') %></a>
+            <a href="/t/<%= org.slug %>/admin" class="knapp liten" target="_blank"><%= t('mst.gaaTilAdmin') %></a>
+        </div>
+    </div>
+
+    <% if (lagret) { %><div class="melding"><%= t(lagret) %></div><% } %>
+    <% feil.forEach(function (tekst) { %><div class="melding feil"><%= tekst %></div><% }); %>
+
+    <div class="kort">
+        <h2><%= t('mst.redigerTittel') %></h2>
+        <form method="post" action="/master/tenants/<%= org.id %>">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+
+            <label for="navn"><%= t('mst.orgNavn') %></label>
+            <input type="text" id="navn" name="navn" required maxlength="255" value="<%= verdier.navn %>">
+            <p class="hjelpetekst"><%= t('mst.navnHjelp') %></p>
+
+            <label for="slug"><%= t('masteradm.adresseSlug') %></label>
+            <input type="text" id="slug" name="slug" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="<%= verdier.slug %>">
+            <p class="hjelpetekst"><%= t('mst.adresseNaa', { adresse: grunnUrl + '/t/' + org.slug + '/' }) %></p>
+
+            <label for="siteNavn"><%= t('mst.visningsnavn') %></label>
+            <input type="text" id="siteNavn" name="siteNavn" required maxlength="255" value="<%= verdier.siteNavn %>">
+            <p class="hjelpetekst"><%= t('mst.visningsnavnHjelp') %></p>
+
+            <label for="siteUndertekst"><%= t('mst.undertekst') %></label>
+            <input type="text" id="siteUndertekst" name="siteUndertekst" maxlength="255" value="<%= verdier.siteUndertekst %>">
+
+            <label for="kalenderDomene"><%= t('masteradm.kalenderdomene') %></label>
+            <input type="text" id="kalenderDomene" name="kalenderDomene" required maxlength="255" value="<%= verdier.kalenderDomene %>">
+            <p class="hjelpetekst"><%= t('mst.kalenderdomeneHjelp') %></p>
+
+            <label for="moteVarighetMin"><%= t('mst.varighet') %></label>
+            <input type="number" id="moteVarighetMin" name="moteVarighetMin" required min="15" max="1440" step="1" value="<%= Number.isFinite(verdier.moteVarighetMin) ? verdier.moteVarighetMin : '' %>">
+
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('mst.byttTittel') %></h2>
+        <ul class="punktliste">
+            <li><%= t('mst.byttGamleLenker') %></li>
+            <li><%= t('mst.byttKalender') %></li>
+            <% if (harSso) { %>
+                <li><%= t('mst.byttSso') %> <code><%= grunnUrl + '/t/' + org.slug + '/oauth/callback' %></code></li>
+            <% } %>
+            <% if (org.customDomain) { %>
+                <li><%= t('mst.byttEgendomene', { domene: org.customDomain }) %></li>
+            <% } %>
+        </ul>
+        <% if (historikk.length > 0) { %>
+            <h3><%= t('mst.tidligereAdresser') %></h3>
+            <ul class="punktliste">
+                <% historikk.forEach(function (h) { %><li><%= '/t/' + h.slug + '/' %></li><% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+    <%# Avslutte (v1.53): last ned alt, suspender, slett for godt. Se utlevering.js og
+        POST /master/tenants/:id/slett — slettingen krever suspendert OG skrevet adresse. %>
+    <div class="kort" id="avslutt">
+        <h2><%= t('mst.avsluttTittel') %></h2>
+        <p class="forklaring"><%= t('mst.avsluttForklaring') %></p>
+        <a href="/master/tenants/<%= org.id %>/utlevering.zip" class="knapp"><%= t('mst.lastNedData') %></a>
+        <p class="hjelpetekst"><%= t('mst.lastNedHjelp') %></p>
+
+        <% if (org.status === 'active') { %>
+            <p class="forklaring"><%= t('mst.suspenderForst') %></p>
+            <form method="post" action="/master/tenants/<%= org.id %>/suspender" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="tilbake" value="side">
+                <button type="submit" class="knapp liten faresone"><%= t('mst.suspender') %></button>
+            </form>
+        <% } else { %>
+            <h3><%= t('mst.slettTittel') %></h3>
+            <div class="melding feil"><%= t('mst.slettAdvarsel') %></div>
+            <% if (org.customDomain) { %><p class="forklaring"><%= t('mst.slettEgendomene', { domene: org.customDomain }) %></p><% } %>
+            <form method="post" action="/master/tenants/<%= org.id %>/slett">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="bekreft"><%= t('mst.slettBekreftEtikett', { slug: org.slug }) %></label>
+                <input type="text" id="bekreft" name="bekreft" required autocomplete="off" spellcheck="false">
+                <button type="submit" class="knapp faresone" style="margin-top:0.75rem;"><%= t('mst.slettKnapp') %></button>
+            </form>
+            <form method="post" action="/master/tenants/<%= org.id %>/aktiver" style="margin-top:1rem;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="tilbake" value="side">
+                <button type="submit" class="knapp liten"><%= t('mst.aktiver') %></button>
+            </form>
+        <% } %>
+    </div>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

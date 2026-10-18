@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('innst.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('innst.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <p class="forklaring"><%= t('innst.forklaring') %></p>
+
+    <%# Én rad per side, med én setning om hva den er til. Det er hele
+        grunnen til at denne siden finnes framfor bare en meny til: en fersk
+        admin vet ikke forskjellen på «Oppsett» og «Merkevare» av navnet alene. %>
+    <ul class="innst-liste">
+        <% sider.forEach(function (s) { %>
+            <li class="innst-rad">
+                <a href="<%= s.url %>" class="innst-lenke">
+                    <span class="innst-navn"><%= s.tekst %></span>
+                    <span class="innst-pil" aria-hidden="true">→</span>
+                </a>
+                <div class="hjelpetekst"><%= s.beskrivelse %></div>
+            </li>
+        <% }); %>
+    </ul>
+
+    <% if (session.masterAdmin) { %>
+        <p class="hjelpetekst" style="margin-top:1.5rem;">
+            <a href="/master"><%= t('nav.superAdmin') %> →</a>
+        </p>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

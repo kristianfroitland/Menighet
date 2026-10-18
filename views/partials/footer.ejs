@@ -1,0 +1,62 @@
+<%# «Designet og levert av WLG Media» (v1.58): samme merke som på WLG Medias andre
+    nettsteder. Logoen er en maske i tekstfargen (.wlg-merke-logo), så den følger lys
+    og mørk modus. %>
+<div class="bunntekst">
+    <a class="wlg-merke" href="https://wlg.no" target="_blank" rel="noopener">
+        <span class="wlg-merke-logo" aria-hidden="true"></span>
+        <span class="wlg-merke-tekst"><small><%= t('bunn.designetOgLevertAv') %></small><strong>WLG Media</strong></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+    </a>
+    <p class="bunntekst-linje">© <%= new Date().getFullYear() %>
+    <% if (typeof tenant !== 'undefined' && tenant && session && session.user) { %>
+        · <a href="<%= tenant.basePath %>/endringslogg" class="bunntekst-versjon">v<%= appVersjon %></a>
+    <% } else { %>
+        · <span class="bunntekst-versjon">v<%= appVersjon %></span>
+    <% } %>
+    </p>
+</div>
+
+<%# Broen til den nedlastbare appen. Gjør ingenting i en vanlig nettleser —
+    den ser etter window.Capacitor og avslutter med én gang hvis den ikke
+    finnes. Ligger her fordi footer-partialen er med på forsiden og Min konto,
+    som enhver innlogget bruker er innom; registreringen trenger bare å skje
+    én gang per enhet. %>
+<% if (typeof tenant !== 'undefined' && tenant && session && session.user && typeof varselCsrf !== 'undefined') { %>
+    <script>
+        document.body.setAttribute('data-native-push-url', <%- jsonForScript(tenant.basePath + '/push/native') %>);
+        document.body.setAttribute('data-native-push-csrf', <%- jsonForScript(varselCsrf) %>);
+    </script>
+    <script src="/nativepush.js" defer></script>
+<% } %>
+
+<script>
+// Menyene er <details>, som åpner og lukker helt uten JavaScript. Dette
+// legger bare på det nettleseren ikke gjør av seg selv: lukk når du klikker
+// utenfor, lukk på Escape, og la ikke to menyer stå åpne samtidig.
+(function () {
+    var menyer = document.querySelectorAll('.varsel-meny, .nav-nedtrekk, .profil-meny');
+    if (!menyer.length) return;
+
+    menyer.forEach(function (meny) {
+        meny.addEventListener('toggle', function () {
+            if (!meny.open) return;
+            menyer.forEach(function (annen) {
+                if (annen !== meny) annen.open = false;
+            });
+        });
+    });
+
+    document.addEventListener('click', function (e) {
+        menyer.forEach(function (meny) {
+            if (meny.open && !meny.contains(e.target)) meny.open = false;
+        });
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        menyer.forEach(function (meny) {
+            meny.open = false;
+        });
+    });
+})();
+</script>

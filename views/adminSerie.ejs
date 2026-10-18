@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: (serie.tittel || serie.beskrivelse) + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('serie.tittelSide') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <p><a href="<%= tenant.basePath %>/admin#serier">← <%= t('serie.tilbake') %></a></p>
+
+    <% if (melding.lagret) { %><div class="melding"><%= t('serie.lagret') %></div><% } %>
+    <% if (melding.slettet > 0 || melding.beholdt > 0) { %>
+        <div class="melding"><%= t('serie.kortetNed').replace('{slettet}', melding.slettet).replace('{beholdt}', melding.beholdt) %></div>
+    <% } %>
+    <% if (melding.feil) { %><div class="melding feil"><%= ({ slutt: t('serie.feil_slutt'), tid: t('serie.feil_tid') })[melding.feil] %></div><% } %>
+
+    <div class="kort">
+        <h2>🔁 <%= serie.tittel || serie.beskrivelse %></h2>
+        <p class="undertekst"><%= serie.beskrivelse %> · <%= t('serie.forste').replace('{dato}', formaterDato(serie.startDato, t)) %>
+            · <%= t('serie.kommende').replace('{n}', serie.antallKommende) %></p>
+        <p class="hjelpetekst"><%= t('serie.monsterFast') %></p>
+
+        <%# Seriens egne verdier. Endring gjelder kommende møter som fortsatt
+            har seriens gamle verdi — se regel 2 i src/repos/moteserier.js. %>
+        <form method="post" action="<%= tenant.basePath %>/admin/serie/<%= serie.id %>" style="margin-top:1rem;">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="tittel"><%= t('moter.moteTittel') %></label>
+            <input type="text" id="tittel" name="tittel" value="<%= serie.tittel %>" placeholder="<%= t('moter.tittelHint') %>">
+            <label for="tid"><%= t('moter.tid') %></label>
+            <input type="time" id="tid" name="tid" required value="<%= serie.tid %>">
+            <label for="notat"><%= t('moter.beskrivelse') %></label>
+            <textarea id="notat" name="notat" rows="3" placeholder="<%= t('moter.beskrivHint') %>"><%= serie.notat %></textarea>
+            <label for="sluttDato"><%= t('serie.sluttDato') %></label>
+            <input type="date" id="sluttDato" name="sluttDato" value="<%= serie.sluttDato || '' %>" min="<%= serie.startDato %>">
+            <p class="hjelpetekst"><%= t('serie.sluttHjelpEndre') %></p>
+            <% if (maler.length > 0) { %>
+                <label for="kjoreplanMalId"><%= t('serie.mal') %></label>
+                <select id="kjoreplanMalId" name="kjoreplanMalId">
+                    <option value=""><%= t('serie.ingenMal') %></option>
+                    <% maler.forEach(function (mal) { %>
+                        <option value="<%= mal.id %>" <%= mal.id === serie.kjoreplanMalId ? 'selected' : '' %>><%= mal.navn %></option>
+                    <% }); %>
+                </select>
+                <p class="hjelpetekst"><%= t('serie.malHjelp') %></p>
+            <% } %>
+            <p class="hjelpetekst" style="margin-top:1rem;"><%= t('serie.gjelderKommende') %></p>
+            <button type="submit" class="knapp" style="margin-top:0.75rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('serie.stopp') %></h2>
+        <p class="forklaring"><%= t('serie.stoppHjelp') %></p>
+        <form method="post" action="<%= tenant.basePath %>/admin/serie/<%= serie.id %>/stopp"
+              onsubmit="return confirm('<%= t('serie.stoppBekreft') %>');">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <button type="submit" class="knapp faresone"><%= t('serie.stopp') %></button>
+        </form>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

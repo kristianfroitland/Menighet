@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('motenav.notestativ') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('motenav.notestativ') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <h2><%= t('motenav.notestativ') %></h2>
+        <p class="forklaring"><%= t('notestativ.forklaring') %></p>
+
+        <form method="get" action="<%= tenant.basePath %>/notestativ" class="sok-rad">
+            <input type="search" name="sok" value="<%= sok %>" placeholder="<%= t('sang.sok') %>" aria-label="<%= t('sang.sok') %>">
+            <button type="submit" class="knapp liten"><%= t('sang.sokKnapp') %></button>
+        </form>
+
+        <% if (sanger.length === 0) { %>
+            <div class="tom-tilstand"><%= sok ? t('notestativ.ingenTreff') : t('notestativ.ingenSanger') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% sanger.forEach(function (s) { %>
+                    <li class="mote-rad">
+                        <a href="<%= tenant.basePath %>/notestativ/<%= s.id %>" class="stand-sang-lenke">
+                            <div class="mote-dato"><%= s.tittel %></div>
+                            <div class="hjelpetekst">
+                                <% if (s.artist) { %><%= s.artist %> · <% } %>
+                                <% if (s.standard_toneart) { %><%= s.standard_toneart %> · <% } %>
+                                <%= s.chordpro_tekst ? t('notestativ.harAkkordark') : t('notestativ.ingenAkkordark') %>
+                                <% if (s.antallVedlegg > 0) { %> · <%= t('notestativ.antallVedlegg').replace('{n}', s.antallVedlegg) %><% } %>
+                            </div>
+                        </a>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

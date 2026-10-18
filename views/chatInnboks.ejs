@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('chat.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('chat.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort">
+        <div class="samtale-topp">
+            <h2><%= t('chat.samtaler') %></h2>
+            <details class="samtale-ny">
+                <summary class="knapp liten"><%= t('chat.ny') %></summary>
+                <div class="samtale-ny-panel">
+
+                    <form method="post" action="<%= tenant.basePath %>/chat/direkte" class="samtale-ny-skjema">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <label for="motpartId"><%= t('chat.tilPerson') %></label>
+                        <select id="motpartId" name="motpartId" required>
+                            <option value=""><%= t('chat.velgPerson') %></option>
+                            <% personer.forEach(function (p) { %>
+                                <option value="<%= p.id %>"><%= p.navn %></option>
+                            <% }); %>
+                        </select>
+                        <button type="submit" class="knapp liten"><%= t('chat.start') %></button>
+                    </form>
+
+                    <hr class="samtale-skille">
+
+                    <form method="post" action="<%= tenant.basePath %>/chat/gruppe" class="samtale-ny-skjema">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <label for="gruppenavn"><%= t('chat.gruppenavn') %></label>
+                        <input type="text" id="gruppenavn" name="navn" maxlength="120"
+                               placeholder="<%= t('chat.gruppenavnHint') %>">
+
+                        <%# Snarveien folk faktisk vil ha: «lag en chat for Lovsang».
+                            Rollen fyller både navn og deltakere, men er bare et
+                            utgangspunkt — gruppen lever videre uavhengig av rollen. %>
+                        <label for="fraRolleId"><%= t('chat.fraRolle') %></label>
+                        <select id="fraRolleId" name="fraRolleId">
+                            <option value=""><%= t('chat.ingenRolle') %></option>
+                            <% roller.forEach(function (r) { %>
+                                <option value="<%= r.id %>"><%= r.navn %></option>
+                            <% }); %>
+                        </select>
+                        <p class="hjelpetekst"><%= t('chat.fraRolleHint') %></p>
+
+                        <label><%= t('chat.deltakere') %></label>
+                        <div class="samtale-personvelger">
+                            <% personer.forEach(function (p) { %>
+                                <label class="samtale-person-valg">
+                                    <input type="checkbox" name="deltakere" value="<%= p.id %>">
+                                    <%= p.navn %>
+                                </label>
+                            <% }); %>
+                        </div>
+                        <button type="submit" class="knapp liten"><%= t('chat.lagGruppe') %></button>
+                    </form>
+                </div>
+            </details>
+        </div>
+
+        <% if (samtaler.length === 0) { %>
+            <div class="tom-tilstand"><%= t('chat.ingenSamtaler') %></div>
+        <% } else { %>
+            <ul class="samtale-liste" data-samtale-innboks>
+                <% samtaler.forEach(function (s) { %>
+                    <li>
+                        <a href="<%= tenant.basePath %>/chat/<%= s.id %>"
+                           class="samtale-rad <%= s.uleste > 0 ? 'ulest' : '' %>" data-samtale-id="<%= s.id %>">
+                            <span class="samtale-avatar <%= s.type === 'gruppe' ? 'gruppe' : '' %>" aria-hidden="true"><%=
+                                s.type === 'gruppe' ? '#' : (s.visningsnavn || '?').trim().charAt(0).toUpperCase()
+                            %></span>
+                            <span class="samtale-rad-tekst">
+                                <span class="samtale-rad-navn"><%= s.visningsnavn %></span>
+                                <span class="samtale-rad-siste" data-siste>
+                                    <% if (s.siste_slettet) { %>
+                                        <%= t('chat.slettetMelding') %>
+                                    <% } else if (s.siste_tekst) { %>
+                                        <%= s.type === 'gruppe' && s.siste_avsender ? s.siste_avsender + ': ' : '' %><%= s.siste_tekst %>
+                                    <% } else if (s.siste_vedlegg > 0) { %>
+                                        📎 <%= t('chat.vedlegg') %>
+                                    <% } else { %>
+                                        <%= t('chat.ingenMeldinger') %>
+                                    <% } %>
+                                </span>
+                            </span>
+                            <% if (s.varsler_av) { %><span class="samtale-stille" title="<%= t('chat.varslerAv') %>">🔕</span><% } %>
+                            <span class="samtale-merke" data-merke <%= s.uleste > 0 ? '' : 'hidden' %>><%= s.uleste %></span>
+                        </a>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+
+<script>
+// Innboksen holder seg oppdatert uten at man laster siden på nytt: kommer det
+// en melding i en samtale du IKKE står i, skal raden flytte seg opp og få
+// tallet sitt med én gang.
+(function () {
+    var token = <%- jsonForScript(chatToken) %>;
+    var liste = document.querySelector('[data-samtale-innboks]');
+    var forsok = 0, socket = null;
+
+    function koble() {
+        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        socket = new WebSocket(protokoll + '//' + location.host + '/ws/chat?token=' + encodeURIComponent(token));
+        socket.addEventListener('open', function () { forsok = 0; });
+        socket.addEventListener('message', function (e) {
+            var data;
+            try { data = JSON.parse(e.data); } catch (feil) { return; }
+            if (data.type === 'melding') oppdaterRad(data);
+        });
+        socket.addEventListener('close', function () {
+            forsok++;
+            setTimeout(koble, Math.min(1000 * Math.pow(1.5, forsok), 15000));
+        });
+        socket.addEventListener('error', function () { socket.close(); });
+    }
+
+    function oppdaterRad(data) {
+        if (!liste) { location.reload(); return; }
+        var rad = liste.querySelector('[data-samtale-id="' + data.samtaleId + '"]');
+        // En helt ny samtale finnes ikke i listen ennå — da er full lasting
+        // det enkleste riktige.
+        if (!rad) { location.reload(); return; }
+
+        var siste = rad.querySelector('[data-siste]');
+        if (siste && data.melding) siste.textContent = data.melding.tekst || '📎';
+        var merke = rad.querySelector('[data-merke]');
+        if (merke) {
+            merke.textContent = String((parseInt(merke.textContent, 10) || 0) + 1);
+            merke.hidden = false;
+        }
+        rad.classList.add('ulest');
+        var li = rad.closest('li');
+        if (li && li.parentNode) li.parentNode.insertBefore(li, li.parentNode.firstChild);
+    }
+
+    koble();
+})();
+</script>
+</body>
+</html>

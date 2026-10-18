@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('profil.tofaktorOppsett') + ' – ' + tenant.settings.siteNavn }) %>
+<style>
+    .qr-boks { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; margin: 1rem 0; }
+    .qr-boks svg { background: #fff; padding: 0.5rem; border: 1px solid var(--stein); border-radius: 6px; flex: none; }
+    .qr-hjelp { flex: 1 1 16rem; min-width: 14rem; }
+    .hemmelig-kode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95rem;
+                     letter-spacing: 0.06em; word-break: break-all; background: var(--papir-mork);
+                     padding: 0.6rem 0.75rem; border-radius: 6px; display: block; }
+</style>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('profil.tofaktorOppsett') %></h1></div>
+        <a href="<%= tenant.basePath %>/min-konto" class="knapp liten"><%= t('felles.avbryt') %></a>
+    </div>
+
+    <% if (feil) { %>
+        <div class="melding feil"><%= feil %></div>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('konto.1SkannKodenMedAutentiseringsap') %></h2>
+        <div class="qr-boks">
+            <%- qrSvg %>
+            <div class="qr-hjelp">
+                <p class="hjelpetekst">
+                    <%= t('konto.apneApp') %>
+                </p>
+                <p class="hjelpetekst"><%= t('konto.ikkeSkannet') %></p>
+                <code class="hemmelig-kode"><%= hemmelighet %></code>
+            </div>
+        </div>
+
+        <h2><%= t('konto.2BekreftAtAppenVirker') %></h2>
+        <p class="hjelpetekst">
+            <%= t('konto.skrivKode') %>
+        </p>
+        <form method="post" action="<%= tenant.basePath %>/min-konto/tofaktor/aktiver">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="kode"><%= t('konto.kodeFraAppen') %></label>
+            <input type="text" id="kode" name="kode" inputmode="numeric" autocomplete="one-time-code"
+                   pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus>
+            <button type="submit" class="knapp lampe"><%= t('konto.slaaPaaTofaktor') %></button>
+        </form>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('innlogging.bliMed') }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+
+    <% if (!gyldig) { %>
+        <div class="melding feil"><%= t('inv.ugyldig') %></div>
+    <% } else { %>
+        <p class="undertekst"><%= t('invitasjon.velkommen', { navn: bruker.navn }) %><%= t('inv.settPassord') %></p>
+        <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+        <%- include('partials/ssoButtons') %>
+
+        <form method="post" action="<%= tenant.basePath %>/invite/<%= token %>" class="kort">
+            <label for="passord"><%= t('innlogging.passord') %></label>
+            <input type="password" id="passord" name="passord" required minlength="8">
+            <label for="passordGjenta"><%= t('invitasjon.gjentaPassord') %></label>
+            <input type="password" id="passordGjenta" name="passordGjenta" required minlength="8">
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('invitasjon.settPassordOgLoggInn') %></button>
+        </form>
+    <% } %>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

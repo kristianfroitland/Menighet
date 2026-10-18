@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.oppsett') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nav.oppsett') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (lagret) { %><div class="melding"><%= t('visning.lagret') %></div><% } %>
+    <% if (feedByttet) { %><div class="melding"><%= t('oppsett.gamleLenkerAv') %></div><% } %>
+    <% if (ryddet > 0) { %>
+        <div class="melding"><%= t('visning.krevSvarRyddet').replace('{n}', ryddet) %></div>
+    <% } %>
+
+    <p class="forklaring"><%= t('oppsett.forklaring') %></p>
+
+    <%# Hver innstilling som sin egen seksjon. Alle sammenlagt: de settes opp
+        én gang, og en side med alt utbrettet blir en vegg av felter. %>
+
+    <% if (kanEndreVisning) { %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('visning.tittel') %></h2></summary>
+        <p class="forklaring"><%= t('visning.forklaring') %></p>
+
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/visning">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <%
+                const grupper = [
+                    { tittel: t('visning.notestativ'), valg: [
+                        ['vis_merknader',    t('visning.merknader'),    tenant.settings.visMerknader],
+                        ['vis_autoscroll',   t('visning.autoscroll'),   tenant.settings.visAutoscroll],
+                        ['vis_programpanel', t('visning.programpanel'), tenant.settings.visProgrampanel],
+                        ['vis_presentasjon', t('visning.presentasjon'), tenant.settings.visPresentasjon],
+                    ] },
+                    { tittel: t('visning.live'), valg: [
+                        ['vis_live_sluttanslag', t('visning.sluttanslag'), tenant.settings.visLiveSluttanslag],
+                        ['vis_live_nedtelling',  t('visning.nedtelling'),  tenant.settings.visLiveNedtelling],
+                        ['vis_live_notater',     t('visning.notater'),     tenant.settings.visLiveNotater],
+                        ['vis_live_fremdrift',   t('visning.fremdrift'),   tenant.settings.visLiveFremdrift],
+                    ] },
+                ];
+            %>
+            <% grupper.forEach(function (gruppe) { %>
+                <fieldset class="visning-gruppe">
+                    <legend><%= gruppe.tittel %></legend>
+                    <% gruppe.valg.forEach(function (v) { %>
+                        <label class="visning-valg">
+                            <input type="checkbox" name="vis" value="<%= v[0] %>" <%= v[2] ? 'checked' : '' %>>
+                            <%= v[1] %>
+                        </label>
+                    <% }); %>
+                </fieldset>
+            <% }); %>
+
+            <fieldset class="visning-gruppe">
+                <legend><%= t('visning.bemanning') %></legend>
+                <label class="visning-valg">
+                    <input type="checkbox" name="krevSvar" value="1" <%= tenant.settings.krevSvar ? 'checked' : '' %>>
+                    <%= t('visning.krevSvar') %>
+                </label>
+                <p class="hjelpetekst"><%= t('visning.krevSvarHjelp') %></p>
+            </fieldset>
+
+            <button type="submit" class="knapp" style="margin-top:1.2rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </details>
+    <% } %>
+
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('besok.kategorier') %></h2></summary>
+        <p class="forklaring"><%= t('besok.kategorierForklaring') %></p>
+
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/besok-kategori">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="navn"><%= t('besok.nyKategori') %></label>
+            <input type="text" id="navn" name="navn" required maxlength="80" placeholder="<%= t('besok.kategoriHint') %>">
+            <button type="submit" class="knapp" style="margin-top:0.75rem;"><%= t('besok.leggTil') %></button>
+        </form>
+
+        <% if (kategorier.length > 0) { %>
+            <ul class="mote-liste" style="margin-top:1.25rem;">
+                <% kategorier.forEach(function (k) { %>
+                    <li class="mote-rad">
+                        <div class="mote-dato">
+                            <%= k.navn %>
+                            <% if (k.arkivert) { %><span class="tag"><%= t('besok.arkivert') %></span><% } %>
+                        </div>
+                        <div class="rad-knapper">
+                            <% if (!k.arkivert) { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-oppsett/besok-kategori/<%= k.id %>/flytt" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="retning" value="opp">
+                                    <button type="submit" class="knapp liten" aria-label="<%= t('besok.flyttOpp') %>">↑</button>
+                                </form>
+                                <form method="post" action="<%= tenant.basePath %>/admin-oppsett/besok-kategori/<%= k.id %>/flytt" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="retning" value="ned">
+                                    <button type="submit" class="knapp liten" aria-label="<%= t('besok.flyttNed') %>">↓</button>
+                                </form>
+                                <form method="post" action="<%= tenant.basePath %>/admin-oppsett/besok-kategori/<%= k.id %>/slett" style="margin:0;"
+                                      onsubmit="return confirm('<%= t('besok.bekreftFjern') %>');">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten faresone"><%= t('besok.fjern') %></button>
+                                </form>
+                            <% } else { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-oppsett/besok-kategori/<%= k.id %>/hent-fram" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten"><%= t('besok.hentFram') %></button>
+                                </form>
+                            <% } %>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+            <p class="hjelpetekst"><%= t('besok.fjernForklaring') %></p>
+        <% } %>
+    </details>
+
+    <%# Selve kjøkkenrollen krysses av på hver bemanningsrolle under
+        Innstillinger → Roller (se rol.erMatrolle) — denne lista er BARE
+        oppgavene som kopieres inn i hvert nye møte. %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2>🍽 <%= t('mat.oppgaveliste') %></h2></summary>
+        <p class="forklaring"><%= t('mat.oppgavelisteForklaring') %></p>
+
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="mat-ny-tekst"><%= t('mat.nyOppgave') %></label>
+            <input type="text" id="mat-ny-tekst" name="tekst" required maxlength="255" placeholder="<%= t('mat.oppgaveHint') %>">
+            <button type="submit" class="knapp" style="margin-top:0.75rem;"><%= t('mat.leggTilOppgave') %></button>
+        </form>
+
+        <% if (matMaler.length > 0) { %>
+            <ul class="mote-liste" style="margin-top:1.25rem;">
+                <% matMaler.forEach(function (m, i) { %>
+                    <li class="mote-rad">
+                        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave" style="margin:0; flex:1;">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <input type="hidden" name="id" value="<%= m.id %>">
+                            <input type="text" name="tekst" maxlength="255" value="<%= m.tekst %>" aria-label="<%= t('mat.oppgaveliste') %>"
+                                   onchange="this.form.submit()" style="border:none; background:transparent; padding:0.2rem 0;">
+                        </form>
+                        <div class="rad-knapper">
+                            <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave/<%= m.id %>/flytt" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="retning" value="opp">
+                                <button type="submit" class="knapp liten" <%= i === 0 ? 'disabled' : '' %> aria-label="<%= t('besok.flyttOpp') %>">↑</button>
+                            </form>
+                            <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave/<%= m.id %>/flytt" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="retning" value="ned">
+                                <button type="submit" class="knapp liten" <%= i === matMaler.length - 1 ? 'disabled' : '' %> aria-label="<%= t('besok.flyttNed') %>">↓</button>
+                            </form>
+                            <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave/<%= m.id %>/slett" style="margin:0;"
+                                  onsubmit="return confirm('<%= t('mat.bekreftSlettMal') %>');">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('felles.fjern') %></button>
+                            </form>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } else { %>
+            <p class="hjelpetekst" style="margin-top:1rem;"><%= t('mat.ingenOppgaver') %></p>
+        <% } %>
+    </details>
+
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('ss.etiketterTittel') %></h2></summary>
+        <p class="forklaring"><%= t('ss.etiketterForklaring') %></p>
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/sondagsskole-etiketter">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <div class="felt-par">
+                <div>
+                    <label for="etEldre"><%= t('ss.etikettEldre') %></label>
+                    <input type="text" id="etEldre" name="eldre" maxlength="80" value="<%= tenant.settings.ssEtikettEldre %>">
+                </div>
+                <div>
+                    <label for="etYngre"><%= t('ss.etikettYngre') %></label>
+                    <input type="text" id="etYngre" name="yngre" maxlength="80" value="<%= tenant.settings.ssEtikettYngre %>">
+                </div>
+            </div>
+            <div class="felt-par">
+                <div>
+                    <label for="etMat"><%= t('ss.etikettMat') %></label>
+                    <input type="text" id="etMat" name="mat" maxlength="80" value="<%= tenant.settings.ssEtikettMat %>">
+                </div>
+                <div>
+                    <label for="etNotat"><%= t('ss.etikettNotat') %></label>
+                    <input type="text" id="etNotat" name="notat" maxlength="80" value="<%= tenant.settings.ssEtikettNotat %>">
+                </div>
+            </div>
+            <button type="submit" class="knapp" style="margin-top:1rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </details>
+
+    <%# Menighetens felles kalendernøkkel. Brukes bare av lenker laget før 1.44 —
+        nye lenker er personlige (users.kalender_nokkel) og påvirkes ikke. %>
+    <% if (kanEndreVisning) { %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('oppsett.gamleLenkerTittel') %></h2></summary>
+        <p class="forklaring"><%= t('oppsett.gamleLenkerForklaring') %></p>
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/bytt-feed-nokkel"
+              onsubmit="return confirm('<%= t('oppsett.gamleLenkerBekreft') %>');">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <button type="submit" class="knapp faresone"><%= t('oppsett.gamleLenkerKnapp') %></button>
+        </form>
+    </details>
+    <% } %>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>

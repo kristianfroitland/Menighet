@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: samtale.visningsnavn + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('chat.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/chat">← <%= t('chat.tilbake') %></a></p>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <div class="kort samtale-kort">
+        <div class="samtale-hode">
+            <div>
+                <h2><%= samtale.visningsnavn %></h2>
+                <p class="samtale-deltakerliste">
+                    <% samtale.deltakere.forEach(function (d, i) { %><%= i ? ', ' : '' %><%= d.navn %><% }); %>
+                </p>
+            </div>
+            <details class="samtale-innstillinger">
+                <summary class="knapp liten" title="<%= t('chat.innstillinger') %>">⚙</summary>
+                <div class="samtale-innstillinger-panel">
+                    <form method="post" action="<%= tenant.basePath %>/chat/<%= samtale.id %>/varsler">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <input type="hidden" name="av" value="<%= samtale.varsler_av ? '0' : '1' %>">
+                        <button type="submit" class="knapp liten">
+                            <%= samtale.varsler_av ? t('chat.slaPaVarsler') : t('chat.slaAvVarsler') %>
+                        </button>
+                    </form>
+
+                    <% if (samtale.type === 'gruppe') { %>
+                        <form method="post" action="<%= tenant.basePath %>/chat/<%= samtale.id %>/navn">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <label for="nyttNavn"><%= t('chat.endreNavn') %></label>
+                            <input type="text" id="nyttNavn" name="navn" maxlength="120" value="<%= samtale.navn || '' %>">
+                            <button type="submit" class="knapp liten"><%= t('felles.lagre') %></button>
+                        </form>
+
+                        <% const alleredeMed = samtale.deltakere.map(function (d) { return d.id; }); %>
+                        <% const kanLeggesTil = personer.filter(function (p) { return alleredeMed.indexOf(p.id) === -1; }); %>
+                        <% if (kanLeggesTil.length > 0) { %>
+                            <form method="post" action="<%= tenant.basePath %>/chat/<%= samtale.id %>/deltakere">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <label for="nyeDeltakere"><%= t('chat.leggTilPerson') %></label>
+                                <select id="nyeDeltakere" name="deltakere">
+                                    <% kanLeggesTil.forEach(function (p) { %>
+                                        <option value="<%= p.id %>"><%= p.navn %></option>
+                                    <% }); %>
+                                </select>
+                                <button type="submit" class="knapp liten"><%= t('chat.leggTil') %></button>
+                            </form>
+                        <% } %>
+
+                        <form method="post" action="<%= tenant.basePath %>/chat/<%= samtale.id %>/forlat"
+                              onsubmit="return confirm('<%= t('chat.forlatBekreft') %>')">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <button type="submit" class="knapp liten faresone"><%= t('chat.forlat') %></button>
+                        </form>
+                    <% } %>
+                </div>
+            </details>
+        </div>
+
+        <% if (opplastingsfeil) { %>
+            <p class="melding feil"><%= opplastingsfeil === 'stor'
+                ? t('chat.filForStor').replace('{n}', maksMb) : t('chat.filFeilType') %></p>
+        <% } %>
+
+        <div class="samtale-meldinger" data-meldinger></div>
+        <p class="samtale-skriver" data-skriver hidden></p>
+
+        <form class="samtale-skjema" data-send-skjema>
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <div class="samtale-svar-til" data-svar-til hidden>
+                <span data-svar-tekst></span>
+                <button type="button" class="samtale-svar-avbryt" data-svar-avbryt aria-label="<%= t('chat.avbrytSvar') %>">✕</button>
+            </div>
+            <div class="samtale-skrivefelt">
+                <textarea data-tekst rows="1" maxlength="4000" aria-label="<%= t('chat.skrivMelding') %>"
+                          placeholder="<%= t('chat.skrivMelding') %>"
+                          data-omtale
+                          data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>"></textarea>
+                <button type="button" class="samtale-vedlegg-knapp" data-vedlegg-knapp
+                        title="<%= t('chat.leggVedFil') %>">📎</button>
+                <button type="submit" class="knapp liten"><%= t('chat.send') %></button>
+            </div>
+            <p class="hjelpetekst"><%= t('chat.omtaleHint') %></p>
+        </form>
+
+        <%# Egen, skjult opplastingsform. Filer sendes som vanlig POST med
+            omlasting — multipart via fetch ville krevd en helt egen
+            feilhåndtering for filstørrelse og filtype. %>
+        <form method="post" action="<%= tenant.basePath %>/chat/<%= samtale.id %>/vedlegg"
+              enctype="multipart/form-data" class="samtale-vedlegg-skjema" data-vedlegg-skjema>
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="file" name="fil" data-vedlegg-fil aria-label="<%= t('chat.leggVedFil') %>">
+        </form>
+    </div>
+
+</main>
+    </div>
+
+<script src="/omtale.js" defer></script>
+<script>
+(function () {
+    var SAMTALE_ID = <%- jsonForScript(samtale.id) %>;
+    var MEG = <%- jsonForScript(session.user ? session.user.id : null) %>;
+    var MITT_NAVN = <%- jsonForScript(session.user ? session.user.navn : '') %>;
+    var BASE = <%- jsonForScript(tenant.basePath + '/chat/' + samtale.id) %>;
+    var CSRF = <%- jsonForScript(csrf) %>;
+    var TOKEN = <%- jsonForScript(chatToken) %>;
+    var ER_GRUPPE = <%- jsonForScript(samtale.type === 'gruppe') %>;
+    var DELTAKERE = <%- jsonForScript(samtale.deltakere) %>;
+    var TEKST = <%- jsonForScript({
+        redigert: t('chat.redigert'),
+        slettet: t('chat.slettetMelding'),
+        svarer: t('chat.svarerPa'),
+        rediger: t('chat.rediger'),
+        slett: t('chat.slett'),
+        svar: t('chat.svar'),
+        sett: t('chat.sett'),
+        slettBekreft: t('chat.slettBekreft'),
+        skriver: t('chat.skriverNa'),
+        ingenKontakt: t('chat.ingenKontakt'),
+    }) %>;
+    var EMOJIER = ['👍', '❤️', '😂', '🙏', '🎉', '😮'];
+
+    var boks = document.querySelector('[data-meldinger]');
+    var skjema = document.querySelector('[data-send-skjema]');
+    var felt = skjema.querySelector('[data-tekst]');
+    var svarBoks = document.querySelector('[data-svar-til]');
+    var svarTekst = document.querySelector('[data-svar-tekst]');
+    var skriverEl = document.querySelector('[data-skriver]');
+    var sisteId = 0;
+    var svarTilId = null;
+    var meldinger = new Map();
+
+    function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function klokke(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    }
+
+    /* @navn utheves, slik at den som er nevnt ser det i en lang tråd. */
+    function medOmtaler(tekst) {
+        var trygg = escapeHtml(tekst);
+        DELTAKERE.forEach(function (d) {
+            var navn = escapeHtml(d.navn).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            trygg = trygg.replace(new RegExp('@' + navn, 'g'),
+                '<span class="samtale-omtale">@' + escapeHtml(d.navn) + '</span>');
+        });
+        return trygg.replace(/\n/g, '<br>');
+    }
+
+    function erBunnen() {
+        return boks.scrollHeight - boks.scrollTop - boks.clientHeight < 80;
+    }
+    function tilBunnen() { boks.scrollTop = boks.scrollHeight; }
+
+    function tegnMelding(m) {
+        var mine = m.user_id === MEG;
+        var el = meldinger.get(m.id);
+        if (!el) {
+            el = document.createElement('div');
+            el.className = 'samtale-melding' + (mine ? ' egen' : '');
+            el.dataset.meldingId = m.id;
+            boks.appendChild(el);
+            meldinger.set(m.id, el);
+        }
+
+        var deler = [];
+        if (ER_GRUPPE && !mine) deler.push('<span class="samtale-avsender">' + escapeHtml(m.avsender || '—') + '</span>');
+
+        if (m.svar_til_id) {
+            deler.push('<div class="samtale-sitat">' +
+                '<span class="samtale-sitat-navn">' + escapeHtml(m.svar_avsender || '—') + '</span>' +
+                escapeHtml(m.svar_tekst == null ? TEKST.slettet : m.svar_tekst) + '</div>');
+        }
+
+        if (m.slettet) {
+            deler.push('<p class="samtale-tekst slettet">' + escapeHtml(TEKST.slettet) + '</p>');
+        } else {
+            if (m.tekst) deler.push('<p class="samtale-tekst">' + medOmtaler(m.tekst) + '</p>');
+            (m.vedlegg || []).forEach(function (v) {
+                var url = BASE + '/vedlegg/' + v.id;
+                if (/^image\//.test(v.mimetype)) {
+                    deler.push('<a href="' + url + '" target="_blank" rel="noopener" class="samtale-bilde-lenke">' +
+                        '<img src="' + url + '" alt="' + escapeHtml(v.opprinnelig_navn) + '" class="samtale-bilde"></a>');
+                } else if (/^audio\//.test(v.mimetype)) {
+                    deler.push('<audio controls preload="none" src="' + url + '" class="samtale-lyd"></audio>');
+                } else {
+                    deler.push('<a href="' + url + '" target="_blank" rel="noopener" class="samtale-fil">📎 ' +
+                        escapeHtml(v.opprinnelig_navn) + '</a>');
+                }
+            });
+        }
+
+        deler.push('<span class="samtale-meta">' + klokke(m.opprettet) +
+            (m.redigert ? ' · ' + escapeHtml(TEKST.redigert) : '') + '</span>');
+
+        if ((m.reaksjoner || []).length > 0) {
+            deler.push('<div class="samtale-reaksjoner">' + m.reaksjoner.map(function (g) {
+                var navn = g.hvem.map(function (h) { return h.navn; }).join(', ');
+                var jeg = g.hvem.some(function (h) { return h.id === MEG; });
+                return '<button type="button" class="samtale-reaksjon' + (jeg ? ' min' : '') +
+                    '" data-reager="' + escapeHtml(g.emoji) + '" title="' + escapeHtml(navn) + '">' +
+                    escapeHtml(g.emoji) + ' ' + g.hvem.length + '</button>';
+            }).join('') + '</div>');
+        }
+
+        if (!m.slettet) {
+            var handlinger = '<button type="button" data-handling="svar" title="' + escapeHtml(TEKST.svar) + '">↩</button>' +
+                '<span class="samtale-emojivelger">' + EMOJIER.map(function (e) {
+                    return '<button type="button" data-reager="' + e + '">' + e + '</button>';
+                }).join('') + '</span>';
+            if (mine) {
+                handlinger += '<button type="button" data-handling="rediger" title="' + escapeHtml(TEKST.rediger) + '">✎</button>' +
+                    '<button type="button" data-handling="slett" title="' + escapeHtml(TEKST.slett) + '">🗑</button>';
+            }
+            deler.push('<div class="samtale-handlinger">' + handlinger + '</div>');
+        }
+
+        el.innerHTML = deler.join('');
+        el.dataset.tekst = m.tekst || '';
+        if (m.id > sisteId) sisteId = m.id;
+    }
+
+    function tegnAlle(liste, holdPosisjon) {
+        var vaBunn = erBunnen();
+        liste.forEach(tegnMelding);
+        if (!holdPosisjon || vaBunn) tilBunnen();
+        oppdaterLesekvittering();
+    }
+
+    /* «Sett av …» under siste egne melding. */
+    function oppdaterLesekvittering() {
+        var gammel = boks.querySelector('.samtale-sett');
+        if (gammel) gammel.remove();
+        var mineIder = [];
+        meldinger.forEach(function (el, id) { if (el.classList.contains('egen')) mineIder.push(id); });
+        if (mineIder.length === 0) return;
+        var sisteEgen = Math.max.apply(null, mineIder);
+        var lest = DELTAKERE.filter(function (d) {
+            return d.id !== MEG && d.siste_lest_id >= sisteEgen;
+        }).map(function (d) { return d.navn; });
+        if (lest.length === 0) return;
+        var p = document.createElement('p');
+        p.className = 'samtale-sett';
+        p.textContent = TEKST.sett + ' ' + lest.join(', ');
+        meldinger.get(sisteEgen).after(p);
+    }
+
+    // ---------- Sending ----------
+
+    skjema.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var tekst = felt.value.trim();
+        if (!tekst) return;
+        var svarNaa = svarTilId;
+        felt.value = '';
+        settSvarTil(null);
+        autoHoyde();
+        fetch(BASE + '/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csrf: CSRF, tekst: tekst, svarTilId: svarNaa }),
+        }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d.melding) { tegnMelding(d.melding); tilBunnen(); }
+        }).catch(function () {
+            // Teksten legges tilbake i feltet — den skal ikke gå tapt fordi
+            // nettet forsvant et øyeblikk.
+            felt.value = tekst;
+            skriverEl.textContent = TEKST.ingenKontakt;
+            skriverEl.hidden = false;
+        });
+    });
+
+    // Enter sender, skift+enter gir ny linje — som i alle andre chatapper.
+    felt.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            skjema.requestSubmit();
+        }
+    });
+
+    function autoHoyde() {
+        felt.style.height = 'auto';
+        felt.style.height = Math.min(felt.scrollHeight, 160) + 'px';
+    }
+    felt.addEventListener('input', autoHoyde);
+
+    // ---------- Handlinger på en melding ----------
+
+    // Et trykk på selve meldingen åpner handlingene for akkurat den — og
+    // lukker alle andre, slik at det aldri står mer enn ett sett knapper
+    // framme om gangen.
+    //
+    // Terskelen MÅ være den samme som i CSS-en (max-width: 767px), ikke
+    // «har enheten mus». Gikk JS-en på hover-evne mens CSS-en gikk på bredde,
+    // fikk et smalt vindu på en PC verken hover-menyen (slått av av CSS) eller
+    // trykk-menyen (slått av av JS) — altså ingen knapper i det hele tatt.
+    var smalSkjerm = window.matchMedia('(max-width: 767px)');
+    boks.addEventListener('click', function (e) {
+        var knapp = e.target.closest('button');
+        if (!knapp) {
+            if (!smalSkjerm.matches || e.target.closest('a, audio, img')) return;
+            var traff = e.target.closest('[data-melding-id]');
+            var vaApen = traff && traff.classList.contains('apen');
+            boks.querySelectorAll('.samtale-melding.apen').forEach(function (el) { el.classList.remove('apen'); });
+            if (traff && !vaApen) traff.classList.add('apen');
+            return;
+        }
+        var meldingEl = knapp.closest('[data-melding-id]');
+        if (!meldingEl) return;
+        var id = meldingEl.dataset.meldingId;
+        meldingEl.classList.remove('apen');
+
+        if (knapp.dataset.reager) {
+            send(BASE + '/melding/' + id + '/reager', { emoji: knapp.dataset.reager });
+            return;
+        }
+        var handling = knapp.dataset.handling;
+        if (handling === 'svar') {
+            settSvarTil(id, meldingEl.dataset.tekst);
+        } else if (handling === 'rediger') {
+            var ny = prompt(TEKST.rediger, meldingEl.dataset.tekst || '');
+            if (ny != null && ny.trim()) send(BASE + '/melding/' + id + '/rediger', { tekst: ny });
+        } else if (handling === 'slett') {
+            if (confirm(TEKST.slettBekreft)) send(BASE + '/melding/' + id + '/slett', {});
+        }
+    });
+
+    function send(url, data) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.assign({ csrf: CSRF }, data)),
+        }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d.melding) tegnMelding(d.melding);
+        }).catch(function () { /* neste henting retter opp */ });
+    }
+
+    function settSvarTil(id, tekst) {
+        svarTilId = id ? Number(id) : null;
+        svarBoks.hidden = !id;
+        if (id) {
+            svarTekst.textContent = TEKST.svarer + ' ' + String(tekst || '').slice(0, 80);
+            felt.focus();
+        }
+    }
+    document.querySelector('[data-svar-avbryt]').addEventListener('click', function () { settSvarTil(null); });
+
+    // ---------- Vedlegg ----------
+
+    var vedleggSkjema = document.querySelector('[data-vedlegg-skjema]');
+    var vedleggFil = document.querySelector('[data-vedlegg-fil]');
+    document.querySelector('[data-vedlegg-knapp]').addEventListener('click', function () { vedleggFil.click(); });
+    vedleggFil.addEventListener('change', function () { if (vedleggFil.files.length) vedleggSkjema.submit(); });
+
+    // ---------- Sanntid ----------
+
+    var forsok = 0, socket = null, skriverTimer = null, sistSendtSkriver = 0;
+
+    function koble() {
+        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        socket = new WebSocket(protokoll + '//' + location.host + '/ws/chat?token=' + encodeURIComponent(TOKEN));
+        socket.addEventListener('open', function () { forsok = 0; });
+        socket.addEventListener('message', function (e) {
+            var data;
+            try { data = JSON.parse(e.data); } catch (feil) { return; }
+            if (Number(data.samtaleId) !== Number(SAMTALE_ID)) return;
+
+            if (data.type === 'melding' || data.type === 'endret') {
+                if (data.melding) {
+                    var vaBunn = erBunnen();
+                    tegnMelding(data.melding);
+                    if (vaBunn) tilBunnen();
+                    if (data.type === 'melding') meldLest();
+                }
+            } else if (data.type === 'lest') {
+                var d = DELTAKERE.find(function (x) { return x.id === data.userId; });
+                if (d) { d.siste_lest_id = data.sisteLestId; oppdaterLesekvittering(); }
+            } else if (data.type === 'skriver') {
+                visSkriver(data.navn);
+            }
+        });
+        socket.addEventListener('close', function () {
+            forsok++;
+            setTimeout(koble, Math.min(1000 * Math.pow(1.5, forsok), 15000));
+        });
+        socket.addEventListener('error', function () { socket.close(); });
+    }
+
+    function visSkriver(navn) {
+        skriverEl.textContent = (navn || '') + ' ' + TEKST.skriver;
+        skriverEl.hidden = false;
+        clearTimeout(skriverTimer);
+        skriverTimer = setTimeout(function () { skriverEl.hidden = true; }, 3000);
+    }
+
+    // Maks én «jeg skriver» i sekundet — ellers ville hvert tastetrykk blitt
+    // en melding over nettet.
+    felt.addEventListener('input', function () {
+        var na = Date.now();
+        if (na - sistSendtSkriver < 1000) return;
+        sistSendtSkriver = na;
+        if (socket && socket.readyState === 1) {
+            socket.send(JSON.stringify({ type: 'skriver', samtaleId: SAMTALE_ID, navn: MITT_NAVN }));
+        }
+    });
+
+    function meldLest() {
+        fetch(BASE + '/lest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csrf: CSRF, sisteId: sisteId }),
+        }).catch(function () { /* ikke kritisk */ });
+    }
+
+    // Reserve når WebSocket ikke kommer gjennom (noen proxyer blokkerer
+    // oppgraderingen). Stopper når fanen er skjult, som møtechatten.
+    var pollTimer = null;
+    function hent() {
+        fetch(BASE + '/meldinger?etter=' + sisteId)
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.deltakere) DELTAKERE = d.deltakere;
+                if (d.meldinger && d.meldinger.length) tegnAlle(d.meldinger, true);
+            }).catch(function () { /* prøver igjen neste gang */ });
+    }
+    function start() { if (!pollTimer) pollTimer = setInterval(hent, 8000); }
+    function stopp() { clearInterval(pollTimer); pollTimer = null; }
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopp(); else { hent(); start(); }
+    });
+
+    tegnAlle(<%- jsonForScript(meldinger) %>, false);
+    meldLest();
+    koble();
+    start();
+    autoHoyde();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<%
+    // Egne navn her: `const varselAntall = ... varselAntall ...` ville lest sin
+    // egen deklarasjon (temporal dead zone) i stedet for res.locals-verdien.
+    const antallUleste = typeof varselAntall !== 'undefined' ? varselAntall : 0;
+    const listeAvVarsler = typeof varselListe !== 'undefined' ? varselListe : [];
+    const bjelleCsrf = typeof varselCsrf !== 'undefined' ? varselCsrf : '';
+%>
+<div class="topp-hoyre">
+    <% if (session.user) { %>
+        <a href="<%= tenant.basePath %>/sok" class="varsel-knapp" aria-label="<%= t('sok.tittel') %>" title="<%= t('sok.tittel') %>">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                <path d="M15.5 15.5 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+        </a>
+        <details class="varsel-meny">
+            <summary class="varsel-knapp" aria-label="<%= t('varsel.tittel') %>" title="<%= t('varsel.tittel') %>">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <path d="M12 2a6 6 0 0 0-6 6v3.6L4.3 15a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 11.6V8a6 6 0 0 0-6-6z"
+                          fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                    <path d="M9.5 19a2.5 2.5 0 0 0 5 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+                <% if (antallUleste > 0) { %>
+                    <span class="varsel-teller"><%= antallUleste > 99 ? '99+' : antallUleste %></span>
+                <% } %>
+            </summary>
+            <div class="varsel-nedtrekk">
+                <div class="varsel-nedtrekk-topp">
+                    <strong><%= t('varsel.tittel') %></strong>
+                    <% if (antallUleste > 0) { %>
+                        <form method="post" action="<%= tenant.basePath %>/varsler/les-alle" style="margin:0;">
+                            <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
+                            <input type="hidden" name="tilbake" value="<%= tenant.basePath %>/varsler">
+                            <button type="submit" class="varsel-lenkeknapp"><%= t('varsel.merkAlle') %></button>
+                        </form>
+                    <% } %>
+                </div>
+                <% if (listeAvVarsler.length === 0) { %>
+                    <p class="varsel-tom"><%= t('varsel.ingen') %></p>
+                <% } else { %>
+                    <ul class="varsel-liste">
+                        <% listeAvVarsler.forEach(function(v) { %>
+                            <li class="varsel-rad <%= v.lest ? '' : 'ulest' %>">
+                                <a href="<%= tenant.basePath %>/varsler/<%= v.id %>">
+                                    <span class="varsel-tekst"><%= v.tekst %></span>
+                                    <span class="varsel-tid"><%= formaterVarselTid(v.opprettet, t) %></span>
+                                </a>
+                            </li>
+                        <% }); %>
+                    </ul>
+                <% } %>
+                <a class="varsel-alle" href="<%= tenant.basePath %>/varsler"><%= t('varsel.seAlle') %></a>
+            </div>
+        </details>
+    <% } %>
+    <% if (session.user) { %>
+        <%
+            // Initialer fra navnet: første bokstav i fornavn og etternavn.
+            // Uten navn (skulle ikke skje) faller vi tilbake på e-posten.
+            const visningsnavn = session.user.navn || session.user.epost || '';
+            const deler = visningsnavn.trim().split(/\s+/).filter(Boolean);
+            const initialer = deler.length > 1
+                ? (deler[0][0] + deler[deler.length - 1][0]).toUpperCase()
+                : (visningsnavn.slice(0, 2) || '?').toUpperCase();
+        %>
+        <details class="profil-meny">
+            <summary class="profil-knapp" aria-label="<%= t('profil.kontoenDin') %>" title="<%= visningsnavn %>"><%= initialer %></summary>
+            <div class="profil-nedtrekk">
+                <div class="profil-hode">
+                    <span class="profil-navn"><%= session.user.navn || '—' %></span>
+                    <span class="profil-epost"><%= session.user.epost %></span>
+                    <span class="profil-rolle"><%= rolleEtikett(session.user.rolle, t) %><%= session.user.erMasterAdmin ? ' · ' + t('topp.superAdmin') : '' %></span>
+                </div>
+                <% if (!session.user.erMasterAdmin) { %>
+                    <a href="<%= tenant.basePath %>/min-konto"><%= t('profil.minKonto') %></a>
+
+                    <form method="post" action="<%= tenant.basePath %>/min-konto/sprak" class="profil-sprak">
+                        <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
+                        <input type="hidden" name="tilbake" value="<%= typeof naavaerendeSti !== 'undefined' ? naavaerendeSti : tenant.basePath + '/' %>">
+                        <label for="sprak-velger"><%= t('profil.sprak') %></label>
+                        <select id="sprak-velger" name="sprak" onchange="this.form.submit()">
+                            <% sprakValg.forEach(function (sp) { %>
+                                <option value="<%= sp.kode %>" <%= sp.kode === valgtSprak ? 'selected' : '' %>><%= sp.navn %></option>
+                            <% }); %>
+                        </select>
+                        <noscript><button type="submit" class="knapp liten">OK</button></noscript>
+                    </form>
+
+                    <%# Utseende (v1.55). «Automatisk» følger telefonens eller maskinens innstilling. %>
+                    <form method="post" action="<%= tenant.basePath %>/min-konto/tema" class="profil-sprak">
+                        <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
+                        <input type="hidden" name="tilbake" value="<%= typeof naavaerendeSti !== 'undefined' ? naavaerendeSti : tenant.basePath + '/' %>">
+                        <label for="tema-velger"><%= t('profil.utseende') %></label>
+                        <select id="tema-velger" name="tema" onchange="this.form.submit()">
+                            <option value="auto" <%= !tema ? 'selected' : '' %>><%= t('tema.auto') %></option>
+                            <option value="lys" <%= tema === 'lys' ? 'selected' : '' %>><%= t('tema.lys') %></option>
+                            <option value="mork" <%= tema === 'mork' ? 'selected' : '' %>><%= t('tema.mork') %></option>
+                        </select>
+                        <noscript><button type="submit" class="knapp liten">OK</button></noscript>
+                    </form>
+                <% } %>
+                <% if (session.masterAdmin) { %>
+                    <a href="/master"><%= t('nav.superAdmin') %></a>
+                <% } %>
+                <a href="<%= tenant.basePath %>/logg-ut" class="profil-logg-ut"><%= t('profil.loggUt') %></a>
+            </div>
+        </details>
+    <% } else { %>
+        <a href="<%= tenant.basePath %>/logg-ut" class="knapp liten faresone"><%= t('profil.loggUt') %></a>
+    <% } %>
+</div>

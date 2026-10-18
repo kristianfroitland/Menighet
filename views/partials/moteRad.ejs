@@ -1,0 +1,68 @@
+<%
+/**
+ * Én rad i møtelista på «Planlegg møte».
+ *
+ * Trukket ut hit fordi lista nå rendres to ganger — kommende møter, og de
+ * tidligere bak en knapp. To kopier av førti linjer ville før eller siden
+ * kommet i utakt.
+ *
+ * Kalles med: { m } — resten (roller, personer, tenant, csrf, t) arves fra
+ * malen som inkluderer.
+ */
+const perRolle = {};
+m.tildelinger.forEach(function (til) {
+    (perRolle[til.roleId] = perRolle[til.roleId] || []).push(til.userId);
+});
+%>
+<li class="mote-rad">
+    <input type="checkbox" class="mote-velg" name="ids" value="<%= m.id %>"
+           form="mote-massehandling" aria-label="<%= t('felles.velgNavn', { navn: m.tittel || formaterDato(m.dato, t) }) %>">
+    <div>
+        <% /* Tittelen er det man kjenner møtet igjen på i en lang liste;
+              datoen er sekundær informasjon og står derfor mindre under. */ %>
+        <%# Tittelen går rett til redigering. Man er på «Planlegg møte» —
+            det man vil med et møte her er å åpne det, ikke lese om det. %>
+        <% if (m.tittel) { %>
+            <div class="mote-tittel">
+                <a href="<%= tenant.basePath %>/mote/<%= m.id %>/rediger" class="rad-tittel-lenke"><%= m.tittel %></a>
+            </div>
+        <% } %>
+        <div class="<%= m.tittel ? 'mote-dato-liten' : 'mote-dato' %>"><% if (!m.tittel) { %><a href="<%= tenant.basePath %>/mote/<%= m.id %>/rediger" class="rad-tittel-lenke"><%= formaterDato(m.dato, t) %></a><% } else { %><%= formaterDato(m.dato, t) %><% } %>
+            <span class="mote-tid"><%= m.tid %></span>
+            <% if (m.serieId) { %><span class="serie-merke" role="img" title="<%= t('serie.ikonTittel') %>" aria-label="<%= t('serie.ikonTittel') %>">🔁</span><% } %>
+            <% /* Hendelsen er fjernet fra den eksterne kalenderen. Møtet beholdes
+                  med bemanning og kjøreplan — admin avgjør selv om det skal slettes. */ %>
+            <% if (m.kalenderAvlyst) { %>
+                <span class="tag" style="background:var(--varsel); color:#fff;"><%= t('moterad.avlystIKalenderen') %></span>
+            <% } %>
+        </div>
+        <div class="mote-teknikere">
+            <% if (Object.keys(perRolle).length === 0) { %>
+                <span class="tom"><%= t('moter.ingenBemannet') %></span>
+            <% } else { %>
+                <% roller.forEach(function (rolle) { %>
+                    <% if (!perRolle[rolle.id]) return; %>
+                    <% const navnListe = perRolle[rolle.id].map(function (pid) {
+                           const p = personer.find(function (x) { return x.id === pid; });
+                           return p ? p.navn : t('motevisning.ikkeSatt');
+                       }); %>
+                    <span class="tag"><%= rolle.navn %>: <%= navnListe.join(', ') %></span>
+                <% }); %>
+            <% } %>
+        </div>
+        <% if (m.kjoreplan.length > 0) { %>
+            <div class="hjelpetekst" style="margin-top:0.3rem;"><%= t('moter.antallPunkter').replace('{n}', m.kjoreplan.length) %></div>
+        <% } %>
+        <% if (m.notat) { %>
+            <div class="hjelpetekst" style="margin-top:0.2rem;"><%= m.notat %></div>
+        <% } %>
+    </div>
+    <div class="rad-knapper">
+        <a href="<%= tenant.basePath %>/mote/<%= m.id %>/rediger" class="knapp liten"><%= t('felles.rediger') %></a>
+        <form method="post" action="<%= tenant.basePath %>/admin/slett-mote" onsubmit="return confirm('<%= t('moter.bekreftSlett') %>');" style="margin:0;">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="hidden" name="id" value="<%= m.id %>">
+            <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+        </form>
+    </div>
+</li>

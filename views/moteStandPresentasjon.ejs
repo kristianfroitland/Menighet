@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('stand.presentasjon') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)) }) %>
+</head>
+<%
+    /* Alltid mørk, uansett hva brukeren har valgt ellers: denne visningen
+       står typisk på en skjerm bak bandet i et nedlyst rom. */
+%>
+<body class="live-bakgrunn presentasjon-side">
+
+<main id="innhold">
+<div class="presentasjon-tom" id="presentasjon-tom"><%= t('stand.venterPaSang') %></div>
+
+<div class="presentasjon-innhold" id="presentasjon-innhold" hidden>
+    <div class="presentasjon-topp">
+        <span class="presentasjon-tittel" id="presentasjon-tittel"></span>
+        <span class="presentasjon-meta" id="presentasjon-meta"></span>
+    </div>
+    <pre class="presentasjon-ark" id="presentasjon-ark" hidden></pre>
+    <img class="presentasjon-bilde" id="presentasjon-bilde" hidden alt="">
+</div>
+</main>
+
+<script src="/akkordteori.js"></script>
+<script>
+var PUNKTER = <%- jsonForScript(punkter) %>;
+var standSide = <%- jsonForScript(standSide) %>;
+var wsPath = <%- jsonForScript(wsUrl) %>;
+
+var tomEl = document.getElementById('presentasjon-tom');
+var innholdEl = document.getElementById('presentasjon-innhold');
+var tittelEl = document.getElementById('presentasjon-tittel');
+var metaEl = document.getElementById('presentasjon-meta');
+var arkEl = document.getElementById('presentasjon-ark');
+var bildeEl = document.getElementById('presentasjon-bilde');
+
+var aktivtPunktId = null;
+var sisteVist = null;
+
+function finnPunkt(id) {
+    for (var i = 0; i < PUNKTER.length; i++) {
+        if (String(PUNKTER[i].id) === String(id)) return PUNKTER[i];
+    }
+    return null;
+}
+
+/**
+ * Hvilken sang skal vises?
+ *
+ * «Noen leder» og «dette spilles nå» er to uavhengige signaler som lovlig kan
+ * peke på hver sin sang — lederen kan bla fram til neste sang før den er
+ * startet i live-styringen. Da vinner LEDEREN, fordi det er et menneske som
+ * aktivt har bestemt hva alle skal se på. Er ingen leder satt, følger vi
+ * live-styringens «spilles nå».
+ */
+function velgPunkt() {
+    if (standSide && standSide.lederUserId) {
+        var ledet = finnPunkt(standSide.punktId);
+        if (ledet) return ledet;
+    }
+    return finnPunkt(aktivtPunktId);
+}
+
+function tegn() {
+    var punkt = velgPunkt();
+    if (!punkt) {
+        tomEl.hidden = false;
+        innholdEl.hidden = true;
+        sisteVist = null;
+        return;
+    }
+    tomEl.hidden = true;
+    innholdEl.hidden = false;
+
+    var sideIndex = standSide && String(standSide.punktId) === String(punkt.id) ? (standSide.sideIndex || 0) : 0;
+    var signatur = punkt.id + ':' + sideIndex;
+    if (signatur !== sisteVist) {
+        sisteVist = signatur;
+        tittelEl.textContent = punkt.tittel;
+        var meta = [];
+        if (punkt.toneart) meta.push(punkt.toneart);
+        if (punkt.tempoBpm) meta.push(punkt.tempoBpm + ' BPM');
+        if (punkt.taktart) meta.push(punkt.taktart);
+        metaEl.textContent = meta.join(' · ');
+
+        if (punkt.akkordark) {
+            arkEl.hidden = false;
+            bildeEl.hidden = true;
+            tegnArk(punkt);
+        } else if (punkt.bilder.length > 0) {
+            arkEl.hidden = true;
+            bildeEl.hidden = false;
+            bildeEl.src = punkt.bilder[Math.min(sideIndex, punkt.bilder.length - 1)].url;
+        } else {
+            arkEl.hidden = true;
+            bildeEl.hidden = true;
+        }
+    }
+    folgRulling(punkt);
+}
+
+function tegnArk(punkt) {
+    // Transponeres til den tonearten møtet faktisk spiller sangen i, på samme
+    // måte som i Notestativet — ellers ville storskjermen vist en annen
+    // toneart enn musikerne har foran seg.
+    var kilde = punkt.akkordark.toneart || punkt.sangToneart || punkt.toneart || '';
+    var vis = punkt.toneart || punkt.sangToneart || kilde;
+    var halvtoner = Akkordteori.avstand(kilde, vis);
+    var omform = halvtoner ? function (a) { return Akkordteori.transponerAkkord(a, halvtoner, vis); } : null;
+
+    var biter = [];
+    punkt.akkordark.linjer.forEach(function (linje) {
+        if (linje.type === 'tom') { biter.push(''); return; }
+        if (linje.type === 'kommentar') { biter.push(linje.tekst); return; }
+        var rader = Akkordteori.tilRader(linje.segmenter, omform);
+        if (rader.akkorder) biter.push(rader.akkorder);
+        biter.push(rader.tekst);
+    });
+    arkEl.textContent = biter.join('\n');
+    skaler();
+}
+
+/** Så stor skrift som mulig uten at den lengste linjen brytes. */
+function skaler() {
+    var lengste = 0;
+    arkEl.textContent.split('\n').forEach(function (l) { lengste = Math.max(lengste, l.length); });
+    if (!lengste) return;
+    var bredde = arkEl.clientWidth || window.innerWidth;
+    arkEl.style.fontSize = Math.max(10, Math.min(48, (bredde / lengste) / 0.6)).toFixed(1) + 'px';
+}
+window.addEventListener('resize', function () { skaler(); });
+
+/** Følger lederens posisjon nedover i sangen. */
+function folgRulling(punkt) {
+    if (!standSide || !standSide.lederUserId) return;
+    if (String(standSide.punktId) !== String(punkt.id)) return;
+    var fraksjon = standSide.rullefraksjon || 0;
+    var maks = document.documentElement.scrollHeight - window.innerHeight;
+    if (maks > 0) window.scrollTo({ top: maks * fraksjon, behavior: 'smooth' });
+}
+
+function koble() {
+    var forsok = 0;
+    function apne() {
+        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        var socket = new WebSocket(protokoll + '//' + location.host + wsPath);
+        socket.addEventListener('open', function () { forsok = 0; });
+        socket.addEventListener('message', function (event) {
+            try {
+                var data = JSON.parse(event.data);
+                if (data.aktivtPunktId !== undefined) aktivtPunktId = data.aktivtPunktId;
+                if (data.standSide !== undefined) standSide = data.standSide;
+                tegn();
+            } catch (e) { /* ignorer korrupt melding */ }
+        });
+        socket.addEventListener('close', function () {
+            forsok++;
+            setTimeout(apne, Math.min(1000 * Math.pow(1.5, forsok), 15000));
+        });
+        socket.addEventListener('error', function () { socket.close(); });
+    }
+    apne();
+}
+
+tegn();
+koble();
+</script>
+</body>
+</html>

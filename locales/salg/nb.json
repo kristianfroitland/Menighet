@@ -1,0 +1,602 @@
+{
+  "meta": {
+    "lang": "nb",
+    "ogLocale": "nb_NO",
+    "tittel": "Showflow — møteplanlegging for menigheter",
+    "beskrivelse": "Møteplanlegging for menigheter. Showflow samler bemanning, kjøreplan, noter og beskjeder ett sted — uten pris per person.",
+    "ogBeskrivelse": "Alle vet hva de skal gjøre — og hvor langt vi er kommet.",
+    "ogBildeAlt": "Showflow — alle vet hva de skal gjøre, og hvor langt vi er kommet.",
+    "appBeskrivelse": "Møteplanlegging for menigheter. Bemanning, kjøreplan, akkordark for musikerne og en live-visning hele teamet følger, ett sted."
+  },
+  "hopp": "Hopp til innholdet",
+  "nav": {
+    "hjem": "Showflow — til toppen",
+    "how": "Slik virker det",
+    "features": "Funksjoner",
+    "music": "Musikk",
+    "live": "Live",
+    "integrasjoner": "Integrasjoner",
+    "pris": "Pris",
+    "faq": "Spørsmål",
+    "loggInn": "Logg inn",
+    "bestill": "Bestill en demo",
+    "provDemo": "Prøv demoen",
+    "annetSprak": "English",
+    "annetSprakNavn": "Read this page in English"
+  },
+  "hero": {
+    "eyebrow": "Møteplanlegging for menigheter",
+    "tittel": "Alle vet hva de skal gjøre —",
+    "tittelEm": "og hvor langt vi er kommet.",
+    "lede": "Showflow samler bemanning, kjøreplan, noter og beskjeder ett sted. Under møtet følger hele teamet den samme skjermen.",
+    "bestill": "Bestill en demo",
+    "provDemo": "Prøv demoen",
+    "notat": "Ingen pris per person. Ingenting de frivillige må installere."
+  },
+  "mock": {
+    "kirke": "Nordbyen",
+    "kirkeNavn": "Nordbyen kirke",
+    "liveStyring": "Livestyring",
+    "liveMerke": "● Livestyring",
+    "mote": "Gudstjeneste · søndag 23. august · 11:00",
+    "moteKort": "Gudstjeneste · 23. august",
+    "naa": "Nå · punkt 2 av 7",
+    "naaTittel": "Lovsang",
+    "neste": "Neste: Bønn",
+    "forrige": "← Forrige",
+    "nesteKnapp": "Neste →",
+    "punkter": [
+      {
+        "type": "Kunngjøringer",
+        "tittel": "Velkommen og kunngjøringer",
+        "min": "5 min"
+      },
+      {
+        "type": "Sang",
+        "tittel": "Lovsang",
+        "min": "18 min"
+      },
+      {
+        "type": "Bønn",
+        "tittel": "Bønn",
+        "min": "5 min"
+      },
+      {
+        "type": "Tale",
+        "tittel": "Tale: «Sett»",
+        "min": "30 min"
+      },
+      {
+        "type": "Nattverd",
+        "tittel": "Nattverd",
+        "min": "12 min"
+      },
+      {
+        "type": "Sang",
+        "tittel": "Avslutningssang",
+        "min": "6 min"
+      }
+    ],
+    "menyMine": "Mine møter",
+    "menyDatoer": "Mine datoer",
+    "menyPlanlegg": "Planlegg møte",
+    "menyInnstillinger": "Innstillinger ⌄",
+    "kjoreplan": "Kjøreplan",
+    "kjoreplanRader": [
+      {
+        "type": "Kunngjøringer",
+        "min": "5 min",
+        "tittel": "Velkommen og kunngjøringer",
+        "notat": "Mari åpner møtet"
+      },
+      {
+        "type": "Sang",
+        "min": "18 min",
+        "tittel": "Lovsang",
+        "notat": "Great Are You Lord · Build My Life"
+      },
+      {
+        "type": "Tale",
+        "min": "30 min",
+        "tittel": "Tale: «Sett»",
+        "notat": "Jonas taler. Lysbildene ligger i ProPresenter."
+      }
+    ],
+    "bemanning": "Bemanning",
+    "bemanningRader": [
+      {
+        "rolle": "Lyd",
+        "navn": "Sander Vik"
+      },
+      {
+        "rolle": "Lys",
+        "navn": "Henrik Dahl"
+      },
+      {
+        "rolle": "ProPresenter",
+        "navn": "Amalie Holm"
+      },
+      {
+        "rolle": "Vertskap",
+        "navn": "Mari Lund, Ingrid Solheim"
+      }
+    ],
+    "chat": "Chat",
+    "meldinger": [
+      {
+        "hvem": "Mari Lund · 09:12",
+        "omtale": null,
+        "tekst": "Husk at vi har nattverd i dag — fire stasjoner.",
+        "min": false
+      },
+      {
+        "hvem": "Sander Vik · 09:15",
+        "omtale": null,
+        "tekst": "Skal bli. Jeg kommer 10:00 og rigger lyd.",
+        "min": false
+      },
+      {
+        "hvem": "Ingrid Solheim · 09:20",
+        "omtale": "@Amalie Holm",
+        "tekst": "har du lysbildene klare til talen?",
+        "min": true
+      },
+      {
+        "hvem": "Amalie Holm · 09:24",
+        "omtale": null,
+        "tekst": "Ja, alt ligger i ProPresenter 👍",
+        "min": false
+      }
+    ],
+    "notestativ": "Notestativ",
+    "notestativMote": "Gudstjeneste · søndag 30. august 2026",
+    "lysModus": "Lys modus",
+    "spillesNaa": "Spilles nå",
+    "takt": "Takt",
+    "arrangement": "Arrangement",
+    "arrangementNavn": "Akustisk",
+    "toneart": "Toneart",
+    "akkorder": "Akkorder",
+    "tall": "Tall",
+    "grep": "Grep",
+    "capo": "Capo 2 — bandet spiller i A",
+    "vers": "Vers 1",
+    "sang": {
+      "tittel": "Amazing Grace",
+      "linjer": [
+        {
+          "akkorder": "G          G/B      C        G",
+          "tekst": "Amazing grace, how sweet the sound"
+        },
+        {
+          "akkorder": "G                     Em    D",
+          "tekst": "That saved a wretch like me"
+        },
+        {
+          "akkorder": "G         G7      C       G",
+          "tekst": "I once was lost, but now am found"
+        },
+        {
+          "akkorder": "        Em      D      G",
+          "tekst": "Was blind, but now I see"
+        }
+      ]
+    },
+    "blar": "<b>Mari</b> blar for alle · side 1 av 2",
+    "ovingsspor": "Øvingsspor",
+    "ferdigCa": "Ferdig ca.",
+    "iRute": "i rute",
+    "tidIgjen": "Tid igjen",
+    "sangNaa": "♪ Sang nå",
+    "tidIgjenPunkt": "Tid igjen på dette punktet"
+  },
+  "problem": {
+    "label": "Problemet",
+    "tittel": "Søndag morgen, fem steder på én gang",
+    "punkter": [
+      "Regnearket sier hvem som har lyd. <strong>Noen oppdaterte det på torsdag.</strong>",
+      "Kjøreplanen er en PDF <strong>i en e-posttråd fra forrige uke.</strong>",
+      "Beskjedene ligger i en Messenger-tråd <strong>som starter på nytt hvert møte.</strong>",
+      "Musikerne har akkordarkene i en egen app, <strong>i feil toneart.</strong>",
+      "Og når talen drar ut, <strong>vet ingen om det gjør noe.</strong>"
+    ]
+  },
+  "steg": {
+    "label": "Slik virker det",
+    "tittel": "Tre steg",
+    "punkter": [
+      {
+        "tittel": "Sett opp møtet",
+        "tekst": "Velg dato, fordel roller, bygg kjøreplanen. Gjenbruk malen fra forrige søndag — eller sett opp «hver søndag kl. 11» én gang og la møtene fylle seg inn selv."
+      },
+      {
+        "tittel": "Del det med teamet",
+        "tekst": "Alle abonnerer på kalenderen sin én gang. Sine egne møter dukker opp i Google, Apple eller Outlook — og de får beskjed når noe endrer seg."
+      },
+      {
+        "tittel": "Kjør møtet live",
+        "tekst": "Møtelederen trykker Neste. Alle skjermer følger med, med nedtelling og forventet sluttid."
+      }
+    ]
+  },
+  "funksjoner": {
+    "label": "Funksjoner",
+    "tittel": "Ett sted i stedet for fem",
+    "kort": [
+      {
+        "ikon": "kjoreplan",
+        "tittel": "Kjøreplan",
+        "tekst": "Bygg rekkefølgen med varighet på hvert punkt. Dra for å flytte. Lagre den som en mal du kan sette inn i et hvilket som helst møte senere."
+      },
+      {
+        "ikon": "roller",
+        "tittel": "Roller og bemanning",
+        "tekst": "Lyd, lys, ProPresenter, vertskap — så mange personer per rolle du trenger. Ingen blir dobbeltbooket, folk svarer ja eller nei, og appen foreslår hvem som bør spørres neste gang."
+      },
+      {
+        "ikon": "gjenta",
+        "tittel": "Faste møter",
+        "tekst": "Hver søndag kl. 11? Sett det opp én gang. Møtene kommer et halvt år fram i tid, og endrer du serien, følger møtene ingen har rørt, med."
+      },
+      {
+        "ikon": "notestativ",
+        "tittel": "Notestativet",
+        "tekst": "Akkordark som transponerer seg selv, egen toneart for hver enkelt, og øvingsspor til sangene. Én person blar, og hele bandet følger med."
+      },
+      {
+        "ikon": "live",
+        "tittel": "Live-visning",
+        "tekst": "Hele teamet ser hva som skjer nå, hva som er neste, og hvor mye tid som er igjen. Lys eller mørk, på telefon eller storskjerm."
+      },
+      {
+        "ikon": "kalender",
+        "tittel": "Kalenderabonnement",
+        "tekst": "Hver frivillig får sin egen lenke. Møtene deres kommer inn i kalenderen de allerede bruker, og oppdaterer seg selv når planen endrer seg."
+      },
+      {
+        "ikon": "chat",
+        "tittel": "Chat",
+        "tekst": "Meldinger til enkeltpersoner og grupper, med svar, reaksjoner og filer — eller hold samtalen om ett møte sammen med møtet."
+      },
+      {
+        "ikon": "varsler",
+        "tittel": "Varsler på telefonen",
+        "tekst": "Beskjed når du settes opp, når noen trenger avløser, og når noe endrer seg — også når appen er lukket, og på ditt eget språk."
+      },
+      {
+        "ikon": "bytte",
+        "tittel": "Bytte uten mellomledd",
+        "tekst": "Kan du ikke likevel, legger du vakten ut selv. En annen med samme rolle tar den, og alle får beskjed."
+      },
+      {
+        "ikon": "barn",
+        "tittel": "Søndagsskole og kjøkken",
+        "tekst": "Barneopplegget og kjøkkenet får sin egen bemanning: tema og mat for søndagsskolen, og oppgaveliste med forventet antall for kjøkkenet."
+      },
+      {
+        "ikon": "design",
+        "tittel": "Designbestillinger",
+        "tekst": "Be designeren om en plakat eller et lysbilde, med frist. Filer, kommentarer og status ligger sammen med bestillingen, mellom dere to."
+      }
+    ],
+    "resten": {
+      "tittel": "Og resten",
+      "tekst": "Bemanningsmatrise for ukene framover, besøkstall med utvikling, søk i møter, sanger og personer, private notater, program til utskrift, CCLI-rapport, aktivitetslogg for admin, mørk modus, eget domene og egen logo, tofaktor-innlogging, og åtte språk — hver person velger sitt."
+    },
+    "fokus": "Showflow gjør én ting — søndagen — og gjør den ferdig.",
+    "ikke": [
+      "Ingen kollekt eller betaling",
+      "Ingen innsjekk for barn",
+      "Ingen medlemsregister"
+    ]
+  },
+  "integrasjoner": {
+    "label": "Integrasjoner",
+    "tittel": "Virker med det dere allerede bruker",
+    "lede": "Showflow ber dere ikke kaste noe. Den snakker med kalenderne, kontoene og verktøyene teamet har i dag.",
+    "punkter": [
+      {
+        "hvem": "Kalender",
+        "tittel": "Google, Apple og Outlook",
+        "tekst": "Hver person abonnerer med ett trykk, med en knapp for sin egen kalenderapp. Hent inn møtene dere allerede har i menighetens kalender, og godkjenn dem før teamet ser dem."
+      },
+      {
+        "hvem": "Innlogging",
+        "tittel": "Google- og Microsoft-kontoer",
+        "tekst": "Folk logger inn med kontoen de allerede har. Eller inviter dem med e-post og passord, med tofaktor om de vil."
+      },
+      {
+        "hvem": "Presentasjon",
+        "tittel": "EasyWorship 7",
+        "tekst": "Last ned møtets sanger som en timeplan for EasyWorship — i møteplanens rekkefølge, delt i lysbilder med etiketter, og uten akkorder."
+      },
+      {
+        "hvem": "Lisens",
+        "tittel": "CCLI",
+        "tekst": "CCLI-nummeret står på hver sang, og du tar ut en oversikt over hva dere har sunget når det er tid for å rapportere til lisensen."
+      },
+      {
+        "hvem": "E-post",
+        "tittel": "Egen e-posttjener",
+        "tekst": "Invitasjoner og påminnelser kan gå ut fra menighetens egen adresse, gjennom deres egen SMTP."
+      },
+      {
+        "hvem": "Utskrift",
+        "tittel": "Program som PDF",
+        "tekst": "Et ferdig program med kjøreplan og hvem som er med, klart til å skrives ut eller sendes videre."
+      }
+    ]
+  },
+  "motesiden": {
+    "label": "Møtesiden",
+    "tittel": "Alt om søndagen, på én side",
+    "lede": "Kjøreplan, bemanning og samtalen — i én rulling, for alle som er med. Ingen leting i gamle tråder."
+  },
+  "notestativ": {
+    "label": "Notestativet",
+    "tittel": "Musikerne slipper å ha en app til",
+    "lede": "Legg sangen inn én gang med toneart, tempo og akkordark. Neste gang den settes opp, er den klar. Hver musiker leser i sin egen toneart — vokalisten i C, gitaristen med capo — og appen sier fra når de er ulike, så ingen spiller feil uten å skjønne hvorfor.",
+    "punkter": [
+      "<b>Transponer med ett trykk.</b> Vis akkorder, Nashville-tall eller gitargrep.",
+      "<b>Lim inn et akkordark fra nettet;</b> appen kjenner igjen akkordlinjene selv.",
+      "<b>Én person blar</b> for hele bandet når arket er på flere sider.",
+      "<b>Last opp noter og tegn på dem.</b> Bare du ser dine egne merknader.",
+      "<b>Øvingsspor per sang,</b> også egne spor for å øve på din egen stemme.",
+      "<b>Autoscroll,</b> og en vanlig bluetooth-pedal blar for deg."
+    ]
+  },
+  "live": {
+    "label": "Live",
+    "tittel": "Den delen et regneark ikke klarer",
+    "lede": "Når talen drar fem minutter over, vet alle det. Live-visningen viser punktet som går nå, hva som kommer, og om dere er i rute eller på overtid. Møtelederen flytter hele teamet videre med én knapp.",
+    "punkter": [
+      {
+        "tittel": "På alle skjermer",
+        "tekst": "Telefonen i lomma, laptopen ved lydbordet, en skjerm på scenen. Samme sekund, samme bilde."
+      },
+      {
+        "tittel": "Lys eller mørk",
+        "tekst": "Mørk for teknikken og scenen. Lys for backstage og kjøkkenet."
+      },
+      {
+        "tittel": "Én knapp",
+        "tekst": "Møtelederen trykker Neste. Ingen trenger å få beskjed to ganger."
+      }
+    ]
+  },
+  "malgrupper": {
+    "label": "Hvem det er for",
+    "tittel": "To personer, én side",
+    "frivillig": {
+      "hvem": "For frivillige",
+      "tittel": "Ingenting nytt å lære",
+      "tekst": "Du får møtene dine i kalenderen du allerede bruker, og et varsel på telefonen når noe endrer seg. Er du musiker, har du notene dine i samme app — i din egen toneart. Du slipper å lære et system, og du slipper å spørre hva som skjer på søndag."
+    },
+    "ansvarlig": {
+      "hvem": "For deg som har ansvaret",
+      "tittel": "Hele halvåret i én matrise",
+      "tekst": "Du ser hele halvåret på ett blikk, fyller hullene, og slipper å purre på folk over SMS. Kan noen ikke likevel, ordner de byttet selv. Er du borte, kan noen andre overta uten en overlevering."
+    }
+  },
+  "pris": {
+    "label": "Pris",
+    "tittel": "Betal for det dere bruker — ikke per person",
+    "lede": "Ta med alle frivillige, musikere og hjelpere. Prisen følger det menigheten faktisk bruker, ikke hvor mange som er med i teamet.",
+    "inkludert": {
+      "cap": "Alltid med",
+      "belop": "Alle",
+      "hvem": "Ingen grense på antall personer",
+      "tekst": "Hver frivillig, musiker og leder får sin egen konto, uten kostnad per person.",
+      "punkter": [
+        "Alt på denne siden",
+        "Så mange møter, sanger og maler dere vil",
+        "Live-visningen og livestyringen"
+      ],
+      "knapp": null
+    },
+    "grunnlag": {
+      "cap": "Hva prisen bygger på",
+      "belop": "Bruken deres",
+      "hvem": "Tre ting, ikke noe annet",
+      "tekst": "En liten menighet med ett møte i uka bruker lite. En stor med mange skjermer live bruker mer.",
+      "punkter": [
+        "<b>Lagring</b> — noter, øvingsspor, designfiler og vedlegg",
+        "<b>Live-kapasitet</b> — hvor mange skjermer som følger møtet samtidig",
+        "<b>Tillegg</b> — eget domene, og innlogging med Google eller Microsoft"
+      ],
+      "knapp": "Be om pris"
+    },
+    "notat": "Fortell oss hvordan menigheten jobber, så gir vi dere en pris."
+  },
+  "faq": {
+    "label": "Spørsmål",
+    "tittel": "Det folk lurer på",
+    "sporsmal": [
+      {
+        "s": "Må de frivillige installere noe?",
+        "svar": "Nei. Det kjører i nettleseren, og de fleste frivillige abonnerer bare på kalenderen sin én gang. Etter det dukker møtene opp i kalenderen de allerede bruker. De <em>kan</em> legge appen på hjemskjermen hvis de vil ha varsler på telefonen, men ingenting krever det."
+      },
+      {
+        "s": "Hva koster det?",
+        "svar": "Det er ingen pris per person — ta med hele teamet. Dere betaler for lagring, for hvor mange skjermer som er live samtidig, og for tillegg som eget domene. Ta kontakt, så gir vi dere en pris."
+      },
+      {
+        "s": "Kan vi prøve først?",
+        "svar": "Ja. Åpne demoen, så får du din egen kopi av en menighet som allerede er satt opp, og den slettes etter 24 timer. Eller bestill en demo, så viser vi dere Showflow med deres egen kjøreplan."
+      },
+      {
+        "s": "Kan vi bruke vårt eget domene?",
+        "svar": "Ja. Tjenesten kan kjøre på menighetens egen adresse, med deres logo og farger, og HTTPS settes opp for dere."
+      },
+      {
+        "s": "Kan folk logge inn med Google- eller Microsoft-kontoen vi allerede har?",
+        "svar": "Ja, begge. Dere kan også invitere folk med e-post og passord i stedet. Kontoer med passord kan slå på tofaktor med en autentiseringsapp."
+      },
+      {
+        "s": "Kan vi hente inn møtene vi allerede har i en kalender?",
+        "svar": "Ja. Pek på kalenderen dere har i dag, så kommer møtene inn som forslag. En administrator godkjenner dem før teamet ser dem, og senere endringer følger med av seg selv."
+      },
+      {
+        "s": "Kan vi sette opp møter som gjentar seg?",
+        "svar": "Ja. Sett opp «hver søndag kl. 11» én gang, så lages møtene et halvt år fram i tid. Endrer du serien, følger alle kommende møter som ingen har endret for hånd, med."
+      },
+      {
+        "s": "Kan vi få sangene inn i EasyWorship?",
+        "svar": "Ja. Fra møteprogrammet laster du ned en timeplan for EasyWorship 7 med sangene i rekkefølge, delt i lysbilder med etiketter og uten akkorder. Åpne den i EasyWorship og legg på deres eget tema."
+      },
+      {
+        "s": "Trenger musikerne fortsatt OnSong eller en egen app?",
+        "svar": "For de fleste band, nei. Akkordarkene ligger i sangbiblioteket med toneart, tempo og CCLI-nummer, de transponeres med ett trykk, og hver musiker kan lese i sin egen toneart. Dere kan laste opp noter som PDF eller bilder og tegne på dem, og én person kan bla for alle. Øvingsspor kan legges ved hver sang."
+      },
+      {
+        "s": "Kan hver person lese i sin egen toneart?",
+        "svar": "Ja. Vokalisten kan lese i C mens bandet spiller i A. Appen viser et capo-hint når din toneart er en annen enn bandets, så ingen spiller feil uten å skjønne hvorfor."
+      },
+      {
+        "s": "Kommer varslene fram på telefonen?",
+        "svar": "Ja. Legg appen på hjemskjermen, så kommer varslene også når den er lukket — noen som melder forfall, en vakt som trenger avløser, en melding. På iPhone må appen legges på hjemskjermen først; det er en begrensning fra Apple, og appen viser hvordan."
+      },
+      {
+        "s": "Finnes den i App Store?",
+        "svar": "Ikke i dag. Den installeres fra nettleseren i stedet: på Android får du en installer-knapp, og på iPhone er det Del → Legg til på Hjem-skjerm. Etter det oppfører den seg som en hvilken som helst annen app, med eget ikon og varsler."
+      },
+      {
+        "s": "Hva om en frivillig ikke kan likevel?",
+        "svar": "De legger vakten ut selv, og alle andre med den rollen kan ta den. Alle det gjelder får beskjed, og den ansvarlige slipper å være mellommann."
+      },
+      {
+        "s": "Hva skjer når noen er borte?",
+        "svar": "De merker datoene de ikke kan, og systemet lar dem ikke bli satt opp da."
+      },
+      {
+        "s": "Hvilke språk finnes?",
+        "svar": "Åtte: norsk, engelsk, svensk, dansk, tysk, spansk, polsk og ukrainsk. Hver person velger sitt — et team kan være blandet, og varsler og e-post kommer på hver persons språk."
+      },
+      {
+        "s": "Har den kollekt eller innsjekk for barn?",
+        "svar": "Nei, og det er med vilje. Showflow gjør én ting: planlegge og gjennomføre møter. Da blir verktøyet lite nok til at de frivillige faktisk bruker det."
+      }
+    ]
+  },
+  "kontakt": {
+    "tittel": "Gi teamet ett sted å se.",
+    "tekst": "Et kvarter, deres egen kjøreplan på skjermen, og svar på alt dere lurer på.",
+    "punkter": [
+      "Vi svarer innen en arbeidsdag.",
+      "Ingen pris per person — ta med hele teamet.",
+      "Ta med den som setter opp vaktlista — det er der de skarpeste spørsmålene kommer fra."
+    ],
+    "skjemaTittel": "Bestill en demo",
+    "hint": "Fortell litt om menigheten, så tar vi kontakt.",
+    "navn": "Navnet ditt",
+    "kirke": "Menighet",
+    "epost": "E-post",
+    "telefon": "Telefon",
+    "valgfritt": "(valgfritt)",
+    "storrelse": "Omtrent hvor mange er med i teamet?",
+    "velg": "Velg en",
+    "storrelser": [
+      "Under 25",
+      "25–100",
+      "100–250",
+      "Flere enn 250",
+      "Vet ikke ennå"
+    ],
+    "melding": "Hva vil dere se?",
+    "meldingHint": "Hvordan dere planlegger møtene i dag, hva som pleier å gå galt, når det passer å snakke.",
+    "felle1": "La dette stå tomt",
+    "felle2": "La også dette stå tomt",
+    "kontroll": "Kort kontroll",
+    "send": "Send forespørselen",
+    "personvern": "Vi bruker det du skriver her til å svare deg, og ingenting annet."
+  },
+  "skjema": {
+    "tall": [
+      "null",
+      "en",
+      "to",
+      "tre",
+      "fire",
+      "fem",
+      "seks",
+      "sju",
+      "åtte",
+      "ni",
+      "ti"
+    ],
+    "sporsmal": "En siste ting: hva er {a} pluss {b}?",
+    "bekreftPerson": "Vi sjekker bare at du er et menneske — svar på spørsmålet og send igjen.",
+    "takk": "Takk — forespørselen er på vei.",
+    "forMange": "Du har allerede sendt oss noen forespørsler. Gi oss en dag til å svare, eller skriv til {epost}.",
+    "forFort": "Det gikk fort. Svar på spørsmålet under og send igjen.",
+    "enKontroll": "En kort kontroll før vi sender dette.",
+    "feilSvar": "Ikke helt. Prøv denne.",
+    "epostApp": "E-postprogrammet ditt skal åpne seg med forespørselen klar til å sendes.",
+    "sender": "Sender …",
+    "sendt": "Takk — forespørselen er på vei. Vi svarer innen en arbeidsdag.",
+    "takstgrense": "Det er noen forespørsler på kort tid. Gi oss en dag til å svare, eller skriv til {epost}.",
+    "ikkeSendt": "Vi fikk ikke sendt det herfra, så e-postprogrammet ditt skal åpne seg med forespørselen klar i stedet.",
+    "emne": "Demoforespørsel — {kirke}",
+    "linjer": {
+      "navn": "Navn",
+      "kirke": "Menighet",
+      "epost": "E-post",
+      "telefon": "Telefon",
+      "storrelse": "Størrelse på teamet",
+      "ingenMelding": "(ingen melding)"
+    }
+  },
+  "demo": {
+    "tittel": "Prøv demoen — Showflow",
+    "beskrivelse": "Prøv Showflow med en menighet som allerede er satt opp: møter, folk, sanger og chat. Ingenting sendes, og alt slettes etter 24 timer.",
+    "label": "Prøv selv",
+    "overskrift": "Prøv Showflow med en menighet som allerede er satt opp",
+    "lede": "Du får din egen kopi av Nordbyen kirke — møter, folk, sanger og chat er på plass. Ingen andre ser hva du gjør, og alt slettes etter 24 timer.",
+    "velg": "Hvem vil du være?",
+    "personas": {
+      "admin": {
+        "hvem": "Admin eller pastor",
+        "tittel": "Planlegg hele halvåret",
+        "tekst": "Sett opp møter, fyll hullene i bemanningsmatrisen, bygg kjøreplanen og ta vare på sangbiblioteket.",
+        "knapp": "Prøv som admin"
+      },
+      "moteleder": {
+        "hvem": "Møteleder",
+        "tittel": "Kjør søndagen live",
+        "tekst": "Åpne livestyringen, trykk Neste, og se live-visningen følge med på alle skjermer — med nedtelling og forventet sluttid.",
+        "knapp": "Prøv som møteleder"
+      },
+      "musiker": {
+        "hvem": "Musiker",
+        "tittel": "Les akkordene i din toneart",
+        "tekst": "Åpne Notestativet, transponer en sang, bytt til Nashville-tall, og se capo-hintet når din toneart er en annen enn bandets.",
+        "knapp": "Prøv som musiker"
+      },
+      "frivillig": {
+        "hvem": "Frivillig",
+        "tittel": "Se bare det som er ditt",
+        "tekst": "Du har lyd denne søndagen: svar ja eller nei, se møtene dine, finn kalenderlenken, eller legg vakten ut til noen andre.",
+        "knapp": "Prøv som frivillig"
+      }
+    },
+    "notater": [
+      "Ingen konto, ingen e-postadresse, ingenting å installere.",
+      "E-post, innlogging med Google og Microsoft, eget domene, kalenderimport, varsler på telefonen og opplasting av filer er slått av i demoen.",
+      "Ikke skriv inn ekte personopplysninger — demoen er en sandkasse."
+    ],
+    "beskjeder": {
+      "utlopt": "Den demoen er utløpt — demoer slettes etter 24 timer. Start en ny under.",
+      "opptatt": "Demoen er opptatt akkurat nå. Prøv igjen om litt, eller bestill en demo med oss.",
+      "forMange": "Du har startet noen demoer på kort tid. Prøv igjen om en time.",
+      "feil": "Noe gikk galt da demoen skulle lages. Prøv igjen."
+    },
+    "tilbake": "← Tilbake til forsiden",
+    "bestill": "Vil du heller snakke med noen? Bestill en demo"
+  },
+  "bunn": {
+    "slagord": "Møteplanlegging for menigheter.",
+    "kontakt": "Kontakt",
+    "designetAv": "Designet og levert av",
+    "ingenSporing": "Ingen sporingsskript på denne siden."
+  }
+}

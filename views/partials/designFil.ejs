@@ -1,0 +1,35 @@
+<%
+/**
+ * Én fil på en bestilling. Parametre: fil.
+ * Miniatyr vises bare for små rasterbilder: vi lager ikke egne miniatyrer, så
+ * «miniatyren» er selve filen, og en plakat på 40 MB skal ikke lastes bare for
+ * å vise en liten forhåndsvisning i en liste.
+ */
+const filUrl = tenant.basePath + '/design/' + bestilling.id + '/fil/' + fil.id;
+const filExt = (fil.lagret_filnavn.split('.').pop() || '').toLowerCase();
+const visesInnebygd = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'].includes(filExt);
+const visMiniatyr = erBilde(fil) && fil.storrelse_bytes <= 3145728;
+%>
+<div class="design-fil">
+    <a class="design-fil-forhandsvisning" href="<%= filUrl %>" <%- visesInnebygd ? 'target="_blank" rel="noopener"' : '' %>>
+        <% if (visMiniatyr) { %>
+            <img src="<%= filUrl %>" alt="" loading="lazy">
+        <% } else { %>
+            <span class="design-ext"><%= filExt.slice(0, 5).toUpperCase() %></span>
+        <% } %>
+    </a>
+    <div class="design-fil-info">
+        <a class="design-fil-navn" href="<%= filUrl %>" <%- visesInnebygd ? 'target="_blank" rel="noopener"' : '' %>><%= fil.opprinnelig_navn %></a>
+        <span class="design-fil-meta"><%= storrelse(fil.storrelse_bytes) %> · <%= tidspunkt(fil.opprettet) %></span>
+    </div>
+    <div class="design-fil-knapper">
+        <a class="knapp liten" href="<%= filUrl %>?last=1"><%= t('design.lastNed') %></a>
+        <% if (kanSletteFil(fil)) { %>
+            <form method="post" action="<%= filUrl %>/slett" style="margin:0;"
+                  onsubmit="return confirm('<%= t('design.handling.slettFilBekreft') %>');">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten faresone"><%= t('design.handling.slettFil') %></button>
+            </form>
+        <% } %>
+    </div>
+</div>

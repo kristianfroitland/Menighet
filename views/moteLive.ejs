@@ -1,30 +1,241 @@
 <!DOCTYPE html>
-<html lang="no">
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: 'Nå: ' + config.siteNavn }) %>
+<%- include('partials/head', { tittel: t('live.naa') + tenant.settings.siteNavn }) %>
 </head>
 <body class="live-bakgrunn">
-<div class="live-side">
+<main class="live-side" id="innhold">
     <div class="live-topp">
-        <span class="cue-light"></span>
-        <span class="live-dato"><%= formaterDato(mote.dato) %></span>
+        <div class="live-topp-venstre">
+            <%- include('partials/logoMork') %>
+            <span class="live-dato"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %></span>
+        </div>
+        <div class="live-topp-hoyre">
+            <span class="live-klokke" id="live-klokke"></span>
+            <% if (tenant.settings.visLiveSluttanslag) { %>
+            <span class="live-slutt-boks" id="live-slutt-boks" hidden>
+                <span class="live-slutt-etikett"><%= t('live.ferdigCa') %></span>
+                <span class="live-slutt-tid" id="live-slutt-tid"></span>
+                <span class="live-rute" id="live-rute"></span>
+            </span>
+            <% } %>
+            <% if (tenant.settings.visLiveNedtelling) { %>
+            <span class="live-topp-nedtelling-boks">
+                <span class="live-topp-nedtelling-etikett"><%= t('live.tidIgjen') %></span>
+                <span id="live-topp-nedtelling" class="live-topp-nedtelling"></span>
+            </span>
+            <% } %>
+            <%
+                /* Knappene lå permanent i toppen og spiste av selve
+                   live-visningen, som er det eneste folk skal se på. Klokka og
+                   nedtellingen blir stående — de er informasjon, ikke valg. */
+            %>
+            <details class="verktoy-nedtrekk">
+                <summary><%= t('felles.verktoy') %></summary>
+                <div class="verktoy-panel">
+            <button type="button" class="knapp-live" id="live-tema-knapp"><%= t('live.lysModus') %></button>
+            <button type="button" class="knapp-live" id="live-mine-knapp" hidden></button>
+            <button type="button" class="knapp-live" id="live-bytt-knapp"><%= t('live.visListe') %></button>
+            <%
+                /* Kryss-lenker til søsken-visningene. Styring krever
+                   redigeringstilgang, samme som selve ruten. */
+                const _rolleLive = session.user ? session.user.rolle : null;
+                const _kanStyre = ['admin', 'ansatt', 'moteleder'].includes(_rolleLive) || session.masterAdmin;
+            %>
+                <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" class="knapp-live"><%= t('motenav.notestativ') %></a>
+            <% if (_kanStyre) { %>
+                <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/styring" class="knapp-live"><%= t('motenav.styring') %></a>
+            <% } %>
+                </div>
+            </details>
+            <a href="<%= moteUrl %>" class="lukk-knapp" title="<%= t('felles.lukk') %>" aria-label="<%= t('felles.lukk') %>">&times;</a>
+        </div>
     </div>
+
+    <% if (tenant.settings.visLiveFremdrift) { %>
+        <div class="live-fremdrift"><div class="live-fremdrift-bar" id="live-fremdrift-bar"></div></div>
+    <% } %>
 
     <div id="live-innhold">
-        <p class="live-venter">Kobler til …</p>
+        <p class="live-venter"><%= t('live.kobler') %></p>
     </div>
-</div>
+
+    <!-- Fylles fra WebSocket-meldingen, ikke server-render: se byggListe(). -->
+    <div id="live-liste" class="live-liste" hidden>
+        <ul class="live-liste-ul" id="live-liste-ul"></ul>
+    </div>
+
+    <% if (tenant.settings.visLiveNotater) { %>
+    <div class="live-notat-boks live-notat-boks-fast">
+        <label for="live-mote-notat-felt"><%= t('live.mineNotater') %></label>
+        <textarea id="live-mote-notat-felt" placeholder="<%= t('stand.notatHint') %>"><%= mittMoteNotat %></textarea>
+        <div class="live-notat-status" id="live-mote-notat-status"></div>
+    </div>
+    <% } %>
+</main>
 
 <script>
-const wsPath = <%- JSON.stringify(wsUrl) %>;
+const wsPath = <%- jsonForScript(wsUrl) %>;
+const notatUrl = <%- jsonForScript(notatUrl) %>;
+const moteNotatUrl = <%- jsonForScript(moteNotatUrl) %>;
+const csrf = <%- jsonForScript(csrf) %>;
 const innhold = document.getElementById('live-innhold');
+const listeEl = document.getElementById('live-liste');
 let sisteVisteTittel = null;
 let forsokTeller = 0;
 let socket = null;
+let aktivtPunkt = null; // { startetAtMs, varighetMin } — brukt av nedtellings-tikkeren
+let aktivtPunktId = null; // hvilket kjøreplan-punkt notat-boksen lagrer mot
+let notatTimer = null;
 
-function typeIkon(type) {
-    const ikoner = { 'Sang': '♪', 'Tale': '🗣', 'Bønn': '🙏', 'Nattverd': '✝', 'Pause': '⏸', 'Annonsering': '📣', 'Annet': '•' };
-    return ikoner[type] || '•';
+function formaterMinSek(sekunder) {
+    const fortegn = sekunder < 0 ? '−' : '';
+    const abs = Math.abs(Math.round(sekunder));
+    const timer = Math.floor(abs / 3600);
+    const min = Math.floor((abs % 3600) / 60);
+    const sek = abs % 60;
+    // Går det over en time (f.eks. et punkt som ble stående aktivt siden
+    // sist møte), vis t:mm:ss i stedet for et absurd høyt minuttall —
+    // "−2411:47" er ubrukelig, "−40:11:47" er i det minste lesbart.
+    if (timer > 0) {
+        return fortegn + timer + ':' + String(min).padStart(2, '0') + ':' + String(sek).padStart(2, '0');
+    }
+    return fortegn + min + ':' + String(sek).padStart(2, '0');
+}
+
+function oppdaterNedtelling() {
+    const tekst = aktivtPunkt ? formaterMinSek((aktivtPunkt.startetAtMs + aktivtPunkt.varighetMin * 60000 - Date.now()) / 1000) : '';
+    const overTid = aktivtPunkt ? (aktivtPunkt.startetAtMs + aktivtPunkt.varighetMin * 60000 - Date.now()) < 0 : false;
+    ['live-nedtelling', 'live-topp-nedtelling'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = tekst;
+        el.classList.toggle('over-tid', overTid);
+    });
+}
+setInterval(oppdaterNedtelling, 1000);
+
+// Deklareres her, ikke lenger nede sammen med resten av slutt-logikken:
+// oppdaterKlokke() kjører umiddelbart og leser dem via oppdaterSluttanslag().
+// Ligger de under, treffer man temporal dead zone og hele skriptet stopper.
+const TEKST = {
+    visListe: <%- jsonForScript(t('live.visListe')) %>,
+    visNaa: <%- jsonForScript(t('live.visNaa')) %>,
+    lysModus: <%- jsonForScript(t('live.lysModus')) %>,
+    morkModus: <%- jsonForScript(t('live.morkModus')) %>,
+    iRute: <%- jsonForScript(t('live.iRute')) %>,
+    foran: <%- jsonForScript(t('live.foran')) %>,
+    overtid: <%- jsonForScript(t('live.overtid')) %>,
+    venter: <%- jsonForScript(t('live.venter')) %>,
+    ingenPunkter: <%- jsonForScript(t('live.ingenPunkter')) %>,
+    mittNotatPunkt: <%- jsonForScript(t('live.mittNotatPunkt')) %>,
+    neste: <%- jsonForScript(t('live.neste')) %>,
+    naEtikett: <%- jsonForScript(t('live.naEtikett')) %>,
+    kunMine: <%- jsonForScript(t('live.kunMine')) %>,
+    allePunkter: <%- jsonForScript(t('live.alleePunkter')) %>,
+    gjelderAlle: <%- jsonForScript(t('live.gjelderAlle')) %>,
+    ingenEgnePunkter: <%- jsonForScript(t('live.ingenEgnePunkter')) %>,
+    tidIgjenPunkt: <%- jsonForScript(t('live.tidIgjenPaPunktet')) %>,
+    lagrer: <%- jsonForScript(t('stand.lagrer')) %>,
+    lagret: <%- jsonForScript(t('stand.lagret')) %>,
+    lagringFeilet: <%- jsonForScript(t('live.lagringFeilet')) %>,
+    lagringFeiletNett: <%- jsonForScript(t('live.lagringFeiletNett')) %>
+};
+function tekst(mal, n) { return String(mal).replace('{n}', n); }
+
+const VIS_NEDTELLING = <%- jsonForScript(!!tenant.settings.visLiveNedtelling) %>;
+const VIS_NOTATER = <%- jsonForScript(!!tenant.settings.visLiveNotater) %>;
+const planlagtStart = new Date('<%= moteStart %>');
+let kjoreplanNaa = [];
+
+function oppdaterKlokke() {
+    const el = document.getElementById('live-klokke');
+    if (!el) return;
+    const naa = new Date();
+    el.textContent =
+        String(naa.getHours()).padStart(2, '0') + ':' +
+        String(naa.getMinutes()).padStart(2, '0') + ':' +
+        String(naa.getSeconds()).padStart(2, '0');
+    oppdaterSluttanslag();
+}
+setInterval(oppdaterKlokke, 1000);
+oppdaterKlokke();
+
+// ---------- Forventet slutt og om vi ligger foran eller på overtid ----------
+
+function klokkeslett(dato) {
+    return String(dato.getHours()).padStart(2, '0') + ':' + String(dato.getMinutes()).padStart(2, '0');
+}
+
+/**
+ * Anslår når møtet er ferdig ut fra hvor vi er nå, og sammenligner med planen.
+ *
+ * Punkter uten oppgitt varighet teller som 0. Har INGEN punkter en varighet,
+ * finnes det ikke noe å regne på, og hele boksen skjules i stedet for å vise
+ * et tall som ser presist ut uten å være det.
+ */
+function oppdaterSluttanslag() {
+    const boks = document.getElementById('live-slutt-boks');
+    if (!boks) return;
+
+    const totaltMin = kjoreplanNaa.reduce((sum, p) => sum + (p.varighetMin || 0), 0);
+    if (kjoreplanNaa.length === 0 || totaltMin === 0 || isNaN(planlagtStart.getTime())) {
+        boks.hidden = true;
+        return;
+    }
+    boks.hidden = false;
+
+    const planlagtSlutt = new Date(planlagtStart.getTime() + totaltMin * 60000);
+    const indeks = aktivtPunktId === null ? -1 : kjoreplanNaa.findIndex((p) => p.id === aktivtPunktId);
+
+    let anslattSlutt;
+    if (indeks === -1) {
+        // Ikke startet ennå: planen er fortsatt beste anslag.
+        anslattSlutt = planlagtSlutt;
+    } else {
+        let restMin = 0;
+        const aktivVarighet = kjoreplanNaa[indeks].varighetMin || 0;
+        if (aktivtPunkt && aktivtPunkt.startetAtMs) {
+            const bruktMin = (Date.now() - aktivtPunkt.startetAtMs) / 60000;
+            // Har vi allerede brukt opp punktet, er resten 0 — overtiden vi
+            // har brukt ligger da allerede i «nå» og forskyver anslaget selv.
+            restMin = Math.max(0, aktivVarighet - bruktMin);
+        } else {
+            restMin = aktivVarighet;
+        }
+        for (let i = indeks + 1; i < kjoreplanNaa.length; i++) {
+            restMin += kjoreplanNaa[i].varighetMin || 0;
+        }
+        anslattSlutt = new Date(Date.now() + restMin * 60000);
+    }
+
+    document.getElementById('live-slutt-tid').textContent = klokkeslett(anslattSlutt);
+
+    // Sammenlignes i sekunder, ikke avrundede minutter: med avrunding ble
+    // 40 sekunders avvik meldt som «1 min på overtid» samtidig som begge
+    // klokkeslettene viste samme minutt. Under ett minutt er i rute.
+    const avvikSek = Math.round((anslattSlutt.getTime() - planlagtSlutt.getTime()) / 1000);
+    const rute = document.getElementById('live-rute');
+    rute.classList.remove('foran', 'presis', 'overtid');
+    if (avvikSek <= -60) {
+        rute.textContent = tekst(TEKST.foran, Math.round(-avvikSek / 60));
+        rute.classList.add('foran');
+    } else if (avvikSek >= 60) {
+        rute.textContent = tekst(TEKST.overtid, Math.round(avvikSek / 60));
+        rute.classList.add('overtid');
+    } else {
+        rute.textContent = TEKST.iRute;
+        rute.classList.add('presis');
+    }
+}
+
+// Nøklene er de RÅ, språkuavhengige type-verdiene fra databasen (typeKey i
+// WS-meldingen) — IKKE den oversatte visningsteksten i `type`, som nå kan
+// komme i hvilket som helst av appens 8 språk (se kommentaren i
+// src/ws.js sin byggStatus() for hvorfor dette ble skilt fra hverandre).
+function typeIkon(typeKey) {
+    const ikoner = { sang: '♪', tale: '🗣', bonn: '🙏', nadverd: '✝', pause: '⏸', annonsering: '📣', annet: '•' };
+    return ikoner[typeKey] || '•';
 }
 
 function escapeHtml(tekst) {
@@ -33,29 +244,305 @@ function escapeHtml(tekst) {
     return div.innerHTML;
 }
 
+// Signatur over kjoreplanen slik den sist ble tegnet. Uten denne ville hver
+// eneste statusmelding bygget listen på nytt og dermed nullstilt scroll-
+// posisjonen midt i et møte.
+let sisteListeSignatur = null;
+
+// Rollene DU er satt opp på i dette møtet, og om du har valgt å se kun dine
+// egne punkter. Valget huskes i nettleseren — en lydtekniker vil som regel ha
+// den samme innstillingen hver gang.
+let mineRolleIder = [];
+let kunMine = localStorage.getItem('liveKunMine') === '1';
+
+/**
+ * Angår punktet meg?
+ *
+ * Et punkt UTEN rollemerking angår alle — det er standardvalget som gjør at
+ * en menighet som aldri merker punktene sine ikke plutselig får en tom skjerm.
+ */
+function angarMeg(punkt) {
+    const merket = punkt.rolleIder || [];
+    if (merket.length === 0) return true;
+    return merket.some((id) => mineRolleIder.indexOf(id) !== -1);
+}
+
+function synligePunkter(kjoreplan) {
+    return kunMine ? kjoreplan.filter(angarMeg) : kjoreplan;
+}
+
+/** Knappen er bare meningsfull når det FINNES noe å filtrere på. */
+function oppdaterMineKnapp() {
+    const knapp = document.getElementById('live-mine-knapp');
+    if (!knapp) return;
+    const noeErMerket = kjoreplanNaa.some((p) => (p.rolleIder || []).length > 0);
+    knapp.hidden = !(noeErMerket && mineRolleIder.length > 0);
+    knapp.textContent = kunMine ? TEKST.allePunkter : TEKST.kunMine;
+    knapp.classList.toggle('aktiv', kunMine);
+}
+
+function byggListe(kjoreplanFull) {
+    const kjoreplan = synligePunkter(kjoreplanFull);
+    const signatur = JSON.stringify(kjoreplan) + '|' + kunMine;
+    if (signatur === sisteListeSignatur) return;
+    sisteListeSignatur = signatur;
+
+    const ul = document.getElementById('live-liste-ul');
+    ul.innerHTML = '';
+    for (const punkt of kjoreplan) {
+        const li = document.createElement('li');
+        li.className = 'live-liste-item';
+        li.dataset.punktId = punkt.id;
+
+        let html = '<span class="live-liste-type">' + escapeHtml(punkt.type) + '</span>';
+        html += '<div class="live-liste-innhold"><div class="live-liste-tittel-rad">';
+        html += '<span class="live-liste-tittel">' + escapeHtml(punkt.tittel) + '</span>';
+        html += '<span class="live-liste-privat" id="live-liste-privat-' + punkt.id + '"' +
+                (punkt.mittNotat ? '' : ' hidden') + '>\uD83D\uDCDD ' + escapeHtml(punkt.mittNotat || '') + '</span>';
+        html += '</div>';
+        // Rollemerker: viser hvem punktet angår, også når man ser alt.
+        if ((punkt.rolleNavn || []).length > 0) {
+            html += '<div class="live-liste-roller">';
+            punkt.rolleNavn.forEach(function (navn) {
+                html += '<span class="live-rollemerke">' + escapeHtml(navn) + '</span>';
+            });
+            html += '</div>';
+        }
+        if (punkt.notat) {
+            html += '<div class="live-liste-notat">' + escapeHtml(punkt.notat) + '</div>';
+        }
+        html += '</div>';
+        li.innerHTML = html;
+        ul.appendChild(li);
+    }
+    if (kjoreplan.length === 0) {
+        ul.innerHTML = '<li class="live-liste-tom">' +
+            escapeHtml(kunMine ? TEKST.ingenEgnePunkter : TEKST.ingenPunkter) + '</li>';
+    }
+}
+
+function oppdaterListeMarkering() {
+    const rader = Array.from(listeEl.querySelectorAll('.live-liste-item'));
+    const aktivIndeks = aktivtPunktId === null ? -1 : rader.findIndex((el) => el.dataset.punktId === String(aktivtPunktId));
+    let aktivtElement = null;
+    rader.forEach((el, i) => {
+        el.classList.remove('aktiv', 'fullfort');
+        if (aktivIndeks === -1) return;
+        if (i === aktivIndeks) {
+            el.classList.add('aktiv');
+            aktivtElement = el;
+        } else if (i < aktivIndeks) {
+            el.classList.add('fullfort');
+        }
+    });
+    // Blar automatisk slik at det aktive punktet alltid er synlig i listen,
+    // uansett om listevisningen faktisk vises akkurat nå eller ikke — den er
+    // dermed alltid korrekt posisjonert i det øyeblikket man bytter til den.
+    if (aktivtElement) aktivtElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    const fremdriftBar = document.getElementById('live-fremdrift-bar');
+    if (fremdriftBar && rader.length > 0) {
+        const andel = aktivIndeks === -1 ? 0 : ((aktivIndeks + 1) / rader.length) * 100;
+        fremdriftBar.style.width = andel + '%';
+    }
+}
+
 function visStatus(data) {
+    // Notestativets posisjonsmeldinger deler kanal med live-statusen, men
+    // angår ikke denne visningen. Uten dette ville en melding uten `aktivt`
+    // blitt lest som «møtet har ikke startet», og storskjermen ville blitt
+    // blank hver gang en musiker rullet i akkordarket sitt.
+    if (data.type && data.type !== 'status') return;
     if (data.feil) {
         innhold.innerHTML = '<p class="live-venter">' + escapeHtml(data.feil) + '</p>';
         return;
     }
+    // MÅ skje før de tidlige returene under — ellers ville listen aldri fått
+    // med seg punkter som ble lagt til etter at siden var åpnet.
+    if (data.mineRolleIder) mineRolleIder = data.mineRolleIder;
+    if (data.kjoreplan) {
+        kjoreplanNaa = data.kjoreplan;
+        byggListe(data.kjoreplan);
+        oppdaterMineKnapp();
+    }
+
     if (!data.aktivt) {
-        innhold.innerHTML = '<p class="live-venter">Venter på at møtet skal starte …</p>';
+        innhold.innerHTML = '<p class="live-venter">' + escapeHtml(TEKST.venter) + '</p>';
         sisteVisteTittel = null;
+        aktivtPunkt = null;
+        aktivtPunktId = null;
+        oppdaterListeMarkering();
         return;
     }
-    if (data.aktivt.tittel === sisteVisteTittel) return;
+    if (data.aktivt.tittel === sisteVisteTittel) {
+        oppdaterListeMarkering();
+        return;
+    }
     sisteVisteTittel = data.aktivt.tittel;
+    aktivtPunktId = data.aktivt.id;
 
-    let html = '<div class="live-na-etikett">' + typeIkon(data.aktivt.type) + ' ' + escapeHtml(data.aktivt.type) + ' nå</div>';
+    if (data.aktivt.varighetMin && data.aktivt.startetAt) {
+        // Tidsstempelet lagres som en eksplisitt UTC-streng av serveren
+        // ("YYYY-MM-DD HH:MM:SS") — merk den som UTC her også ('Z'),
+        // uavhengig av hvilken tidssone denne nettleseren/enheten er i.
+        const startetAtMs = new Date(data.aktivt.startetAt.replace(' ', 'T') + 'Z').getTime();
+        aktivtPunkt = { startetAtMs, varighetMin: data.aktivt.varighetMin };
+    } else {
+        aktivtPunkt = null;
+    }
+
+    let html = '<div class="live-na-etikett">' + typeIkon(data.aktivt.typeKey) + ' ' + escapeHtml(data.aktivt.type) + ' ' + escapeHtml(TEKST.naEtikett) + '</div>';
     html += '<div class="live-tittel">' + escapeHtml(data.aktivt.tittel) + '</div>';
     if (data.aktivt.notat) {
         html += '<div class="live-notat">' + escapeHtml(data.aktivt.notat) + '</div>';
     }
+    if (aktivtPunkt && VIS_NEDTELLING) {
+        html += '<div class="live-nedtelling-etikett">' + escapeHtml(TEKST.tidIgjenPunkt) + '</div>';
+        html += '<div class="live-nedtelling" id="live-nedtelling"></div>';
+    }
     if (data.neste) {
-        html += '<div class="live-neste">Neste: ' + escapeHtml(data.neste.tittel) + '</div>';
+        html += '<div class="live-neste">' + escapeHtml(TEKST.neste) + ': ' + escapeHtml(data.neste.tittel) + '</div>';
+    }
+    // Notatfeltet på det aktive punktet følger samme bryter som notatboksen
+    // for hele møtet — bruker menigheten ikke notater, skal ingen av dem stå
+    // og ta plass.
+    if (VIS_NOTATER) {
+        html += '<div class="live-notat-boks">';
+        html += '<label for="live-notat-felt">' + escapeHtml(TEKST.mittNotatPunkt) + '</label>';
+        html += '<textarea id="live-notat-felt" placeholder="<%= t('live.notatHint') %>">' + escapeHtml(data.aktivt.mittNotat || '') + '</textarea>';
+        html += '<div class="live-notat-status" id="live-notat-status"></div>';
+        html += '</div>';
     }
     innhold.innerHTML = html;
+    oppdaterNedtelling();
+    oppdaterListeMarkering();
+    // Byttes punktet mens en usendt lagring fortsatt henger igjen fra FORRIGE
+    // punkt (innenfor debounce-vinduet), skal den fortsatt lagres på RIKTIG
+    // (gamle) punkt-id — ikke plutselig ende opp på det nye. Derfor nullstiller
+    // vi timeren her og lar koblePaNotatfelt binde punkt-id-en til lukket over
+    // lytterne, i stedet for å lese den mulig-allerede-endrede globale variabelen.
+    clearTimeout(notatTimer);
+    koblePaNotatfelt(aktivtPunktId);
 }
+
+function koblePaNotatfelt(punktId) {
+    const felt = document.getElementById('live-notat-felt');
+    const status = document.getElementById('live-notat-status');
+    if (!felt) return;
+
+    felt.addEventListener('input', () => {
+        status.textContent = '';
+        clearTimeout(notatTimer);
+        notatTimer = setTimeout(() => lagreNotat(punktId, felt.value, status), 900);
+    });
+    felt.addEventListener('blur', () => {
+        clearTimeout(notatTimer);
+        lagreNotat(punktId, felt.value, status);
+    });
+}
+
+function lagreNotat(punktId, verdi, status) {
+    if (!punktId) return;
+    status.textContent = TEKST.lagrer;
+    const body = new URLSearchParams({ csrf, punktId, notat: verdi });
+    fetch(notatUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+    })
+        .then((res) => {
+            status.textContent = res.ok ? TEKST.lagret : TEKST.lagringFeilet;
+            if (res.ok) oppdaterListePrivatNotat(punktId, verdi);
+        })
+        .catch(() => { status.textContent = TEKST.lagringFeiletNett; });
+}
+
+// Holder listevisningens inline forhåndsvisning av eget notat i sync med det
+// som faktisk lagres, uten at man må laste siden på nytt for å se det der.
+function oppdaterListePrivatNotat(punktId, verdi) {
+    const el = document.getElementById('live-liste-privat-' + punktId);
+    if (!el) return;
+    const tekst = verdi.trim();
+    el.hidden = !tekst;
+    el.textContent = tekst ? '📝 ' + tekst : '';
+}
+
+// Møte-notatet (i motsetning til punkt-notatet over) ligger UTENFOR
+// #live-innhold i markupet og kobles derfor til ÉN gang her — det berøres
+// aldri av visStatus() sine innerHTML-ombygginger når aktivt punkt bytter,
+// så teksten forsvinner eller nullstilles aldri ved bytte.
+function koblePaMoteNotatfelt() {
+    const felt = document.getElementById('live-mote-notat-felt');
+    const status = document.getElementById('live-mote-notat-status');
+    if (!felt) return;
+    let timer = null;
+
+    function lagre() {
+        clearTimeout(timer);
+        status.textContent = TEKST.lagrer;
+        const body = new URLSearchParams({ csrf, notat: felt.value });
+        fetch(moteNotatUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString(),
+        })
+            .then((res) => { status.textContent = res.ok ? TEKST.lagret : TEKST.lagringFeilet; })
+            .catch(() => { status.textContent = TEKST.lagringFeiletNett; });
+    }
+
+    felt.addEventListener('input', () => {
+        status.textContent = '';
+        clearTimeout(timer);
+        timer = setTimeout(lagre, 900);
+    });
+    felt.addEventListener('blur', () => {
+        clearTimeout(timer);
+        lagre();
+    });
+}
+koblePaMoteNotatfelt();
+
+// Bytte mellom "nå"-visning (ett stort punkt) og listevisning (hele
+// kjøreplanen, med aktivt punkt merket og alltid synlig via auto-scroll).
+// Husker valget i denne nettleseren slik at det består ved reload/reconnect.
+const bytteKnapp = document.getElementById('live-bytt-knapp');
+let visListe = localStorage.getItem('liveVisning') === 'liste';
+
+function oppdaterVisningsmodus() {
+    document.body.classList.toggle('liste-modus', visListe);
+    innhold.hidden = visListe;
+    listeEl.hidden = !visListe;
+    bytteKnapp.textContent = visListe ? TEKST.visNaa : TEKST.visListe;
+}
+// Lys/mørk. Mørk er standard (live-visningen henger ofte på en storskjerm i
+// et nedlyst rom), men på en lys scene eller en laptop i dagslys er lys bedre.
+const temaKnapp = document.getElementById('live-tema-knapp');
+let lysModus = localStorage.getItem('liveTema') === 'lys';
+function oppdaterTema() {
+    document.body.classList.toggle('live-lys', lysModus);
+    temaKnapp.textContent = lysModus ? TEKST.morkModus : TEKST.lysModus;
+}
+temaKnapp.addEventListener('click', () => {
+    lysModus = !lysModus;
+    localStorage.setItem('liveTema', lysModus ? 'lys' : 'mork');
+    oppdaterTema();
+});
+oppdaterTema();
+
+document.getElementById('live-mine-knapp').addEventListener('click', () => {
+    kunMine = !kunMine;
+    localStorage.setItem('liveKunMine', kunMine ? '1' : '0');
+    oppdaterMineKnapp();
+    byggListe(kjoreplanNaa);
+    oppdaterListeMarkering();
+});
+
+bytteKnapp.addEventListener('click', () => {
+    visListe = !visListe;
+    localStorage.setItem('liveVisning', visListe ? 'liste' : 'na');
+    oppdaterVisningsmodus();
+});
+oppdaterVisningsmodus();
 
 function koble() {
     const protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';

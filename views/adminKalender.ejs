@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.kalender') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1>Admin</h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (synk === 'ok') { %>
+        <div class="melding"><%= t('kal.synkronisert').replace('{a}', nye).replace('{b}', endret) %></div>
+    <% } else if (synk === 'pagar') { %>
+        <div class="melding"><%= t('kalenderadm.synkPagar') %></div>
+    <% } else if (synk === 'feil') { %>
+        <div class="melding feil"><%= t('kalenderadm.synkroniseringenFeiletSeDetalj') %></div>
+    <% } else if (synk === 'av') { %>
+        <div class="melding"><%= t('kal.ikkePaa') %></div>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('kal.hentDeres') %></h2>
+        <p class="forklaring"><%= t('kal.limInn') %></p>
+
+        <form method="post" action="<%= tenant.basePath %>/admin-kalender/lagre">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+
+            <label class="sjekkboks-rad">
+                <input type="checkbox" name="aktivert" <%= feed.aktivert ? 'checked' : '' %>>
+                <%= t('kal.hentAuto') %>
+            </label>
+
+            <label for="url"><%= t('kalenderadm.kalenderlenkeIcs') %></label>
+            <input type="text" id="url" name="url" value="<%= feed.url || '' %>" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics">
+            <p class="hjelpetekst"><%= t('kal.googleHjelp') %> <strong><%= t('kal.hemmeligAdresse') %></strong><%= t('kal.ogsaIcloud') %></p>
+
+            <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('felles.lagre') %></button>
+        </form>
+
+        <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap; margin-top:1.1rem;">
+            <form method="post" action="<%= tenant.basePath %>/admin-kalender/synkroniser" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten"><%= t('kal.synkNaa') %></button>
+            </form>
+            <span class="hjelpetekst" style="margin:0;">
+                <% if (feed.sist_synkronisert) { %>
+                    <%= t('kalenderadm.sistSynkronisert') %> <%= new Date(feed.sist_synkronisert).toLocaleString(t.sprak === 'en' ? 'en-GB' : t.sprak) %>
+                <% } else { %>
+                    <%= t('kal.ikkeSynk') %>
+                <% } %>
+            </span>
+        </div>
+
+        <% if (feed.siste_feil) { %>
+            <div class="melding feil" style="margin-top:1rem;"><strong><%= t('kal.sisteFeilet') %></strong> <%= feed.siste_feil %></div>
+        <% } %>
+
+        <p class="hjelpetekst" style="margin-top:1.1rem;"><%= t('kal.hverTime') %></p>
+    </div>
+
+    <div class="kort">
+        <% if (antallGodtatt > 0) { %>
+            <div class="melding"><%= t('kal.godtatt').replace('{n}', antallGodtatt) %></div>
+        <% } %>
+        <% if (antallAvvist > 0) { %>
+            <div class="melding"><%= t('kalenderadm.forslagAvvist', { n: antallAvvist }) %></div>
+        <% } %>
+        <h2><%= t('kal.foreslatte') %> <% if (forslag.length > 0) { %><span class="tag"><%= forslag.length %></span><% } %></h2>
+
+        <% if (forslag.length === 0) { %>
+            <div class="tom-tilstand"><%= t('kal.ingenForslag') %></div>
+        <% } else { %>
+            <p class="forklaring"><%= t('kal.hentetTrykk') %></p>
+
+            <%# Flervalg. En kalenderfeed gir gjerne et halvår med ukentlige
+                gudstjenester i slengen, og «Godta alle» er for grovt når noen
+                av dem ikke skal inn. Samme mønster som møtelista: skjemaet
+                ligger UTENFOR <ul>, og hver avkryssingsboks knyttes til det
+                med form="…" — HTML tillater ikke nøstede skjemaer. %>
+            <form id="forslag-massehandling" method="post"
+                  action="<%= tenant.basePath %>/admin-kalender/valgte" class="masse-linje">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label class="masse-velg-alle">
+                    <input type="checkbox" id="velg-alle-forslag"> <%= t('moter.velgAlle') %>
+                </label>
+                <button type="submit" name="handling" value="godta" class="knapp liten"
+                        id="godta-valgte-knapp" disabled><%= t('kalenderadm.godtaValgte') %></button>
+                <button type="submit" name="handling" value="avvis" class="knapp liten faresone"
+                        id="avvis-valgte-knapp" disabled><%= t('kalenderadm.avvisValgte') %></button>
+                <span class="hjelpetekst" id="forslag-status"><%= t('kalenderadm.ingenValgt') %></span>
+            </form>
+
+            <ul class="mote-liste">
+                <% forslag.forEach(function(f) { %>
+                    <li class="mote-rad">
+                        <input type="checkbox" class="forslag-velg" name="ider" value="<%= f.id %>"
+                               form="forslag-massehandling"
+                               aria-label="<%= t('felles.velgNavn', { navn: formaterDato(f.dato, t) }) %>">
+                        <div>
+                            <div class="mote-dato"><%= formaterDato(f.dato, t) %> <span class="mote-tid"><%= String(f.tid).slice(0,5) %></span></div>
+                            <% if (f.tittel) { %><div class="hjelpetekst"><%= f.tittel %></div><% } %>
+                        </div>
+                        <div class="rad-knapper">
+                            <form method="post" action="<%= tenant.basePath %>/admin-kalender/godta" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="id" value="<%= f.id %>">
+                                <button type="submit" class="knapp liten"><%= t('kalenderadm.godta') %></button>
+                            </form>
+                            <form method="post" action="<%= tenant.basePath %>/admin-kalender/avvis" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="id" value="<%= f.id %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('kalenderadm.avvis') %></button>
+                            </form>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+            <p class="hjelpetekst"><%= t('kalenderadm.avvisteForslagKommerIkkeTilbak') %></p>
+        <% } %>
+    </div>
+
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+</main>
+    <%- include('partials/footer') %>
+</div>
+
+<script>
+// Flervalg i forslagslista. Samme oppførsel som møtelista på Planlegg møte.
+(function () {
+    var skjema = document.getElementById('forslag-massehandling');
+    if (!skjema) return;
+    var alle = document.getElementById('velg-alle-forslag');
+    var godta = document.getElementById('godta-valgte-knapp');
+    var avvis = document.getElementById('avvis-valgte-knapp');
+    var status = document.getElementById('forslag-status');
+    var bokser = Array.prototype.slice.call(document.querySelectorAll('.forslag-velg'));
+    var TEKST = {
+        godtaValgte: <%- jsonForScript(t('kalenderadm.godtaValgte')) %>,
+        godtaN: <%- jsonForScript(t('kalenderadm.godtaN')) %>,
+        avvisValgte: <%- jsonForScript(t('kalenderadm.avvisValgte')) %>,
+        avvisN: <%- jsonForScript(t('kalenderadm.avvisN')) %>,
+        ingenValgt: <%- jsonForScript(t('kalenderadm.ingenValgt')) %>,
+        nAvValgt: <%- jsonForScript(t('felles.nAvValgt')) %>,
+        bekreftAvvis: <%- jsonForScript(t('kalenderadm.bekreftAvvis')) %>
+    };
+    function tekst(mal, v) { return String(mal).replace(/\{(\w+)\}/g, function (_, k) { return v[k]; }); }
+
+    function oppdater() {
+        var n = bokser.filter(function (b) { return b.checked; }).length;
+        godta.disabled = avvis.disabled = n === 0;
+        godta.textContent = n === 0 ? TEKST.godtaValgte : tekst(TEKST.godtaN, { n: n });
+        avvis.textContent = n === 0 ? TEKST.avvisValgte : tekst(TEKST.avvisN, { n: n });
+        status.textContent = n === 0 ? TEKST.ingenValgt : tekst(TEKST.nAvValgt, { n: n, totalt: bokser.length });
+        alle.checked = n > 0 && n === bokser.length;
+        alle.indeterminate = n > 0 && n < bokser.length;
+    }
+    alle.addEventListener('change', function () {
+        bokser.forEach(function (b) { b.checked = alle.checked; });
+        oppdater();
+    });
+    bokser.forEach(function (b) { b.addEventListener('change', oppdater); });
+
+    // Avvisning kan ikke angres — forslaget kommer ikke tilbake ved neste synk.
+    avvis.addEventListener('click', function (e) {
+        var n = bokser.filter(function (b) { return b.checked; }).length;
+        if (!confirm(tekst(TEKST.bekreftAvvis, { n: n }))) {
+            e.preventDefault();
+        }
+    });
+    oppdater();
+})();
+</script>
+</body>
+</html>

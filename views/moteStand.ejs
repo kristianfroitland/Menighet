@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('stand.tittel') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)) }) %>
+</head>
+<%
+    /* Lys som standard — akkordark og noter er lettest å lese svart på hvitt.
+       Gjenbruker de samme --live-*-tokenene som live-visningen (definert på
+       .live-bakgrunn/.live-lys i style.css) i stedet for å finne opp en egen
+       fargepalett — samme tokens, motsatt standardvalg. */
+%>
+<body class="live-bakgrunn live-lys stand-side">
+<div class="side" style="max-width:760px;">
+
+    <main id="innhold">
+
+    <div class="stand-topp">
+        <div class="stand-topp-venstre">
+            <span class="stand-tittel-app"><%= t('stand.tittel') %></span>
+            <span class="stand-mote-navn"><%= mote.tittel || '' %><%= mote.tittel ? ' · ' : '' %><%= formaterDato(mote.dato, t) %></span>
+        </div>
+        <div class="stand-topp-hoyre">
+            <% if (tenant.settings.visAutoscroll) { %>
+                <button type="button" class="knapp-live" id="stand-autoscroll-knapp"><%= t('stand.autoscroll') %></button>
+                <input type="range" id="stand-fart" min="10" max="120" step="5" value="35"
+                       title="<%= t('stand.fart') %>" aria-label="<%= t('stand.fart') %>" hidden>
+            <% } %>
+            <% if (tenant.settings.visProgrampanel) { %>
+                <button type="button" class="knapp-live" id="stand-program-knapp"><%= t('stand.program') %></button>
+            <% } %>
+            <button type="button" class="knapp-live" id="stand-tema-knapp"><%= t('live.lysModus') %></button>
+            <a href="<%= liveUrl %>" class="knapp-live"><%= t('motenav.live') %></a>
+            <a href="<%= moteUrl %>" class="lukk-knapp" title="<%= t('felles.lukk') %>" aria-label="<%= t('felles.lukk') %>">&times;</a>
+        </div>
+    </div>
+
+    <!-- Programmet (samme WS-status som live-visningen), valgfritt synlig ved
+         siden av notene — se stand-program-knapp under. Sticky, slik at det
+         følger med selv når man blar/scroller ned i et flersides notark. -->
+    <% if (tenant.settings.visProgrampanel) { %>
+    <div class="stand-program-panel" id="stand-program-panel" hidden>
+        <div class="stand-program-innhold" id="stand-program-innhold">
+            <p class="stand-program-status"><%= t('live.kobler') %></p>
+        </div>
+        <a href="<%= liveUrl %>" target="_blank" rel="noopener" class="stand-program-lenke"><%= t('stand.apneLive') %> ↗</a>
+    </div>
+    <% } %>
+
+    <% if (tenant.settings.visPresentasjon) { %>
+    <p class="stand-hjelpelinje">
+        <a href="<%= moteUrl %>/stand-presentasjon" target="_blank" rel="noopener"><%= t('stand.presentasjon') %> ↗</a>
+        — <%= t('stand.presentasjonHint') %>
+        <span class="stand-pedal-hint"><%= t('stand.pedalHint') %></span>
+    </p>
+    <% } %>
+
+    <% if (punkter.length === 0) { %>
+        <div class="stand-tom"><%= t('stand.ingenSanger') %></div>
+    <% } else { %>
+        <% punkter.forEach(function (p) { %>
+            <% const bilder = p.vedlegg.filter(function (v) { return v.type === 'node' && v.mimetype.indexOf('image/') === 0; }); %>
+            <% const pdfer = p.vedlegg.filter(function (v) { return v.type === 'node' && v.mimetype === 'application/pdf'; }); %>
+            <% const lyd = p.vedlegg.filter(function (v) { return v.type === 'lydspor'; }); %>
+            <% const annet = p.vedlegg.filter(function (v) { return v.type !== 'node' && v.type !== 'lydspor'; }); %>
+            <div class="stand-kort" data-punkt-id="<%= p.id %>">
+                <div class="stand-kort-topp">
+                    <span class="stand-kort-tittel"><%= p.tittel %></span>
+                    <% if (p.arrangementNavn) { %><span class="stand-arr"><%= p.arrangementNavn %></span><% } %>
+                    <% if (p.toneart) { %><span class="stand-toneart"><%= p.toneart %></span><% } %>
+                    <% if (p.tempoBpm) { %>
+                        <span class="stand-tempo">
+                            <span class="stand-metronom-dot" style="animation-duration:<%= (60 / p.tempoBpm).toFixed(3) %>s"></span>
+                            <%= p.tempoBpm %> BPM<%= p.taktart ? ' · ' + p.taktart : '' %>
+                        </span>
+                    <% } else if (p.taktart) { %>
+                        <span class="stand-tempo"><%= p.taktart %></span>
+                    <% } %>
+                    <span class="stand-naa-badge" hidden><%= t('stand.naaSpilles') %></span>
+                </div>
+                <% if (p.notat) { %><div class="stand-notat"><%= p.notat %></div><% } %>
+
+                <% if (p.akkordark || bilder.length > 1) { %>
+                    <div class="stand-leder-rad" data-leder-rad>
+                        <button type="button" class="knapp-live stand-leder-knapp" data-ta-lederskap><%= t('stand.taLederskap') %></button>
+                    </div>
+                <% } %>
+
+                <% if (p.akkordark) { %>
+                    <div class="stand-gruppe stand-akkordark-gruppe"
+                         data-akkordark="<%= jsonForScript(p.akkordark) %>"
+                         data-tilbakestill-tekst="<%= t('stand.tilbakestillToneart') %>"
+                         <%
+                            /* To ulike tonearter, og de må ikke blandes:
+                               «kilde» er den akkordene faktisk STÅR i i teksten,
+                               «vis» er den dette møtet SPILLER den i. Er de
+                               forskjellige, transponeres arket automatisk ved
+                               åpning — setter noen «A» på punktet, skal bandet
+                               se arket i A uten å måtte gjøre noe selv. */
+                         %>
+                         data-kilde-toneart="<%= p.akkordark.toneart || p.sangToneart || p.toneart || '' %>"
+                         data-vis-toneart="<%= p.toneart || p.sangToneart || p.akkordark.toneart || '' %>"
+                         data-band-toneart="<%= p.toneart || p.sangToneart || p.akkordark.toneart || '' %>"
+                         data-egen-toneart="<%= p.egenToneart || '' %>"
+                         <% if (p.sangId) { %>data-min-toneart-url="<%= tenant.basePath %>/mote/<%= mote.id %>/punkt/<%= p.id %>/min-toneart"<% } %>>
+                        <div class="stand-akkordark-verktoy"><label>
+                                <%= t('stand.toneart') %>
+                                <select data-toneart-velger class="stand-toneart-velger"></select>
+                            </label>
+                <details class="verktoy-nedtrekk">
+                    <summary><%= t('felles.visning') %></summary>
+                    <div class="verktoy-panel">
+                            
+                            <button type="button" class="knapp-live stand-verktoy-knapp" data-tilbakestill hidden></button>
+                            <span class="stand-modusvalg">
+                                <button type="button" class="stand-verktoy aktiv" data-modus="akkorder"><%= t('stand.visAkkorder') %></button>
+                                <button type="button" class="stand-verktoy" data-modus="nashville"><%= t('stand.visNashville') %></button>
+                                <button type="button" class="stand-verktoy" data-modus="tekst"><%= t('stand.skjulAkkorder') %></button>
+                            </span>
+                            <button type="button" class="knapp-live stand-verktoy-knapp" data-vis-grep><%= t('stand.visDiagram') %></button>
+                            <% if (p.sangId) { %>
+                                <button type="button" class="knapp-live stand-verktoy-knapp" data-min-toneart hidden></button>
+                            <% } %>
+                        
+                    </div>
+                </details>
+            </div>
+                        <!-- Vises kun når man leser i en annen toneart enn bandet spiller i.
+                             Uten dette ville en lagret personlig toneart vært direkte farlig:
+                             man kunne stått og spilt i feil toneart uten å skjønne hvorfor. -->
+                        <p class="stand-capo-hint" data-capo-hint hidden></p>
+                        <% if (!(p.toneart || p.sangToneart || p.akkordark.toneart)) { %>
+                            <p class="stand-personvern-hint"><%= t('stand.ingenToneart') %></p>
+                        <% } %>
+                        <div class="stand-grep-stripe" data-grep-stripe hidden></div>
+                        <pre class="stand-akkordark" data-akkordark-ut></pre>
+                    </div>
+                <% } %>
+
+                <% if (bilder.length > 0) { %>
+                    <div class="stand-gruppe">
+                        <div class="stand-gruppe-tittel"><%= t('stand.node') %></div>
+
+                        <% if (bilder.length > 1) { %>
+                            <div class="stand-pager-rad">
+                                <button type="button" class="knapp-live stand-pager-knapp" data-pager-forrige>←</button>
+                                <span class="stand-pager-status" data-pager-status></span>
+                                <button type="button" class="knapp-live stand-pager-knapp" data-pager-neste>→</button>
+                            </div>
+                        <% } %>
+
+                        <div class="stand-bildeliste" data-bildeliste data-punkt-id="<%= p.id %>" data-antall="<%= bilder.length %>">
+                            <% bilder.forEach(function (v, i) { %>
+                                <% const url = tenant.basePath + '/mote/' + mote.id + '/punkt/' + p.id + '/vedlegg/' + v.id; %>
+                                <div class="stand-bilde-wrap" data-side-index="<%= i %>" <%= i > 0 ? 'hidden' : '' %>>
+                                    <%
+                                        /* Ligger filen i databasen, men ikke på disk, viste nettleseren
+                                           bare sitt eget «ødelagt bilde»-ikon med filnavnet under. En
+                                           musiker tre minutter før start har ingen mulighet til å forstå
+                                           hva som er galt, eller at det er noe de skal si fra om. Samme
+                                           onerror-mønster som logoen i partials/logo.ejs. */
+                                        var manglerId = 'mangler-' + p.id + '-' + v.id;
+                                    %>
+                                    <img class="stand-bilde-viewer" src="<%= url %>" alt="<%= v.opprinnelig_navn %>" data-vedlegg-id="<%= v.id %>"
+                                         onerror="this.style.display='none'; document.getElementById('<%= manglerId %>').hidden = false;">
+                                    <p class="stand-fil-mangler" id="<%= manglerId %>" hidden>
+                                        <%= t('stand.filMangler') %><br><span><%= v.opprinnelig_navn %></span>
+                                    </p>
+                                    <canvas class="stand-merknad-lag" data-vedlegg-id="<%= v.id %>"
+                                            data-merknad-url="<%= tenant.basePath %>/mote/<%= mote.id %>/punkt/<%= p.id %>/vedlegg/<%= v.id %>/merknad"
+                                            data-initial="<%= jsonForScript(merknaderPerVedlegg[v.id] || null) %>"></canvas>
+                                </div>
+                            <% }); %>
+                        </div>
+
+                        <% if (tenant.settings.visMerknader) { %>
+                        <p class="stand-personvern-hint">🔒 <%= t('stand.merknaderPrivatHint') %></p>
+                        <div class="stand-verktoylinje" data-verktoylinje>
+                <details class="verktoy-nedtrekk">
+                    <summary><%= t('felles.verktoy') %></summary>
+                    <div class="verktoy-panel">
+                            <button type="button" class="stand-verktoy aktiv" data-verktoy="penn" title="<%= t('stand.verktoyPenn') %>">✏️</button>
+                            <button type="button" class="stand-verktoy" data-verktoy="marker" title="<%= t('stand.verktoyMarker') %>">🖍️</button>
+                            <button type="button" class="stand-verktoy" data-verktoy="notat" title="<%= t('stand.verktoyNotat') %>">📌</button>
+                            <button type="button" class="stand-verktoy" data-verktoy="viskelaer" title="<%= t('stand.verktoyViskelaer') %>">🧽</button>
+                            <span class="stand-fargevalg">
+                                <button type="button" class="stand-farge aktiv" data-farge="#d1372c" style="background:#d1372c" aria-label="<%= t('stand.rod') %>"></button>
+                                <button type="button" class="stand-farge" data-farge="#2f6fdb" style="background:#2f6fdb" aria-label="<%= t('stand.blaa') %>"></button>
+                                <button type="button" class="stand-farge" data-farge="#e8a33d" style="background:#e8a33d" aria-label="<%= t('stand.gul') %>"></button>
+                                <button type="button" class="stand-farge" data-farge="#2e8b57" style="background:#2e8b57" aria-label="<%= t('stand.gronn') %>"></button>
+                            </span>
+                            <button type="button" class="knapp-live stand-verktoy-knapp" data-angre><%= t('stand.angreStrek') %></button>
+                            <button type="button" class="knapp-live stand-verktoy-knapp" data-tom-alt><%= t('stand.tomAlt') %></button>
+                            <span class="stand-lagre-status" data-lagre-status></span>
+                        
+                    </div>
+                </details>
+            </div>
+                        <% } %>
+                    </div>
+                <% } %>
+
+                <% if (pdfer.length > 0) { %>
+                    <div class="stand-gruppe">
+                        <% if (bilder.length === 0) { %><div class="stand-gruppe-tittel"><%= t('stand.node') %></div><% } %>
+                        <% pdfer.forEach(function (v) { %>
+                            <% const url = tenant.basePath + '/mote/' + mote.id + '/punkt/' + p.id + '/vedlegg/' + v.id; %>
+                            <div class="stand-fil-rad">
+                                <a href="<%= url %>" target="_blank" rel="noopener">📄 <%= v.opprinnelig_navn %></a>
+                            </div>
+                            <iframe class="stand-pdf-viewer" src="<%= url %>" title="<%= v.opprinnelig_navn %>"></iframe>
+                        <% }); %>
+                    </div>
+                <% } %>
+
+                <% if (lyd.length > 0) { %>
+                    <div class="stand-gruppe" data-lydgruppe>
+                        <div class="stand-gruppe-tittel">
+                            <%= t('stand.lydspor') %><% if (lyd.length > 1) { %> · <%= t('lyd.flerspor') %><% } %>
+                        </div>
+                        <% if (lyd.length > 1) { %>
+                            <!-- Flere spor spilles sammen: ett felles start/stopp, og
+                                 hvert spor kan dempes for seg. Slik kan man øve med
+                                 klikk uten bass, eller bare vokal. -->
+                            <div class="stand-flerspor-rad">
+                                <button type="button" class="knapp-live" data-spill-alle><%= t('lyd.spillAlle') %></button>
+                                <span class="stand-flerspor-tid" data-flerspor-tid>0:00</span>
+                            </div>
+                        <% } %>
+                        <% lyd.forEach(function (v) { %>
+                            <% const url = tenant.basePath + '/mote/' + mote.id + '/punkt/' + p.id + '/vedlegg/' + v.id; %>
+                            <div class="stand-fil-rad">
+                                <% if (lyd.length > 1) { %>
+                                    <span class="stand-spor-navn"><%= v.etikett || v.opprinnelig_navn %></span>
+                                    <button type="button" class="knapp-live stand-demp" data-demp><%= t('lyd.demp') %></button>
+                                <% } %>
+                                <audio controls preload="none" src="<%= url %>" data-lydspor></audio>
+                                <% if (lyd.length === 1) { %>
+                                    <button type="button" class="knapp-live stand-fart-knapp" data-fart-knapp data-fart="1">1×</button>
+                                    <a href="<%= url %>" target="_blank" rel="noopener"><%= v.opprinnelig_navn %></a>
+                                <% } %>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } %>
+
+                <% if (annet.length > 0) { %>
+                    <div class="stand-gruppe">
+                        <div class="stand-gruppe-tittel"><%= t('stand.annet') %></div>
+                        <% annet.forEach(function (v) { %>
+                            <% const url = tenant.basePath + '/mote/' + mote.id + '/punkt/' + p.id + '/vedlegg/' + v.id; %>
+                            <div class="stand-fil-rad">
+                                <a href="<%= url %>" target="_blank" rel="noopener">📎 <%= v.opprinnelig_navn %></a>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+        <% }); %>
+    <% } %>
+
+</main>
+    </div>
+
+<script src="/akkordteori.js"></script>
+<script src="/akkorddiagrammer.js"></script>
+<script src="/akkordark.js"></script>
+<script>
+var TEKST = {
+    lys: <%- jsonForScript(t('live.lysModus')) %>,
+    mork: <%- jsonForScript(t('live.morkModus')) %>,
+    side: <%- jsonForScript(t('stand.side')) %>,
+    taLederskap: <%- jsonForScript(t('stand.taLederskap')) %>,
+    slippLederskap: <%- jsonForScript(t('stand.slippLederskap')) %>,
+    folgerNavn: <%- jsonForScript(t('stand.folgerNavn')) %>,
+    blaSelv: <%- jsonForScript(t('stand.blaSelv')) %>,
+    folgIgjen: <%- jsonForScript(t('stand.folgIgjen')) %>,
+    angreStrek: <%- jsonForScript(t('stand.angreStrek')) %>,
+    tomAlt: <%- jsonForScript(t('stand.tomAlt')) %>,
+    bekreftTomAlt: <%- jsonForScript(t('stand.bekreftTomAlt')) %>,
+    lagrer: <%- jsonForScript(t('stand.lagrer')) %>,
+    lagret: <%- jsonForScript(t('stand.lagret')) %>,
+    lagringFeilet: <%- jsonForScript(t('stand.lagringFeilet')) %>,
+    notatPlassholder: <%- jsonForScript(t('stand.notatPlassholder')) %>,
+    notatLagre: <%- jsonForScript(t('stand.notatLagre')) %>,
+    notatSlett: <%- jsonForScript(t('stand.notatSlett')) %>,
+    notatAvbryt: <%- jsonForScript(t('stand.notatAvbryt')) %>,
+    autoscroll: <%- jsonForScript(t('stand.autoscroll')) %>,
+    minToneart: <%- jsonForScript(t('stand.minToneart')) %>,
+    minToneartAktiv: <%- jsonForScript(t('stand.minToneartAktiv')) %>,
+    minToneartFjern: <%- jsonForScript(t('stand.minToneartFjern')) %>,
+    capo: <%- jsonForScript(t('stand.capo')) %>,
+    bandetSpiller: <%- jsonForScript(t('stand.bandetSpiller')) %>,
+    autoscrollStopp: <%- jsonForScript(t('stand.autoscrollStopp')) %>,
+    lydSpillAlle: <%- jsonForScript(t('lyd.spillAlle')) %>,
+    lydStopp: <%- jsonForScript(t('lyd.stopp')) %>,
+    venter: <%- jsonForScript(t('live.venter')) %>,
+    neste: <%- jsonForScript(t('live.neste')) %>,
+    iRute: <%- jsonForScript(t('live.iRute')) %>,
+    foran: <%- jsonForScript(t('live.foran')) %>,
+    overtid: <%- jsonForScript(t('live.overtid')) %>
+};
+var EGEN_BRUKER_ID = <%- jsonForScript(egenBrukerId) %>;
+var CSRF = <%- jsonForScript(csrf) %>;
+var BASE = <%- jsonForScript(tenant.basePath) %>;
+var MOTE_ID = <%- jsonForScript(mote.id) %>;
+
+// ---------- Lys/mørk (uendret mønster fra tidligere) ----------
+var temaKnapp = document.getElementById('stand-tema-knapp');
+var lysModus = localStorage.getItem('standTema') !== 'mork';
+function oppdaterTema() {
+    document.body.classList.toggle('live-lys', lysModus);
+    temaKnapp.textContent = lysModus ? TEKST.mork : TEKST.lys;
+}
+temaKnapp.addEventListener('click', function () {
+    lysModus = !lysModus;
+    localStorage.setItem('standTema', lysModus ? 'lys' : 'mork');
+    oppdaterTema();
+});
+oppdaterTema();
+
+// ---------- Programmet ved siden av notene (samme WS-status som live-visningen) ----------
+var programKnapp = document.getElementById('stand-program-knapp');
+var programPanel = document.getElementById('stand-program-panel');
+var programApen = localStorage.getItem('standProgramApen') === '1';
+// Programpanelet kan være skrudd av — da hoppes hele oppsettet over.
+if (programKnapp && programPanel) {
+function oppdaterProgramSynlighet() {
+    programPanel.hidden = !programApen;
+    programKnapp.classList.toggle('aktiv', programApen);
+}
+programKnapp.addEventListener('click', function () {
+    programApen = !programApen;
+    localStorage.setItem('standProgramApen', programApen ? '1' : '0');
+    oppdaterProgramSynlighet();
+});
+oppdaterProgramSynlighet();
+}
+
+function escapeHtmlStand(tekst) {
+    var div = document.createElement('div');
+    div.textContent = tekst;
+    return div.innerHTML;
+}
+// Nøklene er de RÅ, språkuavhengige type-verdiene (typeKey), ikke den
+// oversatte visningsteksten — se kommentaren i src/ws.js sin byggStatus().
+function typeIkonStand(typeKey) {
+    var ikoner = { sang: '♪', tale: '🗣', bonn: '🙏', nadverd: '✝', pause: '⏸', annonsering: '📣', annet: '•' };
+    return ikoner[typeKey] || '•';
+}
+function formaterMinSekStand(sekunder) {
+    var fortegn = sekunder < 0 ? '−' : '';
+    var abs = Math.abs(Math.round(sekunder));
+    var min = Math.floor(abs / 60), sek = abs % 60;
+    return fortegn + min + ':' + String(sek).padStart(2, '0');
+}
+var programAktivt = null; // { startetAtMs, varighetMin } — for nedtellingstikkeren under
+function oppdaterProgramNedtelling() {
+    var el = document.getElementById('stand-program-nedtelling');
+    if (!el || !programAktivt) return;
+    var sek = (programAktivt.startetAtMs + programAktivt.varighetMin * 60000 - Date.now()) / 1000;
+    el.textContent = formaterMinSekStand(sek);
+    el.classList.toggle('over-tid', sek < 0);
+}
+setInterval(oppdaterProgramNedtelling, 1000);
+
+function oppdaterProgramPanel(data) {
+    var innhold = document.getElementById('stand-program-innhold');
+    if (!innhold) return;
+    if (!data.aktivt) {
+        innhold.innerHTML = '<p class="stand-program-status">' + TEKST.venter + '</p>';
+        programAktivt = null;
+        return;
+    }
+    if (data.aktivt.varighetMin && data.aktivt.startetAt) {
+        var startetAtMs = new Date(data.aktivt.startetAt.replace(' ', 'T') + 'Z').getTime();
+        programAktivt = { startetAtMs: startetAtMs, varighetMin: data.aktivt.varighetMin };
+    } else {
+        programAktivt = null;
+    }
+    var html = '<div class="stand-program-na">' + typeIkonStand(data.aktivt.typeKey) + ' ' + escapeHtmlStand(data.aktivt.tittel) + '</div>';
+    if (programAktivt) html += '<div class="stand-program-nedtelling" id="stand-program-nedtelling"></div>';
+    if (data.neste) html += '<div class="stand-program-neste">' + TEKST.neste + ': ' + escapeHtmlStand(data.neste.tittel) + '</div>';
+    innhold.innerHTML = html;
+    oppdaterProgramNedtelling();
+}
+
+// ---------- Sideviser (pager) + leder/følger ----------
+var standSide = <%- jsonForScript(standSide) %>; // { punktId, sideIndex, lederUserId, lederNavn } | null
+var losnetFra = {}; // punktId -> true når jeg har valgt "Bla selv" bort fra lederen
+
+function pagerFor(punktId) {
+    var liste = document.querySelector('.stand-bildeliste[data-punkt-id="' + punktId + '"]');
+    if (!liste) return null;
+    return {
+        liste: liste,
+        antall: parseInt(liste.dataset.antall, 10),
+        wraps: Array.prototype.slice.call(liste.querySelectorAll('.stand-bilde-wrap')),
+        kort: liste.closest('.stand-kort')
+    };
+}
+
+function gjeldendeSide(punktId) {
+    var pager = pagerFor(punktId);
+    if (!pager) return 0;
+    var synlig = pager.wraps.findIndex(function (w) { return !w.hidden; });
+    return synlig === -1 ? 0 : synlig;
+}
+
+function visSide(punktId, index) {
+    var pager = pagerFor(punktId);
+    if (!pager) return;
+    index = Math.max(0, Math.min(index, pager.antall - 1));
+    pager.wraps.forEach(function (w, i) {
+        var blirSynlig = w.hidden && i === index;
+        w.hidden = i !== index;
+        // Siden var skjult sist canvaset ble målt opp (0×0 da) — nå som den vises,
+        // regn kartleggingen på nytt mot ekte clientWidth/Height. Se
+        // tilpassCanvasStorrelse() sin kommentar for hvorfor dette er nødvendig.
+        if (blirSynlig && w._standTilpassCanvas) w._standTilpassCanvas();
+    });
+    var status = pager.kort.querySelector('[data-pager-status]');
+    if (status) status.textContent = TEKST.side.replace('{i}', index + 1).replace('{n}', pager.antall);
+    var forrige = pager.kort.querySelector('[data-pager-forrige]');
+    var neste = pager.kort.querySelector('[data-pager-neste]');
+    if (forrige) forrige.disabled = index === 0;
+    if (neste) neste.disabled = index === pager.antall - 1;
+}
+
+function erJegLeder(punktId) {
+    return !!(standSide && String(standSide.punktId) === String(punktId) && standSide.lederUserId === EGEN_BRUKER_ID);
+}
+function erNoenAnnenLeder(punktId) {
+    return !!(standSide && String(standSide.punktId) === String(punktId) && standSide.lederUserId && standSide.lederUserId !== EGEN_BRUKER_ID);
+}
+
+function sendStandSide(punktId, aksjon, sideIndex) {
+    var kropp = 'csrf=' + encodeURIComponent(CSRF) + '&aksjon=' + encodeURIComponent(aksjon);
+    if (sideIndex !== undefined) kropp += '&sideIndex=' + encodeURIComponent(sideIndex);
+    return fetch(BASE + '/mote/' + MOTE_ID + '/punkt/' + punktId + '/stand-side', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        credentials: 'same-origin',
+        body: kropp
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+        if (data && data.standSide !== undefined) {
+            standSide = data.standSide;
+            oppdaterLederUI();
+        }
+    }).catch(function () { /* WS-broadcasten tar over når forbindelsen er tilbake */ });
+}
+
+/**
+ * Oppdaterer «Ta styringen»/«Følger NN»-raden og pager-knappene, ut fra
+ * gjeldende standSide.
+ *
+ * Går over leder-radene og ikke over bilde-listene: en sang kan følges også
+ * uten flersides notark (da synkes hvor langt ned i teksten lederen er), så
+ * raden finnes på kortnivå.
+ */
+function oppdaterLederUI() {
+    document.querySelectorAll('[data-leder-rad]').forEach(function (lederRad) {
+        var kort = lederRad.closest('.stand-kort');
+        if (!kort) return;
+        var punktId = kort.dataset.punktId;
+        var forrige = kort.querySelector('[data-pager-forrige]');
+        var neste = kort.querySelector('[data-pager-neste]');
+
+        var jegLeder = erJegLeder(punktId);
+        var noenAnnenLeder = erNoenAnnenLeder(punktId);
+        var folgerIkkeAktivt = noenAnnenLeder && !losnetFra[punktId];
+
+        lederRad.innerHTML = '';
+        if (jegLeder) {
+            var slippBtn = document.createElement('button');
+            slippBtn.type = 'button';
+            slippBtn.className = 'knapp-live stand-leder-knapp aktiv';
+            slippBtn.textContent = TEKST.slippLederskap;
+            slippBtn.addEventListener('click', function () { sendStandSide(punktId, 'slipp-lederskap'); });
+            lederRad.appendChild(slippBtn);
+        } else if (noenAnnenLeder) {
+            var status = document.createElement('span');
+            status.className = 'stand-folger-status';
+            status.textContent = TEKST.folgerNavn.replace('{navn}', standSide.lederNavn || '');
+            lederRad.appendChild(status);
+            var toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'knapp-live stand-leder-knapp';
+            toggleBtn.textContent = losnetFra[punktId] ? TEKST.folgIgjen : TEKST.blaSelv;
+            toggleBtn.addEventListener('click', function () {
+                if (losnetFra[punktId]) {
+                    delete losnetFra[punktId];
+                    visSide(punktId, standSide.sideIndex);
+                } else {
+                    losnetFra[punktId] = true;
+                }
+                oppdaterLederUI();
+            });
+            lederRad.appendChild(toggleBtn);
+        } else {
+            var taBtn = document.createElement('button');
+            taBtn.type = 'button';
+            taBtn.className = 'knapp-live stand-leder-knapp';
+            taBtn.textContent = TEKST.taLederskap;
+            taBtn.addEventListener('click', function () { sendStandSide(punktId, 'ta-lederskap'); });
+            lederRad.appendChild(taBtn);
+        }
+
+        // Prev/Next er bare koblet til nettverket når JEG er leder. Ellers er de
+        // enten en lokal, ren klient-side blaing (ingen leder aktiv, eller jeg
+        // har valgt å bla selv), eller avslått (følger aktivt en annen).
+        if (!forrige && !neste) return; // tekstark: ingen sideknapper å styre
+        if (folgerIkkeAktivt) {
+            forrige.disabled = true;
+            neste.disabled = true;
+        } else {
+            visSide(punktId, gjeldendeSide(punktId)); // gjenopprett riktig av/på-tilstand på knappene
+        }
+    });
+}
+
+function flyttSide(punktId, retning) {
+    var pager = pagerFor(punktId);
+    if (!pager) return;
+    if (erNoenAnnenLeder(punktId) && !losnetFra[punktId]) return; // knapper skal være avslått uansett, dette er et sikkerhetsnett
+    var ny = gjeldendeSide(punktId) + retning;
+    visSide(punktId, ny);
+    if (erJegLeder(punktId)) sendStandSide(punktId, 'sett-side', Math.max(0, Math.min(ny, pager.antall - 1)));
+}
+
+document.querySelectorAll('[data-pager-forrige]').forEach(function (btn) {
+    btn.addEventListener('click', function () { flyttSide(btn.closest('.stand-kort').dataset.punktId, -1); });
+});
+document.querySelectorAll('[data-pager-neste]').forEach(function (btn) {
+    btn.addEventListener('click', function () { flyttSide(btn.closest('.stand-kort').dataset.punktId, 1); });
+});
+// To-fingers sveip venstre/høyre for å bla — MÅ være to fingre, ikke én: én
+// finger/penn på selve arket er allerede frihåndstegning (se merknad-koden
+// under), og et ett-fingers sveip ville blitt feiltolket som en side-bytting
+// midt i en tegnet strek (funnet ved faktisk testing — en lang vannrett strek
+// trigget sidebytte før dette ble lagt om til to-fingers).
+document.querySelectorAll('.stand-bildeliste').forEach(function (liste) {
+    var aktiveTouches = new Map(); // pointerId -> { startX, startY }
+    liste.addEventListener('pointerdown', function (e) {
+        if (e.pointerType !== 'touch') return;
+        aktiveTouches.set(e.pointerId, { startX: e.clientX, startY: e.clientY });
+    });
+    function avslutt(e) {
+        var start = aktiveTouches.get(e.pointerId);
+        aktiveTouches.delete(e.pointerId);
+        if (!start || aktiveTouches.size !== 1) return; // vi ser bare på DEN NEST SISTE av nøyaktig to samtidige fingre
+        var dx = e.clientX - start.startX, dy = e.clientY - start.startY;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            flyttSide(liste.dataset.punktId, dx < 0 ? 1 : -1);
+        }
+    }
+    liste.addEventListener('pointerup', avslutt);
+    liste.addEventListener('pointercancel', function (e) { aktiveTouches.delete(e.pointerId); });
+});
+document.querySelectorAll('[data-ta-lederskap]').forEach(function (btn) {
+    btn.addEventListener('click', function () { sendStandSide(btn.closest('.stand-kort').dataset.punktId, 'ta-lederskap'); });
+});
+
+document.querySelectorAll('.stand-bildeliste[data-antall]').forEach(function (liste) {
+    if (parseInt(liste.dataset.antall, 10) > 1) visSide(liste.dataset.punktId, 0);
+});
+oppdaterLederUI();
+
+// ---------- Merknader: frihånd + notatpunkter, private og autolagret ----------
+(function () {
+    document.querySelectorAll('.stand-verktoylinje').forEach(function (linje) {
+        var bildeliste = linje.previousElementSibling; // .stand-bildeliste rett over verktøylinjen
+        var aktivtVerktoy = 'penn';
+        var aktivFarge = '#d1372c';
+
+        linje.querySelectorAll('[data-verktoy]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                linje.querySelectorAll('[data-verktoy]').forEach(function (b) { b.classList.remove('aktiv'); });
+                btn.classList.add('aktiv');
+                aktivtVerktoy = btn.dataset.verktoy;
+            });
+        });
+        linje.querySelectorAll('.stand-farge').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                linje.querySelectorAll('.stand-farge').forEach(function (b) { b.classList.remove('aktiv'); });
+                btn.classList.add('aktiv');
+                aktivFarge = btn.dataset.farge;
+            });
+        });
+
+        var lagreStatus = linje.querySelector('[data-lagre-status]');
+
+        bildeliste.querySelectorAll('.stand-bilde-wrap').forEach(function (wrap) {
+            var img = wrap.querySelector('.stand-bilde-viewer');
+            var canvas = wrap.querySelector('.stand-merknad-lag');
+            var ctx = canvas.getContext('2d');
+            var vedleggId = canvas.dataset.vedleggId;
+            var merknadUrl = canvas.dataset.merknadUrl;
+
+            var data = { streker: [], notater: [] };
+            try {
+                var initial = JSON.parse(canvas.dataset.initial || 'null');
+                if (initial) data = JSON.parse(initial);
+            } catch (e) { /* korrupt/tom lagret verdi — start blankt */ }
+            if (!data.streker) data.streker = [];
+            if (!data.notater) data.notater = [];
+
+            // Notatpunkter er egne DOM-elementer (ikke tegnet på canvas), slik at
+            // de kan ha en ekte, tilgjengelig tekstboble med knapper — et rent
+            // canvas-tegnet ikon kunne ikke det. Må opprettes FØR
+            // tilpassCanvasStorrelse() kalles under: den kaller tegnAlt() ->
+            // tegnNotatPunkter() synkront når bildet allerede er i nettleser-
+            // cachen (img.complete === true ved oppsett), og da må notatLag
+            // allerede peke på et ekte element, ikke bare være hoisted som
+            // undefined.
+            var notatLag = wrap.querySelector('.stand-notat-lag') || (function () {
+                var el = document.createElement('div');
+                el.className = 'stand-notat-lag';
+                wrap.appendChild(el);
+                return el;
+            })();
+            function tegnNotatPunkter() {
+                notatLag.innerHTML = '';
+                data.notater.forEach(function (n, i) {
+                    var pin = document.createElement('button');
+                    pin.type = 'button';
+                    pin.className = 'stand-notat-pin';
+                    pin.style.left = (n.x * 100) + '%';
+                    pin.style.top = (n.y * 100) + '%';
+                    pin.style.background = n.farge || '#d1372c';
+                    pin.title = n.tekst;
+                    pin.addEventListener('click', function (e) { e.stopPropagation(); apneNotatBoble(i, pin); });
+                    notatLag.appendChild(pin);
+                });
+            }
+
+            // Egen huket CSS-størrelse, IKKE canvas.clientWidth/Height live: siden
+            // strekene tegnes på nytt («gjenopprettes») rett fra lagret data alt
+            // ved sideoppsett, kan siden fortsatt være skjult (data-side-index > 0)
+            // akkurat da — et skjult element har clientWidth/Height 0, og alle
+            // punkter ville da blitt tegnet klemt sammen i øverste venstre hjørne,
+            // usynlig, selv etter at siden senere vises (funnet ved faktisk
+            // testing: lagrede streker forsvant permanent etter en sideoppfriskning
+            // fordi de ble «gjenopprettet» inn i denne usynlige krøllen).
+            var cssBredde = 1, cssHoyde = 1;
+
+            function tilPiksel(punkt) {
+                return [punkt[0] * cssBredde, punkt[1] * cssHoyde];
+            }
+
+            function tegnAlt() {
+                ctx.clearRect(0, 0, cssBredde, cssHoyde);
+                data.streker.forEach(function (strek) {
+                    if (strek.punkter.length < 2) return;
+                    ctx.beginPath();
+                    ctx.strokeStyle = strek.farge;
+                    ctx.lineJoin = 'round';
+                    ctx.lineCap = 'round';
+                    if (strek.type === 'marker') { ctx.lineWidth = 16; ctx.globalAlpha = 0.35; }
+                    else { ctx.lineWidth = 3; ctx.globalAlpha = 0.95; }
+                    var start = tilPiksel(strek.punkter[0]);
+                    ctx.moveTo(start[0], start[1]);
+                    for (var i = 1; i < strek.punkter.length; i++) {
+                        var pkt = tilPiksel(strek.punkter[i]);
+                        ctx.lineTo(pkt[0], pkt[1]);
+                    }
+                    ctx.stroke();
+                    ctx.globalAlpha = 1;
+                });
+                tegnNotatPunkter();
+            }
+
+            function tilpassCanvasStorrelse() {
+                var dpr = window.devicePixelRatio || 1;
+                // clientWidth/Height er den EKTE på-skjermen-størrelsen (tar hensyn
+                // til max-width:100% på smale skjermer) — brukes når siden faktisk
+                // er synlig. Er siden skjult akkurat nå (0×0), brukes naturlig
+                // størrelse som et midlertidig anslag; wrap._standTilpassCanvas
+                // (satt under) kalles av visSide() når siden blir vist, og retter
+                // opp igjen til riktig clientWidth/Height da.
+                var bredde = img.clientWidth || img.naturalWidth || 1;
+                var hoyde = img.clientHeight || img.naturalHeight || 1;
+                cssBredde = bredde;
+                cssHoyde = hoyde;
+                // Selve CSS-visningsstørrelsen styres av .stand-merknad-lag sin
+                // width/height:100% i style.css (matcher wrap = matcher bildet
+                // automatisk, også ved vindu-resize) — kun canvasets INTERNE
+                // pikselbuffer (oppløsning) settes her.
+                canvas.width = Math.round(bredde * dpr);
+                canvas.height = Math.round(hoyde * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                tegnAlt();
+            }
+            if (img.complete) tilpassCanvasStorrelse(); else img.addEventListener('load', tilpassCanvasStorrelse);
+            window.addEventListener('resize', tilpassCanvasStorrelse);
+            // visSide() (definert lenger opp i skriptet) kaller denne når siden
+            // faktisk blir vist, i tilfelle CSS-layoutbredden (f.eks. ved en smalere
+            // skjerm enn bildets naturlige bredde) avviker fra naturlig størrelse —
+            // uten dette ville frihåndstegning fortsatt regnet ut fra feil bredde
+            // etter et vindu-resize som skjedde mens siden var skjult.
+            wrap._standTilpassCanvas = tilpassCanvasStorrelse;
+
+            var aapenBoble = null;
+            function lukkBoble() { if (aapenBoble) { aapenBoble.remove(); aapenBoble = null; } }
+            function apneNotatBoble(index, forankretVed) {
+                lukkBoble();
+                var boble = document.createElement('div');
+                boble.className = 'stand-notat-boble';
+                var tekstboks = document.createElement('textarea');
+                tekstboks.value = data.notater[index].tekst;
+                tekstboks.maxLength = 300;
+                boble.appendChild(tekstboks);
+                var knapperad = document.createElement('div');
+                knapperad.className = 'stand-notat-boble-knapper';
+                var lagre = document.createElement('button');
+                lagre.type = 'button'; lagre.className = 'knapp liten'; lagre.textContent = TEKST.notatLagre;
+                lagre.addEventListener('click', function () {
+                    data.notater[index].tekst = tekstboks.value.trim();
+                    if (!data.notater[index].tekst) data.notater.splice(index, 1);
+                    tegnNotatPunkter();
+                    lukkBoble();
+                    lagreMerknader();
+                });
+                var slett = document.createElement('button');
+                slett.type = 'button'; slett.className = 'knapp liten faresone'; slett.textContent = TEKST.notatSlett;
+                slett.addEventListener('click', function () {
+                    data.notater.splice(index, 1);
+                    tegnNotatPunkter();
+                    lukkBoble();
+                    lagreMerknader();
+                });
+                var avbryt = document.createElement('button');
+                avbryt.type = 'button'; avbryt.className = 'knapp liten'; avbryt.textContent = TEKST.notatAvbryt;
+                avbryt.addEventListener('click', lukkBoble);
+                knapperad.appendChild(lagre); knapperad.appendChild(slett); knapperad.appendChild(avbryt);
+                boble.appendChild(knapperad);
+                boble.style.left = forankretVed.style.left;
+                boble.style.top = forankretVed.style.top;
+                notatLag.appendChild(boble);
+                aapenBoble = boble;
+                tekstboks.focus();
+            }
+
+            var lagreTimer = null;
+            function lagreMerknader() {
+                if (lagreStatus) lagreStatus.textContent = TEKST.lagrer;
+                clearTimeout(lagreTimer);
+                lagreTimer = setTimeout(function () {
+                    fetch(merknadUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        credentials: 'same-origin',
+                        body: 'csrf=' + encodeURIComponent(CSRF) + '&data=' + encodeURIComponent(JSON.stringify(data))
+                    }).then(function (r) {
+                        if (lagreStatus) lagreStatus.textContent = r.ok ? TEKST.lagret : TEKST.lagringFeilet;
+                    }).catch(function () {
+                        if (lagreStatus) lagreStatus.textContent = TEKST.lagringFeilet;
+                    });
+                }, 700);
+            }
+
+            // Frihåndstegning (penn/marker) og viskelær — begge via pointer-hendelser
+            // direkte på canvaset. Punkter lagres som ANDEL av bredde/høyde
+            // (0..1), ikke piksler, slik at merknadene fortsatt stemmer om noen
+            // åpner siden på en annen skjermstørrelse.
+            var gjeldendeStrek = null;
+            canvas.addEventListener('pointerdown', function (e) {
+                if (aktivtVerktoy === 'notat') {
+                    var rektNotat = canvas.getBoundingClientRect();
+                    data.notater.push({
+                        x: (e.clientX - rektNotat.left) / rektNotat.width,
+                        y: (e.clientY - rektNotat.top) / rektNotat.height,
+                        tekst: '', farge: aktivFarge
+                    });
+                    tegnNotatPunkter();
+                    apneNotatBoble(data.notater.length - 1, notatLag.lastChild);
+                    return;
+                }
+                lukkBoble();
+                canvas.setPointerCapture(e.pointerId);
+                var rekt = canvas.getBoundingClientRect();
+                var punkt = [(e.clientX - rekt.left) / rekt.width, (e.clientY - rekt.top) / rekt.height];
+                if (aktivtVerktoy === 'viskelaer') {
+                    viskeUt(punkt);
+                    gjeldendeStrek = 'viskelaer';
+                } else {
+                    gjeldendeStrek = { type: aktivtVerktoy, farge: aktivFarge, punkter: [punkt] };
+                }
+            });
+            canvas.addEventListener('pointermove', function (e) {
+                if (!gjeldendeStrek) return;
+                var rekt = canvas.getBoundingClientRect();
+                var punkt = [(e.clientX - rekt.left) / rekt.width, (e.clientY - rekt.top) / rekt.height];
+                if (gjeldendeStrek === 'viskelaer') { viskeUt(punkt); return; }
+                gjeldendeStrek.punkter.push(punkt);
+                tegnAlt();
+            });
+            function avslutt() {
+                if (!gjeldendeStrek) return;
+                if (gjeldendeStrek !== 'viskelaer' && gjeldendeStrek.punkter.length > 1) data.streker.push(gjeldendeStrek);
+                gjeldendeStrek = null;
+                lagreMerknader();
+            }
+            canvas.addEventListener('pointerup', avslutt);
+            canvas.addEventListener('pointercancel', avslutt);
+
+            // Viskelær: fjerner enhver strek som har et lagret punkt nær der du
+            // trykker (avstand i samme andel-enhet, terskel tilsvarer ca. 18px
+            // bredde på en typisk skjerm).
+            function viskeUt(punkt) {
+                var terskel = 18 / (canvas.clientWidth || 800);
+                var forLengde = data.streker.length;
+                data.streker = data.streker.filter(function (strek) {
+                    return !strek.punkter.some(function (p) {
+                        var dx = p[0] - punkt[0], dy = p[1] - punkt[1];
+                        return Math.sqrt(dx * dx + dy * dy) < terskel;
+                    });
+                });
+                if (data.streker.length !== forLengde) tegnAlt();
+            }
+
+            linje.querySelector('[data-angre]').addEventListener('click', function () {
+                data.streker.pop();
+                tegnAlt();
+                lagreMerknader();
+            });
+            linje.querySelector('[data-tom-alt]').addEventListener('click', function () {
+                if (!confirm(TEKST.bekreftTomAlt)) return;
+                data.streker = [];
+                data.notater = [];
+                tegnAlt();
+                lagreMerknader();
+            });
+
+            // Tegn en gang med det som eventuelt allerede er lastet, selv om
+            // bildet ikke har fyrt 'load' ennå (f.eks. hentet fra nettleser-cache).
+            tegnAlt();
+        });
+    });
+})();
+
+// ---------- Autoscroll ----------
+(function () {
+    var knapp = document.getElementById('stand-autoscroll-knapp');
+    var fartFelt = document.getElementById('stand-fart');
+    // Autoscroll kan være skrudd av for organisasjonen (Innstillinger →
+    // Visning). Da finnes ikke knappen, og resten av modulen har ingenting
+    // å gjøre.
+    if (!knapp || !fartFelt) { window.standAutoscrollGaar = function () { return false; }; return; }
+    var gaar = false;
+    var sisteTid = 0;
+    var rest = 0; // oppsamlet brøkdel av en piksel, se under
+
+    function steg(tid) {
+        if (!gaar) return;
+        if (sisteTid) {
+            // Piksler per sekund omregnet til denne rammens andel. Uten å ta
+            // vare på resten ville alt under 1px per ramme blitt rundet bort
+            // av nettleseren, og lave hastigheter ville stått helt stille.
+            rest += (parseInt(fartFelt.value, 10) * (tid - sisteTid)) / 1000;
+            var heltall = Math.floor(rest);
+            if (heltall >= 1) {
+                rest -= heltall;
+                var for_ = window.scrollY;
+                window.scrollBy(0, heltall);
+                // Nådd bunnen: stopp av seg selv i stedet for å male videre.
+                if (window.scrollY === for_) { stopp(); return; }
+            }
+        }
+        sisteTid = tid;
+        requestAnimationFrame(steg);
+    }
+
+    function start() {
+        gaar = true;
+        sisteTid = 0;
+        rest = 0;
+        knapp.classList.add('aktiv');
+        knapp.textContent = TEKST.autoscrollStopp;
+        fartFelt.hidden = false;
+        requestAnimationFrame(steg);
+    }
+    function stopp() {
+        gaar = false;
+        knapp.classList.remove('aktiv');
+        knapp.textContent = TEKST.autoscroll;
+        fartFelt.hidden = true;
+    }
+
+    knapp.addEventListener('click', function () { gaar ? stopp() : start(); });
+
+    // Tar man tak i siden selv, skal autoscroll gi fra seg kontrollen —
+    // ellers kjemper de to mot hverandre. Bare EKTE brukerinput teller;
+    // scroll-hendelsene autoscrollen selv utløser må ikke stoppe den.
+    ['wheel', 'touchstart', 'pointerdown'].forEach(function (h) {
+        window.addEventListener(h, function () { if (gaar) stopp(); }, { passive: true });
+    });
+
+    window.standAutoscrollGaar = function () { return gaar; };
+})();
+
+// ---------- Fotpedal og piltaster ----------
+(function () {
+    /**
+     * De fleste bluetooth-sidepedaler (AirTurn o.l.) later som de er et
+     * tastatur og sender piltaster eller Page Up/Down — derfor trengs ingen
+     * egen pedal-integrasjon, bare at vi lytter etter de tastene.
+     */
+    function erSkrivefelt(el) {
+        if (!el) return false;
+        var navn = el.tagName;
+        return navn === 'INPUT' || navn === 'TEXTAREA' || navn === 'SELECT' || el.isContentEditable;
+    }
+
+    /** Sangkortet nærmest toppen av skjermen — det brukeren faktisk leser. */
+    function kortIFokus() {
+        var beste = null;
+        var besteAvstand = Infinity;
+        document.querySelectorAll('.stand-kort').forEach(function (kort) {
+            var rekt = kort.getBoundingClientRect();
+            if (rekt.bottom < 80) return;
+            var avstand = Math.abs(rekt.top - 80);
+            if (avstand < besteAvstand) { besteAvstand = avstand; beste = kort; }
+        });
+        return beste;
+    }
+
+    document.addEventListener('keydown', function (e) {
+        // Skriver man et notat, skal piltastene flytte markøren.
+        if (erSkrivefelt(document.activeElement)) return;
+        var fram = e.key === 'ArrowRight' || e.key === 'PageDown';
+        var tilbake = e.key === 'ArrowLeft' || e.key === 'PageUp';
+        if (!fram && !tilbake) return;
+        e.preventDefault();
+
+        var kort = kortIFokus();
+        var pager = kort && kort.querySelector('.stand-bildeliste[data-antall]');
+        var antall = pager ? parseInt(pager.dataset.antall, 10) : 0;
+
+        // Har sangen flere sider, blar vi side. Ellers (typisk et tekstark)
+        // flytter vi oss et skjermbilde av gangen — «neste side» betyr da
+        // «neste del av arket».
+        if (antall > 1) {
+            var naa = gjeldendeSide(pager.dataset.punktId);
+            if (fram && naa < antall - 1) { flyttSide(pager.dataset.punktId, 1); return; }
+            if (tilbake && naa > 0) { flyttSide(pager.dataset.punktId, -1); return; }
+        }
+        window.scrollBy({ top: (fram ? 1 : -1) * Math.round(window.innerHeight * 0.85), behavior: 'smooth' });
+    });
+})();
+
+// ---------- Leder/følger: posisjon nedover i sangen ----------
+(function () {
+    var sisteSendt = 0;
+    var ventende = null;
+
+    /** Hvilket kort er øverst i skjermbildet, og hvor langt ned i det er vi? */
+    function posisjon() {
+        var kort = null;
+        document.querySelectorAll('.stand-kort').forEach(function (k) {
+            var rekt = k.getBoundingClientRect();
+            if (rekt.top <= 100 && rekt.bottom > 100) kort = k;
+        });
+        if (!kort) return null;
+        var rekt = kort.getBoundingClientRect();
+        var hoyde = rekt.height || 1;
+        return { punktId: kort.dataset.punktId, fraksjon: Math.max(0, Math.min(1, (100 - rekt.top) / hoyde)) };
+    }
+
+    function sendPosisjon() {
+        var pos = posisjon();
+        if (!pos || !erJegLeder(pos.punktId)) return;
+        var kropp = 'csrf=' + encodeURIComponent(CSRF) + '&aksjon=sett-rulling' +
+                    '&rullefraksjon=' + encodeURIComponent(pos.fraksjon.toFixed(4));
+        fetch(BASE + '/mote/' + MOTE_ID + '/punkt/' + pos.punktId + '/stand-side', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            credentials: 'same-origin',
+            body: kropp,
+        }).catch(function () { /* neste rulling prøver igjen */ });
+    }
+
+    // Maks ca. 5 sendinger i sekundet — nok til at det ser jevnt ut hos de
+    // andre, uten å oversvømme verken serveren eller kringkastingen.
+    window.addEventListener('scroll', function () {
+        var naa = Date.now();
+        if (naa - sisteSendt > 200) {
+            sisteSendt = naa;
+            sendPosisjon();
+        } else if (!ventende) {
+            ventende = setTimeout(function () { ventende = null; sisteSendt = Date.now(); sendPosisjon(); }, 200);
+        }
+    }, { passive: true });
+
+    /** Kalt når en melding fra lederen kommer inn. */
+    window.standFolgRulling = function (side) {
+        if (!side || !side.lederUserId || side.lederUserId === EGEN_BRUKER_ID) return;
+        if (losnetFra[side.punktId]) return;
+        if (window.standAutoscrollGaar && window.standAutoscrollGaar()) return;
+        var kort = document.querySelector('.stand-kort[data-punkt-id="' + side.punktId + '"]');
+        if (!kort) return;
+        var rekt = kort.getBoundingClientRect();
+        var mal = window.scrollY + rekt.top - 100 + (side.rullefraksjon || 0) * (rekt.height || 0);
+        // Små avvik ignoreres, ellers ville siden rykket konstant.
+        if (Math.abs(mal - window.scrollY) < 24) return;
+        window.scrollTo({ top: mal, behavior: 'smooth' });
+    };
+})();
+
+// Akkordark (transponering, Nashville, grep) og øvingsspor tegnes av
+// /akkordark.js, delt med det frittstående Notestativet. Se den filen.
+// ---------- Lydspor: 2× hastighet ----------
+document.querySelectorAll('[data-fart-knapp]').forEach(function (btn) {
+    var lyd = btn.parentElement.querySelector('[data-lydspor]');
+    btn.addEventListener('click', function () {
+        var ny = btn.dataset.fart === '1' ? 2 : 1;
+        btn.dataset.fart = ny;
+        lyd.playbackRate = ny;
+        btn.textContent = ny + '×';
+    });
+});
+
+// ---------- «Spilles nå» + leder/følger-side: samme WebSocket/token som
+// live-visningen (src/liveAuth.js, src/ws.js). ----------
+var kort = document.querySelectorAll('.stand-kort');
+if (kort.length > 0) {
+    var wsPath = <%- jsonForScript(wsUrl) %>;
+    var forsokTeller = 0;
+    var socket;
+
+    // Rullingen til «spilles nå»-kortet skal bare skje når sangen faktisk
+    // BYTTES mens man ser på siden — ikke ved første tilkobling. Uten dette
+    // hoppet siden vekk fra toppen (med Program/Lys modus/Til møtet-knappene)
+    // rett etter innlasting, før brukeren i det hele tatt har sett dem —
+    // funnet ved faktisk å laste siden og se hvor den landet.
+    var sisteKjenteAktivtPunktId;
+    function markerSpillesNaa(aktivtPunktId) {
+        var byttet = sisteKjenteAktivtPunktId !== undefined && sisteKjenteAktivtPunktId !== aktivtPunktId;
+        sisteKjenteAktivtPunktId = aktivtPunktId;
+        kort.forEach(function (el) {
+            var aktiv = String(el.dataset.punktId) === String(aktivtPunktId);
+            el.classList.toggle('naa-spilles', aktiv);
+            el.querySelector('.stand-naa-badge').hidden = !aktiv;
+            if (aktiv && byttet) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+    }
+
+    function mottaStandSide(nyStandSide) {
+        standSide = nyStandSide;
+        oppdaterLederUI();
+        if (standSide && standSide.lederUserId !== EGEN_BRUKER_ID && !losnetFra[standSide.punktId]) {
+            visSide(standSide.punktId, standSide.sideIndex);
+            window.standFolgRulling(standSide);
+        }
+    }
+
+    function koble() {
+        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        socket = new WebSocket(protokoll + '//' + location.host + wsPath);
+        socket.addEventListener('open', function () { forsokTeller = 0; });
+        socket.addEventListener('message', function (event) {
+            try {
+                var data = JSON.parse(event.data);
+                if (data.type === 'standSide') { mottaStandSide(data.standSide); return; }
+                if (data.aktivtPunktId !== undefined) markerSpillesNaa(data.aktivtPunktId);
+                if (data.standSide !== undefined) mottaStandSide(data.standSide);
+                oppdaterProgramPanel(data);
+            } catch (e) { /* ignorer korrupt melding */ }
+        });
+        socket.addEventListener('close', function () {
+            forsokTeller++;
+            setTimeout(koble, Math.min(1000 * Math.pow(1.5, forsokTeller), 15000));
+        });
+        socket.addEventListener('error', function () { socket.close(); });
+    }
+    koble();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,574 @@
+/**
+ * Gjennomgang av hele appen, slik brukerne ser den.
+ *
+ * `test-tilgang` og `test-sikkerhet` tester regler og angrep, side for side.
+ * Denne tester det ingen av dem gjør: at HVER side en rolle kan nå, faktisk
+ * virker. Den logger inn som hver rolle (og som master-admin), følger hver
+ * lenke den finner på sidene, og feiler på:
+ *
+ *   - feilsider (5xx) — det brukeren opplever som «Det oppsto en uventet feil»
+ *   - døde lenker (404)
+ *   - lenker rollen får se, men ikke åpne (403, eller sendt til innlogging)
+ *   - sider der <html lang> ikke er brukerens språk
+ *   - feil i serverloggen mens den går (også de som ikke gir en feilside)
+ *
+ * Admin går i tillegg gjennom alt på alle åtte språk: en tekst som mangler i
+ * én språkfil, eller en mal som bare virker på norsk, gir feilside der.
+ *
+ * Kjøres med: npm run test-crawl. Starter sin egen server på en ledig port og
+ * lager sin egen organisasjon (`zz-crawl-`), som slettes til slutt. Følger
+ * bare lenker (GET); skjemaer og knapper er de andre testenes jobb. Hopper
+ * over «Logg ut», og PDF-en sjekkes én gang for seg (den starter en nettleser).
+ */
+
+require('dotenv').config();
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const net = require('net');
+const bcrypt = require('bcryptjs');
+const { pool } = require('../src/db');
+const tenantsRepo = require('../src/repos/tenants');
+const usersRepo = require('../src/repos/users');
+const meetingsRepo = require('../src/repos/meetings');
+const staffingRepo = require('../src/repos/staffingRoles');
+const designRepo = require('../src/repos/design');
+const matRepo = require('../src/repos/mat');
+const sangerRepo = require('../src/repos/sanger');
+const samtalerRepo = require('../src/repos/samtaler');
+const besokRepo = require('../src/repos/besokstall');
+const malerRepo = require('../src/repos/kjoreplanMaler');
+const serierRepo = require('../src/repos/moteserier');
+const { iDag } = require('../src/helpers');
+const { leggTilDager } = require('../src/moteserie');
+
+const PREFIKS = 'zz-crawl-';
+const PASSORD = 'Testpassord123!';
+const SPRAK = ['nb', 'en', 'da', 'sv', 'de', 'es', 'pl', 'uk'];
+
+// Samme lenke med ulike tall/verdier er samme side: /mote/12 og /mote/13,
+// ?maaned=2026-10 og ?maaned=2026-11. Høyst så mange av hver — ellers ville
+// «neste måned» i kalenderen aldri ta slutt.
+const PER_MONSTER = 3;
+const MAKS_SIDER = 500;
+
+let bestått = 0;
+const feilet = [];
+
+function sjekk(beskrivelse, faktisk, forventet) {
+    const a = JSON.stringify(faktisk);
+    const b = JSON.stringify(forventet);
+    if (a === b) bestått++;
+    else feilet.push(`${beskrivelse}\n      forventet: ${b}\n      fikk:      ${a}`);
+}
+
+function lagOkt(basis) {
+    const kaker = new Map();
+    return {
+        async hent(sti, valg = {}) {
+            const headere = Object.assign({}, valg.headers);
+            if (kaker.size > 0) headere.cookie = [...kaker].map(([k, v]) => `${k}=${v}`).join('; ');
+            const svar = await fetch(basis + sti, { method: valg.method || 'GET', headers: headere, body: valg.body, redirect: 'manual' });
+            for (const satt of svar.headers.getSetCookie ? svar.headers.getSetCookie() : []) {
+                const [par] = satt.split(';');
+                const skille = par.indexOf('=');
+                kaker.set(par.slice(0, skille), par.slice(skille + 1));
+            }
+            const type = svar.headers.get('content-type') || '';
+            const tekst = /text|json|xml|calendar/.test(type) ? await svar.text() : (await svar.arrayBuffer(), '');
+            return { status: svar.status, type, tekst, sted: svar.headers.get('location') };
+        },
+        async post(sti, data) {
+            return this.hent(sti, { method: 'POST', body: new URLSearchParams(data).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+        },
+    };
+}
+
+/** Lenker på en side, som stier på samme server (uten #). */
+function lenkerFra(html, fraSti, basis) {
+    const ut = [];
+    // Ikke «lenker» inne i skript (f.eks. '<a href="' + url + '">' som bygges i JS).
+    const synlig = html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+    for (const m of synlig.matchAll(/<a\b[^>]*\bhref="([^"]+)"/gi)) {
+        const raa = m[1].replace(/&amp;/g, '&');
+        if (/^(mailto|tel|webcal|javascript|data):/i.test(raa) || raa.startsWith('#')) continue;
+        let url;
+        try { url = new URL(raa, basis + fraSti); } catch { continue; }
+        if (url.origin !== basis) continue;
+        ut.push(url.pathname + url.search);
+    }
+    return ut;
+}
+
+/**
+ * Tilgjengelighet (v1.50), sjekket i HTML-en slik serveren sender den:
+ * én <main>, hopp-lenke der det er meny, unike id-er (ellers peker en <label
+ * for> til feil felt), ledetekst på alle felt, navn på alle knapper, lenker og
+ * <summary>, og alt-tekst på bilder. Det som krever at siden tegnes (kontrast,
+ * størrelse på trykkflater) sjekkes ikke her.
+ */
+function tilgjengelighetsfunn(html) {
+    const ren = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<style\b[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+    const attr = (tag, navn) => { const m = new RegExp(`\\s${navn}\\s*=\\s*"([^"]*)"`, 'i').exec(tag); return m ? m[1] : null; };
+    const har = (tag, navn) => new RegExp(`\\s${navn}(\\s|=|>|/)`, 'i').test(tag);
+    const synligTekst = (indre) => indre.replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+        .replace(/<img\b[^>]*\salt="([^"]*)"[^>]*>/gi, ' $1 ').replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;|&#160;/g, ' ').trim();
+    const navngitt = (tag, indre) => !!(synligTekst(indre || '') || (attr(tag, 'aria-label') || '').trim()
+        || attr(tag, 'aria-labelledby') || (attr(tag, 'title') || '').trim());
+    const kort = (tag) => tag.replace(/\s+/g, ' ').slice(0, 90);
+    const funn = [];
+
+    const antallMain = (ren.match(/<main\b/gi) || []).length;
+    if (antallMain !== 1) funn.push(`${antallMain} <main>-elementer (skal være 1)`);
+    const ider = [...ren.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const dobbelt = [...new Set(ider.filter((id, i) => ider.indexOf(id) !== i))];
+    if (dobbelt.length) funn.push(`samme id flere ganger: ${dobbelt.join(', ')}`);
+    if (/<nav\b/i.test(ren) && !(/class="hopp-lenke"[^>]*href="#innhold"/.test(ren) && ider.includes('innhold'))) {
+        funn.push('meny uten hopp-lenke til #innhold');
+    }
+
+    const forIder = new Set([...ren.matchAll(/<label\b[^>]*\sfor="([^"]+)"/gi)].map((m) => m[1]));
+    const iLabel = new Set();
+    for (const m of ren.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/gi)) {
+        for (const k of m[1].matchAll(/<(input|select|textarea)\b[^>]*>/gi)) iLabel.add(k[0]);
+    }
+    for (const m of ren.matchAll(/<(input|select|textarea)\b[^>]*>/gi)) {
+        const tag = m[0];
+        const type = (attr(tag, 'type') || 'text').toLowerCase();
+        if (m[1].toLowerCase() === 'input' && ['hidden', 'submit', 'button', 'reset', 'image'].includes(type)) continue;
+        const id = attr(tag, 'id');
+        if (!((id && forIder.has(id)) || iLabel.has(tag) || navngitt(tag, ''))) funn.push(`felt uten ledetekst: ${kort(tag)}`);
+    }
+    for (const [, navn, attrs, indre] of ren.matchAll(/<(button|summary)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+        const tag = `<${navn}${attrs}>`;
+        // `hidden`: verken synlig eller lest opp før skriptet viser den (og fyller inn teksten).
+        if (!har(tag, 'hidden') && !navngitt(tag, indre)) funn.push(`${navn} uten navn: ${kort(tag)}`);
+    }
+    for (const [, attrs, indre] of ren.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+        const tag = `<a${attrs}>`;
+        if (har(tag, 'href') && !navngitt(tag, indre)) funn.push(`lenke uten navn: ${kort(tag)}`);
+    }
+    for (const [tag] of ren.matchAll(/<img\b[^>]*>/gi)) {
+        if (!har(tag, 'alt')) funn.push(`bilde uten alt: ${kort(tag)}`);
+    }
+    // aria-label på et element uten rolle (span/div) leses ikke opp av de fleste
+    // skjermlesere. Et symbol som «?» eller «⚠» trenger role="img" (eller skjult tekst).
+    for (const [tag] of ren.matchAll(/<(span|div)\b[^>]*\saria-label="[^"]*"[^>]*>/gi)) {
+        if (!har(tag, 'role')) funn.push(`aria-label uten rolle: ${kort(tag)}`);
+    }
+    // `<%= x ? 'aria-current="page"' : '' %>` escaper sitattegnene, og nettleseren
+    // leser verdien som «"page"» MED sitattegn — ugyldig for skjermleseren, og en
+    // id som ikke finnes for getElementById. Attributter skrives med `<% if %>`.
+    for (const [treff] of ren.matchAll(/\s[a-z][\w-]*=&#34;[^\s>]*/gi)) {
+        funn.push(`attributt med escapede sitattegn: ${kort(treff.trim())}`);
+    }
+    return funn;
+}
+
+function monster(sti) {
+    const u = new URL(sti, 'http://x');
+    const nokler = [...u.searchParams.keys()].sort().join('&');
+    return u.pathname.replace(/\/\d+(?=\/|$)/g, '/:n').replace(/\/[A-Za-z0-9_-]{20,}(?=\/|$)/g, '/:nokkel') + (nokler ? '?' + nokler : '');
+}
+
+// .zip: utleveringen (master-admin) — testet for seg i test-sikkerhet, og er ingen side.
+const HOPP_OVER = [/\/logg-ut$/, /\.pdf$/, /\.zip$/, /\.(css|js|png|jpe?g|svg|ico|webmanifest|woff2?)$/, /^\/uploads\//];
+
+/**
+ * Følger lenker fra `start`. `innenfor` avgjør hvilke stier som hører til
+ * gjennomgangen (tenantens sider, eller /master).
+ */
+async function gjennomga(okt, start, { rolle, sprak, innenfor, basis }) {
+    // Flere startsider: søkeresultater er sider ingen lenke fører til (skjemaet
+    // sender dem), men lenkene I dem skal også holde.
+    const starter = Array.isArray(start) ? start : [start];
+    const ko = starter.map((s) => [s, '(start)']);
+    const sett = new Set(starter);
+    const perMonster = new Map();
+    const funn = { feilside: [], dod: [], nektet: [], innlogging: [], lang: [], tilgjengelighet: new Map() };
+    let besokt = 0;
+    while (ko.length > 0 && besokt < MAKS_SIDER) {
+        const [sti, fra] = ko.shift();
+        besokt++;
+        let r = await okt.hent(sti);
+        let endelig = sti;
+        for (let hopp = 0; hopp < 5 && r.status >= 300 && r.status < 400 && r.sted; hopp++) {
+            const neste = new URL(r.sted, basis + endelig);
+            if (neste.origin !== basis) break;
+            endelig = neste.pathname + neste.search;
+            if (/\/logg-inn$|^\/master$/.test(neste.pathname) && !/^\/master/.test(starter[0])) {
+                funn.innlogging.push(`${sti} (fra ${fra})`);
+                break;
+            }
+            r = await okt.hent(endelig);
+        }
+        if (r.status >= 500) funn.feilside.push(`${r.status} ${sti} (fra ${fra})`);
+        else if (r.status === 404) funn.dod.push(`${sti} (fra ${fra})`);
+        else if (r.status === 403) funn.nektet.push(`${sti} (fra ${fra})`);
+        if (r.status !== 200 || !/text\/html/.test(r.type)) continue;
+
+        const lang = (r.tekst.match(/<html[^>]*\blang="([^"]*)"/i) || [])[1];
+        if (lang !== undefined && lang !== sprak) funn.lang.push(`${sti}: lang="${lang}"`);
+        for (const f of tilgjengelighetsfunn(r.tekst)) {
+            if (!funn.tilgjengelighet.has(f)) funn.tilgjengelighet.set(f, monster(endelig));
+        }
+
+        for (const lenke of lenkerFra(r.tekst, endelig, basis)) {
+            if (sett.has(lenke) || !innenfor(lenke) || HOPP_OVER.some((re) => re.test(new URL(lenke, 'http://x').pathname))) continue;
+            const m = monster(lenke);
+            if ((perMonster.get(m) || 0) >= PER_MONSTER) continue;
+            perMonster.set(m, (perMonster.get(m) || 0) + 1);
+            sett.add(lenke);
+            ko.push([lenke, endelig]);
+        }
+    }
+    const navn = `${rolle}${sprak !== 'nb' ? ` (${sprak})` : ''}`;
+    console.log(`  ${navn.padEnd(24)} ${String(besokt).padStart(4)} sider, ${perMonster.size} ulike`);
+    // CRAWL_VIS=1 viser hvilke sider som ble nådd — for å se hva gjennomgangen dekker.
+    if (process.env.CRAWL_VIS) console.log([...perMonster.keys()].sort().map((m) => '      ' + m.replace(/^\/t\/[^/]+/, '')).join('\n'));
+    sjekk(`${navn}: ingen feilsider`, funn.feilside, []);
+    sjekk(`${navn}: ingen døde lenker`, funn.dod, []);
+    sjekk(`${navn}: ingen lenker rollen ikke får åpne (403)`, funn.nektet, []);
+    sjekk(`${navn}: ingen lenker som sender til innlogging`, funn.innlogging, []);
+    sjekk(`${navn}: <html lang> er brukerens språk`, funn.lang, []);
+    sjekk(`${navn}: landemerker, ledetekster og navn på knapper og lenker`,
+        [...funn.tilgjengelighet].slice(0, 25).map(([f, side]) => `${side}: ${f}`), []);
+    return besokt;
+}
+
+// ---------- Testdata: en organisasjon med litt av alt ----------
+
+async function lagOrganisasjon() {
+    const slug = PREFIKS + Math.random().toString(36).slice(2, 8);
+    const T = await tenantsRepo.opprett({ slug, navn: 'Gjennomgang', kalenderDomene: 'crawl.test', opprettetAv: null });
+    const hash = bcrypt.hashSync(PASSORD, 4);
+
+    await staffingRepo.opprett(T, 'Lyd');
+    await staffingRepo.opprett(T, 'Hobby', 'sondagsskole');
+    await staffingRepo.opprett(T, 'Kjøkken', null, true);
+    const roller = await staffingRepo.hentAlle(T);
+    const lyd = roller.find((r) => r.navn === 'Lyd').id;
+    const hobby = roller.find((r) => r.navn === 'Hobby').id;
+    const kjokken = roller.find((r) => r.navn === 'Kjøkken').id;
+
+    const brukere = {};
+    for (const [nokkel, rolle] of [['admin', 'admin'], ['ansatt', 'ansatt'], ['moteleder', 'moteleder'],
+        ['sondagsskoleleder', 'sondagsskoleleder'], ['medlem', 'member'], ['kokk', 'member'], ['designer', 'member'], ['bestiller', 'member']]) {
+        const u = await usersRepo.opprettInvitasjon(T, { navn: `Crawl ${nokkel} Æøå`, epost: `${nokkel}@${slug}.test`, rolle });
+        await usersRepo.settPassordOgAktiver(u.id, hash);
+        brukere[nokkel] = u.id;
+    }
+    await usersRepo.settDesignTilgang(T, brukere.designer, { kanBestille: false, erDesigner: true });
+    await usersRepo.settDesignTilgang(T, brukere.bestiller, { kanBestille: true, erDesigner: false });
+
+    const sang = await sangerRepo.opprett(T, {
+        tittel: 'Blåbærsang', artist: 'Ærlig Ørn', standardToneart: 'G', standardTempoBpm: 72, standardTaktart: '4/4',
+        chordproTekst: '{title: Blåbærsang}\n{start_of_verse}\n[G]Høst og [C]vår, [D]år etter [G]år\n{end_of_verse}',
+    }, brukere.admin);
+
+    await matRepo.leggTilMal(T, 'Sett på kaffe');
+    await malerRepo.opprettMedPunkter(T, { navn: 'Vanlig søndag' }, [{ tittel: 'Velkommen', type: 'annet' }, { tittel: 'Tale', type: 'tale' }]);
+    const kategori = await besokRepo.opprettKategori(T, 'Voksne');
+    // Egen logo, så også bildene sjekkes (alt-tekst) — uten logo tegnes ingen <img>.
+    await tenantsRepo.lagreMerkevare(T, { logoUrl: '/ikon-192.png', logoUrlNegativ: '/ikon-192.png', fargePrimaer: '', fargeAksent: '' });
+
+    const idag = iDag();
+    const kommende = await meetingsRepo.opprett(T, { dato: leggTilDager(idag, 7), tid: '11:00', tittel: 'Gudstjeneste æøå', notat: 'Nattverd @Crawl medlem' });
+    await meetingsRepo.leggTilPunkter(T, kommende, [
+        { tittel: 'Blåbærsang', type: 'sang', sangId: sang },
+        { tittel: 'Tale om håp', type: 'tale', varighetMin: 20 },
+    ]);
+    await meetingsRepo.settTildelinger(T, kommende, [
+        { roleId: lyd, userId: brukere.medlem }, { roleId: kjokken, userId: brukere.kokk }, { roleId: hobby, userId: brukere.sondagsskoleleder },
+    ]);
+    await matRepo.kopierMalTilMote(T, kommende);
+    // Møtet er «i gang»: ellers tegnes aldri styringens aktive rad (og id-en den
+    // ruller til), og en feil i den kunne ikke fanges (1.51).
+    await meetingsRepo.settAktivtPunkt(T, kommende, (await meetingsRepo.finn(T, kommende)).kjoreplan[0].id);
+
+    const tidligere = await meetingsRepo.opprett(T, { dato: leggTilDager(idag, -7), tid: '11:00', tittel: 'Forrige søndag', notat: '' });
+    await meetingsRepo.settTildelinger(T, tidligere, [{ roleId: lyd, userId: brukere.medlem }]);
+    await besokRepo.settForMote(T, tidligere, { [kategori]: '42' }, brukere.admin);
+
+    const serie = await serierRepo.opprett(T, {
+        tittel: 'Bønnemøte', tid: '19:00', notat: '', monster: 'uke', intervall: 1, ukeIMaaned: null,
+        ukedag: new Date(leggTilDager(idag, 3) + 'T12:00:00Z').getUTCDay(), startDato: leggTilDager(idag, 3), sluttDato: null,
+    }, brukere.admin);
+    await serierRepo.fyllFram(T, serie);
+
+    await designRepo.opprett(T, { bestiltAv: brukere.bestiller, meetingId: kommende, type: 'plakat', tittel: 'Plakat til høsttakkefest', beskrivelse: 'Gjerne oransje', frist: '' });
+
+    const samtale = await samtalerRepo.finnEllerOpprettDirekte(T, brukere.medlem, brukere.admin);
+    await samtalerRepo.send(T, samtale, brukere.medlem, 'Hei! Kan jeg bytte søndag?');
+
+    return { T, slug, brukere, kommende };
+}
+
+async function ryddBort() {
+    const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
+    // Feilloggens rader fra testorganisasjonene: på organisasjon (før den slettes og
+    // blir NULL), på sti, eller på «(org <id>)» i meldingen — det siste fanger også
+    // rader som ble lagret uten forespørsel.
+    for (const r of rader) {
+        await pool.query('DELETE FROM feillogg WHERE siste_tenant_id = ? OR melding LIKE ?', [r.id, `%(org ${r.id})%`]);
+    }
+    for (const r of rader) await pool.query('DELETE FROM tenants WHERE id = ?', [r.id]);
+    await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
+    await pool.query('DELETE FROM feillogg WHERE sti LIKE ? OR melding LIKE ?', [`/t/${PREFIKS}%`, `%${PREFIKS}%`]);
+    return rader.length;
+}
+
+async function ledigPort() {
+    return new Promise((los) => {
+        const s = net.createServer();
+        s.listen(0, () => { const p = s.address().port; s.close(() => los(p)); });
+    });
+}
+
+async function ventPaaServer(basis) {
+    for (let i = 0; i < 60; i++) {
+        try { if ((await fetch(basis + '/', { redirect: 'manual' })).status) return true; } catch { /* ikke oppe ennå */ }
+        await new Promise((r) => setTimeout(r, 250));
+    }
+    return false;
+}
+
+/**
+ * Mørk modus (v1.55): kontrasten regnes ut fra style.css selv — variablene i :root
+ * (lys), i :root[data-tema="mork"] (mørk), med color-mix løst opp. Mørk modus lager
+ * overskrift- og lenkefargen som en tone av organisasjonens EGEN farge, så de prøves
+ * med flere merkefarger enn standardgrønt. Siden tegnes ikke her; det er
+ * fargeparene appen er bygget av som sjekkes.
+ */
+function fargesjekk() {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+    const blokk = (start) => {
+        const i = css.indexOf(start);
+        if (i < 0) return '';
+        const a = css.indexOf('{', i);
+        for (let j = a, d = 0; j < css.length; j++) {
+            if (css[j] === '{') d++;
+            if (css[j] === '}' && --d === 0) return css.slice(a + 1, j);
+        }
+        return '';
+    };
+    const variabler = (tekst) => Object.fromEntries([...tekst.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+    const lys = variabler(blokk(':root {'));
+    const mork = variabler(blokk(':root[data-tema="mork"] {'));
+    const auto = variabler(blokk(':root:not([data-tema="lys"]) {'));
+    const utskrift = variabler(blokk(':root, :root[data-tema] {'));
+
+    const hex = (h) => {
+        h = h.replace('#', '');
+        if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+        return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    };
+    const los = (verdi, kart, dybde = 0) => {
+        if (dybde > 10) throw new Error('sirkulær variabel: ' + verdi);
+        const v = String(verdi).trim();
+        let m;
+        if ((m = v.match(/^var\(--([\w-]+)\)$/))) return los(kart[m[1]], kart, dybde + 1);
+        if ((m = v.match(/^color-mix\(in srgb,\s*(.+?)\s+(\d+)%,\s*(.+)\)$/))) {
+            const a = los(m[1], kart, dybde + 1);
+            const b = los(m[3], kart, dybde + 1);
+            return a.map((x, i) => x * (m[2] / 100) + b[i] * (1 - m[2] / 100));
+        }
+        if (/^#[0-9a-f]{3,6}$/i.test(v)) return hex(v);
+        throw new Error('kan ikke tolke fargen «' + v + '»');
+    };
+    const lum = (rgb) => {
+        const [r, g, b] = rgb.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const kontrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    // [tekst, bakgrunn] — det appen faktisk setter sammen (se reglene i style.css).
+    const PAR = [
+        ['tekst', 'papir'], ['tekst', 'flate'], ['tekst-lys', 'flate'], ['tekst-lys', 'papir'], ['tekst-lys', 'papir-mork'],
+        ['overskrift', 'flate'], ['overskrift', 'papir-mork'], ['lenke', 'flate'], ['lenke', 'papir'],
+        ['varsel-tekst', 'flate'], ['lampe-mork', 'flate'],
+        ['ok-tekst', 'ok-bg'], ['feil-tekst', 'feil-bg'], ['info-tekst', 'info-bg'],
+    ];
+    const FASTE = [['#fff', 'grantre'], ['#fff', 'varsel'], ['#2b1c04', 'lampe'], ['#2b1c04', 'lampe-lys']];
+    const svake = (kart, navn) => [...PAR.map(([f, b]) => [`var(--${f})`, `var(--${b})`]), ...FASTE.map(([f, b]) => [f, `var(--${b})`])]
+        .map(([f, b]) => [f, b, kontrast(los(f, kart), los(b, kart))])
+        .filter(([, , k]) => k < 4.5)
+        .map(([f, b, k]) => `${navn}: ${f} på ${b} = ${k.toFixed(2)}`);
+
+    console.log('\nMørk modus');
+    sjekk('fargene er definert: lys, mørk, automatisk og utskrift', [Object.keys(lys).length > 10, Object.keys(mork).length > 10,
+        Object.keys(auto).length, Object.keys(utskrift).length > 10], [true, true, Object.keys(mork).length, true]);
+    sjekk('kontrast minst 4,5:1 for tekstparene i lys modus', svake(lys, 'lys'), []);
+    // Merkefargene til organisasjonene kan være hva som helst — mørk modus skal tåle dem.
+    const merker = [lys.grantre, '#1d4ed8', '#7c2d12', '#6b21a8', '#0f766e'];
+    sjekk('kontrast minst 4,5:1 i mørk modus, også med andre merkefarger enn grønt',
+        merker.flatMap((merke) => svake({ ...lys, ...mork, grantre: merke }, `mørk ${merke}`)).filter((f) => !/#fff på var\(--grantre\)/.test(f) || f.includes(lys.grantre)), []);
+    sjekk('automatisk mørk (telefonens innstilling) og valgt mørk har nøyaktig de samme fargene',
+        Object.keys({ ...mork, ...auto }).filter((k) => mork[k] !== auto[k]), []);
+    sjekk('utskrift setter tilbake hver farge mørk modus endrer, til den lyse verdien',
+        Object.keys(mork).filter((k) => utskrift[k] !== lys[k]), []);
+    // Lys live-modus lånte --papir/--tekst og ble mørk da appen var mørk (funnet i 1.55).
+    const liveLys = variabler(blokk('.live-bakgrunn.live-lys {'));
+    sjekk('lys live-modus bruker ingen app-farger som mørk modus bytter',
+        Object.entries(liveLys).filter(([, v]) => [...v.matchAll(/var\(--([\w-]+)\)/g)].some((m) => m[1] in mork)).map(([k]) => k), []);
+    // Live-variablene finnes bare inni live-sidene (.live-bakgrunn). En regel for rene
+    // ELEMENTER (input, select, textarea, a …) gjelder hele appen, og der er de udefinert:
+    // skjemafeltene brukte var(--live-tekst) og var gjennomsiktige ellers (funnet i 1.55).
+    const globaleMedLive = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, velger, kropp]) => /var\(--live-/.test(kropp) && velger.split(',').every((v) => !/[.#]/.test(v)))
+        .map(([, velger]) => velger.trim().replace(/\s+/g, ' ').slice(0, 60));
+    sjekk('ingen regel for hele appen (rene elementer som input/select) bruker live-variabler', globaleMedLive, []);
+}
+
+async function kjor(basis, org, serverlogg) {
+    fargesjekk();
+
+    const B = `/t/${org.slug}`;
+    const iOrg = (sti) => sti.startsWith(B + '/') || sti === B;
+    // Forsiden, og søk som treffer møter, personer og sanger i testdataene.
+    const starter = [B + '/', ...['Blåbær', 'Crawl', 'æøå', 'mai'].map((q) => `${B}/sok?q=${encodeURIComponent(q)}`)];
+    const logginn = async (nokkel) => {
+        const o = lagOkt(basis);
+        await o.post(B + '/logg-inn', { epost: `${nokkel}@${org.slug}.test`, passord: PASSORD });
+        return o;
+    };
+
+    console.log('\nHver rolle, på norsk');
+    for (const rolle of ['admin', 'ansatt', 'moteleder', 'sondagsskoleleder', 'medlem', 'kokk', 'designer', 'bestiller']) {
+        const antall = await gjennomga(await logginn(rolle), starter, { rolle, sprak: 'nb', innenfor: iOrg, basis });
+        sjekk(`${rolle}: gjennomgangen kom forbi forsiden`, antall > 10, true);
+    }
+
+    console.log('\nAdmin på alle språk');
+    for (const sprak of SPRAK.filter((s) => s !== 'nb')) {
+        await usersRepo.settSprak(org.T, org.brukere.admin, sprak);
+        await gjennomga(await logginn('admin'), starter, { rolle: 'admin', sprak, innenfor: iOrg, basis });
+    }
+    await usersRepo.settSprak(org.T, org.brukere.admin, 'nb');
+
+    // Mørk modus valgt (v1.55): hver side tegnes fortsatt, med data-tema og color-scheme.
+    const utenValg = (await (await logginn('admin')).hent(B + '/')).tekst;
+    sjekk('uten eget valg: ingen data-tema, color-scheme følger telefonen, og logoen er en <picture> med den negative for mørk',
+        [/<html[^>]*data-tema/.test(utenValg), utenValg.includes('name="color-scheme" content="light dark"'), /<picture><source srcset="[^"]+" media="\(prefers-color-scheme: dark\)">/.test(utenValg)],
+        [false, true, true]);
+    await usersRepo.settTema(org.T, org.brukere.admin, 'mork');
+    const morkOkt = await logginn('admin');
+    await gjennomga(morkOkt, starter, { rolle: 'admin (mørk)', sprak: 'nb', innenfor: iOrg, basis });
+    const morkSide = (await morkOkt.hent(B + '/')).tekst;
+    sjekk('valgt mørk: <html data-tema="mork">, color-scheme dark, og logoen uten <picture> (valget vinner over telefonen)',
+        [/<html[^>]*data-tema="mork"/.test(morkSide), morkSide.includes('name="color-scheme" content="dark"'), morkSide.includes('<picture>')], [true, true, false]);
+    await usersRepo.settTema(org.T, org.brukere.admin, null);
+
+    console.log('\nMaster-admin');
+    const epost = `${PREFIKS}master@system.test`;
+    await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [epost, bcrypt.hashSync(PASSORD, 4), 'Crawl Master']);
+    const master = lagOkt(basis);
+    await master.post('/master/logg-inn', { epost, passord: PASSORD });
+    await gjennomga(master, '/master', { rolle: 'master (panel)', sprak: 'nb', innenfor: (s) => s.startsWith('/master'), basis });
+    await gjennomga(master, starter, { rolle: 'master (i org)', sprak: 'nb', innenfor: iOrg, basis });
+
+    // Salgssiden og «finn organisasjonen din» (v1.57): offentlige sider, uten innlogging.
+    console.log('\nSalgssiden (uinnlogget)');
+    const besokende = lagOkt(basis);
+    for (const [sti, sprak] of [['/?lang=en', 'en'], ['/no', 'nb'], ['/logg-inn', 'nb']]) {
+        const r = await besokende.hent(sti);
+        const lang = (r.tekst.match(/<html[^>]*\blang="([^"]*)"/i) || [])[1];
+        sjekk(`${sti}: 200, <html lang="${sprak}">, landemerker, ledetekster og navn`, [r.status, lang, tilgjengelighetsfunn(r.tekst)], [200, sprak, []]);
+        // Lenker, stilark, skript og ikoner på siden — alt på samme server skal svare.
+        const filer = [...r.tekst.matchAll(/<(?:link|script)\b[^>]*\s(?:href|src)="(\/[^"/][^"]*)"/gi)].map((m) => m[1]);
+        const doede = [];
+        for (const mal of [...new Set([...lenkerFra(r.tekst, sti, basis), ...filer])]) {
+            const svar = await besokende.hent(mal);
+            if (svar.status !== 200) doede.push(`${svar.status} ${mal}`);
+        }
+        sjekk(`${sti}: hver lenke og fil på siden svarer`, doede, []);
+    }
+
+    // Demoen (v1.58): /demo, og så hver side i en ekte demo for alle fire rollene. En
+    // lenke til en sperret side (e-post, SSO, egendomene, import) ville gitt 403 her.
+    console.log('\nDemoen (hver rolle)');
+    const demoOkt = lagOkt(basis);
+    const demoSide = await demoOkt.hent('/demo?lang=nb');
+    sjekk('/demo: 200, <html lang="nb">, landemerker, ledetekster og navn',
+        [demoSide.status, (demoSide.tekst.match(/<html[^>]*\blang="([^"]*)"/i) || [])[1], tilgjengelighetsfunn(demoSide.tekst)], [200, 'nb', []]);
+    const csrfI = (html) => (html.match(/name="csrf" value="([a-f0-9]+)"/) || [])[1];
+    const laget = await demoOkt.post('/demo', { csrf: csrfI(demoSide.tekst), persona: 'admin', lang: 'nb' });
+    const demoSlug = (/^\/t\/(demo-[0-9a-f]+)\/$/.exec(laget.sted || '') || [])[1];
+    sjekk('demoen lages', !!demoSlug, true);
+    if (demoSlug) {
+        try {
+            const DB = `/t/${demoSlug}`;
+            const iDemo = (s) => s === DB || s.startsWith(DB + '/') || s.startsWith(DB + '?');
+            for (const persona of ['admin', 'moteleder', 'musiker', 'frivillig']) {
+                if (persona !== 'admin') {
+                    const forside = await demoOkt.hent(DB + '/');
+                    await demoOkt.post(DB + '/demo/bytt', { csrf: csrfI(forside.tekst), persona });
+                }
+                await gjennomga(demoOkt, [DB + '/'], { rolle: `demo: ${persona}`, sprak: 'nb', innenfor: iDemo, basis });
+            }
+        } finally {
+            await pool.query("DELETE FROM tenants WHERE slug = ? AND slug LIKE 'demo-%'", [demoSlug]);
+        }
+    }
+
+    console.log('\nProgram-PDF (starter en nettleser)');
+    const pdf = await (await logginn('admin')).hent(`${B}/mote/${org.kommende}/program.pdf`);
+    sjekk('programmet lastes ned som PDF', [pdf.status, pdf.type.split(';')[0]], [200, 'application/pdf']);
+    // Lenken følges også av gjennomgangen over (for hver rolle som ser programsiden).
+    const ewsx = await (await logginn('admin')).hent(`${B}/mote/${org.kommende}/easyworship.ewsx`);
+    sjekk('sangene lastes ned til EasyWorship', [ewsx.status, ewsx.type], [200, 'application/octet-stream']);
+
+    // Feil som ble logget uten å gi en feilside (fanget og svelget) er også feil.
+    await new Promise((r) => setTimeout(r, 300));
+    const logg = serverlogg();
+    const feillinjer = logg.split('\n').filter((l) => /error|feil(et|er)?\b|klarte ikke|uventet|unhandled/i.test(l)
+        && !/ADVARSEL|migrering/i.test(l));
+    sjekk('serverloggen har ingen feil under gjennomgangen', feillinjer.slice(0, 10), []);
+}
+
+(async () => {
+    let kode = 0;
+    let server = null;
+    let logg = '';
+    try {
+        const gamle = await ryddBort();
+        if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
+        const org = await lagOrganisasjon();
+
+        const port = await ledigPort();
+        const basis = `http://127.0.0.1:${port}`;
+        console.log(`(starter egen server på port ${port})`);
+        server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+            env: Object.assign({}, process.env, { PORT: String(port), FEILLOGG_FLUSH_MS: '100' }),
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        server.stdout.on('data', (d) => { logg += d; });
+        server.stderr.on('data', (d) => { logg += d; });
+        if (!(await ventPaaServer(basis))) throw new Error('serveren startet ikke innen tidsfristen');
+        const loggFra = logg.length; // oppstartsmeldinger teller ikke
+        await kjor(basis, org, () => logg.slice(loggFra));
+    } catch (feil) {
+        feilet.push('Uventet feil under kjøring: ' + feil.stack);
+    } finally {
+        if (server) {
+            // Vent til den har avsluttet: feilloggen skriver det som venter ved SIGTERM,
+            // og det må være ferdig før ryddingen under.
+            const ferdig = server.exitCode === null ? new Promise((r) => { server.once('exit', r); setTimeout(r, 3000); }) : null;
+            server.kill();
+            if (ferdig) await ferdig;
+        }
+        if (process.env.TEST_SERVERLOGG) fs.writeFileSync(process.env.TEST_SERVERLOGG, logg);
+        const ryddet = await ryddBort();
+        console.log(`\n(ryddet bort ${ryddet} testorganisasjon(er))`);
+    }
+
+    if (feilet.length === 0) {
+        console.log(`\nAlle ${bestått} sjekker gikk gjennom.`);
+    } else {
+        console.log(`\n${bestått} gikk gjennom, ${feilet.length} FEILET:\n`);
+        for (const f of feilet) console.log('  ✗ ' + f + '\n');
+        kode = 1;
+    }
+    await pool.end();
+    process.exit(kode);
+})();

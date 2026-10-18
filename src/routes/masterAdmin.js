@@ -1,0 +1,442 @@
+const bcrypt = require('bcryptjs');
+const QRCode = require('qrcode');
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
+
+const tofaktor = require('../tofaktor');
+const { verifiser } = require('../totp');
+
+// Samme korte vindu som for tenant-brukere: en halvferdig innlogging skal
+// ikke bli stående åpen.
+const TOFAKTOR_VINDU_MS = 5 * 60 * 1000;
+
+const masterAdminsRepo = require('../repos/masterAdmins');
+const sperre = require('../innloggingssperre');
+const tenantsRepo = require('../repos/tenants');
+const usersRepo = require('../repos/users');
+const staffingRolesRepo = require('../repos/staffingRoles');
+const { sikreCsrf, sjekkCsrf } = require('../auth');
+const { erGyldig } = require('../i18n');
+const { kreverMasterAdmin, revaliderMasterAdmin } = require('../middleware/tenant');
+const { grunnUrlFraForesporsel } = require('../helpers');
+
+const feilloggRepo = require('../repos/feillogg');
+const { visFeil } = require('../feilside');
+const { skrivUtlevering } = require('../utlevering');
+const vedlegg = require('../vedlegg');
+
+// Feilkodene fra tenantsRepo.tolkOrganisasjon/oppdaterOrganisasjon → tekst.
+const FEILTEKST = {
+    navn: 'mst.feilNavn',
+    slug: 'mst.feilSlug',
+    siteNavn: 'mst.feilSiteNavn',
+    siteUndertekst: 'mst.feilUndertekst',
+    kalenderDomene: 'mst.feilKalenderdomene',
+    varighet: 'mst.feilVarighet',
+    'slug-opptatt': 'mst.feilSlugOpptatt',
+    slettAktiv: 'mst.feilSlettAktiv',
+    slettBekreft: 'mst.feilSlettBekreft',
+};
+
+// Antall uløste feil, til knappen i master-panelet. Feiler oppslaget (f.eks.
+// før migrering 052 er kjørt), står den bare uten tall.
+router.use(async (req, res, next) => {
+    if (req.session.masterAdmin) {
+        try {
+            res.locals.antallFeil = await feilloggRepo.antallAapne();
+        } catch { /* uten tall */ }
+    }
+    next();
+});
+
+router.post('/logg-inn', async (req, res) => {
+    const epost = (req.body.epost || '').trim().toLowerCase();
+    const passord = req.body.passord || '';
+
+    const bruker = await masterAdminsRepo.finnVedEpost(epost);
+
+    if (sperre.erUtestengt(bruker)) {
+        return res.render('masterLogin', { feil: sperre.sperremelding(bruker, res.locals.t), epostUtfylt: epost });
+    }
+
+    const ok = bruker && (await bcrypt.compare(passord, bruker.passord_hash));
+    if (ok) {
+        // Med tofaktor på opprettes ingen sesjon før koden er bekreftet — og
+        // feiltelleren nullstilles først da, ellers kunne den som har passordet
+        // resette sperren mellom hver runde med kodegjetting.
+        if (tofaktor.harTofaktor(bruker)) {
+            req.session.masterTofaktor = { id: bruker.id, startet: Date.now() };
+            return res.render('masterTofaktor', { feil: '' });
+        }
+        if (bruker.feilede_innlogginger > 0) {
+            await masterAdminsRepo.nullstillFeiledeInnlogginger(bruker.id);
+        }
+        req.session.masterAdmin = { id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
+        return res.redirect('/master');
+    }
+
+    if (bruker) {
+        const tilstand = sperre.nesteTilstandEtterFeil(bruker);
+        // Master-admin deaktiveres ALDRI automatisk (da kunne en angrider låst
+        // eieren ute av hele installasjonen med vilje) — vedvarende gjetting
+        // gir i stedet en ny utestengelsesperiode.
+        if (tilstand.deaktiver) {
+            tilstand.deaktiver = false;
+            tilstand.laastUteTil = new Date(Date.now() + sperre.SPERRE_MINUTTER * 60000);
+        }
+        await masterAdminsRepo.registrerFeiletInnlogging(bruker.id, tilstand);
+        if (tilstand.laastUteTil) {
+            return res.render('masterLogin', {
+                feil: sperre.sperremelding({ laast_ute_til: tilstand.laastUteTil }, res.locals.t),
+                epostUtfylt: epost,
+            });
+        }
+    }
+
+    return res.render('masterLogin', { feil: res.locals.t('innlogging.feilPassord'), epostUtfylt: epost });
+});
+
+/**
+ * Super-adminens språkvalg. Speiler /min-konto/sprak på tenant-siden, men
+ * lagres på master_admins og legges i session.masterAdmin, som er det
+ * res.locals.t leser når det ikke finnes noen tenant-bruker.
+ */
+router.post('/sprak', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master');
+    const valgt = req.body.sprak || '';
+    if (!erGyldig(valgt)) return res.redirect('/master');
+    await masterAdminsRepo.settSprak(req.session.masterAdmin.id, valgt);
+    req.session.masterAdmin.sprak = valgt;
+    res.redirect('/master');
+});
+
+router.get('/logg-ut', (req, res) => {
+    req.session.masterAdmin = null;
+    req.session.masterTofaktor = null;
+    res.redirect('/master');
+});
+
+// ---------- Andre faktor ved innlogging ----------
+
+router.post('/logg-inn/kode', async (req, res) => {
+    const ventende = req.session.masterTofaktor;
+    if (!ventende || !ventende.startet || Date.now() - ventende.startet > TOFAKTOR_VINDU_MS) {
+        req.session.masterTofaktor = null;
+        return res.render('masterLogin', { feil: res.locals.t('innlogging.forSent'), epostUtfylt: '' });
+    }
+
+    const bruker = await masterAdminsRepo.finnVedId(ventende.id);
+    if (!bruker || sperre.erUtestengt(bruker)) {
+        req.session.masterTofaktor = null;
+        return res.render('masterLogin', { feil: res.locals.t('innlogging.paaNytt'), epostUtfylt: '' });
+    }
+
+    const resultat = await tofaktor.sjekkKode(bruker, req.body.kode);
+    if (!resultat.ok) {
+        // Feil kode teller på samme sperre som feil passord.
+        const tilstand = sperre.nesteTilstandEtterFeil(bruker);
+        if (tilstand.deaktiver) {
+            tilstand.deaktiver = false;
+            tilstand.laastUteTil = new Date(Date.now() + sperre.SPERRE_MINUTTER * 60000);
+        }
+        await masterAdminsRepo.registrerFeiletInnlogging(bruker.id, tilstand);
+        if (tilstand.laastUteTil) {
+            req.session.masterTofaktor = null;
+            return res.render('masterLogin', {
+                feil: sperre.sperremelding({ laast_ute_til: tilstand.laastUteTil }, res.locals.t),
+                epostUtfylt: '',
+            });
+        }
+        return res.render('masterTofaktor', { feil: res.locals.t('innlogging.feilKode') });
+    }
+
+    if (resultat.viaReservekode) {
+        await masterAdminsRepo.settReservekoder(bruker.id, resultat.nyeReservekoder);
+    }
+    if (bruker.feilede_innlogginger > 0) {
+        await masterAdminsRepo.nullstillFeiledeInnlogginger(bruker.id);
+    }
+    req.session.masterTofaktor = null;
+    req.session.masterAdmin = { id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
+    res.redirect(resultat.viaReservekode ? '/master/tofaktor?reservekode=1' : '/master');
+});
+
+// ---------- Egen tofaktor-oppsett ----------
+
+router.get('/tofaktor', kreverMasterAdmin, async (req, res) => {
+    const bruker = await masterAdminsRepo.finnVedId(req.session.masterAdmin.id);
+    res.render('masterTofaktorOppsett', {
+        bruker,
+        harTofaktor: tofaktor.harTofaktor(bruker),
+        antallReservekoder: (bruker.totp_reservekoder || '').split('\n').filter(Boolean).length,
+        etterReservekode: req.query.reservekode === '1',
+        feil: req.query.feil || '',
+        hemmelighet: null,
+        qrSvg: null,
+        csrf: sikreCsrf(req),
+    });
+});
+
+router.post('/tofaktor/start', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master/tofaktor');
+    const bruker = await masterAdminsRepo.finnVedId(req.session.masterAdmin.id);
+
+    const hemmelighet = tofaktor.lagHemmelighet();
+    await masterAdminsRepo.settTotpHemmelighet(bruker.id, tofaktor.krypterHemmelighet(hemmelighet));
+    res.render('masterTofaktorOppsett', {
+        bruker,
+        harTofaktor: false,
+        antallReservekoder: 0,
+        etterReservekode: false,
+        feil: '',
+        hemmelighet,
+        qrSvg: await qrFor(hemmelighet, bruker.epost),
+        csrf: sikreCsrf(req),
+    });
+});
+
+router.post('/tofaktor/aktiver', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master/tofaktor');
+    const bruker = await masterAdminsRepo.finnVedId(req.session.masterAdmin.id);
+    const hemmelighet = tofaktor.hemmelighetFor(bruker);
+    if (!hemmelighet) return res.redirect('/master/tofaktor');
+
+    if (!verifiser(hemmelighet, req.body.kode)) {
+        return res.render('masterTofaktorOppsett', {
+            bruker,
+            harTofaktor: false,
+            antallReservekoder: 0,
+            etterReservekode: false,
+            feil: res.locals.t('innlogging.kodeStemteIkke'),
+            hemmelighet,
+            qrSvg: await qrFor(hemmelighet, bruker.epost),
+            csrf: sikreCsrf(req),
+        });
+    }
+
+    const koder = tofaktor.lagReservekoder();
+    await masterAdminsRepo.aktiverTotp(bruker.id, tofaktor.hashReservekoder(koder));
+    res.render('masterReservekoder', { koder });
+});
+
+router.post('/tofaktor/nye-reservekoder', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master/tofaktor');
+    const bruker = await masterAdminsRepo.finnVedId(req.session.masterAdmin.id);
+    if (!tofaktor.harTofaktor(bruker)) return res.redirect('/master/tofaktor');
+    if (!verifiser(tofaktor.hemmelighetFor(bruker), req.body.kode)) {
+        return res.redirect('/master/tofaktor?feil=' + encodeURIComponent('Feil kode fra autentiseringsappen.'));
+    }
+    const koder = tofaktor.lagReservekoder();
+    await masterAdminsRepo.aktiverTotp(bruker.id, tofaktor.hashReservekoder(koder));
+    res.render('masterReservekoder', { koder });
+});
+
+router.post('/tofaktor/av', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master/tofaktor');
+    const bruker = await masterAdminsRepo.finnVedId(req.session.masterAdmin.id);
+    if (!bruker || !(await bcrypt.compare(req.body.passord || '', bruker.passord_hash))) {
+        return res.redirect('/master/tofaktor?feil=' + encodeURIComponent('Feil passord — tofaktor ble ikke slått av.'));
+    }
+    await masterAdminsRepo.slaAvTotp(bruker.id);
+    res.redirect('/master/tofaktor');
+});
+
+function qrFor(hemmelighet, epost) {
+    return QRCode.toString(tofaktor.otpauthUrl(hemmelighet, epost, 'Showflow master-admin'), {
+        type: 'svg',
+        margin: 1,
+        width: 200,
+    });
+}
+
+router.get('/', async (req, res) => {
+    if (!req.session.masterAdmin || !(await revaliderMasterAdmin(req))) {
+        return res.render('masterLogin', { feil: '', epostUtfylt: req.query.epost || '' });
+    }
+    const tenants = await tenantsRepo.listAlle();
+    res.render('masterDashboard', {
+        tenants,
+        csrf: sikreCsrf(req),
+        nyTenantFeil: '',
+        opprettetInvitasjon: null,
+        slettet: req.query.slettet === '1',
+    });
+});
+
+// ---------- Feillogg (src/feillogg.js) ----------
+
+router.get('/feil', kreverMasterAdmin, async (req, res) => {
+    const [aapne, loste] = await Promise.all([feilloggRepo.hentAapne(), feilloggRepo.hentLoste()]);
+    res.render('masterFeil', { aapne, loste, csrf: sikreCsrf(req) });
+});
+
+router.post('/feil/alle-lost', kreverMasterAdmin, async (req, res) => {
+    if (sjekkCsrf(req)) await feilloggRepo.markerAlleLost();
+    res.redirect('/master/feil');
+});
+
+router.post('/feil/slett-loste', kreverMasterAdmin, async (req, res) => {
+    if (sjekkCsrf(req)) await feilloggRepo.slettLoste();
+    res.redirect('/master/feil');
+});
+
+router.post('/feil/:id/lost', kreverMasterAdmin, async (req, res) => {
+    if (sjekkCsrf(req)) await feilloggRepo.markerLost(req.params.id);
+    res.redirect('/master/feil');
+});
+
+router.post('/tenants/opprett', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master');
+
+    const slug = (req.body.slug || '').trim().toLowerCase();
+    const navn = (req.body.navn || '').trim();
+    const kalenderDomene = (req.body.kalenderDomene || '').trim().toLowerCase();
+    const adminEpost = (req.body.adminEpost || '').trim().toLowerCase();
+    const adminNavn = (req.body.adminNavn || '').trim();
+
+    const t = res.locals.t;
+    const feilmeldinger = [];
+    if (!tenantsRepo.gyldigSlug(slug)) feilmeldinger.push(t(FEILTEKST.slug));
+    if (!navn) feilmeldinger.push(t(FEILTEKST.navn));
+    if (!tenantsRepo.gyldigKalenderdomene(kalenderDomene)) feilmeldinger.push(t(FEILTEKST.kalenderDomene));
+    if (!adminEpost || !adminNavn) feilmeldinger.push(t('mst.feilAdmin'));
+
+    if (feilmeldinger.length > 0) {
+        const tenants = await tenantsRepo.listAlle();
+        return res.render('masterDashboard', {
+            tenants,
+            csrf: sikreCsrf(req),
+            nyTenantFeil: feilmeldinger.join(' '),
+            opprettetInvitasjon: null,
+        });
+    }
+
+    let tenantId;
+    try {
+        tenantId = await tenantsRepo.opprett({ slug, navn, kalenderDomene, opprettetAv: req.session.masterAdmin.id });
+    } catch (dbFeil) {
+        const tenants = await tenantsRepo.listAlle();
+        if (dbFeil.code !== 'ER_DUP_ENTRY') console.error('Klarte ikke opprette organisasjonen:', dbFeil);
+        const melding = t(dbFeil.code === 'ER_DUP_ENTRY' ? FEILTEKST['slug-opptatt'] : 'mst.feilOpprett');
+        return res.render('masterDashboard', { tenants, csrf: sikreCsrf(req), nyTenantFeil: melding, opprettetInvitasjon: null });
+    }
+
+    await staffingRolesRepo.seedStandardroller(tenantId);
+
+    const { inviteToken } = await usersRepo.opprettInvitasjon(tenantId, {
+        navn: adminNavn,
+        epost: adminEpost,
+        rolle: 'admin',
+    });
+
+    const tenants = await tenantsRepo.listAlle();
+    const baseUrl = grunnUrlFraForesporsel(req);
+    res.render('masterDashboard', {
+        tenants,
+        csrf: sikreCsrf(req),
+        nyTenantFeil: '',
+        opprettetInvitasjon: { navn: adminNavn, url: `${baseUrl}/t/${slug}/invite/${inviteToken}` },
+    });
+});
+
+// ---------- Redigere en organisasjon etter opprettelse (v1.52) ----------
+// Før kunne navn, adresse, visningsnavn, kalenderdomene og møtelengde bare
+// endres i databasen. Adressebytte: se tenantsRepo.oppdaterOrganisasjon.
+
+async function visOrganisasjon(req, res, tenant, { verdier, feil = [] } = {}) {
+    res.render('masterTenant', {
+        org: tenant,
+        verdier: verdier || {
+            navn: tenant.navn,
+            slug: tenant.slug,
+            siteNavn: tenant.settings.siteNavn,
+            siteUndertekst: tenant.settings.siteUndertekst,
+            kalenderDomene: tenant.settings.kalenderDomene,
+            moteVarighetMin: tenant.settings.moteVarighetMin,
+        },
+        feil: feil.map((k) => res.locals.t(FEILTEKST[k] || 'mst.feilOpprett')),
+        historikk: await tenantsRepo.hentSlugHistorikk(tenant.id),
+        harSso: tenant.sso.google.aktivert || tenant.sso.microsoft.aktivert,
+        grunnUrl: grunnUrlFraForesporsel(req),
+        // Faste koder, aldri tekst fra adressen — en lenke skal ikke kunne vise en egen melding.
+        lagret: req.method === 'GET' ? ({ 1: 'mst.lagret', byttet: 'mst.adresseByttet' })[req.query.lagret] || null : null,
+        csrf: sikreCsrf(req),
+    });
+}
+
+async function finnOrganisasjon(req) {
+    const id = Number.parseInt(req.params.id, 10);
+    return Number.isInteger(id) && id > 0 ? tenantsRepo.hentTenantVedId(id) : null;
+}
+
+router.get('/tenants/:id', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    await visOrganisasjon(req, res, tenant);
+});
+
+router.post('/tenants/:id', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    if (!sjekkCsrf(req)) return res.redirect(`/master/tenants/${tenant.id}`);
+
+    const { verdier, feil } = tenantsRepo.tolkOrganisasjon(req.body);
+    if (feil.length > 0) return visOrganisasjon(req, res, tenant, { verdier, feil });
+    const utfall = await tenantsRepo.oppdaterOrganisasjon(tenant.id, verdier);
+    if (!utfall.ok) return visOrganisasjon(req, res, tenant, { verdier, feil: [utfall.feil] });
+    res.redirect(`/master/tenants/${tenant.id}?lagret=${utfall.gammelSlug ? 'byttet' : '1'}`);
+});
+
+// ---------- Avslutte en organisasjon: utlevering og sletting (v1.53) ----------
+
+router.get('/tenants/:id/utlevering.zip', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    const dato = new Date().toISOString().slice(0, 10);
+    res.set('Content-Type', 'application/zip');
+    res.set('Content-Disposition', `attachment; filename="${tenant.slug}-alle-data-${dato}.zip"`);
+    res.set('Cache-Control', 'no-store');
+    try {
+        await skrivUtlevering(tenant.id, res, res.locals.t);
+        console.log(`Utlevering: alle data for organisasjon ${tenant.id} lastet ned av master-admin ${req.session.masterAdmin.id}`);
+    } catch (feil) {
+        console.error(`Utlevering for organisasjon ${tenant.id} feilet:`, feil);
+        // Før første byte: en vanlig feilside. Etter: avbryt, så nettleseren ser en
+        // avbrutt nedlasting i stedet for en fil som ser hel ut.
+        if (!res.headersSent) return visFeil(res, 500);
+        res.destroy();
+    }
+});
+
+router.post('/tenants/:id/slett', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    if (!sjekkCsrf(req)) return res.redirect(`/master/tenants/${tenant.id}`);
+    // To vilkår før noe slettes: organisasjonen er suspendert (ingen er inne), og
+    // adressen er skrevet inn — ett klikk på feil rad skal ikke kunne slette en kunde.
+    if (tenant.status !== 'suspended') return visOrganisasjon(req, res, tenant, { feil: ['slettAktiv'] });
+    if (String(req.body.bekreft || '').trim().toLowerCase() !== tenant.slug) {
+        return visOrganisasjon(req, res, tenant, { feil: ['slettBekreft'] });
+    }
+    if (!(await tenantsRepo.slettOrganisasjon(tenant.id))) return visOrganisasjon(req, res, tenant, { feil: ['slettAktiv'] });
+    await vedlegg.fjernOrganisasjonensFiler(tenant.id);
+    console.log(`Organisasjon ${tenant.id} («${tenant.navn}», /t/${tenant.slug}/) slettet av master-admin ${req.session.masterAdmin.id}`);
+    res.redirect('/master?slettet=1');
+});
+
+// `tilbake=side` sender tilbake til organisasjonens egen side (fast verdi — aldri en adresse fra skjemaet).
+const tilbakeEtterStatus = (req) => (req.body.tilbake === 'side' ? `/master/tenants/${Number.parseInt(req.params.id, 10) || 0}` : '/master');
+
+router.post('/tenants/:id/suspender', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master');
+    await tenantsRepo.settStatus(req.params.id, 'suspended');
+    res.redirect(tilbakeEtterStatus(req));
+});
+
+router.post('/tenants/:id/aktiver', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master');
+    await tenantsRepo.settStatus(req.params.id, 'active');
+    res.redirect(tilbakeEtterStatus(req));
+});
+
+module.exports = router;

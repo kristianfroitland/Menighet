@@ -1,86 +1,249 @@
 <!DOCTYPE html>
-<html lang="no">
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: 'Personer – ' + config.siteNavn }) %>
+<%- include('partials/head', { tittel: t('nav.personer') + ' – ' + tenant.settings.siteNavn }) %>
 </head>
 <body>
+<%- include('partials/hopplenke') %>
 <div class="side">
 
     <div class="topplinje">
-        <div class="topp"><span class="cue-light"></span><h1>Admin</h1></div>
-        <a href="/logout?til=admin" class="knapp liten faresone">Logg ut</a>
+        <div class="topp"><%- include('partials/logo') %><h1>Admin</h1></div>
+        <%- include('partials/topphoyre') %>
     </div>
-    <p class="undertekst"><a href="/">← Til den offentlige siden</a></p>
+    <%- include('partials/nav') %>
 
-    <%- include('partials/adminNav') %>
+    <main id="innhold">
 
-    <div class="kort">
-        <h2><%= redigerPerson ? 'Rediger person' : 'Legg til ny person' %></h2>
-        <p class="forklaring">Frivillig-oversikten din. E-post brukes også til å kjenne igjen personen automatisk hvis dere har skrudd på innlogging med Google/Microsoft.</p>
-        <form method="post" action="/admin-personer/lagre">
-            <input type="hidden" name="csrf" value="<%= csrf %>">
-            <input type="hidden" name="id" value="<%= redigerPerson ? redigerPerson.id : '' %>">
+    <% if (passordSattNavn) { %>
+        <div class="melding"><%= t('persadm.nyttPassordSattFor', { navn: passordSattNavn }) %><%= t('pers.girVidere') %></div>
+    <% } %>
+    <% if (passordFeil) { %>
+        <div class="melding feil"><%= t('persadm.passordMinstTegn', { n: minPassordlengde }) %></div>
+    <% } %>
+    <% if (rolleFeil) { %>
+        <div class="melding feil"><%= t('pers.ikkeHoyere') %></div>
+    <% } %>
 
-            <label for="navn">Navn</label>
-            <input type="text" id="navn" name="navn" required placeholder="F.eks. Kari Nordmann" value="<%= redigerPerson ? redigerPerson.navn : '' %>">
-
-            <label for="epost">E-post (valgfritt)</label>
-            <input type="text" id="epost" name="epost" placeholder="kari@epost.no" value="<%= redigerPerson ? redigerPerson.epost : '' %>">
-
-            <label for="telefon">Telefon (valgfritt)</label>
-            <input type="text" id="telefon" name="telefon" placeholder="F.eks. 400 00 000" value="<%= redigerPerson ? redigerPerson.telefon : '' %>">
-
-            <% if (roller.length > 0) { %>
-                <label>Hvilke roller kan denne personen fylle?</label>
-                <div class="sjekkboks-gruppe">
-                    <% roller.forEach(function(r) { %>
-                        <label class="sjekkboks-rad">
-                            <input type="checkbox" name="roller" value="<%= r.id %>" <%= (redigerPerson && redigerPerson.rolleIder.includes(r.id)) ? 'checked' : '' %>>
-                            <%= r.navn %>
-                        </label>
-                    <% }); %>
-                </div>
+    <% if (invitasjonsLenke) { %>
+        <div class="kort">
+            <h2><%= t(epostSendt ? 'persadm.invitasjonSendt' : 'persadm.invitasjonOpprettet') %></h2>
+            <% if (epostSendt) { %>
+                <p class="forklaring"><%= invitasjonsLenke.navn %> <%= t('pers.fikkLenke') %></p>
             <% } else { %>
-                <p class="hjelpetekst"><a href="/admin-roller">Legg til roller</a> først, så kan du krysse av hvilke denne personen kan fylle.</p>
+                <p class="forklaring"><%= t('mst.sendLenkeTil') %> <%= invitasjonsLenke.navn %> <%= t('pers.lenkeForklaring') %> <a href="<%= tenant.basePath %>/admin-smtp"><%= t('innlogging.epost') %></a> <%= t('pers.slippeManuelt') %></p>
             <% } %>
+            <div class="lenke-boks">
+                <input type="text" readonly value="<%= invitasjonsLenke.url %>" id="lenke-invitasjon" aria-label="<%= t('felles.kopierbarLenke') %>">
+                <button type="button" class="knapp liten" onclick="kopier('lenke-invitasjon', this)"><%= t('felles.kopier') %></button>
+            </div>
+        </div>
+    <% } %>
 
-            <label for="notat">Notat (valgfritt)</label>
-            <input type="text" id="notat" name="notat" placeholder="F.eks. kan ikke tirsdager" value="<%= redigerPerson ? redigerPerson.notat : '' %>">
+    <div class="kort">
+        <h2><%= t(redigerPerson ? 'persadm.redigerPerson' : 'persadm.inviterNyPerson') %></h2>
+        <% if (redigerPerson) { %>
+            <form method="post" action="<%= tenant.basePath %>/admin-personer/lagre">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="id" value="<%= redigerPerson.id %>">
 
-            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= redigerPerson ? 'Lagre endringer' : 'Legg til person' %></button>
-            <% if (redigerPerson) { %>
-                <a href="/admin-personer" class="knapp liten" style="margin-top:0.75rem; background:transparent; color:var(--tekst-lys); border:1px solid var(--stein);">Avbryt</a>
-            <% } %>
-        </form>
+                <label for="navn"><%= t('felles.navn') %></label>
+                <input type="text" id="navn" name="navn" required value="<%= redigerPerson.navn %>">
+
+                <label for="epost"><%= t('innlogging.epost') %></label>
+                <input type="email" id="epost" name="epost" required value="<%= redigerPerson.epost %>">
+
+                <label for="telefon"><%= t('felles.telefonValgfritt') %></label>
+                <input type="text" id="telefon" name="telefon" value="<%= redigerPerson.telefon || '' %>">
+
+                <label for="rolle"><%= t('pers.tilgangsniva') %></label>
+                <select id="rolle" name="rolle">
+                    <% tildelbareRoller.forEach(function(r) { %>
+                        <option value="<%= r %>" <%= redigerPerson.rolle === r ? 'selected' : '' %>><%= rolleEtikett(r, t) %></option>
+                    <% }); %>
+                </select>
+                <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
+
+                <% if (roller.length > 0) { %>
+                    <label><%= t('persadm.vanligeRollerValgfritt') %></label>
+                    <div class="sjekkboks-gruppe">
+                        <% roller.forEach(function(r) { %>
+                            <label class="sjekkboks-rad">
+                                <input type="checkbox" name="vanligeRoller" value="<%= r.id %>" <%= redigerVanligeRoller.includes(r.id) ? 'checked' : '' %>>
+                                <%= r.navn %>
+                            </label>
+                        <% }); %>
+                    </div>
+                <% } %>
+
+                <label><%= t('pers.design') %></label>
+                <div class="sjekkboks-gruppe">
+                    <label class="sjekkboks-rad">
+                        <input type="checkbox" name="kanBestilleDesign" value="1" <%= redigerPerson.kan_bestille_design ? 'checked' : '' %>>
+                        <%= t('pers.kanBestille') %>
+                    </label>
+                    <label class="sjekkboks-rad">
+                        <input type="checkbox" name="erDesigner" value="1" <%= redigerPerson.er_designer ? 'checked' : '' %>>
+                        <%= t('pers.erDesigner') %>
+                    </label>
+                </div>
+                <p class="hjelpetekst"><%= t('pers.designHint') %></p>
+                <%# Markøren gjør at et skjema som IKKE har avkrysningene (f.eks. en
+                    gammel side som ligger åpen i en fane) aldri kan nullstille dem. %>
+                <input type="hidden" name="designSkjema" value="1">
+
+                <label for="notat"><%= t('felles.notatValgfritt') %></label>
+                <input type="text" id="notat" name="notat" value="<%= redigerPerson.notat || '' %>">
+
+                <label for="nyttPassord"><%= t('persadm.nyttPassordValgfritt') %></label>
+                <input type="text" id="nyttPassord" name="nyttPassord" autocomplete="new-password"
+                       minlength="<%= minPassordlengde %>" placeholder="<%= t('pers.passordHint') %>">
+                <p class="hjelpetekst">
+                    <%= t('pers.passordAdvarsel') %>
+                </p>
+
+                <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('pers.lagreEndringer') %></button>
+                <a href="<%= tenant.basePath %>/admin-personer" class="knapp liten" style="margin-top:0.75rem; background:transparent; color:var(--tekst-lys); border:1px solid var(--stein);"><%= t('felles.avbryt') %></a>
+            </form>
+        <% } else { %>
+            <p class="forklaring"><%= t('pers.inviterHjelp') %></p>
+            <form method="post" action="<%= tenant.basePath %>/admin-personer/inviter">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+
+                <label for="navn"><%= t('felles.navn') %></label>
+                <input type="text" id="navn" name="navn" required placeholder="<%= t('pers.navnHint') %>">
+
+                <label for="epost"><%= t('innlogging.epost') %></label>
+                <input type="email" id="epost" name="epost" required placeholder="kari@epost.no">
+
+                <label for="telefon"><%= t('felles.telefonValgfritt') %></label>
+                <input type="text" id="telefon" name="telefon" placeholder="<%= t('persadm.fEks40000000') %>">
+
+                <label for="rolle"><%= t('pers.tilgangsniva') %></label>
+                <select id="rolle" name="rolle">
+                    <% tildelbareRoller.forEach(function(r) { %>
+                        <option value="<%= r %>" <%= r === 'member' ? 'selected' : '' %>><%= rolleEtikett(r, t) %></option>
+                    <% }); %>
+                </select>
+                <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
+
+                <% if (roller.length > 0) { %>
+                    <label><%= t('persadm.vanligeRollerValgfritt') %></label>
+                    <div class="sjekkboks-gruppe">
+                        <% roller.forEach(function(r) { %>
+                            <label class="sjekkboks-rad">
+                                <input type="checkbox" name="vanligeRoller" value="<%= r.id %>">
+                                <%= r.navn %>
+                            </label>
+                        <% }); %>
+                    </div>
+                <% } %>
+
+                <label><%= t('pers.design') %></label>
+                <div class="sjekkboks-gruppe">
+                    <label class="sjekkboks-rad">
+                        <input type="checkbox" name="kanBestilleDesign" value="1" >
+                        <%= t('pers.kanBestille') %>
+                    </label>
+                    <label class="sjekkboks-rad">
+                        <input type="checkbox" name="erDesigner" value="1" >
+                        <%= t('pers.erDesigner') %>
+                    </label>
+                </div>
+                <p class="hjelpetekst"><%= t('pers.designHint') %></p>
+                <%# Markøren gjør at et skjema som IKKE har avkrysningene (f.eks. en
+                    gammel side som ligger åpen i en fane) aldri kan nullstille dem. %>
+                <input type="hidden" name="designSkjema" value="1">
+
+                <label for="notat"><%= t('felles.notatValgfritt') %></label>
+                <input type="text" id="notat" name="notat" placeholder="<%= t('persadm.fEksKanIkkeTirsdager') %>">
+
+                <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('pers.sendInvitasjon') %></button>
+            </form>
+        <% } %>
     </div>
 
     <div class="kort">
-        <h2>Alle personer</h2>
+        <h2><%= t('persadm.allePersoner') %></h2>
         <% if (personer.length === 0) { %>
-            <div class="tom-tilstand">Ingen personer lagt inn ennå.</div>
+            <div class="tom-tilstand"><%= t('pers.ingen') %></div>
         <% } else { %>
             <ul class="mote-liste">
                 <% personer.forEach(function(p) { %>
                     <li class="mote-rad">
                         <div>
-                            <div class="mote-dato"><%= p.navn %></div>
+                            <div class="mote-dato"><a href="<%= tenant.basePath %>/admin-personer?rediger=<%= p.id %>" class="rad-tittel-lenke"><%= p.navn %></a>
+                                <span class="tag"><%= rolleEtikett(p.rolle, t) %></span>
+                                <% if (p.status !== 'active') { %><span class="tag"><%= p.status === 'invited' ? 'Invitert' : 'Deaktivert' %></span><% } %>
+                                <% /* Skille mellom "admin slo den av" og "gjettingssperren låste den" — de krever ulik oppfølging. */ %>
+                                <% if (p.status === 'disabled' && p.feilede_innlogginger >= 10) { %>
+                                    <span class="tag" style="background:var(--varsel); color:#fff;"><%= t('pers.laast') %></span>
+                                <% } else if (p.laast_ute_til && new Date(p.laast_ute_til) > new Date()) { %>
+                                    <span class="tag"><%= t('persadm.midlertidigSperret') %></span>
+                                <% } %>
+                                <% if (p.totp_aktivert) { %><span class="tag"><%= t('persadm.tofaktor') %></span><% } %>
+                                <% if (p.kan_bestille_design) { %><span class="tag"><%= t('pers.tagBestiller') %></span><% } %>
+                                <% if (p.er_designer) { %><span class="tag"><%= t('pers.tagDesigner') %></span><% } %>
+                            </div>
                             <% if (p.epost || p.telefon) { %>
                                 <div class="hjelpetekst"><%= [p.epost, p.telefon].filter(Boolean).join(' · ') %></div>
                             <% } %>
-                            <div class="mote-teknikere">
-                                <% roller.forEach(function(r) { %>
-                                    <% if (p.rolleIder.includes(r.id)) { %>
-                                        <span class="tag"><%= r.navn %></span>
-                                    <% } %>
-                                <% }); %>
-                            </div>
+                            <% const pVanlige = vanligeRoller[p.id] || []; %>
+                            <% if (pVanlige.length > 0) { %>
+                                <div class="mote-teknikere">
+                                    <% roller.forEach(function(r) { %>
+                                        <% if (pVanlige.includes(r.id)) { %><span class="tag"><%= r.navn %></span><% } %>
+                                    <% }); %>
+                                </div>
+                            <% } %>
                         </div>
                         <div class="rad-knapper">
-                            <a href="/admin-personer?rediger=<%= encodeURIComponent(p.id) %>" class="knapp liten">Rediger</a>
-                            <form method="post" action="/admin-personer/slett" onsubmit="return confirm('Slette denne personen? Fjernes også fra alle møter.');" style="margin:0;">
+                            <a href="<%= tenant.basePath %>/admin-personer?rediger=<%= p.id %>" class="knapp liten"><%= t('felles.rediger') %></a>
+                            <% if (p.status === 'invited') { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/inviter-pa-nytt" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('pers.visInvitasjonslenke') %></button>
+                                </form>
+                            <% } %>
+                            <% if (p.status === 'active' || p.status === 'invited') { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/nytt-passord" onsubmit="return confirm('<%= t('pers.bekreftNyttPassord') %>');" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('pers.sendNyttPassord') %></button>
+                                </form>
+                            <% } %>
+                            <% if (p.totp_aktivert) { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/tofaktor-av" onsubmit="return confirm('<%= t('pers.bekreftTofaktorAv') %>');" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('pers.slaAvTofaktor') %></button>
+                                </form>
+                            <% } %>
+                            <% if (p.status === 'disabled') { %>
+                                <% if (p.feilede_innlogginger >= 10) { %>
+                                    <form method="post" action="<%= tenant.basePath %>/admin-personer/las-opp" style="margin:0;">
+                                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                                        <input type="hidden" name="id" value="<%= p.id %>">
+                                        <button type="submit" class="knapp liten"><%= t('pers.lasOpp') %></button>
+                                    </form>
+                                <% } %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/reaktiver" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('persadm.reaktiver') %></button>
+                                </form>
+                            <% } else { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/deaktiver" onsubmit="return confirm('<%= t('pers.bekreftDeaktiver') %>');" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('persadm.deaktiver') %></button>
+                                </form>
+                            <% } %>
+                            <form method="post" action="<%= tenant.basePath %>/admin-personer/slett" onsubmit="return confirm('<%= t('pers.bekreftSlett') %>');" style="margin:0;">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">
                                 <input type="hidden" name="id" value="<%= p.id %>">
-                                <button type="submit" class="knapp liten faresone">Slett</button>
+                                <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
                             </form>
                         </div>
                     </li>
@@ -89,7 +252,21 @@
         <% } %>
     </div>
 
-<p class="bunntekst">Teknikerkalender · <%= config.siteNavn %></p>
+<p class="bunntekst"><%= tenant.settings.siteNavn %></p>
+</main>
+    <%- include('partials/footer') %>
 </div>
+<script>
+function kopier(feltId, knapp) {
+    const felt = document.getElementById(feltId);
+    felt.select();
+    felt.setSelectionRange(0, 99999);
+    navigator.clipboard.writeText(felt.value).then(() => {
+        const gammel = knapp.textContent;
+        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
+        setTimeout(() => { knapp.textContent = gammel; }, 1500);
+    });
+}
+</script>
 </body>
 </html>

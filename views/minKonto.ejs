@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('profil.minKonto') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('profil.minKonto') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (etterReservekode) { %>
+        <div class="melding feil">
+            <%= t('konto.reservekodeBrukt') %>
+            <% if (antallReservekoder === 0) { %>
+                <%= t('konto.ingenKoder') %>
+            <% } else { %>
+                <%= t('konto.harIgjen', { n: antallReservekoder }) %>
+            <% } %>
+        </div>
+    <% } %>
+    <% if (feil) { %>
+        <div class="melding feil"><%= feil %></div>
+    <% } %>
+
+    <%# Push er slått av i demoene (v1.58, middleware/tenant.js#DEMO_SPERRET). %>
+    <% if (!tenant.demo) { %><%- include('partials/pushOppsett') %><% } %>
+
+    <% if (lagretVisning) { %><div class="melding"><%= t('visning.lagret') %></div><% } %>
+
+    <%# Den enkeltes egne visningsvalg. Viser KUN det organisasjonen faktisk
+        tilbyr — har admin skrudd av noe, skal det ikke stå her og se ut som
+        et valg man har. %>
+    <%
+        const mineGrupper = [
+            { tittel: t('visning.notestativ'), valg: [
+                ['vis_merknader',    t('visning.merknader'),    orgVisning.visMerknader],
+                ['vis_autoscroll',   t('visning.autoscroll'),   orgVisning.visAutoscroll],
+                ['vis_programpanel', t('visning.programpanel'), orgVisning.visProgrampanel],
+                ['vis_presentasjon', t('visning.presentasjon'), orgVisning.visPresentasjon],
+            ] },
+            { tittel: t('visning.live'), valg: [
+                ['vis_live_sluttanslag', t('visning.sluttanslag'), orgVisning.visLiveSluttanslag],
+                ['vis_live_nedtelling',  t('visning.nedtelling'),  orgVisning.visLiveNedtelling],
+                ['vis_live_notater',     t('visning.notater'),     orgVisning.visLiveNotater],
+                ['vis_live_fremdrift',   t('visning.fremdrift'),   orgVisning.visLiveFremdrift],
+            ] },
+        ].map(function (g) {
+            return { tittel: g.tittel, valg: g.valg.filter(function (v) { return v[2]; }) };
+        }).filter(function (g) { return g.valg.length > 0; });
+    %>
+    <% if (mineGrupper.length > 0) { %>
+    <div class="kort">
+        <h2><%= t('visning.minTittel') %></h2>
+        <p class="forklaring"><%= t('visning.minForklaring') %></p>
+        <form method="post" action="<%= tenant.basePath %>/min-konto/visning">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <% mineGrupper.forEach(function (gruppe) { %>
+                <fieldset class="visning-gruppe">
+                    <legend><%= gruppe.tittel %></legend>
+                    <% gruppe.valg.forEach(function (v) { %>
+                        <label class="visning-valg">
+                            <input type="checkbox" name="vis" value="<%= v[0] %>" <%= mineSkjulte.has(v[0]) ? '' : 'checked' %>>
+                            <%= v[1] %>
+                        </label>
+                    <% }); %>
+                </fieldset>
+            <% }); %>
+            <button type="submit" class="knapp" style="margin-top:1.2rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </div>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('konto.innlogging') %></h2>
+        <p class="forklaring">
+            <strong><%= bruker.navn %></strong><br>
+            <span class="undertekst"><%= bruker.epost %></span>
+        </p>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('konto.tofaktorMedAutentiseringsapp') %></h2>
+
+        <% if (!kanBrukeTofaktor) { %>
+            <p class="forklaring">
+                <%= t('konto.ssoTofaktor') %>
+            </p>
+
+        <% } else if (!harTofaktor) { %>
+            <p class="forklaring">
+                <%= t('konto.tofaktorHva') %>
+            </p>
+            <p class="hjelpetekst">
+                <%= t('konto.trengerApp') %>
+            </p>
+            <form method="post" action="<%= tenant.basePath %>/min-konto/tofaktor/start">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp lampe"><%= t('profil.tofaktorOppsett') %></button>
+            </form>
+
+        <% } else { %>
+            <p class="melding"><%= t('konto.tofaktorPaa') %></p>
+            <p class="hjelpetekst">
+                <%= t('konto.ubrukteReservekoder') %> <strong><%= antallReservekoder %></strong>
+                <% if (antallReservekoder <= 2) { %>
+                    <%= t('konto.faaKoder') %>
+                <% } %>
+            </p>
+
+            <h3><%= t('konto.lagNyeReservekoder') %></h3>
+            <p class="hjelpetekst"><%= t('konto.gamleSlutter') %></p>
+            <form method="post" action="<%= tenant.basePath %>/min-konto/tofaktor/nye-reservekoder">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="kode-nye"><%= t('innlogging.kode') %></label>
+                <input type="text" id="kode-nye" name="kode" inputmode="numeric" autocomplete="one-time-code"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                <button type="submit" class="knapp"><%= t('konto.lagNyeReservekoder') %></button>
+            </form>
+
+            <h3><%= t('pers.slaAvTofaktor') %></h3>
+            <p class="hjelpetekst"><%= t('konto.mindreTrygg') %></p>
+            <form method="post" action="<%= tenant.basePath %>/min-konto/tofaktor/av">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label for="passord-av"><%= t('konto.passordetDitt') %></label>
+                <input type="password" id="passord-av" name="passord" autocomplete="current-password" required>
+                <button type="submit" class="knapp faresone"><%= t('pers.slaAvTofaktor') %></button>
+            </form>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+<%- include('partials/footer') %>
+</body>
+</html>
