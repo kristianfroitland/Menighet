@@ -107,6 +107,13 @@ const config = {
         url: (process.env.AAPANEL_URL || '').replace(/\/$/, ''),
         apiKey: process.env.AAPANEL_API_KEY || '',
     },
+
+    // Satt av Nodedash når «La appen legge til egne domener» er på (se
+    // src/nodedash.js): egendomener kobles da til med SSL automatisk.
+    nodedash: {
+        url: (process.env.NODEDASH_URL || '').replace(/\/$/, ''),
+        token: process.env.NODEDASH_DOMAINS_TOKEN || '',
+    },
 };
 
 /**

@@ -27,6 +27,7 @@ flyttet fra aaPanel 17. oktober 2026, og aaPanel er avviklet. Docker-, Coolify- 
 | Kommando før start | `npm run migrate`, så migreringene kjøres automatisk ved hver deploy |
 | Database | MariaDB 11.8 i Nodedash-stacken `mariadb` (se **Databaser** i Nodedash), koblet til med `DB_*` |
 | nginx | tidsavbrudd 86400 sekunder for websocketene (`/ws/live` og `/ws/chat`) |
+| Egne domener | med «La appen legge til egne domener» på i Nodedash kobles en organisasjons egendomene til med SSL automatisk når det lagres under *Admin → Adresse* (se `src/nodedash.js`) |
 
 **Ny versjon:** commit og kjør `git push nodedash main`. Nodedash henter koden, kjører `npm ci`, kjører migreringene og
 starter appen på nytt. Feiler en migrering, startes ikke den nye versjonen (se [DEPLOY.md](DEPLOY.md)). Følg med under **Apper → teknikker →

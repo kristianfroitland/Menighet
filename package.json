@@ -17,7 +17,8 @@
     "test-tilgang": "node scripts/test-tilgang.js",
     "test-sikkerhet": "node scripts/test-sikkerhet.js",
     "test-crawl": "node scripts/test-crawl.js",
-    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl",
+    "test-nodedash": "node scripts/test-nodedash.js",
+    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash",
     "push-nokler": "node scripts/push-nokler.js",
     "lag-ikoner": "node scripts/lag-ikoner.js",
     "sjekk-vedlegg": "node scripts/sjekk-vedlegg.js"
