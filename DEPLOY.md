@@ -28,6 +28,16 @@ Ingen migrering. Etter utrullingen:
 `git push nodedash main` kjører nå hele testpakken først (git-kroken, ~25 s). På en ny maskin slås
 den på med `npm run installer-git-kroker`.
 
+## Flytte appen til en arbeidsserver (f.eks. arbeider-2)
+
+Står appen på en annen maskin enn nginx, kommer forespørslene fra revproxy (10.0.11.101), ikke fra
+loopback. Med standardverdien `TRUST_PROXY=loopback` blir da alle besøkende én IP. Demogrensene
+(3 i timen og 10 i døgnet per IP) og grensen på demoskjemaet blir felles for hele verden, og `req.secure`
+blir usann (ingen HSTS, sesjonskaken uten `Secure`).
+
+**Sett `TRUST_PROXY=loopback, 10.0.11.101` under Miljø før appen startes på den nye maskinen.** Sjekk
+etterpå: fire demoer fra samme nett gir avslag på den fjerde, og én fra mobilen på 4G går.
+
 ## Ressursbruk (nytt i 1.60.0)
 
 Migrering **059** (to nye tabeller) kjøres av Nodedash. Ingenting å stille inn. Lagringen
