@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 26. oktober 2026, v1.61.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 26. oktober 2026, v1.62.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -166,9 +166,10 @@ databehandleravtale (Fase 3).
   (`meetingsRepo.hentAlle`): forsiden, kalenderfeeden, søndagsskolen og
   møteredigeringen («kopier fra»). Møtelista er gjort om i 1.51; de andre merkes
   først når en menighet har flere hundre møter.
-- **Testdekning:** `mote.js` (19 ruter) og `adminSanger.js` (16) har ingen
-  automatiske tester. Heller ikke `ws`, `oauth`, `mailer`, `paaminnelser`,
-  `programPdf`, `kalenderimport`, `tofaktor` og `eksport`.
+- **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`,
+  hvert skjema; fant fem feil). Fortsatt uten egne tester: `ws`, `oauth`, `mailer`,
+  `paaminnelser`, `programPdf`, `kalenderimport` og `tofaktor`. Neste kandidater med mange
+  skjemaer: `adminUsers.js`, `adminOppsett.js`, `moteVisning.js`, `adminSondagsskole`/matsidene.
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til
   tester i `test-tilgang`/`test-sikkerhet` etter hvert som funnene ble rettet.
@@ -210,7 +211,7 @@ gamle adresser) · utlevering og sletting av en organisasjon · aktivitetslogg �
 egendomener · `test-crawl` · EasyWorship-eksport · navnet Showflow og salgssiden i appen ·
 demo per besøkende · flyttingen til showflow.church · ressursbruk per organisasjon · helsesjekk
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
-for statiske filer.
+for statiske filer · skjematester for møteredigeringen og sangbiblioteket.
 
 ---
 
@@ -231,8 +232,8 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
 1. **Drift (10 minutter, ingen kode):** Showflow inn i Vaktbikkja, og én prøvegjenoppretting
    av en ekte nattlig dump (Fase 0).
-2. **Teknisk gjeld:** testdekning for `mote.js`/`adminSanger.js`, sidene som henter alle
-   møtene, og JavaScript ut av malene (strengere innholdssikkerhetspolicy).
+2. **Teknisk gjeld:** sidene som henter alle møtene, JavaScript ut av malene (strengere
+   innholdssikkerhetspolicy), og de samme skjematestene for personer, oppsett og møtesiden.
 3. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
    Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
 

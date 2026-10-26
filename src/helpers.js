@@ -269,7 +269,24 @@ function lagStorrelse(t) {
     };
 }
 
+/**
+ * En dato fra et skjema: «ÅÅÅÅ-MM-DD» som finnes i kalenderen. MariaDB avviser 30. februar
+ * med en feil (500), og gjør «99-03-15» stille om til 1999 — derfor sjekkes det her (v1.62).
+ */
+function gyldigDato(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return false;
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+}
+
+/** Et klokkeslett fra et skjema: «tt:mm» (00:00–23:59), med eller uten sekunder. */
+function gyldigTid(s) {
+    return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(s || ''));
+}
+
 module.exports = {
+    gyldigDato, gyldigTid,
     iDag, lagKortDato, lagTidspunkt, lagStorrelse,
     formaterVarselTid,
     trygLokalSti,

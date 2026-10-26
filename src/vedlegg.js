@@ -101,22 +101,27 @@ function magiskSignaturOk(buffer, ext) {
     return true;
 }
 
-/** Returnerer en feilmelding hvis filen ikke kan godtas, ellers null. */
+/**
+ * Hvorfor en fil ikke kan godtas, som en KODE (null = godtatt). Rutene sender koden videre i
+ * adressen (`?vedleggFeil=filtype`), og siden viser den oversatte teksten
+ * (partials/vedleggFeil.ejs). Før v1.62 gikk en norsk setning i adressen, og siden viste
+ * hva som helst som stod der.
+ */
 function valider(type, fil) {
-    if (!fil) return 'Ingen fil ble sendt.';
+    if (!fil) return 'ingen';
     const regel = TILLATT[type] || TILLATT.annet;
     const ext = tilFilendelse(fil.originalname);
-    if (!regel.ext.includes(ext)) {
-        return `Filtypen ${ext || '(ukjent)'} er ikke tillatt her. Tillatt: ${regel.ext.join(', ')}.`;
-    }
-    if (!regel.mime.includes(fil.mimetype)) {
-        return 'Filen sier den er en annen type enn nettleseren oppga. Prøv å laste den opp på nytt.';
-    }
-    if (!magiskSignaturOk(fil.buffer, ext)) {
-        return 'Filen ser ikke ut til å faktisk være det filendelsen sier.';
-    }
+    if (!regel.ext.includes(ext)) return 'filtype';
+    if (!regel.mime.includes(fil.mimetype)) return 'mimetype';
+    if (!magiskSignaturOk(fil.buffer, ext)) return 'signatur';
     return null;
 }
+
+/** Kodene over, pluss feilene fra selve opplastingen (`stor`, `opplasting`). Alt annet vises ikke. */
+const FEILKODER = ['ingen', 'filtype', 'mimetype', 'signatur', 'stor', 'opplasting'];
+const feilkode = (verdi) => (FEILKODER.includes(verdi) ? verdi : '');
+/** Koden for en feil fra multer (for stor fil, avbrutt opplasting). */
+const opplastingsfeil = (feil) => (feil && feil.code === 'LIMIT_FILE_SIZE' ? 'stor' : 'opplasting');
 
 function mappeFor(tenantId, kjoreplanItemId) {
     // String()+tallsjekk et sted lenger opp i kallkjeden sørger for at disse
@@ -213,7 +218,7 @@ async function fjernOrganisasjonensFiler(tenantId) {
 module.exports = {
     LAGRINGSROT,
     fjernOrganisasjonensFiler,
-    upload, valider, kanoniskMimetype, tilFilendelse, MAKS_MB, TILLATT,
+    upload, valider, FEILKODER, feilkode, opplastingsfeil, kanoniskMimetype, tilFilendelse, MAKS_MB, TILLATT,
     lagre, slettFraDisk, stiTil,
     lagreForSang, slettFraDiskForSang, stiTilSang,
     lagreForSamtale, slettFraDiskForSamtale, stiTilSamtale,

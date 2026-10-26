@@ -11,10 +11,18 @@ const { pool } = require('./db');
  * organisasjonens data, og en admin skal ikke kunne laste dem ned.
  */
 
-/** RFC 4180: doble anførselstegn dobles, og felt med skilletegn siteres. */
+/**
+ * RFC 4180: doble anførselstegn dobles, og felt med skilletegn siteres.
+ *
+ * Og ingen formler (v1.62): Excel og LibreOffice regner ut en celle som begynner med
+ * = + - @ (eller tab/linjeskift), også fra en CSV. Et sangnavn eller personnavn som
+ * «=HYPERLINK(…)» ble da en lenke i admins regneark. En apostrof foran gjør det til tekst.
+ * Rene tall («-5», «12») står urørt.
+ */
 function felt(verdi) {
     if (verdi === null || verdi === undefined) return '';
-    const s = String(verdi);
+    let s = String(verdi);
+    if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+([.,]\d+)?$/.test(s)) s = "'" + s;
     return /[",\n\r;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
@@ -103,4 +111,4 @@ const TYPER = {
     besokstall: { lag: besokstall, filnavn: 'besokstall' },
 };
 
-module.exports = { TYPER, tilCsv };
+module.exports = { TYPER, tilCsv, felt };

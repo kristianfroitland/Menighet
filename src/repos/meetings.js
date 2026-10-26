@@ -2,6 +2,10 @@ const { pool } = require('../db');
 const punktRoller = require('./punktRoller');
 const { startsvarFor } = require('./tenants');
 
+// Kolonnen er en ENUM: en annen verdi ga «Data truncated» og en 500 (v1.62). Ukjent → «annet».
+const PUNKTTYPER = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet'];
+const punktType = (type) => (PUNKTTYPER.includes(type) ? type : 'annet');
+
 /**
  * Ett kjøreplanpunkt, med sangbibliotek-arven allerede løst opp.
  *
@@ -275,7 +279,7 @@ async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrange
         await tilkobling.query(
             'INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
-                meetingId, tittel, type, sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
+                meetingId, tittel, punktType(type), sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
                 tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
                 notat || null, varighetMin || null, storste + 1,
             ]
@@ -318,7 +322,7 @@ async function leggTilPunkter(tenantId, meetingId, punkter) {
                 `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
-                    meetingId, p.tittel, p.type || 'annet', p.sangId || null, p.toneart || null,
+                    meetingId, p.tittel, punktType(p.type), p.sangId || null, p.toneart || null,
                     p.tempoBpm || null, p.taktart || null,
                     p.notat || null, p.varighetMin || null, neste,
                 ]
@@ -385,7 +389,7 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
         `UPDATE kjoreplan_items SET tittel = ?, type = ?, sang_id = ?, arrangement_id = ?, toneart = ?, tempo_bpm = ?, taktart = ?, notat = ?, varighet_min = ?
          WHERE id = ? AND meeting_id = ?`,
         [
-            tittel, type || 'annet', sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
+            tittel, punktType(type), sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
             tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
             notat || null, varighetMin || null, eksisterende.id, meetingId,
         ]

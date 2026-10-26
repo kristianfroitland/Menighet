@@ -104,7 +104,7 @@
         <div class="melding"><%= t('serie.laget').replace('{n}', serieMelding.laget) %></div>
     <% } %>
     <% if (serieMelding.feil) { %>
-        <div class="melding feil"><%= ({ dato: t('serie.feil_dato'), slutt: t('serie.feil_slutt'), monster: t('serie.feil_monster'), tid: t('serie.feil_tid') })[serieMelding.feil] %></div>
+        <div class="melding feil"><%= ({ dato: t('serie.feil_dato'), slutt: t('serie.feil_slutt'), monster: t('serie.feil_monster'), tid: t('serie.feil_tid'), motedato: t('moter.feil_dato') })[serieMelding.feil] %></div>
     <% } %>
     <% if (serieMelding.stoppet) { %>
         <div class="melding"><%= t('serie.stoppet').replace('{slettet}', serieMelding.slettet).replace('{beholdt}', serieMelding.beholdt) %></div>

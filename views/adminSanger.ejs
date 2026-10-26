@@ -17,7 +17,7 @@
 
     <% if (lagret) { %><div class="melding"><%= t('sang.lagret') %></div><% } %>
     <% if (feil === 'tittel') { %><div class="melding feil"><%= t('sang.manglerTittel') %></div><% } %>
-    <% if (vedleggFeil) { %><div class="melding feil"><%= vedleggFeil %></div><% } %>
+    <%- include('partials/vedleggFeil', { vedleggFeil: vedleggFeil, tillatteEndelser: tillatteEndelser, maksMb: maksMb }) %>
 
     <%# Øverst fordi det er her man kommer for å legge inn en sang, men
         sammenlagt: skjemaet er høyt, og biblioteket under er det man ser på

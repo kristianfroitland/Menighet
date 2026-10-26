@@ -1,0 +1,12 @@
+<%# Hvorfor en opplasting ble avvist (v1.62). `vedleggFeil` er en kode fra vedlegg.feilkode()
+    — aldri tekst fra adressen. En ukjent kode er allerede gjort om til '' i ruten. %>
+<% if (vedleggFeil) { %>
+    <div class="melding feil"><%= ({
+        ingen: t('vedlegg.feil.ingen'),
+        filtype: t('vedlegg.feil.filtype').replace('{tillatt}', tillatteEndelser),
+        mimetype: t('vedlegg.feil.mimetype'),
+        signatur: t('vedlegg.feil.signatur'),
+        stor: t('vedlegg.feil.stor').replace('{mb}', maksMb),
+        opplasting: t('vedlegg.feil.opplasting'),
+    })[vedleggFeil] %></div>
+<% } %>

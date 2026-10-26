@@ -2,6 +2,48 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.62.0 – 26. oktober 2026
+
+**Møteredigeringen og sangbiblioteket er testet skjema for skjema, og fem feil er rettet.** Ingen
+migrering, ingenting å stille inn.
+
+**Rettet.** Alle feilene ble bekreftet av den nye testpakken før de ble rettet.
+- **Ugyldig dato eller klokkeslett** i «Endre detaljer» ga en feilside (500). «99-03-15» ble stille
+  lagret som 1999-03-15. Nå avvises det med en forklaring. Samme feil fantes i «Nytt møte» for ett møte
+  (seriene var allerede sjekket).
+- **En ukjent punkttype** ga 500 ved «Legg til punkt» og «Endre punkt», fordi kolonnen bare tar sju
+  typer. Nå blir den «annet».
+- **«Slett punkt» med et punkt fra et annet møte** slettet filene til det punktet, mens punktet ble
+  stående med «Fant ikke filen på disk». Nå sjekkes det først at punktet hører til møtet.
+- **Feilmeldingene ved opplasting** var norske setninger i adressen, uoversatt på de andre språkene,
+  og siden viste hva som helst som stod der. En lenke kunne vise «Kontoen din er sperret, ring …» som
+  om det var en melding fra appen. Nå går bare en kode i adressen, og siden viser den oversatte
+  teksten. Gjelder møteredigeringen og sangbiblioteket.
+- **CSV-eksportene** (CCLI-rapporten, dataeksporten og ressursbruken) lot en celle som begynte med `=`,
+  `+`, `-` eller `@` bli en formel i Excel. Et sangnavn eller personnavn som `=HYPERLINK(…)` ble en lenke
+  i admins regneark. Nå får slike celler en apostrof foran, mens rene tall står urørt. Telefonnummer
+  som begynner med `+`, får også apostrof. Før viste Excel dem som en feil eller uten plusstegnet.
+
+**Ny testpakke: `npm run test-redigering`** (75 sjekker, ~5 s, med i `npm test`). Den starter sin egen
+server og sender hvert skjema i `mote.js` og `adminSanger.js`. Den sjekker:
+- virkningen i databasen og på disken;
+- at medlem, ikke innlogget og manglende eller feil CSRF ikke endrer noe (hver rute);
+- at møteleder og medlem er stengt ute av sangbiblioteket;
+- at id-er fra et annet møte, en annen sang eller en annen organisasjon ikke treffer noe (sanger,
+  arrangementer, maler, møter å kopiere fra, punkter, vedlegg, aktivt punkt);
+- arven av toneart gjennom mal og kopiering;
+- filopplasting med æøå i navnet, feil filtype, forkledd fil og for stor fil;
+- live-styringen, og CCLI-CSV-en.
+
+Felles hjelpere for pakker med egen server ligger i `scripts/testhjelp.js`.
+
+**Testet:** alle åtte pakkene er grønne (1 590 sjekker, `test-redigering` 75).
+- **24 sabotasjer, alle fanget.** Tre av dem først etter at testen ble skjerpet: hvitelisten for
+  feilkoden i ruten var dobbelt sikret, fordi malen bare slår opp kjente koder. Uten hvitelisten ble
+  det likevel en tom rød feilboks på siden, og det er det testen ser etter nå. Begge vernene sabotert
+  samtidig fanges også.
+- Sett i nettleseren: feilmeldingene for dato og filtype i møteredigeringen, oversatt, i en lokal demo.
+
 ## 1.61.0 – 26. oktober 2026
 
 **Drift: helsesjekk, gjenoppretting, tester før hver push, raskere sider.** Ingen migrering,

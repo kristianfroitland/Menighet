@@ -8,7 +8,7 @@ const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverMoteRedigering } = require('../middleware/tenant');
-const { formaterDato, kjoreplanTypeNavn } = require('../helpers');
+const { formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
 const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
 const easyworship = require('../easyworship');
@@ -133,7 +133,10 @@ router.get('/:id/rediger', async (req, res) => {
         arrPerSang,
         serie,
         kanStyreSerier: ['admin', 'ansatt'].includes(rolle) || !!res.locals.session.masterAdmin,
-        vedleggFeil: req.query.vedleggFeil || '',
+        vedleggFeil: vedlegg.feilkode(req.query.vedleggFeil),
+        tillatteEndelser: vedlegg.TILLATT.annet.ext.join(', '),
+        maksMb: vedlegg.MAKS_MB,
+        detaljFeil: ['dato', 'tid'].includes(req.query.detaljFeil) ? req.query.detaljFeil : '',
         lagtTil: Number(req.query.lagtTil) || 0,
         malLagret: req.query.malLagret === '1',
         varselOversett: req.query.varselOversett || '',
@@ -157,6 +160,9 @@ router.post('/:id/oppdater-detaljer', async (req, res) => {
         tid: (req.body.tid || mote.tid).trim(),
         tittel: (req.body.tittel || '').trim(),
     };
+    // Nettleserens dato-/tidsfelt sender gyldige verdier, men skjemaet kan sendes uten dem.
+    if (!gyldigDato(ny.dato)) return res.redirect(`${tilbake}?detaljFeil=dato`);
+    if (!gyldigTid(ny.tid)) return res.redirect(`${tilbake}?detaljFeil=tid`);
     await meetingsRepo.oppdaterDetaljer(req.tenant.id, mote.id, { ...ny, notat });
     // Beskrivelsen logges ikke — den endres ofte og sier lite om «hvem gjorde hva».
     if (ny.dato !== mote.dato) {
@@ -419,12 +425,7 @@ router.post('/:id/oppdater-punkt', async (req, res) => {
 router.post('/:id/punkt/:punktId/vedlegg', (req, res, next) => {
     vedlegg.upload(req, res, (feil) => {
         if (!feil) return next();
-        const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-        const melding =
-            feil.code === 'LIMIT_FILE_SIZE'
-                ? `Filen er for stor. Maks ${vedlegg.MAKS_MB} MB.`
-                : 'Kunne ikke laste opp filen. Prøv igjen.';
-        res.redirect(`${tilbake}?vedleggFeil=${encodeURIComponent(melding)}`);
+        res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger?vedleggFeil=${vedlegg.opplastingsfeil(feil)}`);
     });
 }, async (req, res) => {
     const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
@@ -440,8 +441,8 @@ router.post('/:id/punkt/:punktId/vedlegg', (req, res, next) => {
     if (!punkt) return res.redirect(tilbake);
 
     const type = ['node', 'lydspor', 'annet'].includes(req.body.vedleggType) ? req.body.vedleggType : 'annet';
-    const feilmelding = vedlegg.valider(type, req.file);
-    if (feilmelding) return res.redirect(`${tilbake}?vedleggFeil=${encodeURIComponent(feilmelding)}`);
+    const feilkode = vedlegg.valider(type, req.file);
+    if (feilkode) return res.redirect(`${tilbake}?vedleggFeil=${feilkode}`);
 
     const lagretFilnavn = await vedlegg.lagre(req.tenant.id, punktId, req.file);
     await vedleggRepo.opprett(req.tenant.id, punktId, {
@@ -507,15 +508,15 @@ router.post('/:id/slett-punkt', async (req, res) => {
     // punktet slettes, men filene på disk gjør IKKE det — uten dette laget
     // hvert slettet punkt med akkordark/lydfiler igjen foreldreløse filer på
     // disk for alltid, siden ingenting i appen kan referere til dem lenger.
+    // Punktet MÅ høre til dette møtet FØR filene slettes: før v1.62 slettet en id fra et
+    // annet møte filene der, mens punktet (og radene) ble stående — «Fant ikke filen».
     const punktId = Number(req.body.punktId);
-    if (Number.isInteger(punktId)) {
-        const eksisterendeVedlegg = await vedleggRepo.hentForPunkt(req.tenant.id, punktId);
-        for (const fil of eksisterendeVedlegg) {
-            await vedlegg.slettFraDisk(req.tenant.id, punktId, fil.lagret_filnavn);
-        }
+    if (!mote.kjoreplan.some((p) => p.id === punktId)) return res.redirect(tilbake);
+    for (const fil of await vedleggRepo.hentForPunkt(req.tenant.id, punktId)) {
+        await vedlegg.slettFraDisk(req.tenant.id, punktId, fil.lagret_filnavn);
     }
 
-    await meetingsRepo.slettPunkt(req.tenant.id, mote.id, req.body.punktId || '');
+    await meetingsRepo.slettPunkt(req.tenant.id, mote.id, punktId);
     await kringkastOppdatering(mote.id);
     res.redirect(tilbake);
 });

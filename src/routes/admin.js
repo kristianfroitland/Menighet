@@ -11,7 +11,7 @@ const { sjekkliste } = require('../oppsettsjekk');
 const kalenderRepo = require('../repos/kalender');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverAnsattEllerHoyere, kreverMoteRedigering } = require('../middleware/tenant');
-const { formaterDato } = require('../helpers');
+const { formaterDato, gyldigDato } = require('../helpers');
 const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const matRepo = require('../repos/mat');
@@ -54,10 +54,13 @@ router.post('/nytt-mote', kreverAnsattEllerHoyere, async (req, res) => {
     if (!dato || !tid) {
         return res.redirect(`${req.tenant.basePath}/admin`);
     }
-
     // Gjentas: en serie i stedet for ett møte. Møtene lages med én gang, et
     // halvår fram — se src/repos/moteserier.js.
     const gjentas = String(req.body.gjentas || 'nei');
+    // Ett møte: som i møteredigeringen avviser MariaDB en ugyldig dato med en 500, og gjør
+    // «99-03-15» stille om til 1999. En serie sjekker sine egne felt i lesMonster under.
+    if (gjentas === 'nei' && !gyldigDato(dato)) return res.redirect(`${req.tenant.basePath}/admin?seriefeil=motedato`);
+    if (gjentas === 'nei' && !GYLDIG_TID.test(tid)) return res.redirect(`${req.tenant.basePath}/admin?seriefeil=tid`);
     if (gjentas !== 'nei') {
         const { feil, serie } = lesMonster({ gjentas, startDato: dato, sluttDato: String(req.body.sluttDato || '').trim() });
         if (feil || !GYLDIG_TID.test(tid)) {
@@ -199,7 +202,7 @@ router.get('/', async (req, res) => {
         kanStyreSerier: erAdminEllerAnsatt,
         serieMelding: {
             laget: req.query.serieLaget !== undefined ? Number(req.query.serieLaget) || 0 : null,
-            feil: ['dato', 'slutt', 'monster', 'tid'].includes(req.query.seriefeil) ? req.query.seriefeil : null,
+            feil: ['dato', 'slutt', 'monster', 'tid', 'motedato'].includes(req.query.seriefeil) ? req.query.seriefeil : null,
             stoppet: req.query.serieStoppet === '1',
             slettet: Number(req.query.serieSlettet) || 0,
             beholdt: Number(req.query.serieBeholdt) || 0,

@@ -285,8 +285,7 @@ router.post('/:id/vedlegg', (req, res) => {
         if (!samtale || !sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/chat`);
         if (uploadFeil) return res.redirect(`${tilbake}?feil=stor`);
 
-        const feilmelding = vedlegg.valider('annet', req.file);
-        if (feilmelding) return res.redirect(`${tilbake}?feil=type`);
+        if (vedlegg.valider('annet', req.file)) return res.redirect(`${tilbake}?feil=type`);
 
         const bruker = res.locals.session.user;
         // Meldingen først: vedleggsraden peker på den, og en fil uten melding

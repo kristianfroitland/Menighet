@@ -321,19 +321,14 @@ router.post('/ressursbruk/mal', kreverMasterAdmin, async (req, res) => {
     res.redirect(`/master/ressursbruk?maaned=${maaned}&malt=1`);
 });
 
-// Til fakturering: semikolon og BOM, så Excel åpner den riktig med æøå. Celler som
-// begynner med = + - @ får en apostrof foran, så et organisasjonsnavn aldri kan bli en
-// formel i regnearket.
+// Til fakturering: semikolon og BOM, så Excel åpner den riktig med æøå. Cellene går
+// gjennom eksportens felt(), som gjør at et organisasjonsnavn aldri kan bli en formel.
 router.get('/ressursbruk.csv', kreverMasterAdmin, async (req, res) => {
     const t = res.locals.t;
     const periode = maanedFra(req.query.maaned);
     const rader = await ressursRader(periode);
     const tall = new Intl.NumberFormat(t.sprak || 'nb', { maximumFractionDigits: 1, useGrouping: false });
-    const celle = (v) => {
-        let s = String(v === null || v === undefined ? '' : v);
-        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-        return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
+    const celle = require('../eksport').felt;
     const jaNei = (b) => t(b ? 'ressurs.ja' : 'ressurs.nei');
     const linjer = [[
         t('ressurs.kolOrganisasjon'), t('ressurs.kolAdresse'), t('ressurs.kolStatus'), t('ressurs.kolLagringMb'),

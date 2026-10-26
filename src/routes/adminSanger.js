@@ -149,11 +149,7 @@ router.post('/:id/arrangement/:arrId/slett', async (req, res) => {
 router.post('/:id/vedlegg', (req, res, next) => {
     vedlegg.upload(req, res, (feil) => {
         if (!feil) return next();
-        const melding =
-            feil.code === 'LIMIT_FILE_SIZE'
-                ? `Filen er for stor. Maks ${vedlegg.MAKS_MB} MB.`
-                : 'Kunne ikke laste opp filen. Prøv igjen.';
-        res.redirect(`${BASE(req)}?vis=${req.params.id}&vedleggFeil=${encodeURIComponent(melding)}`);
+        res.redirect(`${BASE(req)}?vis=${encodeURIComponent(req.params.id)}&vedleggFeil=${vedlegg.opplastingsfeil(feil)}`);
     });
 }, async (req, res) => {
     const tilbake = `${BASE(req)}?vis=${req.params.id}`;
@@ -162,8 +158,8 @@ router.post('/:id/vedlegg', (req, res, next) => {
     if (!sang) return res.redirect(BASE(req));
 
     const type = ['node', 'lydspor', 'annet'].includes(req.body.vedleggType) ? req.body.vedleggType : 'annet';
-    const feilmelding = vedlegg.valider(type, req.file);
-    if (feilmelding) return res.redirect(`${tilbake}&vedleggFeil=${encodeURIComponent(feilmelding)}`);
+    const feilkode = vedlegg.valider(type, req.file);
+    if (feilkode) return res.redirect(`${tilbake}&vedleggFeil=${feilkode}`);
 
     const lagretFilnavn = await vedlegg.lagreForSang(req.tenant.id, sang.id, req.file);
     await vedleggRepo.opprettForSang(req.tenant.id, sang.id, {
@@ -312,7 +308,8 @@ router.get('/', async (req, res) => {
         apenHistorikk,
         sok: req.query.sok || '',
         feil: req.query.feil || '',
-        vedleggFeil: req.query.vedleggFeil || '',
+        vedleggFeil: vedlegg.feilkode(req.query.vedleggFeil),
+        tillatteEndelser: vedlegg.TILLATT.annet.ext.join(', '),
         lagret: req.query.lagret === '1',
         formaterDato,
         maksMb: vedlegg.MAKS_MB,

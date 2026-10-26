@@ -32,6 +32,7 @@
             <p class="hjelpetekst serie-hint">🔁 <%= t('serie.delAv').replace('{monster}', serie.beskrivelse) %> <%= t('serie.bareDette') %>
                 <% if (kanStyreSerier) { %><a href="<%= tenant.basePath %>/admin/serie/<%= serie.id %>"><%= t('serie.endreHele') %></a><% } %></p>
         <% } %>
+        <% if (detaljFeil) { %><div class="melding feil"><%= detaljFeil === 'dato' ? t('moter.feil_dato') : t('serie.feil_tid') %></div><% } %>
         <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/oppdater-detaljer">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <label for="dato"><%= t('moter.dato') %></label>
@@ -57,9 +58,7 @@
         <% if (malLagret) { %>
             <div class="melding"><%= t('rediger.malenErLagretDuFinner') %></div>
         <% } %>
-        <% if (vedleggFeil) { %>
-            <div class="melding feil"><%= vedleggFeil %></div>
-        <% } %>
+        <%- include('partials/vedleggFeil', { vedleggFeil: vedleggFeil, tillatteEndelser: tillatteEndelser, maksMb: maksMb }) %>
 
         <details class="kjoreplan-verktoy">
             <summary><%= t('red.hentFraMal') %></summary>

@@ -1,6 +1,6 @@
 {
   "name": "teknikerkalender",
-  "version": "1.61.0",
+  "version": "1.62.0",
   "description": "Vaktplan, møteplan og live-styring for møter/gudstjenester",
   "private": true,
   "type": "commonjs",
@@ -19,7 +19,8 @@
     "test-crawl": "node scripts/test-crawl.js",
     "test-nodedash": "node scripts/test-nodedash.js",
     "test-flytting": "node scripts/test-flytting.js",
-    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting",
+    "test-redigering": "node scripts/test-redigering.js",
+    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering",
     "push-nokler": "node scripts/push-nokler.js",
     "lag-ikoner": "node scripts/lag-ikoner.js",
     "sjekk-vedlegg": "node scripts/sjekk-vedlegg.js",
