@@ -2784,6 +2784,22 @@ main:focus { outline: none; }
     .stand-akkordark-verktoy { margin-bottom: 0.4rem; }
 }
 
+/* Ressursbruk i master-panelet (v1.60). Tabellen ruller sidelengs på telefon i
+   stedet for å presse kolonnene sammen. */
+.ressurs-verktoy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 1rem 0 0.4rem; }
+.ressurs-verktoy form { margin: 0; }
+.ressurs-maaned { display: flex; align-items: center; gap: 0.5rem; }
+.ressurs-maaned label { margin: 0; font-weight: 600; }
+.ressurs-maaned input { width: auto; margin: 0; }
+.ressurs-rull { overflow-x: auto; margin-top: 1rem; border: 1px solid var(--stein); border-radius: 12px; background: var(--flate); }
+.ressurs-tabell { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.ressurs-tabell th, .ressurs-tabell td { padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--stein); }
+.ressurs-tabell thead th { font-size: 0.78rem; color: var(--tekst-lys); font-weight: 600; white-space: nowrap; }
+.ressurs-tabell tfoot th, .ressurs-tabell tfoot td { border-bottom: 0; font-weight: 600; }
+.ressurs-tabell .tall { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ressurs-tabell a { color: var(--lenke); font-weight: 600; }
+.ressurs-tabell tbody td:first-child { min-width: 11rem; }
+
 /* Demolinja (v1.58): øverst på alle sider i en demo fra /demo. Info-fargene byttes
    av mørk modus som alt annet. */
 .demo-linje {

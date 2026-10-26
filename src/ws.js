@@ -8,6 +8,7 @@ const { lagOversetter } = require('./i18n');
 const { verifiserLiveToken, verifiserChatToken } = require('./liveAuth');
 const samtalerRepo = require('./repos/samtaler');
 const standSync = require('./standSync');
+const samtidig = require('./samtidig');
 
 // Hvilke websocket-klienter som følger med på hvilket møte
 const klienterPerMote = new Map(); // moteId -> Set<ws>
@@ -39,8 +40,11 @@ function settOpp(server) {
                 ws.tenantId = verifisertChat.tenantId;
                 if (!chatKlienter.has(ws.userId)) chatKlienter.set(ws.userId, new Set());
                 chatKlienter.get(ws.userId).add(ws);
+                // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
+                const frakoble = samtidig.koble(ws.tenantId);
 
                 ws.on('close', () => {
+                    frakoble();
                     const settet = chatKlienter.get(ws.userId);
                     if (settet) {
                         settet.delete(ws);
@@ -134,8 +138,11 @@ function settOpp(server) {
                 klienterPerMote.set(moteId, new Set());
             }
             klienterPerMote.get(moteId).add(ws);
+            // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
+            const frakoble = samtidig.koble(moteMedTenant.tenantId);
 
             ws.on('close', () => {
+                frakoble();
                 const settet = klienterPerMote.get(moteId);
                 if (settet) {
                     settet.delete(ws);

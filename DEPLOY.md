@@ -15,6 +15,12 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## Ressursbruk (nytt i 1.60.0)
+
+Migrering **059** (to nye tabeller) kjøres av Nodedash. Ingenting å stille inn. Lagringen
+måles første gang noen minutter etter oppstart; vil du se tall med en gang, trykk «Mål
+lagring nå» på `/master/ressursbruk`. Samtidig bruk begynner å telle fra oppstart.
+
 ## Flyttingen til showflow.church (1.59.0)
 
 Appen tar over showflow.church fra den gamle salgssiden (appen `showflow` i Nodedash, port 4100). teknikker.wlg.no

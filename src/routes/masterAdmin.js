@@ -24,6 +24,9 @@ const feilloggRepo = require('../repos/feillogg');
 const { visFeil } = require('../feilside');
 const { skrivUtlevering } = require('../utlevering');
 const vedlegg = require('../vedlegg');
+const ressursRepo = require('../repos/ressursbruk');
+const lagring = require('../lagring');
+const samtidig = require('../samtidig');
 
 // Feilkodene fra tenantsRepo.tolkOrganisasjon/oppdaterOrganisasjon → tekst.
 const FEILTEKST = {
@@ -283,6 +286,71 @@ router.post('/feil/slett-loste', kreverMasterAdmin, async (req, res) => {
 router.post('/feil/:id/lost', kreverMasterAdmin, async (req, res) => {
     if (sjekkCsrf(req)) await feilloggRepo.markerLost(req.params.id);
     res.redirect('/master/feil');
+});
+
+// ---------- Ressursbruk (v1.60): grunnlaget for å ta betalt etter bruk ----------
+
+/** Måneden i adressen (`?maaned=2026-10`), ellers inneværende måned (norsk tid). */
+function maanedFra(raa) {
+    const treff = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(raa || ''));
+    const maaned = treff ? treff[0] : samtidig.dagen().slice(0, 7);
+    const [aar, mnd] = maaned.split('-').map(Number);
+    const sisteDag = new Date(Date.UTC(aar, mnd, 0)).getUTCDate();
+    return { maaned, fra: `${maaned}-01`, til: `${maaned}-${String(sisteDag).padStart(2, '0')}` };
+}
+
+async function ressursRader(periode) {
+    return (await ressursRepo.oversikt(periode)).map((r) => ({ ...r, naa: samtidig.antallNaa(r.id) }));
+}
+
+router.get('/ressursbruk', kreverMasterAdmin, async (req, res) => {
+    const periode = maanedFra(req.query.maaned);
+    res.render('masterRessursbruk', {
+        rader: await ressursRader(periode),
+        ...periode,
+        csrf: sikreCsrf(req),
+        malt: req.query.malt === '1',
+    });
+});
+
+// Måler lagringen nå i stedet for å vente på jobben (hver sjette time). Bare lesing.
+router.post('/ressursbruk/mal', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master/ressursbruk');
+    await lagring.malAlle();
+    const maaned = maanedFra(req.body.maaned).maaned;
+    res.redirect(`/master/ressursbruk?maaned=${maaned}&malt=1`);
+});
+
+// Til fakturering: semikolon og BOM, så Excel åpner den riktig med æøå. Celler som
+// begynner med = + - @ får en apostrof foran, så et organisasjonsnavn aldri kan bli en
+// formel i regnearket.
+router.get('/ressursbruk.csv', kreverMasterAdmin, async (req, res) => {
+    const t = res.locals.t;
+    const periode = maanedFra(req.query.maaned);
+    const rader = await ressursRader(periode);
+    const tall = new Intl.NumberFormat(t.sprak || 'nb', { maximumFractionDigits: 1, useGrouping: false });
+    const celle = (v) => {
+        let s = String(v === null || v === undefined ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const jaNei = (b) => t(b ? 'ressurs.ja' : 'ressurs.nei');
+    const linjer = [[
+        t('ressurs.kolOrganisasjon'), t('ressurs.kolAdresse'), t('ressurs.kolStatus'), t('ressurs.kolLagringMb'),
+        t('ressurs.kolFiler'), t('ressurs.kolMaaned'), t('ressurs.kol30'), t('ressurs.egetDomene'), t('ressurs.sso'),
+        t('ressurs.egenEpost'), t('ressurs.kolPersoner'),
+    ]];
+    for (const r of rader) {
+        linjer.push([
+            r.navn, r.slug, t(r.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert'),
+            r.bytes === null ? '' : tall.format(r.bytes / 1048576), r.filer === null ? '' : r.filer,
+            r.maksPeriode, r.maks30, r.egetDomene || jaNei(false), jaNei(r.sso), jaNei(r.egenEpost), r.aktive,
+        ]);
+    }
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="ressursbruk-${periode.maaned}.csv"`);
+    res.set('Cache-Control', 'no-store');
+    res.send('\ufeff' + linjer.map((l) => l.map(celle).join(';')).join('\r\n') + '\r\n');
 });
 
 router.post('/tenants/opprett', kreverMasterAdmin, async (req, res) => {

@@ -2,6 +2,51 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.60.0 – 26. oktober 2026
+
+**Ressursbruk per organisasjon i master-panelet.** Trinn 4 av veikartets Fase 5 —
+grunnlaget for å ta betalt etter bruk (lagring, samtidig bruk og tillegg), uten at
+betaling er bygget. **Migrering 059** (kjøres av Nodedash).
+
+**Nytt:**
+- **`/master/ressursbruk`** (lenke «Ressursbruk» øverst i master-panelet): én rad per
+  organisasjon med
+  - **lagring** — størrelsen på alle opplastede filer (noter, øvingsspor, vedlegg,
+    designfiler, chatfiler), målt hver sjette time eller med «Mål lagring nå»;
+  - **høyest samtidig** i valgt måned og de siste 30 dagene, og hvor mange som er koblet
+    til **nå** — live-visning, notestativ, styring og chat i sanntid;
+  - **tillegg**: eget domene, Google/Microsoft-innlogging og egen e-posttjener;
+  - aktive personer, til sammenligning (prisen er ikke per person).
+- Velg måned, og **last ned som CSV** til fakturering (semikolon og BOM, så Excel viser
+  æøå riktig).
+- Demoene er ikke med.
+
+**Slik måles det:** hver WebSocket-tilkobling telles per organisasjon i minnet
+(`src/samtidig.js`), og dagens høyeste antall (norsk tid) skrives til databasen hvert
+minutt — en dag går aldri ned. Lagringen telles opp i `uploads/<organisasjon>/`
+(`src/lagring.js`), uten å følge snarveier ut av mappa; den bare leser og sletter aldri noe.
+Dagstopper eldre enn to år ryddes.
+
+**Sikkerhet (`npm audit`):** body-parser 1.20.9, multer 2.5.0 og nodemailer 10.2.1 (to høye og
+én moderat sårbarhet, alle innenfor samme hovedversjon). 0 kjente sårbarheter. Testene er kjørt
+på nytt med de nye pakkene (opplasting og e-post er dekket).
+
+**Testet** (alle sju pakkene grønne, 1 476 sjekker)
+- `test-tilgang` (504, +13): tellingen per organisasjon, at en lukking teller én gang,
+  toppen og ikke antallet nå, norsk dato, ny dag med åpne tilkoblinger, nytt forsøk når
+  lagringen feiler, en dag som aldri går ned, en slettet organisasjon, opptellingen av
+  mapper (rekursivt, uten snarveier, aldri hele uploads), oversikten (periode, tillegg,
+  aktive, demoer) og ryddingen.
+- `test-sikkerhet` (532, +8): bare master-admin får siden og CSV-en, CSRF på «Mål nå»,
+  navn med HTML som tekst, et navn som begynner med `=` blir ikke en formel i
+  regnearket, ugyldig måned, og at en ekte live-tilkobling telles nå og forsvinner når den
+  lukkes.
+- `test-crawl`: master-gjennomgangen når siden og CSV-en.
+- **20 sabotasjer, alle fanget** — to først etter at testen og en sabotasje ble rettet.
+  Ikke prøvd: at en snarvei ikke følges (en `Dirent` for en snarvei er verken mappe eller
+  fil, så det er dobbelt sikret).
+- Sett i nettleseren med to midlertidige organisasjoner, og CSV-en åpnet.
+
 ## 1.59.0 – 26. oktober 2026
 
 **Klar for showflow.church.** Trinn 3 av flyttingen (veikartets Fase 5). Ingen migrering.

@@ -2233,6 +2233,100 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Ressursbruk: samtidig bruk, lagring, oversikten');
+    // ---------------------------------------------------------------
+    {
+        const samtidig = require('../src/samtidig');
+        const lagring = require('../src/lagring');
+        const ressursRepo = require('../src/repos/ressursbruk');
+        const vedlegg = require('../src/vedlegg');
+        const fs = require('fs');
+        const os = require('os');
+        const path = require('path');
+
+        // --- samtidig (i minnet) ---
+        const A = await lagOrganisasjon('ressurs-a');
+        const B2 = await lagOrganisasjon('ressurs-b');
+        const tid = new Date('2026-07-01T22:30:00Z'); // 00:30 neste dag i Norge
+        sjekk('dagen er norsk tid, ikke UTC', samtidig.dagen(tid), '2026-07-02');
+        const lukk1 = samtidig.koble(A.tenantId, tid);
+        const lukk2 = samtidig.koble(A.tenantId, tid);
+        const lukk3 = samtidig.koble(B2.tenantId, tid);
+        lukk2(); lukk2(); // to ganger (error + close): teller bare én gang
+        sjekk('tilkoblinger telles per organisasjon, og en lukking teller én gang',
+            [samtidig.antallNaa(A.tenantId), samtidig.antallNaa(B2.tenantId), samtidig.koble(0)(), samtidig.antallNaa(0)], [1, 1, undefined, 0]);
+        const lagret = [];
+        await samtidig.skrivTopper(async (id, dato, maks) => { if ([A.tenantId, B2.tenantId].includes(id)) lagret.push([id, dato, maks]); }, tid);
+        sjekk('toppen er det høyeste (2), ikke antallet nå (1), per organisasjon og dag',
+            lagret.sort((x, y) => x[0] - y[0]), [[A.tenantId, '2026-07-02', 2], [B2.tenantId, '2026-07-02', 1]]);
+        const nesteDag = new Date('2026-07-02T09:00:00Z');
+        const lagret2 = [];
+        await samtidig.skrivTopper(async (id, dato, maks) => { if (id === A.tenantId) lagret2.push([dato, maks]); }, nesteDag);
+        sjekk('den som fortsatt er koblet til, teller med for en ny dag', lagret2, [['2026-07-02', 1]]);
+        // Alle lukket først: ellers legger en åpen tilkobling toppen inn igjen av seg selv,
+        // og testen kunne ikke skilt «prøvd igjen» fra «talt på nytt».
+        lukk1(); lukk3();
+        await samtidig.skrivTopper(async () => {}, tid);
+        let feilet1 = false;
+        samtidig.koble(A.tenantId, tid)();
+        try { await samtidig.skrivTopper(async () => { throw new Error('nede'); }, tid); } catch { feilet1 = true; }
+        const igjen = [];
+        await samtidig.skrivTopper(async (id, dato, maks) => { if (id === A.tenantId) igjen.push([dato, maks]); }, tid);
+        sjekk('feiler lagringen, prøves toppen igjen neste gang (ingen er koblet til lenger)',
+            [feilet1, samtidig.antallNaa(A.tenantId), igjen], [true, 0, [['2026-07-02', 1]]]);
+
+        // --- repoet ---
+        await ressursRepo.registrerTopp(A.tenantId, '2026-10-04', 12);
+        await ressursRepo.registrerTopp(A.tenantId, '2026-10-04', 7);
+        await ressursRepo.registrerTopp(A.tenantId, '2026-09-20', 40);
+        await ressursRepo.registrerTopp(B2.tenantId, '2026-10-04', 3);
+        const dag = async (id, d) => (await pool.query('SELECT maks_samtidige AS m FROM ressursbruk_dag WHERE tenant_id = ? AND dato = ?', [id, d]))[0][0];
+        sjekk('en dags topp går aldri ned, og hver organisasjon har sin', [(await dag(A.tenantId, '2026-10-04')).m, (await dag(B2.tenantId, '2026-10-04')).m], [12, 3]);
+        sjekk('en organisasjon som er borte, hoppes over uten feil', await ressursRepo.registrerTopp(999999999, '2026-10-04', 5), false);
+
+        // --- lagring (bare lesing; filene ligger i testens egne mapper og ryddes bare der) ---
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zz-test-lagring-'));
+        fs.mkdirSync(path.join(tmp, 'a', 'b'), { recursive: true });
+        fs.writeFileSync(path.join(tmp, 'a', 'x.bin'), Buffer.alloc(1500));
+        fs.writeFileSync(path.join(tmp, 'a', 'b', 'y.bin'), Buffer.alloc(500));
+        const utenfor = fs.mkdtempSync(path.join(os.tmpdir(), 'zz-test-utenfor-'));
+        fs.writeFileSync(path.join(utenfor, 'stor.bin'), Buffer.alloc(100000));
+        fs.symlinkSync(utenfor, path.join(tmp, 'lenke'));
+        sjekk('mapper telles rekursivt, en symlenke følges ikke, en mappe som ikke finnes er tom',
+            [await lagring.malMappe(tmp), await lagring.malMappe(path.join(tmp, 'finnes-ikke'))], [{ bytes: 2000, filer: 2 }, { bytes: 0, filer: 0 }]);
+        const ugyldige = [];
+        for (const id of [0, '', 'abc', -3, null]) { try { lagring.mappeFor(id); } catch { ugyldige.push(id); } }
+        sjekk('aldri hele uploads-mappa: en ugyldig id avvises', ugyldige.length, 5);
+        const mappeA = path.join(vedlegg.LAGRINGSROT, String(A.tenantId));
+        fs.mkdirSync(path.join(mappeA, 'sang', '1'), { recursive: true });
+        fs.writeFileSync(path.join(mappeA, 'sang', '1', 'noter.pdf'), Buffer.alloc(3 * 1048576));
+        await ressursRepo.lagreLagring(A.tenantId, await lagring.malOrganisasjon(A.tenantId));
+
+        // --- oversikten ---
+        await pool.query('UPDATE tenants SET custom_domain = ? WHERE id = ?', [`ressurs-${A.slug}.no`, A.tenantId]);
+        await pool.query('UPDATE tenant_sso_config SET microsoft_aktivert = TRUE WHERE tenant_id = ?', [A.tenantId]);
+        await pool.query("UPDATE users SET status = 'active' WHERE id IN (?)", [[A.brukere.admin, A.brukere.a]]);
+        await pool.query('UPDATE users SET skjult = TRUE WHERE id = ?', [A.brukere.a]);
+        const oversikt = await ressursRepo.oversikt({ fra: '2026-10-01', til: '2026-10-31' });
+        const radA = oversikt.find((r) => r.id === A.tenantId);
+        const radB = oversikt.find((r) => r.id === B2.tenantId);
+        sjekk('oversikten: lagring, toppen i måneden (ikke september), tillegg, aktive (ikke inviterte eller skjulte)', [
+            radA.bytes, radA.filer, radA.maksPeriode, radA.egetDomene, radA.sso, radA.egenEpost, radA.aktive,
+        ], [3 * 1048576, 1, 12, `ressurs-${A.slug}.no`, true, false, 1]);
+        sjekk('...og den andre organisasjonen har sine egne tall', [radB.bytes, radB.maksPeriode, radB.sso, radB.egetDomene], [null, 3, false, null]);
+        sjekk('demoene er ikke med i oversikten', oversikt.some((r) => r.slug.startsWith('demo-')), false);
+
+        await pool.query('INSERT INTO ressursbruk_dag (tenant_id, dato, maks_samtidige) VALUES (?, CURDATE() - INTERVAL 3 YEAR, 9)', [A.tenantId]);
+        await ressursRepo.rydd({ bare: [A.tenantId, B2.tenantId] });
+        const [[{ gamle }]] = await pool.query('SELECT COUNT(*) AS gamle FROM ressursbruk_dag WHERE tenant_id = ? AND dato < CURDATE() - INTERVAL 2 YEAR', [A.tenantId]);
+        sjekk('dagstopper eldre enn to år ryddes, nyere står', [Number(gamle), (await dag(A.tenantId, '2026-10-04')).m], [0, 12]);
+
+        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.rmSync(utenfor, { recursive: true, force: true });
+        fs.rmSync(mappeA, { recursive: true, force: true });
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Utseende (mørk modus): hviteliste og organisasjonsgrensen');
     // ---------------------------------------------------------------
     {

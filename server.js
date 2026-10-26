@@ -408,6 +408,32 @@ function kjorDemorydding() {
 setTimeout(kjorDemorydding, 90 * 1000).unref();
 setInterval(kjorDemorydding, 15 * 60 * 1000).unref();
 
+// Ressursbruk (v1.60, /master/ressursbruk): dagens høyeste samtidige bruk skrives hvert
+// minutt (src/samtidig.js), lagringen måles hver sjette time (src/lagring.js — bare
+// lesing), og dagstopper eldre enn to år ryddes med timesjobbene.
+function skrivSamtidig() {
+    const ressursRepo = require('./src/repos/ressursbruk');
+    require('./src/samtidig')
+        .skrivTopper(ressursRepo.registrerTopp)
+        .catch((feil) => console.error('Samtidig bruk ble ikke lagret:', feil.message));
+}
+setInterval(skrivSamtidig, 60 * 1000).unref();
+
+function malLagring() {
+    require('./src/lagring')
+        .malAlle()
+        .catch((feil) => console.error('Måling av lagring feilet:', feil.message));
+}
+setTimeout(malLagring, 4 * 60 * 1000).unref();
+setInterval(malLagring, 6 * 60 * 60 * 1000).unref();
+
+function ryddRessursbruk() {
+    require('./src/repos/ressursbruk')
+        .rydd()
+        .catch((feil) => console.error('Rydding av ressursbruk feilet:', feil.message));
+}
+setInterval(ryddRessursbruk, SYNK_INTERVALL_MS).unref();
+
 /**
  * Sier fra hvis skjemaet ikke er oppdatert.
  *

@@ -2247,6 +2247,66 @@ async function kjor(basis, org, annen, smtpStub) {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Ressursbruk i master-panelet: bare master, CSRF, ingen innsprøyting, samtidig bruk telles');
+    // ---------------------------------------------------------------
+    {
+        const WebSocket = require('ws');
+        const { lagLiveToken } = require('../src/liveAuth');
+        const epost = `${PREFIKS}ressurs@system.test`;
+        await pool.query('DELETE FROM master_admins WHERE epost = ?', [epost]);
+        await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [epost, bcrypt.hashSync(PASSORD, 4), 'Ressurs']);
+        try {
+            const master = lagOkt(basis);
+            await master.post('/master/logg-inn', { epost, passord: PASSORD });
+            const ondNavn = '=HYPERLINK("http://ondt.example")<img src=x onerror=alert(1)>';
+            await tenantsRepo.opprett({ slug: `${PREFIKS}formel-${Math.random().toString(36).slice(2, 8)}`, navn: ondNavn, kalenderDomene: 'x.test', opprettetAv: null });
+            const side = await master.hent('/master/ressursbruk');
+            sjekk('master-admin ser siden med organisasjonene, men ingen demoer',
+                [side.status, side.tekst.includes(`id="ressurs-${org.tenantId}"`), /demo-[0-9a-f]{12}/.test(side.tekst)], [200, true, false]);
+            sjekk('et organisasjonsnavn med HTML skrives ut som tekst',
+                [side.tekst.includes('<img src=x onerror'), side.tekst.includes('&lt;img src=x onerror=alert(1)&gt;')], [false, true]);
+            const tenantAdmin = await okt.hent('/master/ressursbruk');
+            const ute = await lagOkt(basis).hent('/master/ressursbruk');
+            const tenantCsv = await okt.hent('/master/ressursbruk.csv');
+            sjekk('en organisasjons admin og en uinnlogget får verken siden eller CSV-en',
+                [tenantAdmin.sted, ute.sted, tenantCsv.sted], ['/master', '/master', '/master']);
+
+            const csv = await master.hent('/master/ressursbruk.csv?maaned=2026-10', { binaer: true });
+            sjekk('CSV: vedlegg med måneden i navnet, BOM, og et navn som begynner med = blir tekst, ikke formel', [
+                csv.status, (csv.headers.get('content-type') || '').split(';')[0], csv.headers.get('content-disposition'),
+                csv.data.slice(0, 3).toString('hex'), csv.tekst.includes(`"'=HYPERLINK(""http://ondt.example"")`), /\n=HYPERLINK/.test(csv.tekst),
+            ], [200, 'text/csv', 'attachment; filename="ressursbruk-2026-10.csv"', 'efbbbf', true, false]);
+
+            await pool.query('DELETE FROM ressursbruk_lagring WHERE tenant_id = ?', [org.tenantId]);
+            const lagringRad = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM ressursbruk_lagring WHERE tenant_id = ?', [org.tenantId]))[0][0].n);
+            const malUten = await master.post('/master/ressursbruk/mal', { maaned: '2026-10' });
+            sjekk('«Mål nå» uten CSRF gjør ingenting', [malUten.sted, await lagringRad()], ['/master/ressursbruk', 0]);
+            const mal = await master.post('/master/ressursbruk/mal', { csrf: csrfFra(side.tekst), maaned: '2026-10' });
+            sjekk('...med CSRF måles lagringen, og du kommer tilbake til samme måned',
+                [mal.sted, await lagringRad()], ['/master/ressursbruk?maaned=2026-10&malt=1', 1]);
+            sjekk('en ugyldig måned gir inneværende måned, og det som står i adressen skrives ikke ut', [
+                (await master.hent('/master/ressursbruk?maaned=2026-13')).status,
+                (await master.hent('/master/ressursbruk?maaned=%3Cscript%3Ealert(1)%3C/script%3E')).tekst.includes('<script>alert(1)'),
+            ], [200, false]);
+
+            // Samtidig bruk: en ekte live-tilkobling (src/ws.js) skal telle med en gang.
+            const naa = async () => {
+                const html = (await master.hent('/master/ressursbruk')).tekst;
+                const rad = (html.match(new RegExp(`<tr id="ressurs-${org.tenantId}">([\\s\\S]*?)</tr>`)) || [])[1] || '';
+                return [...rad.matchAll(/<td class="tall">\s*([^<\s]+)/g)].map((m) => m[1])[3];
+            };
+            const ws = new WebSocket(`${basis.replace(/^http/, 'ws')}/ws/live?id=${org.moteId}&token=${encodeURIComponent(lagLiveToken(org.adminId, org.moteId))}`);
+            await new Promise((ok, feil) => { ws.once('message', ok); ws.once('error', feil); setTimeout(() => feil(new Error('fikk ingen live-status')), 5000); });
+            const under = await naa();
+            ws.close();
+            await new Promise((r) => setTimeout(r, 300));
+            sjekk('en ekte live-tilkobling telles som samtidig bruk nå, og forsvinner når den lukkes', [under, await naa()], ['1', '0']);
+        } finally {
+            await pool.query('DELETE FROM master_admins WHERE epost = ?', [epost]);
+        }
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Passordgjetting');
     // ---------------------------------------------------------------
     // Kjøres SIST: den låser kontoen den bruker.

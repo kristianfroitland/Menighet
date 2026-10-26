@@ -149,8 +149,9 @@ legges i drift for seg; ingenting flyttes før trinn 3.
 3. ~~**Flyttingen**~~ — gjort i 1.59.0 (`GAMLE_DOMENER` → `BASE_URL`, kalenderfeeden svarer
    fortsatt på den gamle adressen). Fremgangsmåten i Nodedash står i DEPLOY.md. Den er i drift når
    domenene er flyttet.
-4. **Ressursbruk per organisasjon i master-panelet** — lagring og høyeste samtidige bruk.
-   Grunnlaget for å fakturere etter ressurser (prismodellen), uten at betaling er bygget.
+4. ~~**Ressursbruk per organisasjon i master-panelet**~~ — gjort i 1.60.0
+   (`/master/ressursbruk`: lagring, høyest samtidig per måned og siste 30 dager, tillegg,
+   CSV til fakturering). Neste naturlige steg er priser og betaling (⚑).
 
 **Prismodell** (besluttet): ikke per bruker — ubegrenset antall personer. Betales etter
 lagring, samtidig bruk/ytelse og tillegg (eget domene, SSO). Ingen tall på siden ennå.

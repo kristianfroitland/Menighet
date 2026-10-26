@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('ressurs.tittel') + ' – ' + t('mst.tittel') }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('ressurs.tittel') %></h1></div>
+    </div>
+
+    <p><a href="/master">← <%= t('ressurs.tilbake') %></a></p>
+    <p class="forklaring"><%= t('ressurs.forklaring') %></p>
+
+    <%#
+        Ressursbruk (v1.60): lagring (src/lagring.js, hver sjette time eller «Mål nå»),
+        høyeste samtidige bruk (src/samtidig.js, skrevet hvert minutt) og tilleggene.
+        Demoene er ikke med. Prisen er ikke per person — «aktive personer» står her
+        bare til sammenligning.
+    %>
+    <%
+        const tallFormat = new Intl.NumberFormat(t.sprak || 'nb', { maximumFractionDigits: 1 });
+        const storrelse = function (bytes) {
+            if (bytes === null) return t('ressurs.ikkeMalt');
+            return bytes >= 1073741824
+                ? t('ressurs.gb').replace('{n}', tallFormat.format(bytes / 1073741824))
+                : t('ressurs.mb').replace('{n}', tallFormat.format(bytes / 1048576));
+        };
+        const maltTider = rader.map(function (r) { return r.maltTid; }).filter(Boolean).sort();
+        const sistMalt = maltTider.length ? String(maltTider[maltTider.length - 1]).slice(0, 16) : null;
+        const totalt = rader.reduce(function (sum, r) { return sum + (r.bytes || 0); }, 0);
+    %>
+
+    <% if (malt) { %><div class="melding"><%= t('ressurs.malt') %></div><% } %>
+
+    <div class="ressurs-verktoy">
+        <form method="get" action="/master/ressursbruk" class="ressurs-maaned">
+            <label for="ressurs-maaned"><%= t('ressurs.maaned') %></label>
+            <input type="month" id="ressurs-maaned" name="maaned" value="<%= maaned %>" required>
+            <button type="submit" class="knapp liten"><%= t('ressurs.vis') %></button>
+        </form>
+        <a href="/master/ressursbruk.csv?maaned=<%= maaned %>" class="knapp liten"><%= t('ressurs.lastNed') %></a>
+        <form method="post" action="/master/ressursbruk/mal">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="hidden" name="maaned" value="<%= maaned %>">
+            <button type="submit" class="knapp liten"><%= t('ressurs.malNaa') %></button>
+        </form>
+    </div>
+    <p class="hjelpetekst"><%= sistMalt ? t('ressurs.maltTid').replace('{tid}', sistMalt) : t('ressurs.ikkeMaltNoen') %></p>
+
+    <% if (rader.length === 0) { %>
+        <p><%= t('mst.ingenOrg') %></p>
+    <% } else { %>
+    <div class="ressurs-rull">
+        <table class="ressurs-tabell">
+            <thead>
+                <tr>
+                    <th scope="col"><%= t('ressurs.kolOrganisasjon') %></th>
+                    <th scope="col" class="tall"><%= t('ressurs.kolLagring') %></th>
+                    <th scope="col" class="tall"><%= t('ressurs.kolMaaned') %></th>
+                    <th scope="col" class="tall"><%= t('ressurs.kol30') %></th>
+                    <th scope="col" class="tall"><%= t('ressurs.kolNaa') %></th>
+                    <th scope="col"><%= t('ressurs.kolTillegg') %></th>
+                    <th scope="col" class="tall"><%= t('ressurs.kolPersoner') %></th>
+                </tr>
+            </thead>
+            <tbody>
+                <% rader.forEach(function (r) { %>
+                <tr id="ressurs-<%= r.id %>">
+                    <td>
+                        <a href="/master/tenants/<%= r.id %>"><%= r.navn %></a>
+                        <% if (r.status !== 'active') { %> <span class="tag"><%= t('mst.statusSuspendert') %></span><% } %>
+                        <div class="hjelpetekst"><%= r.slug %></div>
+                    </td>
+                    <td class="tall">
+                        <%= storrelse(r.bytes) %>
+                        <% if (r.filer !== null) { %><div class="hjelpetekst"><%= t('ressurs.filer').replace('{n}', r.filer) %></div><% } %>
+                    </td>
+                    <td class="tall"><%= r.maksPeriode %></td>
+                    <td class="tall"><%= r.maks30 %></td>
+                    <td class="tall"><%= r.naa %></td>
+                    <td>
+                        <% if (r.egetDomene) { %><span class="tag" title="<%= r.egetDomene %>"><%= t('ressurs.egetDomene') %></span> <% } %>
+                        <% if (r.sso) { %><span class="tag"><%= t('ressurs.sso') %></span> <% } %>
+                        <% if (r.egenEpost) { %><span class="tag"><%= t('ressurs.egenEpost') %></span> <% } %>
+                        <% if (!r.egetDomene && !r.sso && !r.egenEpost) { %><span class="hjelpetekst"><%= t('ressurs.ingenTillegg') %></span><% } %>
+                    </td>
+                    <td class="tall"><%= r.aktive %></td>
+                </tr>
+                <% }) %>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th scope="row"><%= t('ressurs.sum') %></th>
+                    <td class="tall"><%= storrelse(totalt) %></td>
+                    <td colspan="5"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <% } %>
+
+    </main>
+</div>
+<%- include('partials/footer') %>
+</body>
+</html>

@@ -22,6 +22,7 @@
                 </select>
                 <noscript><button type="submit" class="knapp liten">OK</button></noscript>
             </form>
+            <a href="/master/ressursbruk" class="knapp liten"><%= t('ressurs.lenke') %></a>
             <a href="/master/feil" class="knapp liten"><%= t('feillogg.lenke') %><% if (typeof antallFeil === 'number' && antallFeil > 0) { %> (<%= antallFeil %>)<% } %></a>
             <a href="/master/tofaktor" class="knapp liten"><%= t('persadm.tofaktor') %></a>
             <a href="/master/logg-ut" class="knapp liten faresone"><%= t('profil.loggUt') %></a>
