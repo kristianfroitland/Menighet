@@ -261,9 +261,9 @@
 </main>
     </div>
 
-<script src="/akkordteori.js"></script>
-<script src="/akkorddiagrammer.js"></script>
-<script src="/akkordark.js"></script>
+<script src="<%= eiendel('/akkordteori.js') %>"></script>
+<script src="<%= eiendel('/akkorddiagrammer.js') %>"></script>
+<script src="<%= eiendel('/akkordark.js') %>"></script>
 <script>
 var TEKST = {
     lys: <%- jsonForScript(t('live.lysModus')) %>,

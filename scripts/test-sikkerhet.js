@@ -243,6 +243,22 @@ async function kjor(basis, org, annen, smtpStub) {
     sjekk('Referrer-Policy', h.get('referrer-policy'), 'same-origin');
     sjekkSant('Permissions-Policy er satt', h.get('permissions-policy'));
     sjekk('X-Powered-By røpes ikke', h.get('x-powered-by'), null);
+    const helse = await okt.hent('/healthz');
+    sjekk('helsesjekken: 200 «ok» uten innlogging når databasen svarer, uten hurtigbuffer',
+        [helse.status, helse.tekst, helse.headers.get('cache-control')], [200, 'ok', 'no-store']);
+    // Statiske filer (v1.61): komprimert, og et år i nettleseren bare med riktig avtrykk.
+    const stilAdresse = (forside.tekst.match(/href="(\/style\.css\?v=[0-9a-f]{10})"/) || [])[1];
+    sjekkSant('siden peker på style.css med avtrykk', stilAdresse);
+    const stil = await okt.hent(stilAdresse || '/style.css', { headers: { 'Accept-Encoding': 'gzip' } });
+    sjekk('style.css med avtrykk: komprimert, et år i nettleseren',
+        [stil.status, stil.headers.get('content-encoding'), stil.headers.get('cache-control')],
+        [200, 'gzip', require('../src/eiendeler').ETT_AAR]);
+    const utenAvtrykk = await okt.hent('/style.css');
+    const feilAvtrykk = await okt.hent('/style.css?v=0000000000');
+    sjekk('uten avtrykk eller med feil avtrykk: spør igjen hver gang, som før',
+        [utenAvtrykk.headers.get('cache-control'), feilAvtrykk.headers.get('cache-control')], ['public, max-age=0', 'public, max-age=0']);
+    const ikon = await okt.hent('/ikon-192.png', { headers: { 'Accept-Encoding': 'gzip' }, binaer: true });
+    sjekk('bilder komprimeres ikke på nytt', [ikon.status, ikon.headers.get('content-encoding')], [200, null]);
 
     // ---------------------------------------------------------------
     overskrift('Uautentisert tilgang');
@@ -2100,8 +2116,9 @@ async function kjor(basis, org, annen, smtpStub) {
         const besokende = lagOkt(basis);
         const engelsk = await besokende.hent('/');
         sjekk('en besøkende uten språkønske får salgssiden på engelsk, med Vary: Accept-Language',
-            [engelsk.status, /<html lang="en">/.test(engelsk.tekst), /Pay for what you use/.test(engelsk.tekst), engelsk.headers.get('vary')],
-            [200, true, true, 'Accept-Language']);
+            [engelsk.status, /<html lang="en">/.test(engelsk.tekst), /Pay for what you use/.test(engelsk.tekst),
+                (engelsk.headers.get('vary') || '').split(/,\s*/).includes('Accept-Language')],
+            [200, true, true, true]);
         sjekk('ingen pris per bruker igjen på siden', /100 users|\$20|per user/i.test(engelsk.tekst), false);
         const norskOnske = await besokende.hent('/', { headers: { 'Accept-Language': 'nb-NO,nb;q=0.9,en;q=0.8' } });
         const englishTross = await besokende.hent('/?lang=en', { headers: { 'Accept-Language': 'nb' } });

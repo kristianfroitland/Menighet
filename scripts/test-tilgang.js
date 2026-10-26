@@ -1298,6 +1298,7 @@ async function kjor() {
         app.set('views', path.join(__dirname, '..', 'views'));
         app.locals.appVersjon = 'test';
         app.locals.jsonForScript = require('../src/helpers').jsonForScript;
+        app.locals.eiendel = require('../src/eiendeler').eiendel;
         app.use((req, res, next) => { res.locals.t = lagOversetter(req.query.sprak); res.locals.session = {}; next(); });
         app.get('/kast', () => { throw new Error(`${merke} G`); });
         app.post('/json', express.json(), (req, res) => res.json({}));
@@ -2341,6 +2342,310 @@ async function kjor() {
             [await tema(T1.brukere.a), await tema(T2.brukere.a), await tema(T1.brukere.b)], ['mork', null, null]);
         await usersRepo.settTema(T1.tenantId, T1.brukere.a, 'tull');
         sjekk('en ukjent verdi nullstiller til automatisk', await tema(T1.brukere.a), null);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Helsesjekken: 503 når databasen ikke svarer');
+    // ---------------------------------------------------------------
+    {
+        const { lagHelsesjekk } = require('../src/helsesjekk');
+        const kall = async (hs) => {
+            const svar = { status: null, tekst: null, hoder: {} };
+            const res = {
+                set(k, v) { svar.hoder[k] = v; return res; },
+                status(s) { svar.status = s; return res; },
+                type() { return res; },
+                send(t) { svar.tekst = t; return res; },
+            };
+            await hs({}, res);
+            return svar;
+        };
+        let klokke = 0;
+        let antall = 0;
+        let oppfor = 'ok';
+        const hs = lagHelsesjekk({
+            tidsgrenseMs: 50,
+            hurtigbufferMs: 1000,
+            naa: () => klokke,
+            sporring: () => {
+                antall++;
+                if (oppfor === 'feil') return Promise.reject(new Error('nede'));
+                if (oppfor === 'henger') return new Promise((ok) => setTimeout(ok, 500));
+                return Promise.resolve();
+            },
+        });
+        const forste = await kall(hs);
+        sjekk('databasen svarer → 200 «ok», aldri hurtigbufret hos nettleseren',
+            [forste.status, forste.tekst, forste.hoder['Cache-Control']], [200, 'ok', 'no-store']);
+        await Promise.all([kall(hs), kall(hs), kall(hs)]);
+        sjekk('innenfor hurtigbufferet: ingen nye spørringer', antall, 1);
+        const stille = console.error;
+        console.error = () => {};
+        try {
+            oppfor = 'feil';
+            klokke += 1000;
+            const nede = await kall(hs);
+            sjekk('databasen feiler → 503', [nede.status, nede.tekst, antall], [503, 'db', 2]);
+            oppfor = 'henger';
+            klokke += 1000;
+            const t0 = Date.now();
+            const henger = await kall(hs);
+            sjekk('databasen henger → 503 etter tidsgrensen, ikke når den svarer til slutt',
+                [henger.status, Date.now() - t0 < 400], [503, true]);
+            klokke += 1000;
+            oppfor = 'henger';
+            const samtidige = await Promise.all([kall(hs), kall(hs)]);
+            sjekk('samtidige forespørsler deler én spørring', [samtidige.map((s) => s.status), antall], [[503, 503], 4]);
+        } finally {
+            console.error = stille;
+        }
+        oppfor = 'ok';
+        klokke += 1000;
+        sjekk('databasen tilbake → 200 igjen', (await kall(hs)).status, 200);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Statiske filer: avtrykk i adressen, langt hurtigbuffer bare med riktig avtrykk');
+    // ---------------------------------------------------------------
+    {
+        const fs = require('fs');
+        const path = require('path');
+        const crypto = require('crypto');
+        const { eiendel, settHurtigbuffer, ETT_AAR } = require('../src/eiendeler');
+        const PUBLIC = path.join(__dirname, '..', 'public');
+        const sha = (fil) => crypto.createHash('sha256').update(fs.readFileSync(fil)).digest('hex').slice(0, 10);
+        sjekk('avtrykket er innholdets SHA-256', eiendel('/style.css'), `/style.css?v=${sha(path.join(PUBLIC, 'style.css'))}`);
+        sjekk('en fil som ikke finnes, og en sti ut av public/, står urørt',
+            [eiendel('/finnes-ikke.js'), eiendel('/../server.js'), eiendel('style.css')], ['/finnes-ikke.js', '/../server.js', 'style.css']);
+        // En egen fil i public/ med et navn bare testen bruker, slettet i finally.
+        const navn = `zz-test-eiendel-${crypto.randomBytes(3).toString('hex')}.txt`;
+        const fil = path.join(PUBLIC, navn);
+        try {
+            fs.writeFileSync(fil, 'første');
+            const for1 = eiendel('/' + navn);
+            fs.writeFileSync(fil, 'andre innhold');
+            const etter = eiendel('/' + navn);
+            sjekk('avtrykket følger innholdet når fila endres (uten omstart)', [for1 !== etter, etter], [true, `/${navn}?v=${sha(fil)}`]);
+            const hode = (v) => {
+                const hoder = {};
+                settHurtigbuffer({ req: { query: v === undefined ? {} : { v } }, setHeader: (k, x) => { hoder[k] = x; } }, fil);
+                return hoder['Cache-Control'] || null;
+            };
+            sjekk('et år bare når ?v= er avtrykket fila har nå', [
+                hode(sha(fil)), hode(for1.split('=')[1]), hode('tull'), hode(undefined), hode([sha(fil), 'x']),
+            ], [ETT_AAR, null, null, null, null]);
+        } finally {
+            fs.rmSync(fil, { force: true });
+        }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Prøvegjenoppretting: bare kopien røres, bare vår database leses inn');
+    // ---------------------------------------------------------------
+    {
+        // Alle databasene her har navn testen lager selv (test_zz…_<tilfeldig>), og ryddes bare
+        // ved de navnene — se lærdommen fra 13. okt 2026 i CLAUDE.md.
+        const fs = require('fs');
+        const os = require('os');
+        const path = require('path');
+        const zlib = require('zlib');
+        const crypto = require('crypto');
+        const mysql = require('mysql2/promise');
+        const pg = require('./prov-gjenoppretting');
+        const r = crypto.randomBytes(3).toString('hex');
+        const kilde = `test_zzkilde_${r}`;
+        const annen = `test_zzannen_${r}`;
+        const kanari = `test_zzkanari_${r}`;
+        const opptatt = `test_gjenoppretting_20000101_000000_${r}`;
+        const mine = [kilde, annen, kanari, opptatt];
+        const tjener = await mysql.createConnection({
+            host: process.env.DB_HOST || '127.0.0.1',
+            port: parseInt(process.env.DB_PORT || '3306', 10),
+            user: process.env.DB_BRUKER,
+            password: process.env.DB_PASSORD,
+        });
+        const finnes = async (navn) => (await tjener.query('SHOW DATABASES LIKE ?', [navn.replace(/_/g, '\\_')]))[0].length === 1;
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zz-test-dump-'));
+        const skriv = (navn, tekst, gz = true) => {
+            const fil = path.join(tmp, navn);
+            fs.writeFileSync(fil, gz ? zlib.gzipSync(tekst) : tekst);
+            return fil;
+        };
+        const kopierLaget = [];
+        try {
+            // Kanarien: en database testen kjenner, som dumpen prøver å nå.
+            await tjener.query(`CREATE DATABASE \`${kanari}\``);
+            await tjener.query(`CREATE TABLE \`${kanari}\`.vakt (id INT PRIMARY KEY)`);
+            await tjener.query(`INSERT INTO \`${kanari}\`.vakt VALUES (1)`);
+            await tjener.query(`CREATE DATABASE \`${opptatt}\``);
+            await tjener.query(`CREATE TABLE \`${opptatt}\`.vakt (id INT PRIMARY KEY)`);
+            const kanariHel = async () => {
+                try {
+                    return Number((await tjener.query(`SELECT COUNT(*) AS n FROM \`${kanari}\`.vakt`))[0][0].n) === 1;
+                } catch {
+                    return false;
+                }
+            };
+
+            const hode = '/*M!999999\\- enable the sandbox mode */ \n-- MariaDB dump 10.19\n' +
+                '/*!40101 SET NAMES utf8mb4 */;\n' +
+                '/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;\n' +
+                "/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;\n" +
+                '/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;\n';
+            const seksjon = (db, kropp) => `\n--\n-- Current Database: \`${db}\`\n--\n\n` +
+                `CREATE DATABASE /*!32312 IF NOT EXISTS*/ \`${db}\` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;\n\nUSE \`${db}\`;\n` + kropp;
+            const vaar = (ekstra = '') => seksjon(kilde,
+                'DROP TABLE IF EXISTS `_migrations`;\n' +
+                '/*!40101 SET @saved_cs_client     = @@character_set_client */;\n' +
+                'CREATE TABLE `_migrations` (\n  `filename` varchar(255) NOT NULL,\n  `applied_at` datetime NOT NULL,\n  PRIMARY KEY (`filename`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n' +
+                '/*!40101 SET character_set_client = @saved_cs_client */;\n' +
+                'LOCK TABLES `_migrations` WRITE;\n/*!40000 ALTER TABLE `_migrations` DISABLE KEYS */;\n' +
+                "INSERT INTO `_migrations` VALUES ('001_init.sql','2026-08-19 10:00:00'),('999_fra_framtiden.sql','2026-12-01 10:00:00');\n" +
+                '/*!40000 ALTER TABLE `_migrations` ENABLE KEYS */;\nUNLOCK TABLES;\n' +
+                ekstra +
+                'CREATE TABLE `users` (\n  `id` int(11) NOT NULL,\n  `navn` varchar(255) NOT NULL,\n  `status` varchar(16) NOT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n' +
+                "INSERT INTO `users` VALUES (1,'Bjørn Ærlig','active'),(2,'Kari; `annen`.`tabell`','active'),(3,'To\\nlinjer','disabled'),(4,'Åse','active');\n");
+            const fot = '/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;\n\n-- Dump completed on 2026-10-26 12:00:00\n';
+            const alle = hode +
+                seksjon('mysql', 'CREATE TABLE `skal_ikke_med` (`id` int(11) NOT NULL) ENGINE=InnoDB;\nGRANT ALL ON *.* TO \'x\'@\'%\';\n') +
+                vaar() +
+                seksjon(annen, 'CREATE TABLE `skal_ikke_med` (`id` int(11) NOT NULL) ENGINE=InnoDB;\n') + fot;
+            const filAlle = skriv('mariadb.sql.gz', alle);
+
+            sjekk('databasene i dumpen, uten systemdatabasene', await pg.finnDatabaser(filAlle), [kilde, annen]);
+            let melding = null;
+            try { await pg.provGjenoppretting({ fil: filAlle }); } catch (e) { melding = e instanceof pg.GjenopprettingsFeil ? e.message : 'feil type'; }
+            sjekkSant('flere databaser uten --database: stopper og nevner dem', melding && melding.includes(kilde) && melding.includes(annen));
+            melding = null;
+            try { await pg.provGjenoppretting({ fil: filAlle, database: 'finnes_ikke' }); } catch (e) { melding = e.message; }
+            sjekkSant('en database som ikke er i dumpen: stopper', melding && melding.includes('finnes ikke'));
+            melding = null;
+            try { await pg.provGjenoppretting({ fil: filAlle, database: kilde, kopinavn: 'teknikerkalender' }); } catch (e) { melding = e.message; }
+            sjekkSant('kopien må ha skriptets eget navnemønster', melding && melding.includes('Ugyldig navn'));
+
+            // Selve innlesingen, med kopien undersøkt mens den finnes.
+            let inni = null;
+            const svar = await pg.provGjenoppretting({
+                fil: filAlle,
+                database: kilde,
+                etterInnlesing: async (kopi) => {
+                    kopierLaget.push(kopi);
+                    const [t] = await tjener.query('SELECT table_name AS n FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name', [kopi]);
+                    const [u] = await tjener.query(`SELECT navn FROM \`${kopi}\`.users ORDER BY id`);
+                    inni = { tabeller: t.map((x) => x.n).sort(), navn: u.map((x) => x.navn) };
+                },
+            });
+            kopierLaget.push(svar.kopi);
+            sjekk('bare vår databases tabeller, med teksten uendret (æøå, semikolon, linjeskift)', inni, {
+                tabeller: ['_migrations', 'users'],
+                navn: ['Bjørn Ærlig', 'Kari; `annen`.`tabell`', 'To\nlinjer', 'Åse'],
+            });
+            sjekk('USE og CREATE DATABASE er ikke kjørt: verken kildens eller den andres navn ble laget',
+                [await finnes(kilde), await finnes(annen)], [false, false]);
+            sjekk('rapporten: migreringer (også én fra framtiden), æøå, ingen dobbeltkoding, aktive personer', [
+                svar.ok, svar.rapport.migreringer.kjort, svar.rapport.migreringer.ukjente, svar.rapport.migreringer.mangler.includes('059_ressursbruk.sql'),
+                svar.rapport.norskeNavn, svar.rapport.dobbeltkodet, svar.rapport.aktivePersoner,
+            ], [true, 2, ['999_fra_framtiden.sql'], true, 2, 0, 3]);
+            sjekk('kopien er slettet etterpå', [svar.slettet, await finnes(svar.kopi)], [true, false]);
+
+            // --lagre: bare vår database, uten USE, og den kan leses inn igjen for seg.
+            const ut = path.join(tmp, 'teknikker.sql.gz');
+            const lagret = await pg.provGjenoppretting({ fil: filAlle, database: kilde, lagre: ut });
+            kopierLaget.push(lagret.kopi);
+            const innhold = zlib.gunzipSync(fs.readFileSync(ut)).toString('utf8');
+            sjekk('lagret fil: vår database, uten USE/CREATE DATABASE og uten de andre', [
+                lagret.lagret === ut, innhold.includes('CREATE TABLE `users`'), innhold.includes('Bjørn Ærlig'),
+                /^USE |CREATE DATABASE|skal_ikke_med|GRANT/m.test(innhold),
+            ], [true, true, true, false]);
+            const rundtur = await pg.provGjenoppretting({ fil: ut });
+            kopierLaget.push(rundtur.kopi);
+            sjekk('...og leses inn igjen hel, for seg', [rundtur.ok, rundtur.database, rundtur.rapport.tabeller.map((t) => t.navn).sort()],
+                [true, null, ['_migrations', 'users']]);
+            melding = null;
+            try { await pg.provGjenoppretting({ fil: filAlle, database: kilde, lagre: ut }); } catch (e) { melding = e.message; }
+            sjekk('skriver aldri over en fil som finnes', [Boolean(melding && melding.includes('finnes fra før')), zlib.gunzipSync(fs.readFileSync(ut)).toString('utf8') === innhold], [true, true]);
+            // Skrivingen selv (om fila skulle dukke opp etter sjekken over): verken over eller slettet.
+            const finnesFraFor = path.join(tmp, 'finnes.sql.gz');
+            fs.writeFileSync(finnesFraFor, 'urørt');
+            melding = null;
+            try { await pg.skrivSeksjon(filAlle, kilde, finnesFraFor); } catch (e) { melding = e.code || e.message; }
+            sjekk('...heller ikke når fila dukker opp etter sjekken: den står urørt', [melding, fs.readFileSync(finnesFraFor, 'utf8')], ['EEXIST', 'urørt']);
+            const halv = path.join(tmp, 'halv.sql.gz');
+            melding = null;
+            try { await pg.skrivSeksjon(skriv('farlig-midt.sql.gz', hode + vaar("GRANT ALL ON *.* TO 'x'@'%';\n") + fot), kilde, halv); } catch (e) { melding = e.message; }
+            sjekk('stopper skrivingen midt i, slettes den halve fila den selv laget', [Boolean(melding && melding.includes('Stoppet')), fs.existsSync(halv)], [true, false]);
+
+            // Dobbeltkodet tekst (feil tegnsett ved en tidligere innlesing) gir feil i rapporten.
+            const filDobbel = skriv('dobbel.sql.gz', hode + vaar("CREATE TABLE `sanger` (`id` int(11) NOT NULL, `tittel` varchar(255) NOT NULL) ENGINE=InnoDB;\nINSERT INTO `sanger` VALUES (1,'BjÃ¸rn sin sang');\n") + fot);
+            const utDobbel = path.join(tmp, 'dobbel-ut.sql.gz');
+            const dobbel = await pg.provGjenoppretting({ fil: filDobbel, database: kilde, lagre: utDobbel });
+            kopierLaget.push(dobbel.kopi);
+            sjekk('dobbeltkodet tekst oppdages, og da skrives ingen fil', [dobbel.ok, dobbel.rapport.dobbeltkodet, fs.existsSync(utDobbel)], [false, 1, false]);
+
+            // Farlige setninger i vår seksjon: stopper FØR noe er laget, og kanarien står.
+            for (const [hva, linje] of [
+                ['en tabell i en annen database', `DROP TABLE IF EXISTS \`${kanari}\`.\`vakt\`;\n`],
+                ['DROP DATABASE i en kjørbar kommentar', `/*!40000 DROP DATABASE IF EXISTS \`${kanari}\`*/;\n`],
+                ['rettigheter', "GRANT ALL ON *.* TO 'x'@'%';\n"],
+                ['INSERT i en annen database', `INSERT INTO \`${kanari}\`.\`vakt\` VALUES (2);\n`],
+            ]) {
+                const kopinavn = pg.lagKopinavn();
+                const fil = skriv('farlig.sql.gz', hode + vaar(linje) + fot);
+                melding = null;
+                try { await pg.provGjenoppretting({ fil, database: kilde, kopinavn, behold: true }); } catch (e) { melding = e.message; }
+                const laget = await finnes(kopinavn);
+                if (laget) kopierLaget.push(kopinavn);
+                sjekk(`${hva}: stoppet før innlesing, ingen kopi laget, kanarien står`,
+                    [Boolean(melding && melding.includes('Stoppet før innlesing')), laget, await kanariHel()], [true, false, true]);
+            }
+
+            melding = null;
+            try { await pg.provGjenoppretting({ fil: filAlle, database: kilde, kopinavn: opptatt }); } catch (e) { melding = e.message; }
+            const [[{ n: vaktIgjen }]] = await tjener.query('SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = ?', [opptatt]);
+            sjekk('finnes kopiens navn fra før, stopper det — og den databasen røres ikke',
+                [Boolean(melding), await finnes(opptatt), Number(vaktIgjen)], [true, true, 1]);
+
+            const avkuttet = skriv('avkuttet.sql.gz', hode + seksjon(kilde, 'CREATE TABLE `users` (\n  `id` int(11) NOT NULL,\n'));
+            melding = null;
+            try { await pg.provGjenoppretting({ fil: avkuttet, database: kilde }); } catch (e) { melding = e.message; }
+            sjekkSant('en avkuttet dump stopper', melding && melding.includes('avkuttet'));
+
+            const odelagt = path.join(tmp, 'odelagt.sql.gz');
+            fs.writeFileSync(odelagt, Buffer.concat([Buffer.from([0x1f, 0x8b]), crypto.randomBytes(200)]));
+            melding = null;
+            try { await pg.provGjenoppretting({ fil: odelagt }); } catch (e) { melding = e.message || 'feil'; }
+            sjekkSant('en ødelagt gzip-fil gir feil (henger ikke)', melding);
+
+            // En dump av én database uten --databases (ingen USE): hele fila leses inn.
+            const utenUse = skriv('en.sql', hode +
+                'CREATE TABLE `_migrations` (\n  `filename` varchar(255) NOT NULL,\n  PRIMARY KEY (`filename`)\n) ENGINE=InnoDB;\n' +
+                "INSERT INTO `_migrations` VALUES ('001_init.sql');\n" + fot, false);
+            const en = await pg.provGjenoppretting({ fil: utenUse });
+            kopierLaget.push(en.kopi);
+            sjekk('en dump uten USE (og uten gzip) leses inn hel', [en.database, en.rapport.tabeller.map((t) => t.navn), en.slettet], [null, ['_migrations'], true]);
+
+            const tillatt = [
+                '/*!40101 SET NAMES utf8mb4 */;', 'DROP TABLE IF EXISTS `x`;', 'CREATE TABLE `x` (\n  `id` int\n);',
+                "INSERT INTO `x` VALUES (1,'`a`.`b`');", 'LOCK TABLES `x` WRITE;', 'UNLOCK TABLES;',
+                '/*!40000 ALTER TABLE `x` DISABLE KEYS */;', '/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;',
+            ];
+            const avvist = [
+                'USE `annen`;', 'CREATE DATABASE `x`\n;', 'GRANT ALL ON *.* TO \'a\'@\'%\';', "SET PASSWORD FOR root = PASSWORD('x');",
+                'SET GLOBAL general_log = 1;', 'CREATE TABLE `annen`.`x` (id int);', 'LOCK TABLES `annen`.`x` WRITE;',
+                'DELIMITER ;;', 'CREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET @a = 1;',
+                '/*!50001 CREATE ALGORITHM=UNDEFINED */ /*!50001 VIEW `v` AS select 1 */;',
+                "SELECT * FROM x INTO OUTFILE '/tmp/x';", 'ALTER TABLE `x` DROP COLUMN `y`;',
+            ];
+            sjekk('hvitelisten slipper gjennom det mariadb-dump lager for tabeller', tillatt.filter((s) => pg.avvisning(s) !== null), []);
+            sjekk('...og avviser alt annet', avvist.filter((s) => pg.avvisning(s) === null), []);
+        } finally {
+            for (const kopi of kopierLaget) {
+                if (pg.KOPINAVN.test(kopi) && await finnes(kopi)) await tjener.query(`DROP DATABASE \`${kopi}\``);
+            }
+            for (const navn of mine) await tjener.query(`DROP DATABASE IF EXISTS \`${navn}\``);
+            await tjener.end();
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
     }
 }
 

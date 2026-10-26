@@ -1,5 +1,6 @@
 const express = require('express');
 const cookieSession = require('cookie-session');
+const compression = require('compression');
 const path = require('path');
 const http = require('http');
 
@@ -31,6 +32,7 @@ const tenantsRepo = require('./src/repos/tenants');
 const { resolveTenant, demoSperre } = require('./src/middleware/tenant');
 const { lagOversetter, tilgjengeligeSprak } = require('./src/i18n');
 const { visFeil } = require('./src/feilside');
+const { lagHelsesjekk } = require('./src/helsesjekk');
 
 const app = express();
 
@@ -47,6 +49,8 @@ app.locals.formaterVarselTid = require('./src/helpers').formaterVarselTid;
 app.locals.rolleEtikett = require('./src/helpers').rolleEtikett;
 app.locals.jsonForScript = require('./src/helpers').jsonForScript;
 app.locals.appVersjon = require('./src/config').appVersjon;
+// /style.css?v=<avtrykk> i malene, så filene kan ligge i nettleseren til de endres (src/eiendeler.js).
+app.locals.eiendel = require('./src/eiendeler').eiendel;
 // Riktig protokoll, vert og klient-IP bak reverse proxyen — men bare fra proxyer vi
 // faktisk står bak (TRUST_PROXY, standard loopback; se src/config.js).
 app.set('trust proxy', require('./src/config').config.trustProxy);
@@ -127,7 +131,11 @@ app.use(express.urlencoded({ extended: false }));
 // Grensen er satt bevisst: den største lovlige kroppen her er én chatmelding
 // på 4000 tegn, ikke en filopplasting (de går gjennom multer).
 app.use(express.json({ limit: '64kb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+// Komprimering (v1.61): nginx i Nodedash komprimerer bare HTML, så style.css (112 kB) og
+// skriptene gikk ukomprimert. compression tar bare typer som lønner seg (tekst, JSON,
+// SVG …) — ikke bilder, lyd, PDF eller zip — og rører ikke WebSocket-oppgraderingene.
+app.use(compression());
+app.use(express.static(path.join(__dirname, 'public'), { setHeaders: require('./src/eiendeler').settHurtigbuffer }));
 
 app.use(
     cookieSession({
@@ -216,10 +224,9 @@ app.use((req, res, next) => {
     next();
 });
 
-// Enkel helsesjekk for deploy-panelet — svarer 200 uten å kreve innlogging
-app.get('/healthz', (req, res) => {
-    res.status(200).type('text/plain').send('ok');
-});
+// Helsesjekken for vaktbikkja — uten innlogging, og 503 når databasen ikke svarer
+// (src/helsesjekk.js).
+app.get('/healthz', lagHelsesjekk({ sporring: () => pool.query('SELECT 1') }));
 
 const tenantRouter = express.Router({ mergeParams: true });
 tenantRouter.use(resolveTenant);

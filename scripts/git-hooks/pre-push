@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Kjører hele testpakken på commiten som skal ut, før en push til Nodedash — en push dit
+# ER en utrulling til produksjonen. Selve arbeidet gjør scripts/test-for-push.js.
+# Slås på med «npm run installer-git-kroker». Nødutgang: git push --no-verify.
+
+navn="$1"
+adresse="$2"
+case "$navn $adresse" in
+  nodedash\ *|*git.wlg.no/kristian/teknikker*) ;;
+  *) exit 0 ;;  # andre fjernlagre (GitHub) rulles ikke ut
+esac
+
+null=0000000000000000000000000000000000000000
+shas=()
+while read -r lokal_ref lokal_sha fjern_ref fjern_sha; do
+  [ "$lokal_sha" = "$null" ] && continue            # en gren slettes
+  [ "$fjern_ref" = "refs/heads/main" ] || continue  # bare main rulles ut
+  shas+=("$lokal_sha")
+done
+[ "${#shas[@]}" -eq 0 ] && exit 0
+
+for mappe in /opt/homebrew/opt/node@20/bin /usr/local/opt/node@20/bin; do
+  if [ -x "$mappe/node" ]; then PATH="$mappe:$PATH"; break; fi
+done
+exec node "$(git rev-parse --show-toplevel)/scripts/test-for-push.js" "${shas[@]}"

@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 29. september 2026, v1.55.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 26. oktober 2026, v1.61.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -20,9 +20,9 @@ selge til flere menigheter, og til slutt nye funksjoner.
 | | Hva | Hvorfor |
 |---|---|---|
 | ✓ | ~~**Deploy 1.55.1**~~ — **gjort 3. okt 2026** (migrering 047–056 kjørt i produksjonen) | 047 stoppet først på serverens eldre MariaDB; rettet i 1.55.1 |
-| S | **`proxy_set_header X-Forwarded-Proto $scheme;` i nginx for hvert egendomene** | Uten den tror appen at egendomenet er http. Kalenderen tåler det nå, men SSO og lenkene i invitasjons-/passord-e-post gjør det ikke. Oppskrift i `DEPLOY.md` |
-| S | **Oppetidsovervåking mot `/healthz`** (UptimeRobot, Better Stack e.l.) | Faller appen om natta, får du vite det fra en kunde søndag morgen. Appen kan ikke overvåke seg selv når den er nede |
-| S | **Gjenopprett fra backup én gang, på prøve** | `scripts/backup.sh` og `GJENOPPRETTING.md` finnes, men en gjenoppretting er aldri faktisk prøvd |
+| ✓ | ~~**`X-Forwarded-Proto` for hvert egendomene**~~ — Nodedash sender den for alle domener (fra flyttingen 17. okt) | |
+| S | **Showflow inn i Vaktbikkja:** `Showflow=https://showflow.church/healthz` i `CHECKS` (Nodedash → vaktbikkje → Miljø) | Fra 1.61 svarer `/healthz` 503 når databasen er nede, ikke bare når prosessen er det. Nodedash melder selv fra når appen krasjer |
+| S | **Én prøvegjenoppretting av en ekte nattlig dump** — `npm run prov-gjenoppretting` (1.61), oppskrift i `GJENOPPRETTING.md` | Nodedash tar kopi hver natt, men en dump derfra er aldri lest inn igjen. Skriptet er prøvd på en dump i samme form, ikke på produksjonens |
 
 ---
 
@@ -97,9 +97,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 6. **Abonnement og fakturering** (L) ⚑ — egen samtale først. Ikke det samme som
    Giving (innsamling), men det er betaling, og valget (Stripe, faktura,
    Vipps) styrer mye.
-7. **Oppdatere salgssiden** (S) — briefen nevner ikke notestativ, sangbibliotek
-   med CCLI-rapport, bytte av vakter, design, besøkstall, matplanlegging eller de
-   åtte språkene.
+7. ~~**Oppdatere salgssiden**~~ — **gjort i 1.57.0** (salgssiden er flyttet inn i appen, med
+   alle funksjonene og integrasjonene, og prismodellen uten tall).
 8. **App Store og Google Play** (M) ⚑ — Capacitor-skallet
    (`../moteplanlegger-app`) er klart, med ekte push. Apple kan avvise en app som
    bare pakker inn en nettside (retningslinje 4.2), så den bør ha noe
@@ -173,12 +172,15 @@ databehandleravtale (Fase 3).
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til
   tester i `test-tilgang`/`test-sikkerhet` etter hvert som funnene ble rettet.
-- **Git og CI** ⚑ — repoet er ikke brukt siden 14. august. Med git i bruk igjen
-  kan `npm test` kjøre automatisk for hver endring (GitHub Actions).
+- ~~**Git og CI**~~ — **gjort i 1.61.0.** Git er i bruk (en push til Nodedash er utrullingen),
+  og `npm test` kjører før hver push dit (git-kroken `scripts/git-hooks/pre-push`, på
+  nøyaktig commiten som skal ut). En egen CI-tjener trengs ikke så lenge alle pusher kommer
+  fra samme maskin; kommer det flere utviklere, flytt kroken til Gitea Actions.
 - **146 000 tegn JavaScript inne i malene** → egne filer i `public/`, som kan
   caches og gir en strengere innholdssikkerhetspolicy.
-- **Statiske filer har `max-age=0` og komprimeres ikke** av appen. Sjekk om nginx
-  gjør det, ellers legg det til.
+- ~~**Statiske filer har `max-age=0` og komprimeres ikke**~~ — **gjort i 1.61.0**
+  (komprimering i appen, siden nginx i Nodedash bare komprimerer HTML; CSS og JS med avtrykk
+  i adressen og et år i nettleseren).
 - **`Dockerfile`/`docker-compose.yml` er utdaterte** (fra før MySQL).
 - **Express 4 → 5** — ikke akutt, 0 kjente sårbarheter i dag. (Nodemailer 9 → 10 er
   gjort i 1.56.0, på grunn av fem sårbarheter.)
@@ -205,7 +207,10 @@ mottakerens språk · tilgjengelighet · mobil-finpuss · feilsider på brukeren
 · møtelista i biter · master-admin redigerer organisasjoner (med videresending fra
 gamle adresser) · utlevering og sletting av en organisasjon · aktivitetslogg · mørk modus · alle fire sikkerhetsfunn
 (egendomene, sesjon, kalenderimport, SMTP) · master-admin-revalidering · https på
-egendomener · `test-crawl`.
+egendomener · `test-crawl` · EasyWorship-eksport · navnet Showflow og salgssiden i appen ·
+demo per besøkende · flyttingen til showflow.church · ressursbruk per organisasjon · helsesjekk
+som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
+for statiske filer.
 
 ---
 
@@ -216,19 +221,19 @@ egendomener · `test-crawl`.
 3. **App Store:** satse nå, eller vente?
 4. ~~**Feillogging**~~ — egen løsning valgt (1.47.0).
 5. **SMS:** verdt kostnaden?
-6. **Git:** ta det i bruk igjen? (anbefalt — gir CI og historikk)
+6. ~~**Git**~~ — i bruk fra flyttingen til Nodedash, med testene før hver push (1.61).
+7. **Utleveringen:** skal designbestillinger og private samtaler være med når en menighet
+   sier opp? (I dag ikke.)
 
-## Anbefalt neste tre
+## Anbefalt neste
 
-1. ~~**Kalenderimport-grenser**~~ — gjort i 1.44.0.
-2. ~~**Personlige kalenderlenker**~~ — gjort i 1.44.0.
-3. ~~**Gjentakende møter**~~ — gjort i 1.45.0.
+Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
-Fase 1 er ferdig, og i Fase 2 gjenstår bare **mørk modus i hele appen** (M).
-Fase 1 og Fase 2 er ferdige. Resten av Fase 3 trenger en beslutning fra deg (juss,
-betaling, selvbetjent oppstart, App Store). EasyWorship-eksporten er gjort (1.56.0).
-Uten beslutning gjenstår resten av Fase 4
-(integrasjoner: ProPresenter/OBS/Companion, API og webhooks, Slack/Teams, import fra
-Planning Center, DNS-verifisering av egendomener) og den tekniske gjelden — for en
-stabil versjon anbefales først testdekning for `mote.js`/`adminSanger.js` og å flytte
-JavaScript ut av malene.
+1. **Drift (10 minutter, ingen kode):** Showflow inn i Vaktbikkja, og én prøvegjenoppretting
+   av en ekte nattlig dump (Fase 0).
+2. **Teknisk gjeld:** testdekning for `mote.js`/`adminSanger.js`, sidene som henter alle
+   møtene, og JavaScript ut av malene (strengere innholdssikkerhetspolicy).
+3. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
+   Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
+
+Det neste store steget for salg er **priser og betaling** — det trenger en egen samtale (⚑).

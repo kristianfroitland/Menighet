@@ -9,7 +9,7 @@
     «light dark» = telefonens innstilling, ellers det personen har valgt. %>
 <meta name="color-scheme" content="<%= typeof tema === 'string' && tema === 'mork' ? 'dark' : typeof tema === 'string' && tema === 'lys' ? 'light' : 'light dark' %>">
 <title><%= typeof tittel !== 'undefined' ? tittel : (typeof tenant !== 'undefined' ? tenant.settings.siteNavn : 'Showflow') %></title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="<%= eiendel('/style.css') %>">
 <% if (typeof tenant !== 'undefined' && tenant) { %>
     <link rel="manifest" href="<%= tenant.basePath %>/manifest.webmanifest">
     <meta name="theme-color" content="<%= tenant.settings.fargePrimaer || '#1f3a2e' %>">

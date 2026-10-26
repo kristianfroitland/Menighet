@@ -26,7 +26,7 @@
         document.body.setAttribute('data-native-push-url', <%- jsonForScript(tenant.basePath + '/push/native') %>);
         document.body.setAttribute('data-native-push-csrf', <%- jsonForScript(varselCsrf) %>);
     </script>
-    <script src="/nativepush.js" defer></script>
+    <script src="<%= eiendel('/nativepush.js') %>" defer></script>
 <% } %>
 
 <script>

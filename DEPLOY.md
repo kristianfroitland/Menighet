@@ -4,7 +4,8 @@ Produksjon kjører i **Nodedash** (dash.wlg.no) på `teknikker.wlg.no` siden 17.
 
 ## Ny versjon i Nodedash
 
-1. Commit, og kjør `git push nodedash main`.
+1. Commit, og kjør `git push nodedash main`. Testene kjører først (git-kroken fra 1.61), og feiler de,
+   stoppes pushen.
 2. Nodedash henter koden, kjører `npm ci` og så `npm run migrate` (satt som «Kommando før start» på appen), og starter
    appen på nytt. Feiler migreringen, startes ikke den nye versjonen, og prosessen som kjører, fortsetter. Koden på
    disken er likevel den nye, så rett feilen og push på nytt før appen startes på nytt.
@@ -14,6 +15,18 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 **Databaser → mariadb → teknikker → Last ned**.
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
+
+## Helsesjekk, gjenoppretting og tester før push (nytt i 1.61.0)
+
+Ingen migrering. Etter utrullingen:
+
+1. **Vaktbikkja:** legg `Showflow=https://showflow.church/healthz` til i `CHECKS` (Apper → vaktbikkje
+   → Miljø). `/healthz` svarer nå 503 når databasen er nede.
+2. **Prøv en gjenoppretting én gang:** last ned under Databaser → mariadb → teknikker → Last ned, og
+   kjør `npm run prov-gjenoppretting -- <fila>` på Macen. Se `GJENOPPRETTING.md`. Slett fila etterpå.
+
+`git push nodedash main` kjører nå hele testpakken først (git-kroken, ~25 s). På en ny maskin slås
+den på med `npm run installer-git-kroker`.
 
 ## Ressursbruk (nytt i 1.60.0)
 

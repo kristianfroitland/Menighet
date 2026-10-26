@@ -292,6 +292,7 @@ sjekk('formateringen escaper alt annet', [
 const ejs = require(path.join(ROT, 'node_modules', 'ejs'));
 const demoPersonas = Object.keys(require(path.join(ROT, 'src', 'demodata')).PERSONAS);
 const { jsonForScript } = require(path.join(ROT, 'src', 'helpers'));
+const { eiendel } = require(path.join(ROT, 'src', 'eiendeler'));
 for (const sprak of salgstekst.SPRAK) {
     const mangler = [];
     const vakt = (obj, sti) => new Proxy(obj, {
@@ -307,12 +308,12 @@ for (const sprak of salgstekst.SPRAK) {
     try {
         html = ejs.render(les(path.join(ROT, 'views', 'salg.ejs')), {
             s: vakt(S[sprak], 's'), sprak, m: salgstekst.medFormatering, base: 'https://x.test', kanonisk: 'https://x.test/',
-            annenSti: '/no', annetSprak: 'nb', strukturert: [], kontaktEpost: 'post@x.test', jsonForScript,
+            annenSti: '/no', annetSprak: 'nb', strukturert: [], kontaktEpost: 'post@x.test', jsonForScript, eiendel,
         });
         // /demo (v1.58): samme tekstfiler. Med en beskjed, så den delen også tegnes.
         demoHtml = ejs.render(les(path.join(ROT, 'views', 'demo.ejs')), {
             s: vakt(S[sprak], 's'), sprak, m: salgstekst.medFormatering, base: 'https://x.test', kanonisk: 'https://x.test/demo',
-            hjem: '/', annenSti: '/demo?lang=nb', annetSprak: 'nb', beskjed: 'utlopt', personas: demoPersonas, csrf: 'x',
+            hjem: '/', annenSti: '/demo?lang=nb', annetSprak: 'nb', beskjed: 'utlopt', personas: demoPersonas, csrf: 'x', eiendel,
         });
     } catch (e) {
         mangler.push(`malen kastet: ${e.message.split('\n')[0]}`);

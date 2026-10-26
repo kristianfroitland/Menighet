@@ -2,6 +2,59 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.61.0 – 26. oktober 2026
+
+**Drift: helsesjekk, gjenoppretting, tester før hver push, raskere sider.** Ingen migrering,
+ingenting å stille inn. Én ny pakke (`compression`).
+
+**Nytt og endret:**
+- **`/healthz` ser databasen.** Den svarer 503 når databasen ikke svarer innen 3 sekunder. Før
+  svarte den «ok» så lenge prosessen levde, også når hver eneste side ga 500. Vaktbikkja i
+  Nodedash varsler ved 5xx, så legg `Showflow=https://showflow.church/healthz` inn i `CHECKS`
+  der. Svaret huskes i 2 sekunder, så en flom av forespørsler gir ikke en flom av spørringer.
+  Nodedash' sjekk ved utrulling ser bare på porten, så en 503 stopper ingen utrulling.
+- **`npm run prov-gjenoppretting`** leser en databasedump inn i en ny, midlertidig database,
+  sjekker den (tabeller og rader, migreringer, æøå, dobbeltkodet tekst, hvor fersk den er,
+  eventuelt vedleggene) og sletter den igjen. Tar både den nattlige dumpen fra Nodedash (alle
+  databasene i stacken, `--database teknikker`) og «Last ned». `--lagre` skriver ut vår database
+  alene, klar for importen i Nodedash.
+- **`GJENOPPRETTING.md` er skrevet om for Nodedash.** Den gamle oppskriften var farlig med
+  Nodedash' dumper. De har `USE \`teknikker\``, så «les inn i en tom database ved siden av» ville
+  på serveren gått rett over den levende databasen. Skriptet tar bare med vår database, slipper
+  bare gjennom setningene en tabelldump består av (en hviteliste), og stopper før noe er kjørt
+  hvis fila peker mot en annen database.
+- **Testene kjører før hver push til Nodedash.** En push dit er en utrulling. Git-kroken
+  `scripts/git-hooks/pre-push` kjører `npm test` på nøyaktig commiten som skal ut, i en
+  midlertidig arbeidskopi, og stopper pushen når noe feiler. Den tester altså ikke endringer
+  som ligger ucommitet i mappa. Tar rundt 25 sekunder. Slås på med `npm run installer-git-kroker`
+  (gjort på utviklingsmaskinen). Pusher til GitHub og sletting av grener berøres ikke.
+  Nødutgang: `git push --no-verify`.
+- **Statiske filer komprimeres og huskes.** nginx i Nodedash komprimerer bare HTML, så
+  `style.css` (112 kB) og skriptene gikk ukomprimert og ble spurt etter ved hver sidevisning.
+  Nå komprimerer appen selv, og CSS/JS har et avtrykk av innholdet i adressen
+  (`/style.css?v=…`). Da kan nettleseren beholde dem i et år og henter dem først når de endres.
+  Bilder, lyd, PDF og zip komprimeres ikke på nytt.
+
+**Testet** (alle sju pakkene grønne, 1 515 sjekker)
+- `test-tilgang` (538, +34): helsesjekken (feil, henger, hurtigbuffer, samtidige, tilbake),
+  avtrykkene (innhold, endring uten omstart, sti ut av `public/`, langt hurtigbuffer bare
+  med riktig avtrykk), og prøvegjenopprettingen mot en dump med flere databaser. Den sjekker
+  at bare vår database leses inn og at teksten er uendret (æøå, semikolon, linjeskift), at
+  kildens navn aldri lages, at farlige setninger stopper før noe er laget mens en
+  «kanari»-database står, at et navn som finnes fra før ikke røres, avkuttede og ødelagte
+  filer, dobbeltkoding, `--lagre` med rundtur, og at en fil aldri skrives over eller slettes
+  når den fantes fra før.
+- `test-sikkerhet` (537, +5): `/healthz` på den ekte serveren, `style.css` med avtrykk
+  komprimert og med et års hurtigbuffer, uten/feil avtrykk som før, og bilder ukomprimert.
+- Prøvegjenopprettingen er kjørt på en ekte `mariadb-dump` av utviklingsdatabasen: alle 55
+  tabellene var like etter `CHECKSUM TABLE`.
+- Git-kroken er prøvd på ekte: grønn på 1.60.0-commiten, rød på en sabotert commit som ikke lå
+  på noen gren, og stille for GitHub og for sletting av en gren.
+- **29 sabotasjer, alle fanget.** Én fant en ekte feil: om fila for `--lagre` dukket opp
+  mellom sjekken og skrivingen, slettet skriptet den, og en uhåndtert feil stoppet testen før
+  den fikk ryddet. Rettet: fila åpnes med `wx`, og bare en fil skriptet selv har laget, slettes.
+  Begge vernene har nå egne sjekker.
+
 ## 1.60.0 – 26. oktober 2026
 
 **Ressursbruk per organisasjon i master-panelet.** Trinn 4 av veikartets Fase 5 —

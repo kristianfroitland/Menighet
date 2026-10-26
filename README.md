@@ -40,7 +40,14 @@ brukernavn og passord for git.wlg.no: bruk `kristian` og et tilgangstoken (Innst
 Nodedash henter SSL og sender `X-Forwarded-Proto` og websocket-oppgradering for alle domener. Automatikken mot aaPanel
 (`src/aapanel.js`) er ikke i bruk, fordi `AAPANEL_URL` ikke er satt.
 
-**Backup:** Nodedash tar med appmappen og en dump av databasen i den nattlige backupen.
+**Backup:** Nodedash tar med appmappen og en dump av databasen i den nattlige backupen. Les aldri en
+slik dump rett inn med `mysql`: den har `USE \`teknikker\``. Bruk `npm run prov-gjenoppretting` (se
+`GJENOPPRETTING.md`).
+
+**Overvåking:** Vaktbikkja spør `/healthz`, som svarer 503 når databasen er nede.
+
+**Tester før push:** `git push nodedash main` kjører `npm test` på commiten først (`npm run installer-git-kroker`
+slår kroken på i en ny klon).
 
 **Logger:** **Apper → teknikker → Logger**.
 
