@@ -6,6 +6,14 @@ const config = {
     sessionSecret: process.env.SESSION_SECRET || '',
     baseUrlOverride: process.env.BASE_URL || '',
 
+    // Adresser appen har flyttet fra (v1.59, se src/flytting.js): alt der sendes
+    // videre til BASE_URL, unntatt kalenderfeeden. Kommaseparert, f.eks.
+    // «teknikker.wlg.no,www.showflow.church».
+    gamleDomener: String(process.env.GAMLE_DOMENER || '')
+        .split(',')
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean),
+
     // Hvilke proxyer appen stoler på når den leser X-Forwarded-For/-Proto/-Host
     // (Express «trust proxy»). Var `true` (alle) til 1.58 — da kunne hvem som helst
     // skrive sin egen IP i X-Forwarded-For og komme rundt grensene per IP (demoen,
@@ -175,6 +183,21 @@ function oppstartsAdvarsler() {
                 '    Sett en egen nøkkel NÅ, mens det er få hemmeligheter lagret:\n' +
                 '    node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'
         );
+    }
+
+    // Uten en gyldig BASE_URL vet ikke appen hvor den skal sende de gamle
+    // adressene, og gjør ingenting med dem — si fra i stedet for å tie.
+    if (config.gamleDomener.length) {
+        let gyldig = false;
+        try {
+            gyldig = /^https?:$/.test(new URL(config.baseUrlOverride).protocol);
+        } catch { /* tom eller ugyldig */ }
+        if (!gyldig) {
+            advarsler.push(
+                'GAMLE_DOMENER er satt, men BASE_URL mangler eller er ugyldig — de gamle adressene sendes ikke videre.\n' +
+                    '    Sett BASE_URL til den nye adressen, f.eks. BASE_URL=https://showflow.church'
+            );
+        }
     }
     return advarsler;
 }

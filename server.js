@@ -54,6 +54,10 @@ app.set('trust proxy', require('./src/config').config.trustProxy);
 // Sier «Express» til hele verden uten å gi noen noe igjen for det.
 app.disable('x-powered-by');
 
+// De gamle adressene (GAMLE_DOMENER) sendes til den nye (BASE_URL), unntatt
+// kalenderfeeden — se src/flytting.js. Før alt annet, også de statiske filene.
+app.use(require('./src/flytting').mellomvare);
+
 /**
  * Sikkerhetshoder.
  *

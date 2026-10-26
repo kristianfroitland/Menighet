@@ -72,6 +72,8 @@ router.post('/lagre', async (req, res) => {
             egneVerter.add(new URL(config.baseUrlOverride).hostname.toLowerCase());
         } catch { /* ugyldig BASE_URL skal ikke stoppe lagringen — bare gi ett mindre vern */ }
     }
+    // De gamle adressene (v1.59) er fortsatt installasjonens egne.
+    for (const vert of config.gamleDomener) egneVerter.add(vert);
 
     let lagret;
     try {

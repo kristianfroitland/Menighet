@@ -15,6 +15,42 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## Flyttingen til showflow.church (1.59.0)
+
+Appen tar over showflow.church fra den gamle salgssiden (appen `showflow` i Nodedash, port 4100). teknikker.wlg.no
+sender videre dit, unntatt kalenderfeeden. Ta det på dagtid, og pause varslene først:
+`nodedash varsler pause 60 teknikker flytting til showflow.church` (og det samme for `showflow`).
+
+1. **Rull ut 1.59** (`git push nodedash main`). Ingenting endrer seg ennå.
+2. **Domenene i Nodedash:** fjern `showflow.church` og `www.showflow.church` fra appen `showflow`, og stopp den.
+   Legg dem til på `teknikker` med `showflow.church` **først** (hoveddomenet). `teknikker.wlg.no` og
+   `moteplan.betesdaeiken.no` blir stående. Nodedash henter ett sertifikat for alle.
+3. **Miljø på `teknikker`:**
+   - `BASE_URL=https://showflow.church`
+   - `GAMLE_DOMENER=teknikker.wlg.no,www.showflow.church`
+   - Demoskjemaet: `KONTAKT_SMTP_HOST`, `KONTAKT_SMTP_PORT`, `KONTAKT_SMTP_BRUKER`, `KONTAKT_SMTP_PASSORD`,
+     `KONTAKT_FRA` og `KONTAKT_TIL`, med verdiene fra `SMTP_*`/`MAIL_*` på appen `showflow` (tabellen under
+     «Showflow og salgssiden i appen»).
+
+   Lagre, så starter appen på nytt.
+4. **Sjekk:**
+   - https://showflow.church viser salgssiden, og `/demo` virker.
+   - https://teknikker.wlg.no/master går til showflow.church/master.
+   - En kalenderlenke på teknikker.wlg.no (`/t/<navn>/feed.ics?…`) svarer fortsatt.
+   - Moteplan.betesdaeiken.no er som før.
+   - En forespørsel fra demoskjemaet kommer fram til `KONTAKT_TIL`.
+5. **Si fra til brukerne på teknikker.wlg.no** at de må logge inn én gang til på showflow.church: innloggingen
+   (cookien) hører til adressen.
+   - Kalenderne fortsetter som før.
+   - Push må slås på igjen der (ingen hadde det på den gamle adressen 26. oktober).
+   - Organisasjoner med eget domene merker ingenting.
+   - Har en organisasjon på den gamle adressen Google- eller Microsoft-innlogging, må den nye adressen inn i
+     appregistreringen hos Google/Microsoft. Den står under *Admin → SSO*. Ingen hadde det 26. oktober.
+6. Etter en uke uten problemer kan appen `showflow` og repoet `kristian/showflow` slettes.
+
+**Tilbake:** fjern `GAMLE_DOMENER` (og sett `BASE_URL` til `https://teknikker.wlg.no`), flytt showflow-domenene
+tilbake og start `showflow`.
+
 ---
 
 # Tidligere: deploy til aaPanel-serveren

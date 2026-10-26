@@ -146,10 +146,9 @@ legges i drift for seg; ingenting flyttes før trinn 3.
    peker på appen (trinn 3).
 2. ~~**Demo per besøkende**~~ — gjort i 1.58.0 (`/demo`, fire roller, sperrer, sletting
    etter 24 t, grenser per IP og totalt). `trust proxy` er strammet inn til `loopback`.
-3. **Flyttingen** (1.59) — appen svarer på showflow.church; teknikker.wlg.no sender videre
-   til den nye adressen, unntatt kalenderlenkene (de må svare der for alltid, ellers
-   forsvinner vaktene fra folks telefoner). Oppskrift for aaPanel, SSO-adressene, og
-   beskjed om at push må slås på igjen og at alle logger inn én gang til.
+3. ~~**Flyttingen**~~ — gjort i 1.59.0 (`GAMLE_DOMENER` → `BASE_URL`, kalenderfeeden svarer
+   fortsatt på den gamle adressen). Fremgangsmåten i Nodedash står i DEPLOY.md. Den er i drift når
+   domenene er flyttet.
 4. **Ressursbruk per organisasjon i master-panelet** — lagring og høyeste samtidige bruk.
    Grunnlaget for å fakturere etter ressurser (prismodellen), uten at betaling er bygget.
 

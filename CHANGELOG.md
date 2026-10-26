@@ -2,6 +2,37 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.59.0 – 26. oktober 2026
+
+**Klar for showflow.church.** Trinn 3 av flyttingen (veikartets Fase 5). Ingen migrering.
+Ingenting endrer seg før `GAMLE_DOMENER` settes. Fremgangsmåten for flyttingen står i
+DEPLOY.md.
+
+**Nytt:**
+- **Gamle adresser sendes videre** (`GAMLE_DOMENER`, f.eks. `teknikker.wlg.no,www.showflow.church`):
+  alt som kommer inn der, sendes til `BASE_URL` med samme sti. Det er permanent: 301 for
+  vanlige sidevisninger, og 308 for skjemaer, så metoden beholdes.
+- **Kalenderlenkene virker fortsatt på den gamle adressen.** `/t/<navn>/feed.ics` svarer der
+  den er, så abonnementene folk har lagt inn i Google, Apple og Outlook, fortsetter uten at
+  noen gjør noe. Lenkene inni feeden (live-visningen) og alle nye lenker appen lager
+  (invitasjoner, påminnelser) peker til den nye adressen.
+- **De gamle adressene kan ikke tas som eget domene** av en organisasjon, på samme måte som
+  hovedadressen.
+- **Egne domener kobles til med SSL automatisk via Nodedash.** Med «La appen legge til egne
+  domener» på i Nodedash skjer det når en organisasjon lagrer domenet sitt under *Admin →
+  Adresse*, og det gamle domenet fjernes. Siden viser status (koblet til / venter på SSL /
+  ikke koblet til), og «Koble til domenet» brukes når DNS-en kom på plass etterpå.
+- Oppstarten sier fra hvis `GAMLE_DOMENER` er satt uten en gyldig `BASE_URL`. Da sendes
+  ingenting videre.
+
+**Testet** (alle sju pakkene grønne, 1 455 sjekker)
+- `test-flytting` (ny, 21 sjekker): videresendingen med sti og spørring, HEAD, skjemaer,
+  store bokstaver og port i vertsnavnet, statiske filer, www, at en dobbel skråstrek ikke
+  blir en annen vert, at feeden og helsesjekken svarer med lenker til den nye adressen, at
+  den nye adressen, egendomenene og localhost ikke berøres, og feiloppsett (ingen løkke,
+  ingenting uten gyldig `BASE_URL`, advarselen ved oppstart).
+- `test-nodedash` (9 sjekker): klienten mot Nodedash sitt domene-API, mot en falsk Nodedash.
+
 ## 1.58.0 – 13. oktober 2026
 
 **Prøv selv: en demo for hver besøkende.** Trinn 2 av flyttingen til showflow.church

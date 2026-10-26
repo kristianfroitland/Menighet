@@ -88,6 +88,10 @@ function grunnUrlFraForesporsel(req) {
     // X-Forwarded-Proto — og invitasjoner, passordlenker og SSO fikk http://
     // (SSO feilet med «redirect_uri mismatch»). Står det uttrykkelig http,
     // respekteres det; localhost og vert:port (direkte mot Node) er som før.
+    // En gammel adresse appen har flyttet fra (v1.59): lenker vi lager — også de
+    // inni kalenderfeeden, som fortsatt svarer der — skal peke til den nye.
+    const { erGammeltDomene, nyAdresse } = require('./flytting');
+    if (host && erGammeltDomene(host)) return nyAdresse();
     const ektePublikVert = host && !/:\d+$/.test(host) && !erLokalVert(host);
     const protokoll = oppgitt || (ektePublikVert ? 'https' : req.protocol);
     if (host) return `${protokoll}://${host}`;
