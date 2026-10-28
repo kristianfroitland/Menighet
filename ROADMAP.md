@@ -140,8 +140,8 @@ teknikker.wlg.no i dag. Appen heter **Showflow** overalt. Leveres i trinn som hv
 legges i drift for seg; ingenting flyttes før trinn 3.
 
 1. ~~**Navnet Showflow og salgssiden i appen**~~ — gjort i 1.57.0. Salgssiden på `/`
-   (engelsk) og `/no` (norsk), demoskjemaet på `/api/contact`, «finn organisasjonen
-   din» på `/logg-inn`. Det gamle nettstedet (port 8787) kan slås av når showflow.church
+   (engelsk) og `/no` (norsk), demoskjemaet på `/api/contact`, innloggingen med kontoen
+   på `/logg-inn` (fra 1.64: e-post og passord, så organisasjonen — var «finn organisasjonen din»). Det gamle nettstedet (port 8787) kan slås av når showflow.church
    peker på appen (trinn 3).
 2. ~~**Demo per besøkende**~~ — gjort i 1.58.0 (`/demo`, fire roller, sperrer, sletting
    etter 24 t, grenser per IP og totalt). `trust proxy` er strammet inn til `loopback`.
@@ -215,7 +215,8 @@ gamle adresser) · utlevering og sletting av en organisasjon · aktivitetslogg �
 egendomener · `test-crawl` · EasyWorship-eksport · navnet Showflow og salgssiden i appen ·
 demo per besøkende · flyttingen til showflow.church · ressursbruk per organisasjon · helsesjekk
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
-for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon.
+for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon ·
+én konto på tvers av organisasjoner (innlogging og valg på showflow.church).
 
 ---
 

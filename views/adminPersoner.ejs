@@ -24,6 +24,16 @@
     <% if (rolleFeil) { %>
         <div class="melding feil"><%= t('pers.ikkeHoyere') %></div>
     <% } %>
+    <%# Kontoen er felles for personens organisasjoner (v1.64, src/repos/users.js). %>
+    <% if (kontoFeil) { %>
+        <div class="melding feil"><%= ({ finnes: t('konto.feilFinnes'), epostOpptatt: t('konto.feilEpostOpptatt'), epostDelt: t('konto.feilEpostDelt'), delt: t('konto.feilDelt') })[kontoFeil] %></div>
+    <% } %>
+    <% if (lagtTilNavn) { %>
+        <div class="melding"><%= t('konto.lagtTil', { navn: lagtTilNavn }) %></div>
+    <% } %>
+    <% if (sendtTilNavn) { %>
+        <div class="melding"><%= t('konto.invitasjonSendt', { navn: sendtTilNavn }) %></div>
+    <% } %>
 
     <% if (invitasjonsLenke) { %>
         <div class="kort">
@@ -50,8 +60,12 @@
                 <label for="navn"><%= t('felles.navn') %></label>
                 <input type="text" id="navn" name="navn" required value="<%= redigerPerson.navn %>">
 
+                <%# Er kontoen med i en annen organisasjon (v1.64), er e-posten (kontoens nøkkel) og
+                    passordet personens egne — se kontoErDelt i src/routes/adminUsers.js. %>
+                <% const redigerDelt = Number(redigerPerson.andre_medlemskap) > 0 && !erMaster; %>
                 <label for="epost"><%= t('innlogging.epost') %></label>
-                <input type="email" id="epost" name="epost" required value="<%= redigerPerson.epost %>">
+                <input type="email" id="epost" name="epost" required value="<%= redigerPerson.epost %>"<% if (redigerDelt) { %> readonly<% } %>>
+                <% if (redigerDelt) { %><p class="hjelpetekst"><%= t('konto.flereOrgHjelp') %></p><% } %>
 
                 <label for="telefon"><%= t('felles.telefonValgfritt') %></label>
                 <input type="text" id="telefon" name="telefon" value="<%= redigerPerson.telefon || '' %>">
@@ -99,12 +113,14 @@
                 <label for="notat"><%= t('felles.notatValgfritt') %></label>
                 <input type="text" id="notat" name="notat" value="<%= redigerPerson.notat || '' %>">
 
+                <% if (!redigerDelt) { %>
                 <label for="nyttPassord"><%= t('persadm.nyttPassordValgfritt') %></label>
                 <input type="text" id="nyttPassord" name="nyttPassord" autocomplete="new-password"
                        minlength="<%= minPassordlengde %>" placeholder="<%= t('pers.passordHint') %>">
                 <p class="hjelpetekst">
                     <%= t('pers.passordAdvarsel') %>
                 </p>
+                <% } %>
 
                 <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('pers.lagreEndringer') %></button>
                 <a href="<%= tenant.basePath %>/admin-personer" class="knapp liten" style="margin-top:0.75rem; background:transparent; color:var(--tekst-lys); border:1px solid var(--stein);"><%= t('felles.avbryt') %></a>
@@ -183,8 +199,11 @@
                             <div class="mote-dato"><a href="<%= tenant.basePath %>/admin-personer?rediger=<%= p.id %>" class="rad-tittel-lenke"><%= p.navn %></a>
                                 <span class="tag"><%= rolleEtikett(p.rolle, t) %></span>
                                 <% if (p.status !== 'active') { %><span class="tag"><%= p.status === 'invited' ? 'Invitert' : 'Deaktivert' %></span><% } %>
-                                <% /* Skille mellom "admin slo den av" og "gjettingssperren låste den" — de krever ulik oppfølging. */ %>
-                                <% if (p.status === 'disabled' && p.feilede_innlogginger >= 10) { %>
+                                <% /* Skille mellom "admin slo den av" og "gjettingssperren låste den" — de krever ulik oppfølging.
+                                      Sperren ligger på kontoen fra v1.64 (konto_sperret), felles for alle organisasjonene. */ %>
+                                <% const delt = Number(p.andre_medlemskap) > 0; %>
+                                <% if (delt) { %><span class="tag" title="<%= t('konto.flereOrgHjelp') %>"><%= t('konto.flereOrg') %></span><% } %>
+                                <% if (p.konto_sperret) { %>
                                     <span class="tag" style="background:var(--varsel); color:#fff;"><%= t('pers.laast') %></span>
                                 <% } else if (p.laast_ute_til && new Date(p.laast_ute_til) > new Date()) { %>
                                     <span class="tag"><%= t('persadm.midlertidigSperret') %></span>
@@ -214,28 +233,31 @@
                                     <button type="submit" class="knapp liten"><%= t('pers.visInvitasjonslenke') %></button>
                                 </form>
                             <% } %>
-                            <% if (p.status === 'active' || p.status === 'invited') { %>
+                            <%# Passord, tofaktor og sperre er kontoens, felles for personens organisasjoner: er den
+                                med et annet sted, kan bare personen selv og master-admin endre dem (v1.64). %>
+                            <% const kanKonto = !delt || erMaster; %>
+                            <% if (kanKonto && (p.status === 'active' || p.status === 'invited')) { %>
                                 <form method="post" action="<%= tenant.basePath %>/admin-personer/nytt-passord" onsubmit="return confirm('<%= t('pers.bekreftNyttPassord') %>');" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">
                                     <button type="submit" class="knapp liten"><%= t('pers.sendNyttPassord') %></button>
                                 </form>
                             <% } %>
-                            <% if (p.totp_aktivert) { %>
+                            <% if (kanKonto && p.totp_aktivert) { %>
                                 <form method="post" action="<%= tenant.basePath %>/admin-personer/tofaktor-av" onsubmit="return confirm('<%= t('pers.bekreftTofaktorAv') %>');" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">
                                     <button type="submit" class="knapp liten"><%= t('pers.slaAvTofaktor') %></button>
                                 </form>
                             <% } %>
+                            <% if (kanKonto && p.konto_sperret) { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/las-opp" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('pers.lasOpp') %></button>
+                                </form>
+                            <% } %>
                             <% if (p.status === 'disabled') { %>
-                                <% if (p.feilede_innlogginger >= 10) { %>
-                                    <form method="post" action="<%= tenant.basePath %>/admin-personer/las-opp" style="margin:0;">
-                                        <input type="hidden" name="csrf" value="<%= csrf %>">
-                                        <input type="hidden" name="id" value="<%= p.id %>">
-                                        <button type="submit" class="knapp liten"><%= t('pers.lasOpp') %></button>
-                                    </form>
-                                <% } %>
                                 <form method="post" action="<%= tenant.basePath %>/admin-personer/reaktiver" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">

@@ -51,6 +51,9 @@ async function ryddBort() {
         if (Number.isInteger(r.id) && r.id > 0) fs.rmSync(path.join(vedlegg.LAGRINGSROT, String(r.id)), { recursive: true, force: true });
     }
     await pool.query('DELETE FROM feillogg WHERE sti LIKE ?', [`/t/${PREFIKS}%`]);
+    // Testpersonenes kontoer (v1.64), nå uten rader: bare ved id, og bare de uten rader.
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
 }
 

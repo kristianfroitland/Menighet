@@ -177,6 +177,14 @@ async function lastVarsler(req, res) {
             brukerVisning.hentSkjulte(bruker.id),
         ]);
         res.locals.varselAntall = antall;
+        // «Bytt organisasjon» (v1.64): bare på installasjonens egen adresse (ikke et eget domene,
+        // der velges organisasjonen av adressen), og bare når kontoen har flere.
+        res.locals.kanByttOrganisasjon = false;
+        if (req.session.konto && req.tenant.basePath) {
+            try {
+                res.locals.kanByttOrganisasjon = (await usersRepo.medlemskap(req.session.konto.id)).length > 1;
+            } catch { /* menyen klarer seg uten */ }
+        }
         // Teksten lages her, på brukerens språk (settSprak over) — se src/varseltekst.js.
         res.locals.varselListe = require('../varseltekst').medTekst(siste, res.locals.t);
         res.locals.chatUleste = chatUleste;

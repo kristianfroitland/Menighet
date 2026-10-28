@@ -33,7 +33,8 @@ router.post('/logg-inn', async (req, res) => {
     if (sperre.erUtestengt(bruker)) {
         return visInnlogging(req, res, sperre.sperremelding(bruker, res.locals.t), epost);
     }
-    if (bruker && bruker.status === 'disabled') {
+    // Sperret konto (v1.64): for mange feil, i hvilken som helst av personens organisasjoner.
+    if (bruker && (bruker.status === 'disabled' || bruker.konto_sperret)) {
         return visInnlogging(req, res, sperre.deaktivertMelding(res.locals.t), epost);
     }
 
@@ -93,7 +94,7 @@ router.post('/logg-inn/kode', async (req, res) => {
     const bruker = await usersRepo.finn(req.tenant.id, req.session.tofaktor.userId);
     // Kontoen kan ha blitt deaktivert eller sperret i mellomtiden — den
     // ventende tilstanden skal ikke være en bakvei rundt det.
-    if (!bruker || bruker.status !== 'active' || sperre.erUtestengt(bruker)) {
+    if (!bruker || bruker.status !== 'active' || bruker.konto_sperret || sperre.erUtestengt(bruker)) {
         return avbrytTofaktor(req, res);
     }
 
@@ -165,15 +166,17 @@ router.post('/glemt-passord', async (req, res) => {
     // Kun aktive kontoer som faktisk HAR et passord. En ren SSO-bruker skal
     // ikke få et passord i posten, og en deaktivert konto skal ikke kunne
     // vekkes til live av seg selv.
-    if (bruker && bruker.status === 'active' && bruker.passord_hash) {
+    if (bruker && bruker.status === 'active' && bruker.passord_hash && !bruker.konto_sperret) {
         try {
             const token = await usersRepo.lagPassordLenke(req.tenant.id, bruker.id);
             const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${token}`;
             // selv: brukeren ba om den — e-posten skal ikke si «en administrator».
-            await sendPassordLenke(req.tenant, {
+            const { sendt } = await sendPassordLenke(req.tenant, {
                 til: bruker.epost, mottakerNavn: bruker.navn, lenke, selv: true,
                 t: require('../i18n').lagOversetter(bruker.sprak || res.locals.t.sprak),
             });
+            // Lenken gikk bare til personens e-post: den beviser adressen (konto bekreftet, v1.64).
+            if (sendt) await usersRepo.merkLenke(req.tenant.id, bruker.id, true);
         } catch (feil) {
             // Logges, men vises ikke: en feil her ville ellers avslørt at
             // e-posten finnes, mens en ukjent e-post gir stille suksess.
@@ -198,6 +201,9 @@ function loggInn(req, bruker) {
         sprak: bruker.sprak || null,
         tema: bruker.tema || null,
     };
+    // Kontoen (v1.64): den som er logget inn, kan bytte til sine andre organisasjoner på
+    // showflow.church uten nytt passord (src/routes/konto.js).
+    req.session.konto = bruker.konto_id ? { id: bruker.konto_id } : null;
 }
 
 function ventendeErGyldig(req) {
@@ -225,3 +231,4 @@ function visInnlogging(req, res, feilmelding, epostUtfylt) {
 }
 
 module.exports = router;
+module.exports.loggInn = loggInn;

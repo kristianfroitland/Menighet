@@ -58,6 +58,8 @@ router.get('/callback', async (req, res) => {
     if (eksisterendeBruker.status === 'invited') {
         await usersRepo.aktiverViaSso(eksisterendeBruker.id);
     }
+    await usersRepo.kontoForRad(eksisterendeBruker.id);
+    await usersRepo.glemUbekreftetPassord(eksisterendeBruker.id);
 
     req.session.user = {
         id: eksisterendeBruker.id,
@@ -68,6 +70,9 @@ router.get('/callback', async (req, res) => {
         sprak: eksisterendeBruker.sprak || null,
         tema: eksisterendeBruker.tema || null,
     };
+    // SSO gjelder bare denne organisasjonen (v1.64): oppsettet hos leverandøren er organisasjonens
+    // eget, og e-posten derfra er ikke alltid bekreftet. «Bytt organisasjon» krever kontoens passord.
+    req.session.konto = null;
 
     res.redirect(eksisterendeBruker.rolle === 'admin' ? `${req.tenant.basePath}/admin` : `${req.tenant.basePath}/`);
 });

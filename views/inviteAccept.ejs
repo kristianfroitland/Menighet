@@ -11,19 +11,50 @@
 
     <% if (!gyldig) { %>
         <div class="melding feil"><%= t('inv.ugyldig') %></div>
-    <% } else { %>
-        <p class="undertekst"><%= t('invitasjon.velkommen', { navn: bruker.navn }) %><%= t('inv.settPassord') %></p>
+    <% } else if (eksisterende) { %>
+        <%# Personen har allerede en bekreftet konto i en annen organisasjon (v1.64, src/routes/invite.js):
+            de blir med med passordet de har. Et nytt passord bare når lenken gikk på e-post. %>
+        <p class="undertekst"><%= t('invitasjon.velkommen', { navn: bruker.navn }) %><%= t('inv.harKonto', { epost: bruker.epost }) %></p>
         <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
 
         <%- include('partials/ssoButtons') %>
 
         <form method="post" action="<%= tenant.basePath %>/invite/<%= token %>" class="kort">
+            <input type="hidden" name="handling" value="eksisterende">
             <label for="passord"><%= t('innlogging.passord') %></label>
-            <input type="password" id="passord" name="passord" required minlength="8">
+            <input type="password" id="passord" name="passord" required autocomplete="current-password">
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('inv.bliMed') %></button>
+        </form>
+
+        <% if (kanSetteNytt) { %>
+        <details class="kort sammenlagt-kort">
+            <summary><h2><%= t('inv.glemtSettNytt') %></h2></summary>
+            <form method="post" action="<%= tenant.basePath %>/invite/<%= token %>">
+                <label for="nyttPassord"><%= t('innlogging.passord') %></label>
+                <input type="password" id="nyttPassord" name="passord" required minlength="8" autocomplete="new-password">
+                <label for="nyttPassordGjenta"><%= t('invitasjon.gjentaPassord') %></label>
+                <input type="password" id="nyttPassordGjenta" name="passordGjenta" required minlength="8" autocomplete="new-password">
+                <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('invitasjon.settPassordOgLoggInn') %></button>
+            </form>
+        </details>
+        <% } %>
+    <% } else { %>
+        <p class="undertekst"><%= t('invitasjon.velkommen', { navn: bruker.navn }) %><% if (kanSetteNytt) { %><%= bekreftNytt ? t('inv.bekreftNytt', { epost: bruker.epost }) : t('inv.settPassord') %><% } %></p>
+        <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+        <%- include('partials/ssoButtons') %>
+
+        <% if (kanSetteNytt) { %>
+        <form method="post" action="<%= tenant.basePath %>/invite/<%= token %>" class="kort">
+            <label for="passord"><%= t('innlogging.passord') %></label>
+            <input type="password" id="passord" name="passord" required minlength="8" autocomplete="new-password">
             <label for="passordGjenta"><%= t('invitasjon.gjentaPassord') %></label>
-            <input type="password" id="passordGjenta" name="passordGjenta" required minlength="8">
+            <input type="password" id="passordGjenta" name="passordGjenta" required minlength="8" autocomplete="new-password">
             <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('invitasjon.settPassordOgLoggInn') %></button>
         </form>
+        <% } else { %>
+            <div class="melding feil"><%= t('inv.kanIkkeSetteNytt') %></div>
+        <% } %>
     <% } %>
     </main>
     <%- include('partials/footer') %>

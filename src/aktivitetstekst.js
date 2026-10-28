@@ -25,6 +25,7 @@ const HANDLINGER = {
     'serie.endret': { nokkel: 'aktivitet.serieEndret', kategori: 'moter' },
     'serie.stoppet': { nokkel: 'aktivitet.serieStoppet', kategori: 'moter' },
     'person.invitert': { nokkel: 'aktivitet.personInvitert', kategori: 'personer' },
+    'person.lagtTil': { nokkel: 'aktivitet.personLagtTil', kategori: 'personer' },
     'person.endret': { nokkel: 'aktivitet.personEndret', kategori: 'personer' },
     'person.rolle': { nokkel: 'aktivitet.personRolle', kategori: 'personer' },
     'person.nyttPassord': { nokkel: 'aktivitet.personNyttPassord', kategori: 'personer' },

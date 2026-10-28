@@ -1,0 +1,156 @@
+/**
+ * Innlogging med kontoen på showflow.church (v1.64): e-post og passord først, tofaktor hvis
+ * kontoen har det, og så hvilken organisasjon. Er personen med i bare én, går de rett inn.
+ *
+ * Bare på installasjonens egne adresser: på en menighets eget domene har egendomene-mellomvaren
+ * satt `req.tenant`, og da er innloggingen organisasjonens egen (src/routes/tenantAuth.js) —
+ * den riktige organisasjonen velges av adressen.
+ *
+ * Før spurte siden bare om e-posten og viste hvilke organisasjoner den var med i, til hvem som
+ * helst. Nå vises lista først etter riktig passord, og svaret er det samme uansett om e-posten
+ * finnes.
+ */
+const bcrypt = require('bcryptjs');
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
+
+const usersRepo = require('../repos/users');
+const sperre = require('../innloggingssperre');
+const tofaktor = require('../tofaktor');
+const { sikreCsrf, sjekkCsrf } = require('../auth');
+
+// Som på organisasjonens egen innlogging: et kort vindu mellom passord og kode.
+const TOFAKTOR_VINDU_MS = 5 * 60 * 1000;
+
+// Et passord ingen har (samme kostnad som de ekte): en ukjent e-post bruker like lang tid som et feil
+// passord, ellers kunne svartiden røpe hvilke adresser som har en konto.
+const UKJENT_HASH = bcrypt.hashSync(require('crypto').randomBytes(16).toString('hex'), 10);
+
+const kunHovedadressen = (req, res, next) => (req.tenant ? next('router') : next());
+router.use(kunHovedadressen);
+
+// Standardnavnet en ny organisasjon får (migrering 057) sier ingenting om hvem det er.
+const STANDARD_VISNINGSNAVN = 'Showflow';
+
+/** Lista til valget: navnet personen ser i appen, ellers organisasjonens navn, sortert. */
+function tilValg(liste) {
+    return liste
+        .map((m) => {
+            const navn = m.site_navn && m.site_navn !== STANDARD_VISNINGSNAVN ? m.site_navn : m.tenant_navn;
+            return { ...m, navn, detaljer: [navn !== m.tenant_navn ? m.tenant_navn : null, m.custom_domain].filter(Boolean).join(' · ') };
+        })
+        .sort((a, b) => a.navn.localeCompare(b.navn, 'nb'));
+}
+
+function visInnlogging(res, feil = '', epost = '') {
+    res.render('velgTenant', { feil, epostUtfylt: epost, medlemskap: null });
+}
+
+/** Personen inn i én organisasjon — samme økt som organisasjonens egen innlogging lager. */
+function velg(req, res, m) {
+    req.session.user = { id: m.id, tenantId: m.tenant_id, rolle: m.rolle, navn: m.navn, epost: m.epost, sprak: m.sprak || null, tema: m.tema || null };
+    res.redirect(m.rolle === 'admin' ? `/t/${m.slug}/admin` : `/t/${m.slug}/`);
+}
+
+/** Begge faktorene er godkjent: husk kontoen, og vis organisasjonene (eller gå rett inn i den ene). */
+async function fullfor(req, res, konto) {
+    if (konto.feilede_innlogginger > 0) await usersRepo.nullstillKonto(konto.id);
+    const liste = await usersRepo.medlemskap(konto.id);
+    if (liste.length === 0) return visInnlogging(res, res.locals.t('kontoinn.ingenOrg'));
+    req.session.konto = { id: konto.id };
+    if (liste.length === 1) return velg(req, res, liste[0]);
+    res.redirect('/logg-inn/velg');
+}
+
+router.get('/logg-inn', (req, res) => {
+    if (req.session.masterAdmin && !req.session.konto) return res.redirect('/master');
+    if (req.session.konto) return res.redirect('/logg-inn/velg');
+    visInnlogging(res, '', String(req.query.epost || '').slice(0, 255));
+});
+
+router.post('/logg-inn', async (req, res) => {
+    const epost = String(req.body.epost || '').trim().slice(0, 255);
+    const passord = req.body.passord || '';
+    const konto = await usersRepo.finnKontoVedEpost(epost);
+
+    // Sperret: avvist uten å sjekke passordet (se tenantAuth.js for hvorfor).
+    if (sperre.erUtestengt(konto)) return visInnlogging(res, sperre.sperremelding(konto, res.locals.t), epost);
+    if (konto && konto.sperret) return visInnlogging(res, sperre.deaktivertMelding(res.locals.t), epost);
+
+    const ok = konto && konto.passord_hash
+        ? await bcrypt.compare(passord, konto.passord_hash)
+        : (await bcrypt.compare(passord, UKJENT_HASH)) && false;
+    if (!ok) {
+        if (konto) {
+            const tilstand = sperre.nesteTilstandEtterFeil(konto);
+            await usersRepo.registrerFeiletKonto(konto.id, tilstand);
+            if (tilstand.deaktiver) return visInnlogging(res, sperre.deaktivertMelding(res.locals.t), epost);
+            if (tilstand.laastUteTil) return visInnlogging(res, sperre.sperremelding({ laast_ute_til: tilstand.laastUteTil }, res.locals.t), epost);
+        }
+        // Samme melding uansett om e-posten finnes.
+        return visInnlogging(res, res.locals.t('innlogging.feilPassord'), epost);
+    }
+    if (tofaktor.harTofaktor(konto)) {
+        req.session.tofaktorKonto = { id: konto.id, startet: Date.now() };
+        return res.redirect('/logg-inn/kode');
+    }
+    await fullfor(req, res, konto);
+});
+
+// ---------- Andre faktor ----------
+
+function ventende(req) {
+    const v = req.session.tofaktorKonto;
+    return v && v.id && v.startet && Date.now() - v.startet < TOFAKTOR_VINDU_MS ? v : null;
+}
+
+function avbryt(req, res, melding) {
+    req.session.tofaktorKonto = null;
+    visInnlogging(res, melding || res.locals.t('innlogging.forSent'));
+}
+
+router.get('/logg-inn/kode', (req, res) => {
+    if (!ventende(req)) return avbryt(req, res);
+    res.render('kontoTofaktor', { feil: '' });
+});
+
+router.post('/logg-inn/kode', async (req, res) => {
+    const v = ventende(req);
+    if (!v) return avbryt(req, res);
+    const konto = await usersRepo.finnKonto(v.id);
+    if (!konto || konto.sperret || sperre.erUtestengt(konto)) return avbryt(req, res);
+    const resultat = await tofaktor.sjekkKode(konto, req.body.kode);
+    if (!resultat.ok) {
+        const tilstand = sperre.nesteTilstandEtterFeil(konto);
+        await usersRepo.registrerFeiletKonto(konto.id, tilstand);
+        if (tilstand.deaktiver || tilstand.laastUteTil) {
+            return avbryt(req, res, tilstand.deaktiver ? sperre.deaktivertMelding(res.locals.t) : sperre.sperremelding({ laast_ute_til: tilstand.laastUteTil }, res.locals.t));
+        }
+        return res.render('kontoTofaktor', { feil: res.locals.t('innlogging.feilKode') });
+    }
+    if (resultat.viaReservekode) await usersRepo.settReservekoderKonto(konto.id, resultat.nyeReservekoder);
+    req.session.tofaktorKonto = null;
+    await fullfor(req, res, konto);
+});
+
+// ---------- Velg organisasjon ----------
+
+router.get('/logg-inn/velg', async (req, res) => {
+    if (!req.session.konto) return res.redirect('/logg-inn');
+    const liste = await usersRepo.medlemskap(req.session.konto.id);
+    if (liste.length === 0) {
+        req.session.konto = null;
+        return res.redirect('/logg-inn');
+    }
+    res.render('velgTenant', { feil: '', epostUtfylt: '', medlemskap: tilValg(liste), csrf: sikreCsrf(req) });
+});
+
+router.post('/logg-inn/velg', async (req, res) => {
+    if (!req.session.konto || !sjekkCsrf(req)) return res.redirect('/logg-inn');
+    // Bare en organisasjon kontoen faktisk er aktiv i — id-en fra skjemaet bestemmer ingenting alene.
+    const m = (await usersRepo.medlemskap(req.session.konto.id)).find((x) => x.id === Number(req.body.id));
+    if (!m) return res.redirect('/logg-inn/velg');
+    velg(req, res, m);
+});
+
+module.exports = router;

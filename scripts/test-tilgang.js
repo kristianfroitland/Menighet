@@ -98,6 +98,9 @@ async function ryddBort() {
     // Master-admin-kontoer testene lager (se «Sesjon-revalidering: master-admin»).
     await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
     await pool.query("DELETE FROM feillogg WHERE melding LIKE '%zz-test-feil%'");
+    // Kontoene testpersonene fikk (v1.64), nå uten rader. Slettes bare ved id, og bare uten rader.
+    const [kontoer] = await pool.query("SELECT id FROM kontoer WHERE epost LIKE '%@zz-test-%'");
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
 }
 
@@ -2200,7 +2203,10 @@ async function kjor() {
             (await tenantsRepo.listAlle()).some((x) => x.id === nb.tenantId),
             (await tenantsRepo.antallAktiveDemoer()) >= 2,
         ], [false, true]);
-        sjekk('«finn organisasjonen din» finner ingen demo', (await usersRepo.finnTenantsForEpost('amalie@demo.invalid')).length, 0);
+        sjekk('demoene har ingen kontoer (innloggingen på showflow.church finner dem aldri)', [
+            await usersRepo.finnKontoVedEpost('amalie@demo.invalid'),
+            brukere.every((b) => b.konto_id === null),
+        ], [null, true]);
         sjekk('«demo-» er reservert: en ekte organisasjon kan ikke få en slik adresse',
             [tenantsRepo.gyldigSlug('demo-abc'), tenantsRepo.gyldigSlug('demokirken'), tenantsRepo.tolkOrganisasjon({ navn: 'X', slug: 'demo-x', siteNavn: 'X', kalenderDomene: 'x.no', moteVarighetMin: '90' }).feil],
             [false, true, ['slug']]);
@@ -2431,6 +2437,221 @@ async function kjor() {
         await pool.query('DELETE FROM tenants WHERE id = ?', [M1.tenantId]);
         const [[{ n: rester }]] = await pool.query('SELECT COUNT(*) AS n FROM tenant_moduler_av WHERE tenant_id = ?', [M1.tenantId]);
         sjekk('modulvalgene forsvinner med organisasjonen (CASCADE)', Number(rester), 0);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Kontoer: én per e-post, delt mellom organisasjonene');
+    // ---------------------------------------------------------------
+    {
+        const bcrypt = require('bcryptjs');
+        const sperre = require('../src/innloggingssperre');
+        const tofaktor = require('../src/tofaktor');
+        const r = Math.random().toString(36).slice(2, 8);
+        const epost = `delt-${r}@${A.slug}.local`;
+        const ia = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Delt A', epost, rolle: 'member' });
+        const ib = await usersRepo.opprettInvitasjon(B.tenantId, { navn: 'Delt B', epost: epost.toUpperCase(), rolle: 'admin' });
+        const rad = (org, id) => usersRepo.finn(org.tenantId, id);
+        let ra = await rad(A, ia.id);
+        let rb = await rad(B, ib.id);
+        sjekk('samme e-post (også med store bokstaver) i to organisasjoner gir én konto, og radene vet om hverandre',
+            [!!ra.konto_id, ra.konto_id === rb.konto_id, Number(ra.andre_medlemskap), Number(rb.andre_medlemskap), Number(ra.andre_aktive)],
+            [true, true, 1, 1, 0]);
+        const kontoId = ra.konto_id;
+
+        await usersRepo.settPassordOgAktiver(ia.id, bcrypt.hashSync('passord-en', 4));
+        rb = await rad(B, ib.id);
+        sjekk('passordet ligger på kontoen: satt i A, sett fra B — og ikke bekreftet, siden admin kan ha sett lenken',
+            [await usersRepo.sjekkKontoPassord(kontoId, 'passord-en'), await usersRepo.sjekkKontoPassord(kontoId, 'feil'), !!rb.passord_hash, !!rb.konto_bekreftet, Number(rb.andre_aktive), rb.status],
+            [true, false, true, false, 1, 'invited']);
+        sjekk('medlemskap: bare aktive rader', (await usersRepo.medlemskap(kontoId)).map((m) => m.tenant_id), [A.tenantId]);
+        await usersRepo.aktiverRad(ib.id);
+        sjekk('...begge når B er godtatt, med adressen og rollen i hver',
+            (await usersRepo.medlemskap(kontoId)).map((m) => [m.tenant_id, m.slug, m.rolle]).sort((x, y) => x[0] - y[0]),
+            [[A.tenantId, A.slug, 'member'], [B.tenantId, B.slug, 'admin']].sort((x, y) => x[0] - y[0]));
+        await usersRepo.settStatus(B.tenantId, ib.id, 'disabled');
+        sjekk('deaktivert i B: bare A igjen, og raden i A er urørt',
+            [(await usersRepo.medlemskap(kontoId)).map((m) => m.tenant_id), (await rad(A, ia.id)).status], [[A.tenantId], 'active']);
+        await usersRepo.settStatus(B.tenantId, ib.id, 'active');
+        await pool.query("UPDATE tenants SET status = 'suspended' WHERE id = ?", [B.tenantId]);
+        const utenSuspendert = (await usersRepo.medlemskap(kontoId)).map((m) => m.tenant_id);
+        await pool.query("UPDATE tenants SET status = 'active' WHERE id = ?", [B.tenantId]);
+        sjekk('en suspendert organisasjon står ikke i lista', utenSuspendert, [A.tenantId]);
+
+        // Gjettingssperren er kontoens: feil i A sperrer også B.
+        await usersRepo.registrerFeiletInnlogging(ia.id, { antall: 5, laastUteTil: new Date(Date.now() + 10 * 60000), deaktiver: false });
+        rb = await rad(B, ib.id);
+        sjekk('gjettingssperren er kontoens: fem feil i A sperrer også B', [rb.feilede_innlogginger, sperre.erUtestengt(rb)], [5, true]);
+        await usersRepo.registrerFeiletInnlogging(ib.id, sperre.nesteTilstandEtterFeil({ feilede_innlogginger: 99 }));
+        ra = await rad(A, ia.id);
+        sjekk('for mange feil: kontoen sperres, men radenes status røres ikke', [!!ra.konto_sperret, ra.status, (await rad(B, ib.id)).status], [true, 'active', 'active']);
+        const token = await usersRepo.lagPassordLenke(A.tenantId, ia.id);
+        sjekk('en sperret konto kan ikke vekkes med en lenke', await usersRepo.finnVedInviteToken(token), null);
+        await usersRepo.lasOpp(A.tenantId, ib.id);
+        sjekk('en annen organisasjons id låser ikke opp', !!(await rad(A, ia.id)).konto_sperret, true);
+        await usersRepo.lasOpp(A.tenantId, ia.id);
+        rb = await rad(B, ib.id);
+        sjekk('opplåst: gjelder kontoen, altså også B', [!!rb.konto_sperret, rb.feilede_innlogginger, sperre.erUtestengt(rb)], [false, 0, false]);
+
+        // Tofaktor er kontoens.
+        await usersRepo.settTotpHemmelighet(B.tenantId, ib.id, 'kryptert-hemmelighet');
+        await usersRepo.aktiverTotp(B.tenantId, ib.id, '[]');
+        sjekk('tofaktor slått på i B gjelder også innloggingen i A', tofaktor.harTofaktor(await rad(A, ia.id)), true);
+        await usersRepo.slaAvTotp(A.tenantId, ib.id);
+        sjekk('en annen organisasjons id slår ikke av tofaktor', tofaktor.harTofaktor(await rad(A, ia.id)), true);
+        await usersRepo.slaAvTotp(B.tenantId, ib.id);
+        sjekk('...riktig organisasjon gjør det', tofaktor.harTofaktor(await rad(A, ia.id)), false);
+
+        // E-posten er kontoens nøkkel.
+        const annenEpost = `annen-${r}@${B.slug}.local`;
+        const ic = await usersRepo.opprettInvitasjon(B.tenantId, { navn: 'Annen', epost: annenEpost, rolle: 'member' });
+        const kontoC = (await rad(B, ic.id)).konto_id;
+        sjekk('e-posten kan ikke endres til en annen kontos adresse (raden hadde fått den andres passord)',
+            await usersRepo.oppdater(A.tenantId, ia.id, { navn: 'Delt A', epost: annenEpost, rolle: 'member' }), { feil: 'epostOpptatt' });
+        sjekk('en delt konto beholder adressen sin',
+            await usersRepo.oppdater(A.tenantId, ia.id, { navn: 'Delt A', epost: `ny-${r}@${A.slug}.local`, rolle: 'member' }), { feil: 'epostDelt' });
+        sjekk('navn og rolle endres som før når adressen er den samme (store/små bokstaver teller ikke)',
+            [await usersRepo.oppdater(A.tenantId, ia.id, { navn: 'Delt A2', epost: epost.toUpperCase(), rolle: 'member' }), (await rad(A, ia.id)).navn, (await rad(A, ia.id)).konto_id],
+            [{ ok: true }, 'Delt A2', kontoId]);
+        await pool.query('UPDATE kontoer SET bekreftet = TRUE WHERE id = ?', [kontoC]);
+        const flyttet = `flyttet-${r}@${B.slug}.local`;
+        const flyttSvar = await usersRepo.oppdater(B.tenantId, ic.id, { navn: 'Annen', epost: flyttet, rolle: 'member' });
+        const etterFlytt = await usersRepo.finnKontoVedEpost(flyttet);
+        sjekk('alene i én organisasjon: adressen flyttes med kontoen, som må bekreftes på nytt',
+            [flyttSvar, etterFlytt && etterFlytt.id === kontoC, etterFlytt && !!etterFlytt.bekreftet, await usersRepo.finnKontoVedEpost(annenEpost)],
+            [{ ok: true }, true, false, null]);
+
+        // SSO beviser adressen: et ubekreftet passord følger ikke med inn i flere organisasjoner.
+        const ssoEpost = `sso-${r}@${A.slug}.local`;
+        const sa = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'SSO A', epost: ssoEpost });
+        await usersRepo.settPassordOgAktiver(sa.id, bcrypt.hashSync('satt-av-admin', 4));
+        const ssoKonto = (await rad(A, sa.id)).konto_id;
+        sjekk('SSO i bare én organisasjon: passordet står',
+            [await usersRepo.glemUbekreftetPassord(sa.id), await usersRepo.sjekkKontoPassord(ssoKonto, 'satt-av-admin')], [false, true]);
+        const sb = await usersRepo.opprettInvitasjon(B.tenantId, { navn: 'SSO B', epost: ssoEpost });
+        await usersRepo.aktiverViaSso(sb.id);
+        sjekk('SSO i en ny organisasjon: et ubekreftet passord fra den første fjernes',
+            [await usersRepo.glemUbekreftetPassord(sb.id), (await usersRepo.finnKonto(ssoKonto)).passord_hash], [true, null]);
+        await usersRepo.settPassordOgAktiver(sa.id, bcrypt.hashSync('eget-passord', 4), { bekreftet: true });
+        sjekk('...men et bekreftet passord står',
+            [await usersRepo.glemUbekreftetPassord(sb.id), await usersRepo.sjekkKontoPassord(ssoKonto, 'eget-passord')], [false, true]);
+
+        // Lagt til med kontoen man har.
+        const C = await lagOrganisasjon('konto');
+        const idC = await usersRepo.leggTilEksisterende(C.tenantId, kontoId, { navn: 'Delt C', epost, rolle: 'member' });
+        const rc = await rad(C, idC);
+        sjekk('lagt til med en eksisterende konto: aktiv med én gang, samme konto og passord',
+            [rc.status, rc.konto_id === kontoId, rc.invite_token, Number(rc.andre_aktive)], ['active', true, null, 2]);
+
+        // Sletting: kontoen forsvinner først med den siste raden.
+        await usersRepo.slett(C.tenantId, idC);
+        sjekk('slettet i én organisasjon: kontoen står, den brukes andre steder', !!(await usersRepo.finnKonto(kontoId)), true);
+        await usersRepo.slett(A.tenantId, ib.id);
+        sjekk('en annen organisasjons id sletter ingenting', !!(await rad(B, ib.id)), true);
+        await usersRepo.slett(A.tenantId, ia.id);
+        await usersRepo.slett(B.tenantId, ib.id);
+        sjekk('slettet overalt: kontoen er borte', await usersRepo.finnKonto(kontoId), null);
+
+        // En konto som står igjen etter at organisasjonen er slettet, starter på nytt når den gjenbrukes.
+        const glemtEpost = `glemt-${r}@${C.slug}.local`;
+        const ig = await usersRepo.opprettInvitasjon(C.tenantId, { navn: 'Glemt', epost: glemtEpost });
+        await usersRepo.settPassordOgAktiver(ig.id, bcrypt.hashSync('gammelt-passord', 4), { bekreftet: true });
+        await usersRepo.settTotpHemmelighet(C.tenantId, ig.id, 'gammel-hemmelighet');
+        await usersRepo.aktiverTotp(C.tenantId, ig.id, '[]');
+        await pool.query('DELETE FROM tenants WHERE id = ?', [C.tenantId]);
+        const gammel = await usersRepo.finnKontoVedEpost(glemtEpost);
+        sjekk('organisasjonen slettet: kontoen står igjen til timesjobben', [!!gammel, !!(gammel && gammel.passord_hash)], [true, true]);
+        await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Glemt', epost: glemtEpost });
+        const gjenbrukt = await usersRepo.finnKontoVedEpost(glemtEpost);
+        sjekk('gjenbrukt: ingen arver passordet, bekreftelsen eller tofaktor',
+            [gjenbrukt.id === gammel.id, gjenbrukt.passord_hash, !!gjenbrukt.bekreftet, !!gjenbrukt.totp_aktivert, gjenbrukt.totp_hemmelighet],
+            [true, null, false, false, null]);
+
+        // Ryddingen er avgrenset til id-ene den får (lærdommen fra 13. okt 2026).
+        const [kanariRes] = await pool.query('INSERT INTO kontoer (epost) VALUES (?)', [`kanari-${r}@zz-test-kanari.local`]);
+        const [forlattRes] = await pool.query('INSERT INTO kontoer (epost) VALUES (?)', [`forlatt-${r}@zz-test-kanari.local`]);
+        const finnesKonto = async (id) => !!(await usersRepo.finnKonto(id));
+        sjekk('ryddKontoer({ bare }) sletter bare de oppgitte, og bare de uten rader',
+            [await usersRepo.ryddKontoer({ bare: [forlattRes.insertId, gjenbrukt.id] }), await finnesKonto(kanariRes.insertId), await finnesKonto(forlattRes.insertId), await finnesKonto(gjenbrukt.id)],
+            [1, true, false, true]);
+        sjekk('en tom liste sletter ingenting', [await usersRepo.ryddKontoer({ bare: [] }), await finnesKonto(kanariRes.insertId)], [0, true]);
+        await usersRepo.ryddKontoer({ bare: [kanariRes.insertId] });
+
+        // Master-adminens skjulte rader og rader uten e-post får ingen konto.
+        const [skjult] = await pool.query("INSERT INTO users (tenant_id, navn, epost, rolle, status, skjult) VALUES (?, 'Skjult', ?, 'admin', 'active', TRUE)", [A.tenantId, `skjult-${r}@${A.slug}.local`]);
+        sjekk('en skjult rad får ingen konto', [await usersRepo.kontoForRad(skjult.insertId), await usersRepo.finnKontoVedEpost(`skjult-${r}@${A.slug}.local`)], [null, null]);
+        sjekk('uten e-post: ingen konto', await usersRepo.sikreKonto(A.tenantId, '  '), null);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Migrering 061: passordene flyttes til én konto per e-post');
+    // ---------------------------------------------------------------
+    {
+        // En egen database med et navn testen lager selv, og som bare slettes ved det navnet.
+        const fs = require('fs');
+        const path = require('path');
+        const crypto = require('crypto');
+        const mysql = require('mysql2/promise');
+        const { spawnSync } = require('child_process');
+        const navn = `test_zzkonto_${crypto.randomBytes(3).toString('hex')}`;
+        const tilkobling = {
+            host: process.env.DB_HOST || '127.0.0.1',
+            port: parseInt(process.env.DB_PORT || '3306', 10),
+            user: process.env.DB_BRUKER,
+            password: process.env.DB_PASSORD,
+        };
+        const tjener = await mysql.createConnection(tilkobling);
+        let db = null;
+        try {
+            await tjener.query(`CREATE DATABASE \`${navn}\``);
+            const migrert = spawnSync(process.execPath, [path.join(__dirname, 'migrate.js')], {
+                env: { ...process.env, DB_NAVN: navn }, encoding: 'utf8', timeout: 120000,
+            });
+            sjekk('alle migreringene kjører på en tom database', [migrert.status, (migrert.stderr || '').trim()], [0, '']);
+            db = await mysql.createConnection({ ...tilkobling, database: navn, multipleStatements: true });
+
+            // Slik lå dataene før 061: passord og sperre på hver rad, ingen konto.
+            const [t1] = await db.query("INSERT INTO tenants (slug, navn) VALUES ('en', 'En')");
+            const [t2] = await db.query("INSERT INTO tenants (slug, navn) VALUES ('to', 'To')");
+            const [t3] = await db.query("INSERT INTO tenants (slug, navn) VALUES ('tre', 'Tre')");
+            const [td] = await db.query("INSERT INTO tenants (slug, navn, demo_utloper) VALUES ('demo-abc', 'Demo', NOW() + INTERVAL 1 DAY)");
+            const person = (tenant, epost, felt = {}) => db.query(
+                `INSERT INTO users (tenant_id, navn, epost, rolle, status, passord_hash, opprettet, feilede_innlogginger, totp_hemmelighet, totp_aktivert, skjult)
+                 VALUES (?, 'P', ?, 'member', 'active', ?, ?, ?, ?, ?, ?)`,
+                [tenant.insertId, epost, felt.hash || null, felt.opprettet || '2025-01-01', felt.feil || 0, felt.totp || null, !!felt.totp, !!felt.skjult]);
+            const [nyest] = await person(t1, 'Per@Eksempel.no', { hash: 'h-nyest', opprettet: '2025-06-01', feil: 3 });
+            const [eldst] = await person(t2, ' per@eksempel.no', { hash: 'h-eldst', opprettet: '2024-01-01', totp: 'hemmelig' });
+            await person(t3, 'per@eksempel.no', { opprettet: '2023-01-01' });
+            const [ola] = await person(t1, 'ola@eksempel.no');
+            const [demo] = await person(td, 'per@eksempel.no', { hash: 'h-demo', opprettet: '2020-01-01' });
+            const [skjult] = await person(t1, 'master@eksempel.no', { hash: 'h-master', skjult: true });
+            await db.query("UPDATE users SET konto_id = NULL");
+
+            const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '061_kontoer.sql'), 'utf8');
+            await db.query(sql);
+            const [kontoer] = await db.query('SELECT * FROM kontoer ORDER BY epost');
+            const per = kontoer.find((k) => k.epost === 'per@eksempel.no');
+            const [rader] = await db.query('SELECT id, tenant_id, konto_id, passord_hash, totp_hemmelighet, feilede_innlogginger FROM users ORDER BY id');
+            const radFor = (res) => rader.find((x) => x.id === res.insertId);
+            sjekk('én konto per e-post (små bokstaver, uten mellomrom), ikke for demoer og skjulte rader',
+                kontoer.map((k) => k.epost), ['ola@eksempel.no', 'per@eksempel.no']);
+            sjekk('den ELDSTE raden med passord vinner — med sin tofaktor og sperreteller, og ingen er bekreftet',
+                [per.passord_hash, per.totp_hemmelighet, !!per.totp_aktivert, per.feilede_innlogginger, kontoer.some((k) => k.bekreftet)],
+                ['h-eldst', 'hemmelig', true, 0, false]);
+            sjekk('alle tre radene til Per peker på kontoen; Ola har en konto uten passord',
+                [rader.filter((x) => x.konto_id === per.id).length, kontoer.find((k) => k.epost === 'ola@eksempel.no').passord_hash, radFor(ola).konto_id !== null],
+                [3, null, true]);
+            sjekk('kopiene på radene er fjernet, demoen og den skjulte raden er urørt',
+                [radFor(nyest).passord_hash, radFor(eldst).totp_hemmelighet, radFor(nyest).feilede_innlogginger, radFor(demo).passord_hash, radFor(demo).konto_id, radFor(skjult).passord_hash, radFor(skjult).konto_id],
+                [null, null, 0, 'h-demo', null, 'h-master', null]);
+            await db.query(sql);
+            const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM kontoer');
+            const [[igjen]] = await db.query('SELECT passord_hash FROM kontoer WHERE epost = ?', ['per@eksempel.no']);
+            sjekk('kjørt på nytt: ingenting endres', [Number(n), igjen.passord_hash], [2, 'h-eldst']);
+        } finally {
+            if (db) await db.end();
+            await tjener.query(`DROP DATABASE IF EXISTS \`${navn}\``);
+            await tjener.end();
+        }
     }
 
     // ---------------------------------------------------------------

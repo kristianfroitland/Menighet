@@ -9,7 +9,7 @@ const staffingRolesRepo = require('../repos/staffingRoles');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverAnsattEllerHoyere } = require('../middleware/tenant');
 const { grunnUrlFraForesporsel } = require('../helpers');
-const { sendInvitasjon, sendPassordLenke } = require('../mailer');
+const { sendInvitasjon, sendPassordLenke, sendLagtTil } = require('../mailer');
 
 
 /** E-post på mottakerens eget språk, eller på språket til admin som sender når mottakeren ikke har valgt. */
@@ -72,6 +72,15 @@ function kanEndreBruker(res, mal) {
  * modulen Bemanning er avkrysningene skjult, og «ingen avkrysning» skal da ikke tømme
  * personens roller (samme grunn som designSkjema under). null = ikke rør.
  */
+/**
+ * Kontoen er felles for personens organisasjoner (v1.64). Er den med i en annen organisasjon, kan
+ * organisasjonens admin ikke røre passordet, tofaktor eller sperren — bare personen selv og
+ * master-admin (valgt av brukeren). Ellers kunne én organisasjons admin ta over kontoen i en annen.
+ */
+function kontoErDelt(res, mal) {
+    return Number(mal.andre_medlemskap) > 0 && !res.locals.session.masterAdmin;
+}
+
 function lesValgteRoller(req) {
     if (req.body.rollerSkjema !== '1') return null;
     let valgte = req.body.vanligeRoller || [];
@@ -104,17 +113,39 @@ router.post('/inviter', async (req, res) => {
     const rolle = GYLDIGE_ROLLER.includes(req.body.rolle) ? req.body.rolle : 'member';
     if (!navn || !epost) return res.redirect(tilbake);
     if (!kanTildeleRolle(res, rolle)) return res.redirect(`${tilbake}?feil=rolle`);
+    // Samme person to ganger i samme organisasjon ville gitt to rader for samme konto.
+    if (await usersRepo.finnVedEpost(req.tenant.id, epost)) return res.redirect(`${tilbake}?feil=finnes`);
+
+    const settRollerOgDesign = async (id) => {
+        const vanlige = lesValgteRoller(req);
+        if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
+        const designTilgang = lesDesignTilgang(req);
+        if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
+    };
+
+    // Har personen allerede en BEKREFTET konto (v1.64), legges de til med én gang og logger inn
+    // med passordet de har — ingen invitasjon, intet nytt passord (valgt av brukeren). En konto
+    // som ikke er bekreftet, kan en admin ha laget selv; da går det som en vanlig invitasjon.
+    // Ikke i en demo: den er åpen for hvem som helst, og skal verken koble seg til ekte kontoer
+    // eller røpe hvem som har en.
+    const konto = req.tenant.demo ? null : await usersRepo.finnKontoVedEpost(epost);
+    if (konto && konto.bekreftet && konto.passord_hash && !konto.sperret) {
+        const id = await usersRepo.leggTilEksisterende(req.tenant.id, konto.id, { navn, epost, telefon, notat, rolle });
+        await aktivitet.logg(req, res, 'person.lagtTil', { navn });
+        await settRollerOgDesign(id);
+        await sendLagtTil(req.tenant, { til: epost, mottakerNavn: navn, lenke: `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/logg-inn`, t: res.locals.t });
+        return res.redirect(`${tilbake}?lagtTilId=${id}`);
+    }
 
     const { id, inviteToken } = await usersRepo.opprettInvitasjon(req.tenant.id, { navn, epost, telefon, notat, rolle });
     await aktivitet.logg(req, res, 'person.invitert', { navn });
-    const vanlige = lesValgteRoller(req);
-    if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
-    const designTilgang = lesDesignTilgang(req);
-    if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
+    await settRollerOgDesign(id);
 
     const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${inviteToken}`;
     // En ny person har ikke valgt språk ennå — invitasjonen går på språket til den som inviterer.
     const { sendt } = await sendInvitasjon(req.tenant, { til: epost, mottakerNavn: navn, lenke, t: res.locals.t });
+    // Gikk den på e-post, vises den ikke for admin (v1.64): da beviser den at personen eier adressen.
+    await usersRepo.merkLenke(req.tenant.id, id, sendt);
     res.redirect(`${tilbake}?invitertId=${id}${sendt ? '&epostSendt=1' : ''}`);
 });
 
@@ -131,6 +162,7 @@ router.post('/inviter-pa-nytt', async (req, res) => {
 
     const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${inviteToken}`;
     const { sendt } = await sendInvitasjon(req.tenant, { til: bruker.epost, mottakerNavn: bruker.navn, lenke, t: mottakersSprak(res, bruker) });
+    await usersRepo.merkLenke(req.tenant.id, id, sendt);
     res.redirect(`${tilbake}?invitertId=${id}${sendt ? '&epostSendt=1' : ''}`);
 });
 
@@ -153,8 +185,13 @@ router.post('/lagre', async (req, res) => {
     if (!kanEndreBruker(res, mal) || !kanTildeleRolle(res, rolle)) {
         return res.redirect(`${tilbake}?feil=rolle`);
     }
+    // Et passord satt her gjelder kontoen i alle organisasjonene — se kontoErDelt.
+    if (req.body.nyttPassord && kontoErDelt(res, mal)) return res.redirect(`${tilbake}?rediger=${id}&feil=delt`);
 
-    await usersRepo.oppdater(req.tenant.id, id, { navn, epost, telefon, notat, rolle });
+    // E-posten er kontoens nøkkel: repoet avviser en adresse som tilhører en annen konto, og å
+    // endre adressen på en konto som er i bruk et annet sted (v1.64).
+    const utfall = await usersRepo.oppdater(req.tenant.id, id, { navn, epost, telefon, notat, rolle });
+    if (utfall.feil) return res.redirect(`${tilbake}?rediger=${id}&feil=${utfall.feil}`);
     // Tilgangsnivå er det som oftest trenger en forklaring senere; resten samles i «endret».
     if (mal.rolle !== rolle) {
         await aktivitet.logg(req, res, 'person.rolle', { navn, fra: mal.rolle, til: rolle });
@@ -199,11 +236,13 @@ router.post('/nytt-passord', async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mal = await hentMalOmTillatt(req, res);
     if (!mal) return res.redirect(`${tilbake}?feil=rolle`);
+    if (kontoErDelt(res, mal)) return res.redirect(`${tilbake}?feil=delt`);
 
     const token = await usersRepo.lagPassordLenke(req.tenant.id, mal.id);
     await aktivitet.logg(req, res, 'person.passordlenke', { navn: mal.navn });
     const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${token}`;
     const { sendt } = await sendPassordLenke(req.tenant, { til: mal.epost, mottakerNavn: mal.navn, lenke, t: mottakersSprak(res, mal) });
+    await usersRepo.merkLenke(req.tenant.id, mal.id, sendt);
     res.redirect(`${tilbake}?invitertId=${mal.id}${sendt ? '&epostSendt=1' : ''}`);
 });
 
@@ -213,6 +252,7 @@ router.post('/las-opp', async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mal = await hentMalOmTillatt(req, res);
     if (!mal) return res.redirect(`${tilbake}?feil=rolle`);
+    if (kontoErDelt(res, mal)) return res.redirect(`${tilbake}?feil=delt`);
     await usersRepo.lasOpp(req.tenant.id, mal.id);
     await aktivitet.logg(req, res, 'person.laastOpp', { navn: mal.navn });
     res.redirect(tilbake);
@@ -232,6 +272,7 @@ router.post('/tofaktor-av', async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mal = await hentMalOmTillatt(req, res);
     if (!mal) return res.redirect(`${tilbake}?feil=rolle`);
+    if (kontoErDelt(res, mal)) return res.redirect(`${tilbake}?feil=delt`);
     await usersRepo.slaAvTotp(req.tenant.id, mal.id);
     await aktivitet.logg(req, res, 'person.tofaktorAv', { navn: mal.navn });
     res.redirect(tilbake);
@@ -279,10 +320,13 @@ router.get('/', async (req, res) => {
     const redigerVanligeRoller = redigerPerson ? vanligeRoller[redigerPerson.id] || [] : [];
 
     let invitasjonsLenke = null;
+    let sendtTilNavn = null;
     const invitertId = req.query.invitertId || '';
     if (invitertId) {
         const invitert = await usersRepo.finn(req.tenant.id, invitertId);
-        if (invitert && invitert.status === 'invited' && invitert.invite_token) {
+        if (invitert && invitert.invite_token && invitert.lenke_kun_epost) sendtTilNavn = invitert.navn;
+        // En lenke som gikk på e-post, vises ikke (v1.64): den skal bevise at personen eier adressen.
+        if (invitert && invitert.status === 'invited' && invitert.invite_token && !invitert.lenke_kun_epost) {
             const baseUrl = grunnUrlFraForesporsel(req);
             invitasjonsLenke = {
                 navn: invitert.navn,
@@ -290,6 +334,9 @@ router.get('/', async (req, res) => {
             };
         }
     }
+
+    // Lagt til med kontoen de har (v1.64), uten invitasjon.
+    const lagtTil = req.query.lagtTilId ? await usersRepo.finn(req.tenant.id, req.query.lagtTilId) : null;
 
     // Bekreftelse etter at admin satte et passord direkte.
     let passordSattNavn = null;
@@ -308,6 +355,11 @@ router.get('/', async (req, res) => {
         epostSendt: req.query.epostSendt === '1',
         rolleFeil: req.query.feil === 'rolle',
         passordFeil: req.query.feil === 'passordlengde',
+        // Faste koder, aldri tekst fra adressen.
+        kontoFeil: ['finnes', 'epostOpptatt', 'epostDelt', 'delt'].includes(req.query.feil) ? req.query.feil : null,
+        sendtTilNavn,
+        lagtTilNavn: lagtTil ? lagtTil.navn : null,
+        erMaster: !!res.locals.session.masterAdmin,
         passordSattNavn: passordSattNavn,
         minPassordlengde: MIN_PASSORDLENGDE,
         // Skjemaet skal ikke tilby roller brukeren uansett ikke får lov å

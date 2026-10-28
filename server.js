@@ -305,9 +305,10 @@ app.use(async (req, res, next) => {
     tenantRouter.handle(req, res, next);
 });
 
-// Salgssiden (`/`, `/no`), robots.txt, sitemap.xml, demoskjemaet og «finn
-// organisasjonen din» på /logg-inn (v1.57). Etter egendomene-mellomvaren over:
-// på en menighets eget domene skal ingen av disse vises.
+// Innloggingen med kontoen på /logg-inn (v1.64), salgssiden (`/`, `/no`), robots.txt, sitemap.xml og
+// demoskjemaet (v1.57). Etter egendomene-mellomvaren over: på en menighets eget domene skal ingen av
+// disse vises.
+app.use(require('./src/routes/konto'));
 app.use(require('./src/routes/salg'));
 
 app.use('/master', require('./src/routes/masterAdmin'));
@@ -444,6 +445,14 @@ function ryddRessursbruk() {
         .catch((feil) => console.error('Rydding av ressursbruk feilet:', feil.message));
 }
 setInterval(ryddRessursbruk, SYNK_INTERVALL_MS).unref();
+
+// Kontoer uten noen rad igjen (v1.64): personen er slettet i alle organisasjonene sine.
+function ryddKontoer() {
+    require('./src/repos/users')
+        .ryddKontoer()
+        .catch((feil) => console.error('Rydding av kontoer feilet:', feil.message));
+}
+setInterval(ryddKontoer, SYNK_INTERVALL_MS).unref();
 
 /**
  * Sier fra hvis skjemaet ikke er oppdatert.

@@ -2,6 +2,81 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.64.0 – 28. oktober 2026
+
+**Én konto på tvers av organisasjoner.** **Migrering 061** (kjøres av Nodedash). Les «Ved
+oppgraderingen» under og DEPLOY.md før du pusher.
+
+Hver e-postadresse har nå én Showflow-konto. Passord, tofaktor og gjettingssperren gjelder alle
+organisasjonene personen er med i. Navn, rolle, status og språk er fortsatt per organisasjon.
+
+**Legge til en som allerede har en konto:**
+- Har personen en **bekreftet** konto, legges de til med én gang og får en e-post «Du er lagt til i …»
+  med lenke til innloggingen. Det blir ingen invitasjon og ikke noe nytt passord. Admin ser «… hadde
+  allerede en Showflow-konto og er lagt til». Bekreftet betyr at personen selv satte passordet via en
+  lenke som bare gikk på e-post: en invitasjon, «Send nytt passord» eller «Glemt passord».
+- Er kontoen **ikke bekreftet**, går det som en vanlig invitasjon. Det gjelder alle kontoer rett etter
+  oppgraderingen, og passord som en admin har satt eller kunne se lenken til. Personen velger et nytt
+  passord én gang via e-postlenken. Da er kontoen bekreftet, og neste gang legges de til med én gang.
+  Grunnen er at en admin kan kjenne et ubekreftet passord, og det skal aldri åpne en annen organisasjon.
+- Uten e-postoppsett vises invitasjonslenken for admin som før. Er kontoen ikke bekreftet og allerede i
+  bruk et annet sted, kan den lenken ikke brukes til å sette passordet. Siden forklarer hva personen kan
+  gjøre: be om invitasjonen på e-post, bruke «Glemt passord» der de logger inn i dag, eller bruke
+  Google/Microsoft.
+- En lenke som har gått på e-post, vises ikke lenger for admin, for den skal bevise at personen eier
+  adressen.
+
+**Innloggingen på showflow.church/logg-inn** spør nå om e-post OG passord, og koden hvis kontoen har
+tofaktor. Den som er med i flere organisasjoner, velger organisasjon etterpå. Med bare én går man rett
+inn. «Bytt organisasjon» ligger i profilmenyen. Før viste siden hvilke organisasjoner en e-post var med
+i, til hvem som helst. Nå vises lista først etter riktig passord, og svaret er det samme enten e-posten
+finnes eller ikke. Lista viser navnet personen ser i appen, ellers organisasjonens navn.
+
+**På et eget domene** er innloggingen organisasjonens egen, så adressen velger riktig organisasjon uten
+noe valg.
+
+**Hvem kan endre en konto som brukes flere steder:** bare personen selv («Glemt passord», tofaktor under
+«Min konto») og du som master-admin. Organisasjonens admin kan ikke endre passord, tofaktor, sperre eller
+e-post, men kan fortsatt endre navn og rolle, deaktivere og fjerne personen fra sin organisasjon.
+Personsiden merker personen med «Flere organisasjoner».
+
+**Ellers:**
+- Gjettingssperren gjelder kontoen: fem feil i én organisasjon stenger også de andre en stund.
+- En innlogging med Google/Microsoft gjelder bare organisasjonen den ble gjort i, og gir ikke
+  «Bytt organisasjon». Den fjerner også et ubekreftet passord på en konto som brukes i en annen
+  organisasjon.
+- Demoene kobler seg aldri til ekte kontoer, så en ekte persons e-post i en demo gir en vanlig
+  invitasjon og røper ingenting.
+- Samme e-post to ganger i én organisasjon avvises med en melding. Før ga den en feilside.
+- En konto uten rader igjen (organisasjonen er slettet) ryddes hver time. Brukes adressen på nytt
+  før det, starter kontoen blank.
+
+**Ved oppgraderingen (migrering 061):** har noen samme e-post i flere organisasjoner, får de én konto.
+Passordet og tofaktor fra den ELDSTE raden med passord gjelder. Passordene på de andre radene slutter å
+virke, og de som merker det, bruker «Glemt passord». DEPLOY.md har en spørring som viser hvem det gjelder.
+Ingen kontoer er bekreftet etter oppgraderingen.
+
+**Testet:** alle ti pakkene er grønne (1 795 sjekker).
+- **Ny `test-kontoer`** (54), med egen server og en liten falsk e-posttjener. Den prøver hele
+  veien over HTTP: invitasjon på e-post → bekreftet → lagt til i en ny organisasjon med én gang (med
+  e-post) → innlogging og valg på showflow.church (CSRF, en annens rad, tofaktor, bytte, utlogging,
+  ingen røping). Den prøver også at et passord admin kjenner, aldri åpner en ny organisasjon, at
+  «Glemt passord» bekrefter kontoen, at admin ikke kan endre en delt konto mens master-admin kan,
+  gjettingssperren på tvers, eget domene og demoen. Til slutt kjøres tilgjengelighetssjekken fra
+  test-crawl på de nye sidene.
+- `test-tilgang` (595, +37): kontoreglene i datalaget og selve migreringen. Migreringen
+  kjøres på en tom testdatabase med gamle rader, og testen sjekker at den eldste med passord vinner,
+  at demoer og skjulte rader holdes utenfor, at kopiene på radene fjernes, og at en ny kjøring ikke
+  endrer noe.
+- **59 sabotasjer, alle fanget på første forsøk.** Én ble utelatt fordi den ikke kan feile: vilkåret
+  som holder demoene utenfor valglista, er dobbelt sikret, siden en demorad aldri får en konto.
+- `test-kontoer` sjekker også svartiden: en ukjent e-post bruker like lang tid som et feil passord.
+- Sett i nettleseren: innloggingen, valget med to organisasjoner, «Bytt organisasjon» i profilmenyen,
+  personsiden og de to variantene av invitasjonen.
+- Ikke dekket av en test: at SSO-innloggingen fjerner et ubekreftet passord og ikke husker kontoen.
+  Det krever en ekte Google/Microsoft-innlogging. Regelen i datalaget er testet.
+- `npm audit`: 0 kjente sårbarheter.
+
 ## 1.63.0 – 28. oktober 2026
 
 **Moduler: du velger hvilke funksjoner hver kunde har.** **Migrering 060** (kjøres av Nodedash).

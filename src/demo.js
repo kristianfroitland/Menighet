@@ -166,6 +166,8 @@ async function loggInn(req, tenantId, brukerId) {
         sprak: bruker.sprak || null,
         tema: bruker.tema || null,
     };
+    // En demo hører ikke til noen konto (v1.64) — en innlogget konto fra før skal ikke følge med inn.
+    req.session.konto = null;
     return true;
 }
 

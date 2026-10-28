@@ -173,6 +173,9 @@ async function ryddBort() {
     }
     await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
     await pool.query('DELETE FROM feillogg WHERE sti LIKE ? OR melding LIKE ?', [`/t/${PREFIKS}%`, `%${PREFIKS}%`]);
+    // Testpersonenes kontoer (v1.64), nå uten rader: bare ved id, og bare de uten rader.
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
 }
 
@@ -2142,13 +2145,13 @@ async function kjor(basis, org, annen, smtpStub) {
             [404, false, 'User-agent: *\nDisallow: /', 404]);
         await tenantsRepo.settCustomDomain(org.tenantId, '', new Set());
 
-        // «Finn organisasjonen din» er flyttet til /logg-inn; POST / virker fortsatt.
-        const finn = await besokende.post('/logg-inn', { epost: org.epost });
+        // Innloggingen på showflow.church (v1.64): e-post OG passord, og organisasjonene vises først
+        // etter riktig passord. Før viste siden hvilke organisasjoner en e-post var med i, til alle.
+        const bareEpost = await besokende.post('/logg-inn', { epost: org.epost });
         const finnGammel = await besokende.post('/', { epost: org.epost });
-        const ukjent = await besokende.post('/logg-inn', { epost: 'ingen@ingensteds.local' });
-        sjekk('/logg-inn finner organisasjonen ut fra e-posten (og POST / gjør det samme)',
-            [finn.sted, finnGammel.sted, ukjent.status, /class="melding feil"|class="feil"/.test(ukjent.tekst)],
-            [`${B}/logg-inn?epost=${encodeURIComponent(org.epost)}`, `${B}/logg-inn?epost=${encodeURIComponent(org.epost)}`, 200, true]);
+        sjekk('/logg-inn uten passord røper ingen organisasjon, og POST / sender til /logg-inn',
+            [bareEpost.status, bareEpost.tekst.includes(`/t/${org.slug}`), /class="melding feil"/.test(bareEpost.tekst), finnGammel.status, finnGammel.sted],
+            [200, false, true, 303, '/logg-inn']);
 
         // ---- skjemaet ----
         const gyldig = { name: 'Kari Test', church: 'Testmenigheten', email: 'kari@eksempel.no', size: 'Under 25',
@@ -2335,7 +2338,7 @@ async function kjor(basis, org, annen, smtpStub) {
     sjekkSant('riktig passord avvises mens sperren er aktiv', etterFem.status !== 302);
     sjekkSant('brukeren får vite at det er en sperre',
         /for mange|prøv igjen om/i.test(etterFem.tekst));
-    const [[rad]] = await pool.query('SELECT laast_ute_til FROM users WHERE epost = ?', [org.offerEpost]);
+    const [[rad]] = await pool.query('SELECT k.laast_ute_til FROM users u JOIN kontoer k ON k.id = u.konto_id WHERE u.epost = ?', [org.offerEpost]);
     sjekkSant('utestengelsen er lagret i databasen (overlever omstart)', rad && rad.laast_ute_til);
 }
 

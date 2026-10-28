@@ -42,6 +42,9 @@ async function ryddBort() {
     }
     await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
     await pool.query('DELETE FROM feillogg WHERE sti LIKE ?', [`/t/${PREFIKS}%`]);
+    // Testpersonenes kontoer (v1.64), nå uten rader: bare ved id, og bare de uten rader.
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
 }
 

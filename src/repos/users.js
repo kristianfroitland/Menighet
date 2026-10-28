@@ -1,41 +1,153 @@
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const { pool } = require('../db');
 
 const INVITASJON_VARIGHET_MS = 7 * 24 * 60 * 60 * 1000; // 7 dager
 
+/**
+ * Kontoen (v1.64, migrering 061): passord, tofaktor og gjettingssperren er FELLES for personens
+ * rader i alle organisasjoner, og ligger i `kontoer` (én per e-postadresse). Lesingen henter dem
+ * fra kontoen under de gamle feltnavnene, så koden som leser `bruker.passord_hash`,
+ * `totp_aktivert` osv. virker uendret (en senere kolonne med samme navn vinner i mysql2).
+ * `andre_medlemskap` = personens rader i ANDRE organisasjoner: er den over 0, kan ikke
+ * organisasjonens admin røre passordet, tofaktor eller sperren (bare personen selv og
+ * master-admin) — ellers kunne én organisasjons admin ta over kontoen i en annen.
+ * `andre_aktive` = de av dem som er aktive: en invitasjonslenke admin har sett, kan ikke sette
+ * et passord på en konto som er i bruk et annet sted (src/routes/invite.js).
+ */
+const MED_KONTO = `SELECT u.*, k.passord_hash AS passord_hash, k.totp_hemmelighet AS totp_hemmelighet,
+       k.totp_aktivert AS totp_aktivert, k.totp_reservekoder AS totp_reservekoder,
+       k.feilede_innlogginger AS feilede_innlogginger, k.laast_ute_til AS laast_ute_til,
+       k.sperret AS konto_sperret, k.bekreftet AS konto_bekreftet,
+       (SELECT COUNT(*) FROM users a WHERE a.konto_id = u.konto_id AND a.id <> u.id) AS andre_medlemskap,
+       (SELECT COUNT(*) FROM users a WHERE a.konto_id = u.konto_id AND a.id <> u.id AND a.status = 'active') AS andre_aktive
+  FROM users u LEFT JOIN kontoer k ON k.id = u.konto_id`;
+
+const normEpost = (epost) => String(epost || '').trim().toLowerCase();
+
 async function hentAlle(tenantId) {
-    const [rader] = await pool.query('SELECT * FROM users WHERE tenant_id = ? AND skjult = FALSE ORDER BY navn', [tenantId]);
+    const [rader] = await pool.query(`${MED_KONTO} WHERE u.tenant_id = ? AND u.skjult = FALSE ORDER BY u.navn`, [tenantId]);
     return rader;
 }
 
 async function finn(tenantId, id) {
-    const [rader] = await pool.query('SELECT * FROM users WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    const [rader] = await pool.query(`${MED_KONTO} WHERE u.tenant_id = ? AND u.id = ?`, [tenantId, id]);
     return rader[0] || null;
 }
 
 async function finnVedEpost(tenantId, epost) {
-    const e = (epost || '').trim().toLowerCase();
+    const e = normEpost(epost);
     if (!e) return null;
-    const [rader] = await pool.query('SELECT * FROM users WHERE tenant_id = ? AND LOWER(epost) = ?', [tenantId, e]);
+    const [rader] = await pool.query(`${MED_KONTO} WHERE u.tenant_id = ? AND LOWER(u.epost) = ? ORDER BY u.id LIMIT 1`, [tenantId, e]);
+    return rader[0] || null;
+}
+
+// ---------- Kontoen (v1.64) ----------
+
+async function finnKontoVedEpost(epost) {
+    const e = normEpost(epost);
+    if (!e) return null;
+    const [rader] = await pool.query('SELECT * FROM kontoer WHERE epost = ?', [e]);
+    return rader[0] || null;
+}
+
+async function finnKonto(id) {
+    const [rader] = await pool.query('SELECT * FROM kontoer WHERE id = ?', [id]);
     return rader[0] || null;
 }
 
 /**
- * Finner alle organisasjoner (slug+navn) der denne e-posten har en konto —
- * brukt av "skriv inn e-posten din"-oppslaget på forsiden, slik at brukeren
- * slipper å vite/skrive inn organisasjonens adresse selv. Demoene (v1.58) er
- * utenfor: alle har de samme oppdiktede adressene, og lista skal ikke vise dem.
+ * Kontoen til e-posten i en organisasjon — lages hvis den mangler. Ikke for demoene (de deler
+ * oppdiktede adresser) eller uten e-post: da null.
  */
-async function finnTenantsForEpost(epost) {
-    const e = (epost || '').trim().toLowerCase();
-    if (!e) return [];
-    const [rader] = await pool.query(
-        `SELECT t.slug, t.navn FROM users u
-         JOIN tenants t ON t.id = u.tenant_id
-         WHERE LOWER(u.epost) = ? AND t.status = 'active' AND t.demo_utloper IS NULL`,
+async function sikreKonto(tenantId, epost) {
+    const e = normEpost(epost);
+    if (!e) return null;
+    const [[t]] = await pool.query('SELECT demo_utloper FROM tenants WHERE id = ?', [tenantId]);
+    if (!t || t.demo_utloper) return null;
+    // En konto uten noen rad igjen er glemt (organisasjonen slettet, timesjobben har ikke ryddet
+    // ennå): den starter på nytt, så ingen arver et gammelt passord, en sperre eller tofaktor.
+    // En konto som nettopp er laget av et samtidig kall, har ingenting å nullstille.
+    await pool.query(
+        `UPDATE kontoer k SET passord_hash = NULL, bekreftet = FALSE, feilede_innlogginger = 0, laast_ute_til = NULL,
+                sperret = FALSE, totp_hemmelighet = NULL, totp_aktivert = FALSE, totp_reservekoder = NULL
+          WHERE k.epost = ? AND NOT EXISTS (SELECT 1 FROM users u WHERE u.konto_id = k.id)`,
         [e]
     );
+    await pool.query('INSERT IGNORE INTO kontoer (epost) VALUES (?)', [e]);
+    const konto = await finnKontoVedEpost(e);
+    return konto ? konto.id : null;
+}
+
+/** Radens konto — knyttes til (og lages) ved behov. Ikke for skjulte rader og demoer: null. */
+async function kontoForRad(userId) {
+    const [[rad]] = await pool.query('SELECT id, tenant_id, epost, skjult, konto_id FROM users WHERE id = ?', [userId]);
+    if (!rad) return null;
+    if (rad.konto_id) return rad.konto_id;
+    if (rad.skjult) return null;
+    const kontoId = await sikreKonto(rad.tenant_id, rad.epost);
+    if (kontoId) await pool.query('UPDATE users SET konto_id = ? WHERE id = ? AND konto_id IS NULL', [kontoId, userId]);
+    return kontoId;
+}
+
+/** Kontoen til en rad, uten å lage noe (null hvis raden ikke har en). */
+async function kontoIdFor(userId) {
+    const [[rad]] = await pool.query('SELECT konto_id FROM users WHERE id = ?', [userId]);
+    return rad ? rad.konto_id : null;
+}
+
+/**
+ * Hvor personen er med: aktive rader i aktive organisasjoner (ikke demoer), til valget etter
+ * innlogging på showflow.church.
+ */
+async function medlemskap(kontoId) {
+    const [rader] = await pool.query(
+        `SELECT u.id, u.tenant_id, u.rolle, u.navn, u.epost, u.sprak, u.tema, t.slug, t.navn AS tenant_navn,
+                t.custom_domain, ts.site_navn
+           FROM users u JOIN tenants t ON t.id = u.tenant_id JOIN tenant_settings ts ON ts.tenant_id = t.id
+          WHERE u.konto_id = ? AND u.status = 'active' AND u.skjult = FALSE AND t.status = 'active' AND t.demo_utloper IS NULL
+          ORDER BY ts.site_navn, t.id`,
+        [kontoId]
+    );
     return rader;
+}
+
+/**
+ * En person som allerede har en BEKREFTET konto, legges til i en ny organisasjon: aktiv med
+ * én gang, uten invitasjon og uten nytt passord (valgt av brukeren). Kallstedet sjekker at
+ * kontoen er bekreftet — se `bekreftet` i migrering 061.
+ */
+async function leggTilEksisterende(tenantId, kontoId, { navn, epost, telefon, notat, rolle }) {
+    const [resultat] = await pool.query(
+        `INSERT INTO users (tenant_id, navn, epost, telefon, notat, rolle, status, konto_id)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`,
+        [tenantId, navn, epost, telefon || null, notat || null, rolle || 'member', kontoId]
+    );
+    return resultat.insertId;
+}
+
+/** Gikk lenken bare på e-post (ikke vist for admin)? Da beviser den at personen eier adressen. */
+async function merkLenke(tenantId, id, kunEpost) {
+    await pool.query('UPDATE users SET lenke_kun_epost = ? WHERE tenant_id = ? AND id = ?', [kunEpost ? 1 : 0, tenantId, id]);
+}
+
+/** Riktig passord for kontoen? (Ved å godta en invitasjon med passordet man har.) */
+async function sjekkKontoPassord(kontoId, passord) {
+    const konto = kontoId ? await finnKonto(kontoId) : null;
+    return !!(konto && konto.passord_hash && await bcrypt.compare(passord || '', konto.passord_hash));
+}
+
+/**
+ * Kontoer uten noen rad igjen (personen slettet overalt, organisasjonen slettet). `bare`
+ * (konto-id-er) er for testene: da slettes aldri noe utenfor dem, selv om vilkåret skulle
+ * være feil (se lærdommen fra 13. okt 2026 i CLAUDE.md).
+ */
+async function ryddKontoer({ bare = null } = {}) {
+    if (bare && !bare.length) return 0;
+    const [r] = bare
+        ? await pool.query('DELETE FROM kontoer WHERE id IN (?) AND NOT EXISTS (SELECT 1 FROM users u WHERE u.konto_id = kontoer.id)', [bare])
+        : await pool.query('DELETE FROM kontoer WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.konto_id = kontoer.id)');
+    return r.affectedRows;
 }
 
 /**
@@ -43,25 +155,32 @@ async function finnTenantsForEpost(epost) {
  * invitasjon og til å SETTE NYTT PASSORD for en allerede aktiv bruker — samme
  * mekanisme, så vi kan ikke kreve status='invited' her lenger. Deaktiverte
  * kontoer utelates bevisst: en gammel lenke skal ikke kunne vekke opp igjen
- * en konto en admin har stengt (eller som ble låst av gjettingssperren).
+ * en konto en admin har stengt (eller som ble låst av gjettingssperren). Fra 1.64 ligger
+ * sperren på kontoen (`sperret`), og den sjekkes her av samme grunn.
  */
 async function finnVedInviteToken(token) {
     if (!token) return null;
     const [rader] = await pool.query(
-        "SELECT * FROM users WHERE invite_token = ? AND status <> 'disabled' AND invite_expires_at > NOW()",
+        `${MED_KONTO} WHERE u.invite_token = ? AND u.status <> 'disabled' AND u.invite_expires_at > NOW()
+           AND (k.sperret IS NULL OR k.sperret = FALSE)`,
         [token]
     );
     return rader[0] || null;
 }
 
-/** Oppretter en invitert bruker (roster-oppføring + fremtidig innlogging i ett). */
+/**
+ * Oppretter en invitert bruker (roster-oppføring + fremtidig innlogging i ett). Raden knyttes
+ * til kontoen for e-posten med én gang (lages hvis den mangler): da teller invitasjonen som et
+ * medlemskap, og ingen annen organisasjons admin kan bytte passordet mens den venter.
+ */
 async function opprettInvitasjon(tenantId, { navn, epost, telefon, notat, rolle }) {
     const token = crypto.randomBytes(32).toString('hex');
     const utlopstid = new Date(Date.now() + INVITASJON_VARIGHET_MS);
+    const kontoId = await sikreKonto(tenantId, epost);
     const [resultat] = await pool.query(
-        `INSERT INTO users (tenant_id, navn, epost, telefon, notat, rolle, status, invite_token, invite_expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'invited', ?, ?)`,
-        [tenantId, navn, epost, telefon || null, notat || null, rolle || 'member', token, utlopstid]
+        `INSERT INTO users (tenant_id, navn, epost, telefon, notat, rolle, status, invite_token, invite_expires_at, konto_id)
+         VALUES (?, ?, ?, ?, ?, ?, 'invited', ?, ?, ?)`,
+        [tenantId, navn, epost, telefon || null, notat || null, rolle || 'member', token, utlopstid, kontoId]
     );
     return { id: resultat.insertId, inviteToken: token };
 }
@@ -70,7 +189,7 @@ async function regenererInvitasjon(tenantId, id) {
     const token = crypto.randomBytes(32).toString('hex');
     const utlopstid = new Date(Date.now() + INVITASJON_VARIGHET_MS);
     await pool.query(
-        `UPDATE users SET invite_token = ?, invite_expires_at = ?, status = 'invited'
+        `UPDATE users SET invite_token = ?, invite_expires_at = ?, status = 'invited', lenke_kun_epost = FALSE
          WHERE tenant_id = ? AND id = ?`,
         [token, utlopstid, tenantId, id]
     );
@@ -86,35 +205,76 @@ async function lagPassordLenke(tenantId, id) {
     const token = crypto.randomBytes(32).toString('hex');
     const utlopstid = new Date(Date.now() + INVITASJON_VARIGHET_MS);
     await pool.query(
-        'UPDATE users SET invite_token = ?, invite_expires_at = ? WHERE tenant_id = ? AND id = ?',
+        'UPDATE users SET invite_token = ?, invite_expires_at = ?, lenke_kun_epost = FALSE WHERE tenant_id = ? AND id = ?',
         [token, utlopstid, tenantId, id]
     );
     return token;
 }
 
-async function settPassordOgAktiver(userId, passordHash) {
-    // Nullstiller også gjettingssperren: den som beviselig eier lenken (og
-    // dermed e-postkontoen) skal ikke arve en teller fra mislykkede forsøk.
+/**
+ * Setter kontoens passord og aktiverer raden (invitasjon eller nytt passord via lenken).
+ * `bekreftet`: lenken gikk bare på e-post — se `bekreftet` i migrering 061. Nullstiller også
+ * gjettingssperren: den som eier lenken, skal ikke arve en teller fra mislykkede forsøk.
+ */
+async function settPassordOgAktiver(userId, passordHash, { bekreftet = false } = {}) {
+    const kontoId = await kontoForRad(userId);
+    if (!kontoId) throw new Error('raden kan ikke ha en konto (skjult, demo eller uten e-post)');
     await pool.query(
-        `UPDATE users SET passord_hash = ?, status = 'active', invite_token = NULL, invite_expires_at = NULL,
-                          feilede_innlogginger = 0, laast_ute_til = NULL
+        `UPDATE kontoer SET passord_hash = ?, bekreftet = ?, feilede_innlogginger = 0, laast_ute_til = NULL, sperret = FALSE
          WHERE id = ?`,
-        [passordHash, userId]
+        [passordHash, bekreftet ? 1 : 0, kontoId]
     );
+    await aktiverRad(userId);
 }
 
-async function aktiverViaSso(userId) {
+/**
+ * Etter innlogging med SSO (v1.64): har kontoen et UBEKREFTET passord og er i bruk i en annen
+ * organisasjon, fjernes passordet. SSO beviser at personen eier adressen; et ubekreftet passord
+ * kan en admin ha satt eller sett, og skal ikke følge personen inn i flere organisasjoner.
+ * Personen kan sette et nytt med «Glemt passord» (det blir da bekreftet). Svarer om noe ble fjernet.
+ */
+async function glemUbekreftetPassord(userId) {
+    const [[rad]] = await pool.query(`${MED_KONTO} WHERE u.id = ?`, [userId]);
+    if (!rad || !rad.konto_id || !rad.passord_hash || rad.konto_bekreftet || !(Number(rad.andre_aktive) > 0)) return false;
+    await pool.query('UPDATE kontoer SET passord_hash = NULL WHERE id = ? AND bekreftet = FALSE', [rad.konto_id]);
+    return true;
+}
+
+/** Aktiverer raden uten å røre kontoen (godtatt med passordet man har, eller via SSO). */
+async function aktiverRad(userId) {
     await pool.query(
-        `UPDATE users SET status = 'active', invite_token = NULL, invite_expires_at = NULL WHERE id = ?`,
+        `UPDATE users SET status = 'active', invite_token = NULL, invite_expires_at = NULL, lenke_kun_epost = FALSE WHERE id = ?`,
         [userId]
     );
 }
 
+async function aktiverViaSso(userId) {
+    await kontoForRad(userId);
+    await aktiverRad(userId);
+}
+
+/**
+ * Endrer personen i organisasjonen. E-posten er kontoens nøkkel, så den har egne regler (v1.64):
+ * en adresse som tilhører en ANNEN konto, kan ikke settes (da kunne en admin koble sin egen rad
+ * til en annens konto), og en konto som brukes i flere organisasjoner, beholder adressen sin.
+ * Svarer { ok } eller { feil: 'epostOpptatt' | 'epostDelt' }.
+ */
 async function oppdater(tenantId, id, { navn, epost, telefon, notat, rolle }) {
+    const rad = await finn(tenantId, id);
+    if (!rad) return { feil: 'finnes' };
+    const ny = normEpost(epost);
+    if (ny !== normEpost(rad.epost)) {
+        const annen = await finnKontoVedEpost(ny);
+        if (annen && annen.id !== rad.konto_id) return { feil: 'epostOpptatt' };
+        if (rad.konto_id && Number(rad.andre_medlemskap) > 0) return { feil: 'epostDelt' };
+        // Ny adresse: personen må bevise den på nytt før kontoen legges til andre steder.
+        if (rad.konto_id && ny) await pool.query('UPDATE kontoer SET epost = ?, bekreftet = FALSE WHERE id = ?', [ny, rad.konto_id]);
+    }
     await pool.query(
         'UPDATE users SET navn = ?, epost = ?, telefon = ?, notat = ?, rolle = ? WHERE tenant_id = ? AND id = ?',
         [navn, epost, telefon || null, notat || null, rolle || 'member', tenantId, id]
     );
+    return { ok: true };
 }
 
 /**
@@ -128,12 +288,16 @@ async function oppdater(tenantId, id, { navn, epost, telefon, notat, rolle }) {
  * e-post.
  */
 async function settPassordSomAdmin(tenantId, id, passordHash) {
+    if (!(await finnesITenant(tenantId, id))) return;
+    const kontoId = await kontoForRad(id);
+    if (!kontoId) return;
+    // Admin kjenner passordet: kontoen er ikke bekreftet (se migrering 061).
     await pool.query(
-        `UPDATE users SET passord_hash = ?, status = 'active', invite_token = NULL, invite_expires_at = NULL,
-                          feilede_innlogginger = 0, laast_ute_til = NULL
-         WHERE tenant_id = ? AND id = ?`,
-        [passordHash, tenantId, id]
+        `UPDATE kontoer SET passord_hash = ?, bekreftet = FALSE, feilede_innlogginger = 0, laast_ute_til = NULL, sperret = FALSE
+         WHERE id = ?`,
+        [passordHash, kontoId]
     );
+    await aktiverRad(id);
 }
 
 async function settStatus(tenantId, id, status) {
@@ -177,7 +341,7 @@ async function byttKalenderNokkel(tenantId, userId) {
 async function finnVedKalenderNokkel(tenantId, nokkel) {
     if (!nokkel || typeof nokkel !== 'string' || nokkel.length > 64) return null;
     const [rader] = await pool.query(
-        "SELECT * FROM users WHERE tenant_id = ? AND kalender_nokkel = ? AND status = 'active'",
+        `${MED_KONTO} WHERE u.tenant_id = ? AND u.kalender_nokkel = ? AND u.status = 'active'`,
         [tenantId, nokkel]
     );
     return rader[0] || null;
@@ -256,73 +420,91 @@ async function hentDesignere(tenantId) {
  * at appen faktisk virker ved å taste en gyldig kode — ellers ville en
  * feilskannet QR låst dem ute ved neste innlogging.
  */
+// Tofaktor ligger på kontoen (v1.64): slås den på, gjelder den i alle personens organisasjoner.
+async function kontoITenant(tenantId, userId) {
+    return (await finnesITenant(tenantId, userId)) ? kontoForRad(userId) : null;
+}
+
 async function settTotpHemmelighet(tenantId, userId, kryptertHemmelighet) {
-    await pool.query(
-        'UPDATE users SET totp_hemmelighet = ?, totp_aktivert = FALSE WHERE tenant_id = ? AND id = ?',
-        [kryptertHemmelighet, tenantId, userId]
-    );
+    const kontoId = await kontoITenant(tenantId, userId);
+    if (!kontoId) return;
+    await pool.query('UPDATE kontoer SET totp_hemmelighet = ?, totp_aktivert = FALSE WHERE id = ?', [kryptertHemmelighet, kontoId]);
 }
 
 async function aktiverTotp(tenantId, userId, reservekoderHash) {
-    await pool.query(
-        'UPDATE users SET totp_aktivert = TRUE, totp_reservekoder = ? WHERE tenant_id = ? AND id = ?',
-        [reservekoderHash, tenantId, userId]
-    );
+    const kontoId = await kontoITenant(tenantId, userId);
+    if (!kontoId) return;
+    await pool.query('UPDATE kontoer SET totp_aktivert = TRUE, totp_reservekoder = ? WHERE id = ?', [reservekoderHash, kontoId]);
 }
 
 async function slaAvTotp(tenantId, userId) {
-    await pool.query(
-        'UPDATE users SET totp_aktivert = FALSE, totp_hemmelighet = NULL, totp_reservekoder = NULL WHERE tenant_id = ? AND id = ?',
-        [tenantId, userId]
-    );
+    const kontoId = await kontoITenant(tenantId, userId);
+    if (!kontoId) return;
+    await pool.query('UPDATE kontoer SET totp_aktivert = FALSE, totp_hemmelighet = NULL, totp_reservekoder = NULL WHERE id = ?', [kontoId]);
 }
 
 /** Brukes når en reservekode er brukt opp — den skal aldri kunne brukes igjen. */
 async function settReservekoder(userId, reservekoderHash) {
-    await pool.query('UPDATE users SET totp_reservekoder = ? WHERE id = ?', [reservekoderHash || null, userId]);
+    const kontoId = await kontoIdFor(userId);
+    if (kontoId) await pool.query('UPDATE kontoer SET totp_reservekoder = ? WHERE id = ?', [reservekoderHash || null, kontoId]);
 }
 
 async function finnVedId(id) {
-    const [rader] = await pool.query('SELECT * FROM users WHERE id = ?', [id]);
+    const [rader] = await pool.query(`${MED_KONTO} WHERE u.id = ?`, [id]);
     return rader[0] || null;
 }
 
 // ---------- Sperre mot passordgjetting ----------
 
-/** Registrerer ETT mislykket forsøk og iverksetter sperre/deaktivering. */
+/**
+ * Registrerer ETT mislykket forsøk og iverksetter sperre. Sperren ligger på kontoen (v1.64): den
+ * som gjetter passordet via én organisasjon, er sperret i alle — det er kontoen som angripes.
+ * `deaktiver` (for mange forsøk) gir `sperret`, som en admin (eller master) må låse opp.
+ */
 async function registrerFeiletInnlogging(userId, tilstand) {
+    const kontoId = await kontoIdFor(userId);
+    if (kontoId) await registrerFeiletKonto(kontoId, tilstand);
+}
+
+/** Det samme rett på kontoen (innloggingen på showflow.church, som ikke har noen rad ennå). */
+async function registrerFeiletKonto(kontoId, tilstand) {
     if (tilstand.deaktiver) {
-        await pool.query(
-            "UPDATE users SET feilede_innlogginger = ?, laast_ute_til = NULL, status = 'disabled' WHERE id = ?",
-            [tilstand.antall, userId]
-        );
+        await pool.query('UPDATE kontoer SET feilede_innlogginger = ?, laast_ute_til = NULL, sperret = TRUE WHERE id = ?', [tilstand.antall, kontoId]);
         return;
     }
-    await pool.query('UPDATE users SET feilede_innlogginger = ?, laast_ute_til = ? WHERE id = ?', [
-        tilstand.antall,
-        tilstand.laastUteTil,
-        userId,
-    ]);
+    await pool.query('UPDATE kontoer SET feilede_innlogginger = ?, laast_ute_til = ? WHERE id = ?', [tilstand.antall, tilstand.laastUteTil, kontoId]);
 }
 
 /** Vellykket innlogging — nullstiller telleren. */
 async function nullstillFeiledeInnlogginger(userId) {
-    await pool.query('UPDATE users SET feilede_innlogginger = 0, laast_ute_til = NULL WHERE id = ?', [userId]);
+    const kontoId = await kontoIdFor(userId);
+    if (kontoId) await nullstillKonto(kontoId);
+}
+
+async function nullstillKonto(kontoId) {
+    await pool.query('UPDATE kontoer SET feilede_innlogginger = 0, laast_ute_til = NULL WHERE id = ?', [kontoId]);
+}
+
+async function settReservekoderKonto(kontoId, reservekoderHash) {
+    await pool.query('UPDATE kontoer SET totp_reservekoder = ? WHERE id = ?', [reservekoderHash || null, kontoId]);
 }
 
 /**
- * Admin låser opp en konto som ble sperret av gjettingssperren: teller og
- * utestengelse nullstilles, og kontoen settes aktiv igjen.
+ * Admin låser opp en konto som ble sperret av gjettingssperren: teller, utestengelse og sperre
+ * nullstilles på kontoen, og raden settes aktiv igjen.
  */
 async function lasOpp(tenantId, id) {
-    await pool.query(
-        "UPDATE users SET feilede_innlogginger = 0, laast_ute_til = NULL, status = 'active' WHERE tenant_id = ? AND id = ?",
-        [tenantId, id]
-    );
+    if (!(await finnesITenant(tenantId, id))) return;
+    const kontoId = await kontoIdFor(id);
+    if (kontoId) await pool.query('UPDATE kontoer SET feilede_innlogginger = 0, laast_ute_til = NULL, sperret = FALSE WHERE id = ?', [kontoId]);
+    await pool.query("UPDATE users SET status = 'active' WHERE tenant_id = ? AND id = ?", [tenantId, id]);
 }
 
+/** Sletter personen i organisasjonen — og kontoen, hvis den ikke har noen rader igjen. */
 async function slett(tenantId, id) {
+    const kontoId = (await finnesITenant(tenantId, id)) ? await kontoIdFor(id) : null;
     await pool.query('DELETE FROM users WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    if (kontoId) await ryddKontoer({ bare: [kontoId] });
 }
 
 /** { userId: [roleId, ...] } for hele tenanten — brukt til visning/søk i bemanningsskjemaet. */
@@ -386,12 +568,13 @@ async function settNavnPaaSkjultBruker(tenantId, id, navn) {
 }
 
 module.exports = {
+    finnKontoVedEpost, finnKonto, sikreKonto, kontoForRad, kontoIdFor, medlemskap, leggTilEksisterende,
+    merkLenke, sjekkKontoPassord, ryddKontoer, aktiverRad, glemUbekreftetPassord, registrerFeiletKonto, nullstillKonto, settReservekoderKonto,
     hentEllerLagKalenderNokkel, byttKalenderNokkel, finnVedKalenderNokkel,
     settNavnPaaSkjultBruker,
     hentAlle,
     finn,
     finnVedEpost,
-    finnTenantsForEpost,
     finnVedInviteToken,
     opprettInvitasjon,
     regenererInvitasjon,

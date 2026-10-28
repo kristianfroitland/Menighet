@@ -317,6 +317,9 @@ async function ryddBort() {
     for (const r of rader) await pool.query('DELETE FROM tenants WHERE id = ?', [r.id]);
     await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
     await pool.query('DELETE FROM feillogg WHERE sti LIKE ? OR melding LIKE ?', [`/t/${PREFIKS}%`, `%${PREFIKS}%`]);
+    // Testpersonenes kontoer (v1.64), nå uten rader: bare ved id, og bare de uten rader.
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
 }
 
@@ -550,7 +553,10 @@ async function kjor(basis, org, serverlogg) {
     sjekk('serverloggen har ingen feil under gjennomgangen', feillinjer.slice(0, 10), []);
 }
 
-(async () => {
+// Tilgjengelighetssjekken brukes også av test-kontoer (v1.64) for sider crawleren ikke når.
+module.exports = { tilgjengelighetsfunn };
+
+if (require.main === module) (async () => {
     let kode = 0;
     let server = null;
     let logg = '';

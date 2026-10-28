@@ -22,6 +22,9 @@ function sjekkCsrf(req) {
 /** Fjerner tenant-brukerens innlogging fra sesjonen (rører ikke en ev. master-admin-sesjon). */
 function loggUt(req) {
     req.session.user = null;
+    // Kontoen (v1.64) logges ut samtidig — «Logg ut» gjelder alle organisasjonene.
+    req.session.konto = null;
+    req.session.tofaktorKonto = null;
     req.session.oauthState = null;
     req.session.oauthLeverandor = null;
 }

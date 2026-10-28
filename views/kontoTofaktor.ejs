@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: 'Showflow' }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1>Showflow</h1></div>
+    <%# Andre faktor for innloggingen med kontoen (v1.64, src/routes/konto.js). %>
+    <p class="undertekst"><%= t('innlogging.bekreft') %></p>
+    <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
+
+    <form method="post" action="/logg-inn/kode" class="kort">
+        <label for="kode"><%= t('innlogging.kode') %></label>
+        <input type="text" id="kode" name="kode" inputmode="numeric" autocomplete="one-time-code"
+               maxlength="11" placeholder="000000" required autofocus>
+        <p class="hjelpetekst"><%= t('konto.harDuIkkeTelefonenSkriv') %></p>
+        <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('innlogging.loggInn') %></button>
+    </form>
+    <p class="undertekst"><a href="/logg-inn"><%= t('innlogging.avbryt') %></a></p>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

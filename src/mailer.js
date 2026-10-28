@@ -188,6 +188,19 @@ function lagEpost(type, tenant, data = {}) {
             }),
         };
     }
+    if (type === 'lagtTil') {
+        // Personen har allerede en konto (v1.64) og er lagt til i en ny organisasjon uten
+        // invitasjon. Ingen lenke som setter noe — bare til innloggingen, med passordet de har.
+        return {
+            subject: t('epost.lagtTilEmne', { site }),
+            text: `${hei}\n\n${t('epost.lagtTilTekst', { site })}\n\n${data.lenke}\n`,
+            html: byggEpostHtml(tenant, {
+                ...felles, utloper: false,
+                innledning: htmlMedFet(t, 'epost.lagtTilTekst', { site }),
+                knappetekst: t('epost.lagtTilKnapp'),
+            }),
+        };
+    }
     if (type === 'paaminnelse') {
         const verdier = { roller: (data.roller || []).join(', '), mote: data.moteNavn, tidspunkt: data.tidspunkt };
         return {
@@ -223,6 +236,21 @@ async function sendInvitasjon(tenant, { til, mottakerNavn, lenke, t }) {
         return { sendt: true };
     } catch (feil) {
         console.error('Klarte ikke sende invitasjons-e-post:', feil.message);
+        return { sendt: false, grunn: feil.message };
+    }
+}
+
+/** «Du er lagt til i <organisasjon>» (v1.64) — se 'lagtTil' i lagEpost. Kaster aldri. */
+async function sendLagtTil(tenant, { til, mottakerNavn, lenke, t }) {
+    if (!tenant.smtp || !tenant.smtp.aktivert || !tenant.smtp.host) {
+        return { sendt: false, grunn: 'smtp_ikke_aktivert' };
+    }
+    try {
+        const transport = await byggTransport(tenant.smtp);
+        await transport.sendMail({ from: avsender(tenant.smtp), to: til, ...lagEpost('lagtTil', tenant, { mottakerNavn, lenke, t }) });
+        return { sendt: true };
+    } catch (feil) {
+        console.error('Klarte ikke sende «lagt til»-e-post:', feil.message);
         return { sendt: false, grunn: feil.message };
     }
 }
@@ -286,4 +314,4 @@ async function sendTest(tenant, tilEpost, t) {
     }
 }
 
-module.exports = { sendInvitasjon, sendPassordLenke, sendPaaminnelse, sendTest, lagEpost, smtpMaal, feilKode, byggTransport, SMTP_PORTER };
+module.exports = { sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendTest, lagEpost, smtpMaal, feilKode, byggTransport, SMTP_PORTER };

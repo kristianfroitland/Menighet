@@ -16,8 +16,6 @@ const { lagRouter } = require('../ruter');
 const { config } = require('../config');
 const { grunnUrlFraForesporsel } = require('../helpers');
 const tenantsRepo = require('../repos/tenants');
-const usersRepo = require('../repos/users');
-const masterAdminsRepo = require('../repos/masterAdmins');
 const kontaktskjema = require('../kontaktskjema');
 const { innenfor } = require('../ratelimit');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
@@ -227,49 +225,10 @@ router.post('/api/contact', async (req, res, next) => {
     }
 });
 
-// ---------- Finn organisasjonen din (var på `/` før 1.57) ----------
-
-router.get('/logg-inn', (req, res, next) => {
-    if (req.tenant) return next();
-    if (req.session.masterAdmin) return res.redirect('/master');
-    res.render('velgTenant', { feil: '' });
-});
-
-// Slipper brukeren å vite/skrive inn organisasjonens adresse selv — de
-// skriver bare e-posten sin, og appen finner riktig organisasjon (og om
-// de er master-admin) og sender dem til riktig innloggingsside.
-// POST `/` beholdes for sider som fortsatt har det gamle skjemaet i hurtigbufferen.
-async function finnOrganisasjon(req, res, next) {
-    if (req.tenant) return next();
-    const epost = (req.body.epost || '').trim().toLowerCase();
-    if (!epost) return res.render('velgTenant', { feil: res.locals.t('velg.skrivInnEpost') });
-
-    const [masterAdminTreff, tenantTreff] = await Promise.all([
-        masterAdminsRepo.finnVedEpost(epost),
-        usersRepo.finnTenantsForEpost(epost),
-    ]);
-
-    const totalTreff = tenantTreff.length + (masterAdminTreff ? 1 : 0);
-
-    if (totalTreff === 0) {
-        return res.render('velgTenant', {
-            feil: res.locals.t('velg.ingenKonto'),
-        });
-    }
-    if (totalTreff === 1) {
-        if (masterAdminTreff) return res.redirect(`/master?epost=${encodeURIComponent(epost)}`);
-        return res.redirect(`/t/${tenantTreff[0].slug}/logg-inn?epost=${encodeURIComponent(epost)}`);
-    }
-
-    // Sjelden, men mulig: samme e-post brukt i flere organisasjoner (eller
-    // både som master-admin og tenant-bruker) — la brukeren velge selv.
-    res.render('velgTenant', {
-        feil: '',
-        flereTreff: { erMasterAdmin: !!masterAdminTreff, tenants: tenantTreff },
-        epost,
-    });
-}
-router.post('/logg-inn', finnOrganisasjon);
-router.post('/', finnOrganisasjon);
+// ---------- Innlogging ----------
+// Innloggingen med kontoen ligger i src/routes/konto.js (v1.64). Før spurte `/logg-inn` bare om
+// e-posten og viste hvilke organisasjoner den var med i, til hvem som helst. POST `/` beholdes
+// for sider som fortsatt har det gamle skjemaet i hurtigbufferen.
+router.post('/', (req, res, next) => (req.tenant ? next() : res.redirect(303, '/logg-inn')));
 
 module.exports = router;

@@ -16,6 +16,35 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## Én konto på tvers av organisasjoner (nytt i 1.64.0)
+
+Migrering **061** kjøres av Nodedash. Den flytter passord, tofaktor og gjettingssperren fra hver
+personrad til én konto per e-postadresse (tabellen `kontoer`). Ta en ekstra dump først (stor
+endring i innloggingen).
+
+**Sjekk dette FØR du pusher.** Har noen samme e-post i flere organisasjoner, får de én konto, og
+passordet (og tofaktor) fra den ELDSTE raden med passord gjelder. Passordene på de andre radene
+slutter å virke, og de må bruke «Glemt passord» der. Slik ser du hvem det gjelder (Databaser →
+mariadb → teknikker → SQL):
+
+```sql
+SELECT LOWER(TRIM(u.epost)) AS epost, COUNT(*) AS rader, SUM(u.passord_hash IS NOT NULL) AS med_passord,
+       GROUP_CONCAT(t.slug ORDER BY u.opprettet) AS organisasjoner
+  FROM users u JOIN tenants t ON t.id = u.tenant_id
+ WHERE u.skjult = FALSE AND t.demo_utloper IS NULL
+ GROUP BY 1 HAVING COUNT(*) > 1;
+```
+
+Rader med `med_passord` på 2 eller mer er de som kan merke det. Den første organisasjonen i lista er
+den som vinner.
+
+Etter utrullingen:
+1. Logg inn på https://showflow.church/logg-inn med e-post og passord. Er du med i flere
+   organisasjoner, får du et valg. «Bytt organisasjon» ligger i profilmenyen.
+2. Ingen kontoer er bekreftet etter oppgraderingen. Første gang noen legges til i en ny
+   organisasjon, får de derfor en invitasjon og velger et nytt passord via e-postlenken. Etter det
+   legges de til med én gang. Organisasjoner uten e-postoppsett: se CHANGELOG 1.64.0.
+
 ## Moduler (nytt i 1.63.0)
 
 Migrering **060** (én ny tabell) kjøres av Nodedash. Ingenting endrer seg for eksisterende organisasjoner:
