@@ -288,8 +288,11 @@ async function fyllFramAlle({ idag = iDag() } = {}) {
               WHERE s.generert_til IS NULL OR s.generert_til < LEAST(COALESCE(s.slutt_dato, ?), ?)`,
             [horisont, horisont]
         );
+        // Uten møtemoduler (v1.63) lages ingen nye møter; serien fortsetter når de slås på igjen.
+        const moduler = await require('./tenants').hentModulerForAlle();
         let antall = 0;
         for (const r of rader) {
+            if (!require('./tenants').harModulIKart(moduler, r.tenant_id, 'moter')) continue;
             try {
                 antall += (await fyllFram(r.tenant_id, r.id, { idag })).length;
             } catch (feil) {

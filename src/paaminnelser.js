@@ -97,6 +97,8 @@ function paaminnelseFor(p, tenant, grunnUrl) {
 async function kjorForTenant(tenantId) {
     const tenant = await tenantsRepo.hentTenantVedId(tenantId);
     if (!tenant) return 0;
+    // Påminnelser er om vakter — uten Bemanning (v1.63) sendes ingen, heller ikke om gamle.
+    if (!require('./moduler').harModul(tenant, 'bemanning')) return 0;
 
     const grunnUrl = grunnUrlFor(tenant);
     if (!grunnUrl) {

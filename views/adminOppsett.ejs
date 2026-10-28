@@ -26,7 +26,31 @@
     <%# Hver innstilling som sin egen seksjon. Alle sammenlagt: de settes opp
         én gang, og en side med alt utbrettet blir en vegg av felter. %>
 
+    <%# Funksjoner (v1.63, src/moduler.js): organisasjonen skjuler det den har, men ikke
+        bruker. Det MSP-admin har slått av, står med, men kan ikke krysses av. %>
     <% if (kanEndreVisning) { %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('modul.tittel') %></h2></summary>
+        <p class="forklaring"><%= t('modul.forklaringOrg') %></p>
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/moduler">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <fieldset class="visning-gruppe">
+                <legend><%= t('modul.tittel') %></legend>
+                <% moduler.forEach(function (m) { %>
+                    <% const avMaster = tenant.modulerAv.master.includes(m.key); %>
+                    <label class="visning-valg">
+                        <input type="checkbox" name="modul" value="<%= m.key %>"<% if (!avMaster && !tenant.modulerAv.org.includes(m.key)) { %> checked<% } %><% if (avMaster) { %> disabled<% } %>>
+                        <%= m.navn %>
+                        <span class="hjelpetekst"> — <%= avMaster ? t('modul.ikkeTilgjengelig') : m.hjelp %></span>
+                    </label>
+                <% }); %>
+            </fieldset>
+            <button type="submit" class="knapp" style="margin-top:1.2rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </details>
+    <% } %>
+
+    <% if (kanEndreVisning && harModul(tenant, 'kjoreplan', 'bemanning')) { %>
     <details class="kort sammenlagt-kort">
         <summary><h2><%= t('visning.tittel') %></h2></summary>
         <p class="forklaring"><%= t('visning.forklaring') %></p>
@@ -35,19 +59,19 @@
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <%
                 const grupper = [
-                    { tittel: t('visning.notestativ'), valg: [
+                    { tittel: t('visning.notestativ'), vis: harModul(tenant, 'sanger'), valg: [
                         ['vis_merknader',    t('visning.merknader'),    tenant.settings.visMerknader],
                         ['vis_autoscroll',   t('visning.autoscroll'),   tenant.settings.visAutoscroll],
                         ['vis_programpanel', t('visning.programpanel'), tenant.settings.visProgrampanel],
                         ['vis_presentasjon', t('visning.presentasjon'), tenant.settings.visPresentasjon],
                     ] },
-                    { tittel: t('visning.live'), valg: [
+                    { tittel: t('visning.live'), vis: harModul(tenant, 'kjoreplan'), valg: [
                         ['vis_live_sluttanslag', t('visning.sluttanslag'), tenant.settings.visLiveSluttanslag],
                         ['vis_live_nedtelling',  t('visning.nedtelling'),  tenant.settings.visLiveNedtelling],
                         ['vis_live_notater',     t('visning.notater'),     tenant.settings.visLiveNotater],
                         ['vis_live_fremdrift',   t('visning.fremdrift'),   tenant.settings.visLiveFremdrift],
                     ] },
-                ];
+                ].filter(function (g) { return g.vis; });
             %>
             <% grupper.forEach(function (gruppe) { %>
                 <fieldset class="visning-gruppe">
@@ -61,6 +85,7 @@
                 </fieldset>
             <% }); %>
 
+            <% if (harModul(tenant, 'bemanning')) { %>
             <fieldset class="visning-gruppe">
                 <legend><%= t('visning.bemanning') %></legend>
                 <label class="visning-valg">
@@ -69,12 +94,14 @@
                 </label>
                 <p class="hjelpetekst"><%= t('visning.krevSvarHjelp') %></p>
             </fieldset>
+            <% } %>
 
             <button type="submit" class="knapp" style="margin-top:1.2rem;"><%= t('felles.lagre') %></button>
         </form>
     </details>
     <% } %>
 
+    <% if (harModul(tenant, 'besok')) { %>
     <details class="kort sammenlagt-kort">
         <summary><h2><%= t('besok.kategorier') %></h2></summary>
         <p class="forklaring"><%= t('besok.kategorierForklaring') %></p>
@@ -124,10 +151,12 @@
             <p class="hjelpetekst"><%= t('besok.fjernForklaring') %></p>
         <% } %>
     </details>
+    <% } %>
 
     <%# Selve kjøkkenrollen krysses av på hver bemanningsrolle under
         Innstillinger → Roller (se rol.erMatrolle) — denne lista er BARE
         oppgavene som kopieres inn i hvert nye møte. %>
+    <% if (harModul(tenant, 'mat')) { %>
     <details class="kort sammenlagt-kort">
         <summary><h2>🍽 <%= t('mat.oppgaveliste') %></h2></summary>
         <p class="forklaring"><%= t('mat.oppgavelisteForklaring') %></p>
@@ -173,7 +202,9 @@
             <p class="hjelpetekst" style="margin-top:1rem;"><%= t('mat.ingenOppgaver') %></p>
         <% } %>
     </details>
+    <% } %>
 
+    <% if (harModul(tenant, 'sondagsskole')) { %>
     <details class="kort sammenlagt-kort">
         <summary><h2><%= t('ss.etiketterTittel') %></h2></summary>
         <p class="forklaring"><%= t('ss.etiketterForklaring') %></p>
@@ -202,10 +233,11 @@
             <button type="submit" class="knapp" style="margin-top:1rem;"><%= t('felles.lagre') %></button>
         </form>
     </details>
+    <% } %>
 
     <%# Menighetens felles kalendernøkkel. Brukes bare av lenker laget før 1.44 —
         nye lenker er personlige (users.kalender_nokkel) og påvirkes ikke. %>
-    <% if (kanEndreVisning) { %>
+    <% if (kanEndreVisning && harModul(tenant, 'bemanning')) { %>
     <details class="kort sammenlagt-kort">
         <summary><h2><%= t('oppsett.gamleLenkerTittel') %></h2></summary>
         <p class="forklaring"><%= t('oppsett.gamleLenkerForklaring') %></p>

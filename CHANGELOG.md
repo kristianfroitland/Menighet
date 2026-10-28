@@ -2,6 +2,63 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.63.0 – 28. oktober 2026
+
+**Moduler: du velger hvilke funksjoner hver kunde har.** **Migrering 060** (kjøres av Nodedash).
+Alle eksisterende organisasjoner har alt som før.
+
+**Åtte moduler:**
+- Bemanning
+- Kjøreplan og live
+- Sanger og notestativ (krever Kjøreplan)
+- Chat
+- Søndagsskole
+- Besøkstall
+- Matplanlegging
+- Design
+
+Møtelista finnes så lenge minst én møtemodul er på. Med bare Design har kunden ingen møter i det hele
+tatt, og med bare Bemanning har de møter og vakter, men ingen kjøreplan eller sanger.
+
+- **Du som MSP-admin** slår moduler av og på under `/master/tenants/:id` → «Funksjoner».
+- **Kundens admin** kan i tillegg skjule moduler de har, men ikke bruker, under Innstillinger → Oppsett →
+  «Funksjoner». De kan aldri slå på noe du har slått av; den står gråtonet med «ikke slått på for dere».
+  Endringen står i aktivitetsloggen, og du ser i `/master` hva organisasjonen har skjult selv.
+- **Av betyr av:** modulen er skjult i menyene, på forsiden, møtesiden, redigeringen, i søket og i
+  innstillingene. Den er OGSÅ stengt: sidene og skjemaene svarer 404 uansett hvordan man kommer dit.
+  Dataene blir liggende og kommer tilbake når modulen slås på igjen.
+- Bakgrunnsjobbene følger med. Uten Bemanning sendes ingen påminnelser, og uten møter blir det ingen
+  kalenderimport og ingen nye faste møter.
+- Uten Bemanning finnes det ingen «mine møter», så forsiden viser alle kommende møter. Uten møter
+  viser den designkortet eller en forklaring. Med bare Design ligger Design i bunnmenyen.
+
+**Vernet mot å endre noe skjult.** Fire skjemaer lagrer flere ting på én gang. Med en modul av ville de
+stille endret det som var skjult:
+- visningsvalgene under Oppsett, en hel gruppe;
+- ja/nei på bemanning, som også rydder bort ubesvarte vakter;
+- vanlige roller og designtilgang på en person;
+- egne visningsvalg under «Min konto».
+
+Nå lagres bare det skjemaet faktisk viste.
+
+**Testet:** alle ni pakkene er grønne (1 704 sjekker).
+- **Ny `test-moduler`** (34): hver modul av gir 404 på alle sidene og skjemaene dens, også med gyldig
+  CSRF, og på igjen svarer de. Den sjekker også at Sanger følger Kjøreplan, at det ikke finnes møter
+  uten møtemoduler, at sidene følger modulene, organisasjonsnivået (bare admin, CSRF, kan ikke slå på
+  masters valg), master-ruten, at data blir liggende, og de fire skjemaene over.
+- `test-tilgang` (558, +20): reglene, lagringen på begge nivåer, organisasjonsgrensen, CASCADE,
+  innstillingslista, sjekklista, og at faste møter og kalenderimporten hoppes over.
+- `test-crawl` (220, +60): tre organisasjoner med bare noen moduler, med alle dataene, gjennomgått som
+  flere roller. Den fant én lenke som gikk til en stengt side: en designbestilling lenket til møtet
+  sitt, også i en organisasjon uten møter. Nå står møtet som tekst der.
+- **30 sabotasjer, alle fanget på første forsøk.** Ikke dekket av en test: at påminnelsesjobben hopper
+  over en organisasjon uten Bemanning. Den krever en ekte e-postutsending å skille fra «ingen å minne om».
+- Sett i nettleseren: «Funksjoner» under Oppsett med en modul låst av master, kortet i `/master`, og
+  hele veien med bare Design (lagret med klikk i `/master`, forsiden og menyen etterpå).
+
+**Sikkerhet (`npm audit`):** qs 6.16.2 (én moderat sårbarhet, i `qs.stringify` med et format appen ikke
+bruker). 0 kjente sårbarheter. Hele testpakken er kjørt på nytt etterpå.
+
 ## 1.62.0 – 26. oktober 2026
 
 **Møteredigeringen og sangbiblioteket er testet skjema for skjema, og fem feil er rettet.** Ingen

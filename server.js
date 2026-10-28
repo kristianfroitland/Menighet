@@ -29,7 +29,7 @@ feillogg.installer();
 
 const masterAdminsRepo = require('./src/repos/masterAdmins');
 const tenantsRepo = require('./src/repos/tenants');
-const { resolveTenant, demoSperre } = require('./src/middleware/tenant');
+const { resolveTenant, demoSperre, kreverModul } = require('./src/middleware/tenant');
 const { lagOversetter, tilgjengeligeSprak } = require('./src/i18n');
 const { visFeil } = require('./src/feilside');
 const { lagHelsesjekk } = require('./src/helsesjekk');
@@ -51,6 +51,8 @@ app.locals.jsonForScript = require('./src/helpers').jsonForScript;
 app.locals.appVersjon = require('./src/config').appVersjon;
 // /style.css?v=<avtrykk> i malene, så filene kan ligge i nettleseren til de endres (src/eiendeler.js).
 app.locals.eiendel = require('./src/eiendeler').eiendel;
+// harModul(tenant, 'chat') i malene: om organisasjonen har modulen (v1.63, src/moduler.js).
+app.locals.harModul = require('./src/moduler').harModul;
 // Riktig protokoll, vert og klient-IP bak reverse proxyen — men bare fra proxyer vi
 // faktisk står bak (TRUST_PROXY, standard loopback; se src/config.js).
 app.set('trust proxy', require('./src/config').config.trustProxy);
@@ -234,19 +236,21 @@ tenantRouter.use(demoSperre);
 tenantRouter.use('/', require('./src/routes/tenantAuth'));
 tenantRouter.use('/demo', require('./src/routes/demoRolle'));
 tenantRouter.use('/', require('./src/routes/index'));
-tenantRouter.use('/admin', require('./src/routes/admin'));
-tenantRouter.use('/admin-roller', require('./src/routes/adminStaffingRoles'));
+// Moduler (v1.63): en del organisasjonen ikke har, gir 404 (kreverModul). «moter» er på når
+// minst én møtemodul er det; delene inni de felles møterutene stenges i rutene selv.
+tenantRouter.use('/admin', kreverModul('moter'), require('./src/routes/admin'));
+tenantRouter.use('/admin-roller', kreverModul('bemanning', 'sondagsskole', 'mat'), require('./src/routes/adminStaffingRoles'));
 tenantRouter.use('/admin-personer', require('./src/routes/adminUsers'));
 tenantRouter.use('/admin-sso', require('./src/routes/adminSso'));
 tenantRouter.use('/admin-merkevare', require('./src/routes/adminMerkevare'));
 tenantRouter.use('/admin-smtp', require('./src/routes/adminSmtp'));
 tenantRouter.use('/admin-url', require('./src/routes/adminUrl'));
-tenantRouter.use('/admin-kalender', require('./src/routes/adminKalender'));
-tenantRouter.use('/admin-maler', require('./src/routes/adminMaler'));
-tenantRouter.use('/admin-sanger', require('./src/routes/adminSanger'));
-tenantRouter.use('/notestativ', require('./src/routes/notestativ'));
-tenantRouter.use('/design', require('./src/routes/design'));
-tenantRouter.use('/admin-besok', require('./src/routes/adminBesok'));
+tenantRouter.use('/admin-kalender', kreverModul('moter'), require('./src/routes/adminKalender'));
+tenantRouter.use('/admin-maler', kreverModul('kjoreplan'), require('./src/routes/adminMaler'));
+tenantRouter.use('/admin-sanger', kreverModul('sanger'), require('./src/routes/adminSanger'));
+tenantRouter.use('/notestativ', kreverModul('sanger'), require('./src/routes/notestativ'));
+tenantRouter.use('/design', kreverModul('design'), require('./src/routes/design'));
+tenantRouter.use('/admin-besok', kreverModul('besok'), require('./src/routes/adminBesok'));
 tenantRouter.use('/admin-oppsett', require('./src/routes/adminOppsett'));
 tenantRouter.use('/innstillinger', require('./src/routes/innstillinger'));
 // Innstillingene lå tidligere på /admin-visning. Bokmerker og lenker
@@ -254,17 +258,17 @@ tenantRouter.use('/innstillinger', require('./src/routes/innstillinger'));
 tenantRouter.get('/admin-visning', (req, res) => res.redirect(`${req.tenant.basePath}/admin-oppsett`));
 tenantRouter.use('/admin-eksport', require('./src/routes/adminEksport'));
 tenantRouter.use('/admin-aktivitet', require('./src/routes/adminAktivitet'));
-tenantRouter.use('/chat', require('./src/routes/chat'));
+tenantRouter.use('/chat', kreverModul('chat'), require('./src/routes/chat'));
 tenantRouter.use('/push', require('./src/routes/push'));
-tenantRouter.use('/sondagsskole', require('./src/routes/sondagsskole'));
-tenantRouter.use('/mote/:moteId/chat', require('./src/routes/moteChat'));
-tenantRouter.use('/mote', require('./src/routes/moteVisning'));
-tenantRouter.use('/mote', require('./src/routes/mote'));
-tenantRouter.use('/feed.ics', require('./src/routes/feed'));
-tenantRouter.use('/live', require('./src/routes/moteLive'));
+tenantRouter.use('/sondagsskole', kreverModul('sondagsskole'), require('./src/routes/sondagsskole'));
+tenantRouter.use('/mote/:moteId/chat', kreverModul('chat'), require('./src/routes/moteChat'));
+tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/moteVisning'));
+tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/mote'));
+tenantRouter.use('/feed.ics', kreverModul('bemanning'), require('./src/routes/feed'));
+tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLive'));
 tenantRouter.use('/oauth', require('./src/routes/oauthCallback'));
 tenantRouter.use('/invite', require('./src/routes/invite'));
-tenantRouter.use('/mine-datoer', require('./src/routes/mineDatoer'));
+tenantRouter.use('/mine-datoer', kreverModul('bemanning'), require('./src/routes/mineDatoer'));
 tenantRouter.use('/sok', require('./src/routes/sok'));
 tenantRouter.use('/min-konto', require('./src/routes/minKonto'));
 tenantRouter.use('/varsler', require('./src/routes/varsler'));

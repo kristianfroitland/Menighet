@@ -2345,6 +2345,95 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Moduler: reglene, lagringen og bakgrunnsjobbene');
+    // ---------------------------------------------------------------
+    {
+        const moduler = require('../src/moduler');
+        const { sjekkliste: sjekklisteFor } = require('../src/oppsettsjekk');
+        const sorter = (sett) => [...sett].sort();
+        sjekk('alt på som standard, pluss «moter»', sorter(moduler.aktive()), [...moduler.MODULER, 'moter'].sort());
+        sjekk('bare Design: ingen møter', sorter(moduler.aktive({ master: moduler.MODULER.filter((m) => m !== 'design') })), ['design']);
+        sjekk('bare Bemanning: møter og bemanning', sorter(moduler.aktive({ master: moduler.MODULER.filter((m) => m !== 'bemanning') })), ['bemanning', 'moter']);
+        const begge = moduler.aktive({ master: ['design', 'chat'], org: ['mat'] });
+        sjekk('organisasjonens egne (org) kommer i tillegg til masters', [begge.has('design'), begge.has('chat'), begge.has('mat'), begge.has('bemanning')], [false, false, false, true]);
+        sjekk('Sanger krever Kjøreplan: av når Kjøreplan er av, på ellers',
+            [moduler.aktive({ org: ['kjoreplan'] }).has('sanger'), moduler.aktive({ master: ['bemanning'] }).has('sanger')], [false, true]);
+        sjekk('én møtemodul (Søndagsskole) gir møter; bare Chat gir ikke',
+            [moduler.aktive({ master: ['bemanning', 'kjoreplan', 'besok', 'mat'] }).has('moter'),
+                moduler.aktive({ master: ['bemanning', 'kjoreplan', 'sondagsskole', 'besok', 'mat'] }).has('moter')], [true, false]);
+        sjekk('tolkAv hopper over ukjente nivåer og moduler', moduler.tolkAv('master:chat,org:mat,master:tull,admin:design,,org:'),
+            { master: ['chat'], org: ['mat'] });
+        sjekk('harModul: minst én av', [moduler.harModul({ moduler: new Set(['chat']) }, 'design', 'chat'), moduler.harModul({ moduler: new Set(['chat']) }, 'design'), moduler.harModul(null, 'chat')],
+            [true, false, false]);
+
+        const M1 = await lagOrganisasjon('modul-a');
+        const M2 = await lagOrganisasjon('modul-b');
+        const lagret = await tenantsRepo.settModulerAv(M1.tenantId, 'master', ['chat', 'design', 'tull', 'chat']);
+        let t1 = await tenantsRepo.hentTenantVedId(M1.tenantId);
+        sjekk('master: ukjente siles, dobbelt blir én, og organisasjonen har resten',
+            [lagret.sort(), t1.modulerAv, t1.moduler.has('chat'), t1.moduler.has('design'), t1.moduler.has('moter')],
+            [['chat', 'design'], { master: ['chat', 'design'], org: [] }, false, false, true]);
+        const orgLagret = await tenantsRepo.settModulerAv(M1.tenantId, 'org', ['chat', 'mat']);
+        t1 = await tenantsRepo.hentTenantVedId(M1.tenantId);
+        sjekk('org: kan skjule det den har (mat), men det master har slått av (chat) lagres ikke på org',
+            [orgLagret, t1.modulerAv.org, t1.moduler.has('mat'), t1.moduler.has('chat')], [['mat'], ['mat'], false, false]);
+        await tenantsRepo.settModulerAv(M1.tenantId, 'master', []);
+        t1 = await tenantsRepo.hentTenantVedId(M1.tenantId);
+        sjekk('master slår på igjen: chat er tilbake, org sitt skjulte (mat) står', [t1.moduler.has('chat'), t1.moduler.has('mat')], [true, false]);
+        const t2 = await tenantsRepo.hentTenantVedId(M2.tenantId);
+        sjekk('en annen organisasjon påvirkes ikke', [t2.modulerAv, t2.moduler.size], [{ master: [], org: [] }, moduler.MODULER.length + 1]);
+        let kastet = false;
+        try { await tenantsRepo.settModulerAv(M1.tenantId, 'tull', []); } catch { kastet = true; }
+        sjekkSant('et ukjent nivå avvises', kastet);
+        await tenantsRepo.settModulerAv(M2.tenantId, 'master', moduler.MOTEMODULER);
+        const kart = await tenantsRepo.hentModulerForAlle();
+        sjekk('kartet til bakgrunnsjobbene: den uten møter, den med alt, og en som ikke står der',
+            [tenantsRepo.harModulIKart(kart, M2.tenantId, 'moter'), tenantsRepo.harModulIKart(kart, M1.tenantId, 'chat'), tenantsRepo.harModulIKart(kart, 999999999, 'moter')],
+            [false, true, true]);
+
+        // Innstillingslista og kom-i-gang-sjekklista viser ikke sider som er stengt.
+        const t2b = await tenantsRepo.hentTenantVedId(M2.tenantId);
+        const sider = innstillingssider('/t/x', (k) => k, 'admin', false, false, t2b.moduler).map((s) => s.key);
+        sjekk('innstillingene uten møtemoduler: verken roller, maler, import eller besøk',
+            ['roller', 'maler', 'kalender', 'besok'].filter((k) => sider.includes(k)), []);
+        sjekk('...men personer og oppsett står', ['personer', 'oppsett'].every((k) => sider.includes(k)), true);
+        const bareKjoreplan = moduler.aktive({ master: ['bemanning', 'sondagsskole', 'mat'] });
+        sjekk('sjekklista uten noe som bruker roller: ingen rollepunkt',
+            sjekklisteFor('/t/x', (k) => k, { moduler: bareKjoreplan }).punkter.map((p) => p.key).includes('roller'), false);
+
+        // Faste møter: uten møtemoduler lages ingen nye (timesjobben hopper over organisasjonen).
+        // Som testen av timesjobben over: serien starter i dag, ikke langt fram — jobben går
+        // over alle organisasjoner, og en dato i 2099 ville fylt fram alle andre testserier dit.
+        const serierRepo = require('../src/repos/moteserier');
+        const idagM = require('../src/helpers').iDag();
+        const serieId = await serierRepo.opprett(M2.tenantId, {
+            tittel: 'Modulserie', tid: '11:00', notat: '',
+            ...require('../src/moteserie').lesMonster({ gjentas: 'uke1', startDato: idagM, sluttDato: '' }).serie,
+        }, null);
+        await pool.query('DELETE FROM meetings WHERE serie_id = ?', [serieId]);
+        await pool.query('UPDATE moteserier SET generert_til = NULL WHERE id = ?', [serieId]);
+        await serierRepo.fyllFramAlle();
+        const [[{ n: utenModul }]] = await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE serie_id = ?', [serieId]);
+        await tenantsRepo.settModulerAv(M2.tenantId, 'master', []);
+        await serierRepo.fyllFramAlle();
+        const [[{ n: medModul }]] = await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE serie_id = ?', [serieId]);
+        sjekk('timesjobben for faste møter hopper over en organisasjon uten møter, og fyller fram når de slås på',
+            [Number(utenModul), Number(medModul) > 0], [0, true]);
+
+        // Kalenderimporten: timesjobben hopper over en organisasjon uten møter.
+        const kalenderRepoM = require('../src/repos/kalender');
+        await kalenderRepoM.lagreFeed(M1.tenantId, { url: 'https://kalender.invalid/a.ics', aktivert: true });
+        await kalenderRepoM.lagreFeed(M2.tenantId, { url: 'https://kalender.invalid/b.ics', aktivert: true });
+        await tenantsRepo.settModulerAv(M2.tenantId, 'master', moduler.MOTEMODULER);
+        const skalSynkes = await require('../src/kalenderimport').hvemSkalSynkes();
+        sjekk('kalenderimporten synkroniserer den med møter, ikke den uten', [skalSynkes.includes(M1.tenantId), skalSynkes.includes(M2.tenantId)], [true, false]);
+
+        await pool.query('DELETE FROM tenants WHERE id = ?', [M1.tenantId]);
+        const [[{ n: rester }]] = await pool.query('SELECT COUNT(*) AS n FROM tenant_moduler_av WHERE tenant_id = ?', [M1.tenantId]);
+        sjekk('modulvalgene forsvinner med organisasjonen (CASCADE)', Number(rester), 0);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Helsesjekken: 503 når databasen ikke svarer');
     // ---------------------------------------------------------------
     {

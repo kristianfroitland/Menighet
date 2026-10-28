@@ -5,6 +5,7 @@ const sokRepo = require('../repos/sok');
 const { kreverInnlogget } = require('../middleware/tenant');
 const { tolkSok, markerTreff, utdrag, inneholderOrd } = require('../sok');
 const { formaterDato, iDag } = require('../helpers');
+const { harModul } = require('../moduler');
 
 router.use(kreverInnlogget);
 
@@ -20,20 +21,24 @@ router.get('/', async (req, res) => {
     const tolket = tolkSok(q, res.locals.t.sprak);
     const idag = iDag();
     const T = req.tenant.id;
+    // Bare det organisasjonen har (v1.63): ingen møter uten møtemoduler, ingen sanger uten
+    // Sanger, og verken vakter eller møteplan i treffene uten Bemanning/Kjøreplan.
+    const har = (m) => harModul(req.tenant, m);
     const [kommende, tidligere, personer, sanger] = await Promise.all([
-        sokRepo.moter(T, tolket, { idag, retning: 'kommende', grense: GRENSE }),
-        sokRepo.moter(T, tolket, { idag, retning: 'tidligere', grense: GRENSE }),
+        har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'kommende', grense: GRENSE }) : [],
+        har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'tidligere', grense: GRENSE }) : [],
         sokRepo.personer(T, tolket.ord, { idag, grense: GRENSE }),
-        sokRepo.sanger(T, tolket.ord, { idag, grense: GRENSE }),
+        har('sanger') ? sokRepo.sanger(T, tolket.ord, { idag, grense: GRENSE }) : [],
     ]);
+    if (!har('bemanning')) for (const p of personer) p.vakter = [];
 
     // Hvor traff det? Tittelen vises uansett; resten bare når ordet står der.
     for (const m of [...kommende, ...tidligere]) {
         m.treff = [];
         if (inneholderOrd(m.notat, tolket.ord)) m.treff.push({ felt: 'beskrivelse', tekst: utdrag(m.notat, tolket.ord) });
-        const punkter = m.punkter.filter((p) => inneholderOrd(p, tolket.ord));
+        const punkter = har('kjoreplan') ? m.punkter.filter((p) => inneholderOrd(p, tolket.ord)) : [];
         if (punkter.length) m.treff.push({ felt: 'moteplan', tekst: punkter.join(' · ') });
-        const folk = m.bemanning.filter((b) => inneholderOrd(b, tolket.ord));
+        const folk = har('bemanning') ? m.bemanning.filter((b) => inneholderOrd(b, tolket.ord)) : [];
         if (folk.length) m.treff.push({ felt: 'bemanning', tekst: folk.join(' · ') });
     }
     for (const s of sanger) {

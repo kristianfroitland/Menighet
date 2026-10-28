@@ -52,6 +52,28 @@
         </form>
     </div>
 
+    <%# Funksjoner (v1.63, src/moduler.js): hva kunden har. Av = skjult og stengt for dem,
+        dataene blir liggende. Organisasjonens admin kan skjule mer selv (merket under). %>
+    <div class="kort" id="moduler">
+        <h2><%= t('modul.tittel') %></h2>
+        <p class="forklaring"><%= t('modul.forklaringMaster') %></p>
+        <form method="post" action="/master/tenants/<%= org.id %>/moduler">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <fieldset class="visning-gruppe">
+                <legend><%= t('modul.tittel') %></legend>
+                <% moduler.forEach(function (m) { %>
+                    <label class="visning-valg">
+                        <input type="checkbox" name="modul" value="<%= m.key %>"<% if (!org.modulerAv.master.includes(m.key)) { %> checked<% } %>>
+                        <%= m.navn %>
+                        <span class="hjelpetekst"> — <%= m.hjelp %><% if (org.modulerAv.org.includes(m.key) && !org.modulerAv.master.includes(m.key)) { %> <span class="tag"><%= t('modul.skjultAvOrg') %></span><% } %></span>
+                    </label>
+                <% }); %>
+            </fieldset>
+            <% if (!org.moduler.has('moter')) { %><p class="hjelpetekst"><%= t('modul.ingenMoter') %></p><% } %>
+            <button type="submit" class="knapp" style="margin-top:1rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </div>
+
     <div class="kort">
         <h2><%= t('mst.byttTittel') %></h2>
         <ul class="punktliste">

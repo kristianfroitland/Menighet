@@ -73,7 +73,7 @@
                 <label for="sluttDato"><%= t('serie.sluttDato') %></label>
                 <input type="date" id="sluttDato" name="sluttDato">
                 <p class="hjelpetekst"><%= t('serie.sluttHjelp') %></p>
-                <% if (maler.length > 0) { %>
+                <% if (maler.length > 0 && harModul(tenant, 'kjoreplan')) { %>
                     <label for="kjoreplanMalId"><%= t('serie.mal') %></label>
                     <select id="kjoreplanMalId" name="kjoreplanMalId">
                         <option value=""><%= t('serie.ingenMal') %></option>

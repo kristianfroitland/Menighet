@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const QRCode = require('qrcode');
 const { lagRouter } = require('../ruter');
+const { MODULER, tekster: modulTekster } = require('../moduler');
 const router = lagRouter();
 
 const tofaktor = require('../tofaktor');
@@ -422,7 +423,8 @@ async function visOrganisasjon(req, res, tenant, { verdier, feil = [] } = {}) {
         harSso: tenant.sso.google.aktivert || tenant.sso.microsoft.aktivert,
         grunnUrl: grunnUrlFraForesporsel(req),
         // Faste koder, aldri tekst fra adressen — en lenke skal ikke kunne vise en egen melding.
-        lagret: req.method === 'GET' ? ({ 1: 'mst.lagret', byttet: 'mst.adresseByttet' })[req.query.lagret] || null : null,
+        lagret: req.method === 'GET' ? ({ 1: 'mst.lagret', byttet: 'mst.adresseByttet', moduler: 'modul.lagret' })[req.query.lagret] || null : null,
+        moduler: modulTekster(res.locals.t),
         csrf: sikreCsrf(req),
     });
 }
@@ -448,6 +450,19 @@ router.post('/tenants/:id', kreverMasterAdmin, async (req, res) => {
     const utfall = await tenantsRepo.oppdaterOrganisasjon(tenant.id, verdier);
     if (!utfall.ok) return visOrganisasjon(req, res, tenant, { verdier, feil: [utfall.feil] });
     res.redirect(`/master/tenants/${tenant.id}?lagret=${utfall.gammelSlug ? 'byttet' : '1'}`);
+});
+
+// ---------- Funksjoner per organisasjon (v1.63, src/moduler.js) ----------
+// Boksene sender det som er PÅ; det som er AV lagres på nivå «master». Organisasjonens egen
+// admin kan skjule mer (nivå «org»), men aldri slå på noe som er av her.
+router.post('/tenants/:id/moduler', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    if (!sjekkCsrf(req)) return res.redirect(`/master/tenants/${tenant.id}`);
+    let pa = req.body.modul || [];
+    if (!Array.isArray(pa)) pa = [pa];
+    await tenantsRepo.settModulerAv(tenant.id, 'master', MODULER.filter((m) => !pa.includes(m)));
+    res.redirect(`/master/tenants/${tenant.id}?lagret=moduler#moduler`);
 });
 
 // ---------- Avslutte en organisasjon: utlevering og sletting (v1.53) ----------

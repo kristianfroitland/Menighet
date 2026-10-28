@@ -7,7 +7,7 @@ const usersRepo = require('../repos/users');
 const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
-const { kreverMoteRedigering } = require('../middleware/tenant');
+const { kreverMoteRedigering, kreverModul } = require('../middleware/tenant');
 const { formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
 const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
@@ -27,6 +27,28 @@ const { visFeil } = require('../feilside');
 const aktivitet = require('../aktivitet');
 
 router.use(kreverMoteRedigering);
+
+// Modulene (v1.63, src/moduler.js): hvilken modul hver del av møteredigeringen hører til.
+// Selve møtet (redigeringssiden og detaljene) har ingen — det finnes så lenge «moter» gjør.
+// Én sti per linje: `router.use` treffer hele stisegmenter, så '/:id/program' tar ikke
+// '/:id/program.pdf'.
+for (const [sti, modul] of [
+    ['/:id/oppdater-bemanning', 'bemanning'],
+    ['/:id/foresla-bemanning', 'bemanning'],
+    ['/:id/legg-til-punkt', 'kjoreplan'],
+    ['/:id/importer-mal', 'kjoreplan'],
+    ['/:id/kopier-fra-mote', 'kjoreplan'],
+    ['/:id/lagre-som-mal', 'kjoreplan'],
+    ['/:id/sorter-punkter', 'kjoreplan'],
+    ['/:id/oppdater-punkt', 'kjoreplan'],
+    ['/:id/punkt', 'kjoreplan'],
+    ['/:id/slett-punkt', 'kjoreplan'],
+    ['/:id/flytt-punkt', 'kjoreplan'],
+    ['/:id/styring', 'kjoreplan'],
+    ['/:id/program', 'kjoreplan'],
+    ['/:id/program.pdf', 'kjoreplan'],
+    ['/:id/easyworship.ewsx', 'sanger'],
+]) router.use(sti, kreverModul(modul));
 
 /**
  * Sang-id fra skjemaet, men KUN hvis sangen finnes i denne organisasjonen.

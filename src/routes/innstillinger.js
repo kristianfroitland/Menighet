@@ -22,7 +22,7 @@ router.get('/', (req, res) => {
     const bruker = res.locals.session.user || {};
     res.render('innstillinger', {
         sider: innstillingssider(req.tenant.basePath, res.locals.t, bruker.rolle,
-            !!res.locals.session.masterAdmin, !!req.tenant.demo),
+            !!res.locals.session.masterAdmin, !!req.tenant.demo, req.tenant.moduler),
         aktivFane: 'innstillinger',
     });
 });

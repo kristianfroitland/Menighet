@@ -27,7 +27,7 @@
                til menyen over: det er inngangen musikerne skal finne, og de
                fleste av dem er ikke vant til å lete i en meny. */
         %>
-        <% if (mote.kjoreplan.some(function (p) { return p.type === 'sang'; })) { %>
+        <% if (harModul(tenant, 'sanger') && mote.kjoreplan.some(function (p) { return p.type === 'sang'; })) { %>
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank"
                class="knapp lampe utvidet"><%= t('stand.apneKnapp') %></a>
             <p class="knapp-hint"><%= t('stand.apneKnappHint') %></p>
@@ -53,6 +53,9 @@
         const minId = session.user ? session.user.id : null;
         const mineTildelinger = minId ? mote.tildelinger.filter(function (x) { return x.userId === minId; }) : [];
     %>
+    <%# Alt om vakter, svar og bytte hører til Bemanning (v1.63): uten modulen vises ikke
+        de gamle tildelingene heller — de ligger i databasen til den slås på igjen. %>
+    <% if (harModul(tenant, 'bemanning')) { %>
     <% if (svart) { %>
         <div class="melding"><%= t('svar.takk') %></div>
     <% } %>
@@ -202,7 +205,9 @@
             <% } %>
         <% } %>
     </div>
+    <% } %>
 
+    <% if (harModul(tenant, 'kjoreplan')) { %>
     <div class="kort">
         <h2><%= t('mote.kjoreplan') %></h2>
         <% if (mote.kjoreplan.length === 0) { %>
@@ -230,14 +235,15 @@
             </ul>
         <% } %>
     </div>
+    <% } %>
 
-    <%- include('partials/moteDesign') %>
+    <% if (harModul(tenant, 'design')) { %><%- include('partials/moteDesign') %><% } %>
 
     <%# Besøkstall. Sammenlagt som standard: det fylles ut ÉN gang etter møtet,
         mens kjøreplanen og bemanningen leses hver gang noen åpner siden.
         Kortet folder seg ut av seg selv hvis noe alt er registrert, slik at
         tallet er synlig uten et ekstra klikk når det først finnes. %>
-    <% if (kanRegistrere && besokKategorier.length > 0) { %>
+    <% if (harModul(tenant, 'besok') && kanRegistrere && besokKategorier.length > 0) { %>
         <%
             const harTall = Object.keys(besokTall).length > 0;
             let besokSum = 0;
@@ -266,7 +272,7 @@
     <%# Synlig KUN for admin/ansatt eller noen tildelt en matrolle på nettopp
         DETTE møtet — se src/repos/mat.js#hvemHarTilgang. Resten av teamet
         ser ingenting om maten, akkurat som designbestillinger. %>
-    <% if (matTilgang) { %>
+    <% if (harModul(tenant, 'mat') && matTilgang) { %>
         <% const matUfullforte = matOppgaver.filter(function (o) { return !o.fullfort; }).length; %>
         <% if (matLagret) { %><div class="melding"><%= t('mat.lagret') %></div><% } %>
         <details class="kort sammenlagt-kort" <%= (matMeny.meny || matMeny.forventetAntall || matOppgaver.length > 0) ? 'open' : '' %>>
@@ -344,6 +350,7 @@
         </div>
     <% } %>
 
+    <% if (harModul(tenant, 'chat')) { %>
     <div class="kort" id="chat">
         <h2><%= t('chat.tittel') %></h2>
         <p class="forklaring"><%= t('chat.forklaring') %></p>
@@ -363,6 +370,7 @@
         <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('mote.omtaleHale') %></p>
         <p class="hjelpetekst" id="chat-status"></p>
     </div>
+    <% } %>
 
 
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>

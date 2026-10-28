@@ -39,19 +39,19 @@
         et valg man har. %>
     <%
         const mineGrupper = [
-            { tittel: t('visning.notestativ'), valg: [
+            { tittel: t('visning.notestativ'), vis: harModul(tenant, 'sanger'), valg: [
                 ['vis_merknader',    t('visning.merknader'),    orgVisning.visMerknader],
                 ['vis_autoscroll',   t('visning.autoscroll'),   orgVisning.visAutoscroll],
                 ['vis_programpanel', t('visning.programpanel'), orgVisning.visProgrampanel],
                 ['vis_presentasjon', t('visning.presentasjon'), orgVisning.visPresentasjon],
             ] },
-            { tittel: t('visning.live'), valg: [
+            { tittel: t('visning.live'), vis: harModul(tenant, 'kjoreplan'), valg: [
                 ['vis_live_sluttanslag', t('visning.sluttanslag'), orgVisning.visLiveSluttanslag],
                 ['vis_live_nedtelling',  t('visning.nedtelling'),  orgVisning.visLiveNedtelling],
                 ['vis_live_notater',     t('visning.notater'),     orgVisning.visLiveNotater],
                 ['vis_live_fremdrift',   t('visning.fremdrift'),   orgVisning.visLiveFremdrift],
             ] },
-        ].map(function (g) {
+        ].filter(function (g) { return g.vis; }).map(function (g) {
             return { tittel: g.tittel, valg: g.valg.filter(function (v) { return v[2]; }) };
         }).filter(function (g) { return g.valg.length > 0; });
     %>

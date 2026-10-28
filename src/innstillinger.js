@@ -16,24 +16,27 @@
  * @param {boolean} erMasterAdmin
  * @param {boolean} erDemo — en demo (v1.58): sidene som er sperret der, vises ikke
  *   (middleware/tenant.js#DEMO_SPERRET)
+ * @param {Set|null} moduler — organisasjonens moduler (v1.63, `tenant.moduler`); null = alle.
+ *   En side for en modul de ikke har, vises ikke (og gir 404, se server.js).
  */
-function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = false) {
+function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = false, moduler = null) {
+    const har = (...m) => !moduler || m.some((x) => moduler.has(x));
     const erAdmin = rolle === 'admin' || erMasterAdmin;
     const ansattEllerHoyere = erAdmin || rolle === 'ansatt';
     const moteredigerer = ansattEllerHoyere || rolle === 'moteleder';
 
     return [
         { key: 'roller',    url: `${basePath}/admin-roller`,    tekst: t('nav.roller'),
-          beskrivelse: t('innst.roller'),    vis: ansattEllerHoyere },
+          beskrivelse: t('innst.roller'),    vis: ansattEllerHoyere && har('bemanning', 'sondagsskole', 'mat') },
         { key: 'personer',  url: `${basePath}/admin-personer`,  tekst: t('nav.personer'),
           beskrivelse: t('innst.personer'),  vis: ansattEllerHoyere },
         { key: 'maler',     url: `${basePath}/admin-maler`,     tekst: t('nav.maler'),
-          beskrivelse: t('innst.maler'),     vis: ansattEllerHoyere },
+          beskrivelse: t('innst.maler'),     vis: ansattEllerHoyere && har('kjoreplan') },
         { key: 'kalender',  url: `${basePath}/admin-kalender`,  tekst: t('nav.import'),
-          beskrivelse: t('innst.kalender'),  vis: ansattEllerHoyere && !erDemo },
+          beskrivelse: t('innst.kalender'),  vis: ansattEllerHoyere && !erDemo && har('moter') },
         // Møteleder skal med her: det er ofte de som teller og registrerer.
         { key: 'besok',     url: `${basePath}/admin-besok`,     tekst: t('nav.besok'),
-          beskrivelse: t('innst.besok'),     vis: moteredigerer },
+          beskrivelse: t('innst.besok'),     vis: moteredigerer && har('besok') },
         { key: 'oppsett',   url: `${basePath}/admin-oppsett`,   tekst: t('nav.oppsett'),
           beskrivelse: t('innst.oppsett'),   vis: ansattEllerHoyere },
         { key: 'merkevare', url: `${basePath}/admin-merkevare`, tekst: t('nav.merkevare'),

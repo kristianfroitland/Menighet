@@ -10,7 +10,7 @@ const vedlegg = require('../vedlegg');
 const { sjekkliste } = require('../oppsettsjekk');
 const kalenderRepo = require('../repos/kalender');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
-const { kreverAnsattEllerHoyere, kreverMoteRedigering } = require('../middleware/tenant');
+const { kreverAnsattEllerHoyere, kreverMoteRedigering, kreverModul } = require('../middleware/tenant');
 const { formaterDato, gyldigDato } = require('../helpers');
 const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
@@ -43,6 +43,8 @@ async function slettVedleggsfilerForMote(tenantId, mote) {
 // Møteleder får se listen (for å navigere inn i et møte), men ikke
 // opprette/slette møter — det krever admin/ansatt, se de to rutene under.
 router.use(kreverMoteRedigering);
+// Bemanningsmatrisen hører til Bemanning (v1.63); resten av møtelista til møtet selv.
+router.use('/matrise', kreverModul('bemanning'));
 
 router.post('/nytt-mote', kreverAnsattEllerHoyere, async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/admin`);
@@ -169,6 +171,7 @@ router.get('/', async (req, res) => {
             personer,
             settings: req.tenant.settings,
             harKalenderfeed: !!(feed && feed.url),
+            moduler: req.tenant.moduler,
         });
         if (oppstart.ferdig) oppstart = null;
     }

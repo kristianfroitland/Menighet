@@ -48,6 +48,9 @@
         </form>
     </div>
 
+    <%# Kjøreplanen hører til modulen Kjøreplan, bemanningen til Bemanning (v1.63). Detaljene
+        over hører til selve møtet og vises alltid. %>
+    <% if (harModul(tenant, 'kjoreplan')) { %>
     <div class="kort">
         <h2><%= t('mote.kjoreplan') %></h2>
         <p class="forklaring"><%= t('red.kjoreplanForklaring') %></p>
@@ -356,7 +359,9 @@
             </form>
         <% } %>
     </div>
+    <% } %>
 
+    <% if (harModul(tenant, 'bemanning')) { %>
     <div class="kort">
         <h2><%= t('mote.bemanning') %></h2>
         <% if (roller.length === 0) { %>
@@ -404,6 +409,7 @@
             </script>
         <% } %>
     </div>
+    <% } %>
 
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 

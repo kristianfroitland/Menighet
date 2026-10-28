@@ -10,6 +10,7 @@ const { sikreCsrf, loggUt } = require('../auth');
 const { lagOversetter, tilgjengeligeSprak } = require('../i18n');
 const { visFeil } = require('../feilside');
 const { PERSONAS } = require('../demodata');
+const { harModul } = require('../moduler');
 
 /** Slår opp tenanten fra URL-sluggen og henger den på req.tenant/res.locals.tenant. */
 async function resolveTenant(req, res, next) {
@@ -40,6 +41,18 @@ async function resolveTenant(req, res, next) {
     req.tenant = tenant;
     res.locals.tenant = tenant;
     next();
+}
+
+/**
+ * Stenger en modul organisasjonen ikke har (v1.63, src/moduler.js): 404, som for en side
+ * som ikke finnes — for denne organisasjonen gjør den ikke det. Flere moduler = minst én.
+ * Menyene skjuler det samme (`harModul` i malene); dette gjelder uansett hvordan man kommer dit.
+ */
+function kreverModul(...moduler) {
+    return function (req, res, next) {
+        if (harModul(req.tenant, ...moduler)) return next();
+        visFeil(res, 404);
+    };
 }
 
 /**
@@ -377,4 +390,5 @@ module.exports = {
     kreverMasterAdmin,
     demoSperre,
     DEMO_SPERRET,
+    kreverModul,
 };

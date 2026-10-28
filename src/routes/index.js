@@ -4,12 +4,17 @@ const router = lagRouter();
 const meetingsRepo = require('../repos/meetings');
 const designRepo = require('../repos/design');
 const usersRepo = require('../repos/users');
-const { kreverInnlogget } = require('../middleware/tenant');
+const { kreverInnlogget, kreverModul } = require('../middleware/tenant');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { formaterDato, grunnUrlFraForesporsel, iDag, kalenderLenker } = require('../helpers');
+const { harModul } = require('../moduler');
 
 router.get('/', kreverInnlogget, async (req, res) => {
-    const moter = await meetingsRepo.hentAlle(req.tenant.id);
+    // Moduler (v1.63): uten møter (f.eks. bare Design) hentes ingen møter, og uten
+    // Bemanning finnes det ingen vakter — da er «mine» meningsløst og alle vises.
+    const harMoter = harModul(req.tenant, 'moter');
+    const harBemanning = harModul(req.tenant, 'bemanning');
+    const moter = harMoter ? await meetingsRepo.hentAlle(req.tenant.id) : [];
     const idag = new Date().toISOString().slice(0, 10);
     const kommende = moter.filter((m) => m.dato >= idag);
 
@@ -19,7 +24,7 @@ router.get('/', kreverInnlogget, async (req, res) => {
     // — se kalenderLenker() i src/helpers.js for hvorfor én webcal-knapp ikke holdt.
     // Nøkkelen er PERSONENS egen (migrering 050), aldri organisasjonens felles
     // feed-nøkkel: den skal ikke stå på siden i det hele tatt.
-    const kalenderNokkel = bruker && bruker.id ? await usersRepo.hentEllerLagKalenderNokkel(req.tenant.id, bruker.id) : null;
+    const kalenderNokkel = bruker && bruker.id && harBemanning ? await usersRepo.hentEllerLagKalenderNokkel(req.tenant.id, bruker.id) : null;
     const kalender = kalenderNokkel
         ? kalenderLenker(
             grunnUrlFraForesporsel(req),
@@ -32,21 +37,21 @@ router.get('/', kreverInnlogget, async (req, res) => {
     // alt som kom, slik at en frivillig med én vakt i måneden måtte lete etter
     // sin egen blant alle de andre. «Alle møter» viser resten når man trenger
     // oversikten.
-    const visAlle = req.query.alle === '1';
+    const visAlle = req.query.alle === '1' || !harBemanning;
     const mine = kommende.filter((m) => m.tildelinger.some((t) => t.userId === bruker.id));
 
     // Samme rollekrav som styringssiden selv håndhever (kreverMoteRedigering) —
     // knappen vises bare til dem som faktisk slipper inn.
-    const kanStyre = ['admin', 'ansatt', 'moteleder'].includes(bruker ? bruker.rolle : null);
+    const kanStyre = ['admin', 'ansatt', 'moteleder'].includes(bruker ? bruker.rolle : null) && harModul(req.tenant, 'kjoreplan');
 
     // «Ja på alle» vises bare når det faktisk er noe å svare på.
-    const antallVentende = await meetingsRepo.antallVentende(req.tenant.id, bruker.id);
+    const antallVentende = harBemanning ? await meetingsRepo.antallVentende(req.tenant.id, bruker.id) : 0;
 
     // Design-kortet: bare for dem som er bestiller eller designer, og bare tall for
     // bestillinger de selv får se. `erDesigner` kommer fra databasen via
     // middlewaren, aldri fra sesjonskaken. Andre slipper spørringen helt.
     const designTilgang = res.locals.designTilgang;
-    const designSammendrag = bruker && designTilgang && (designTilgang.kanBestille || designTilgang.erDesigner)
+    const designSammendrag = bruker && designTilgang && (designTilgang.kanBestille || designTilgang.erDesigner) && harModul(req.tenant, 'design')
         ? await designRepo.hentSammendrag(req.tenant.id, { id: bruker.id, erDesigner: designTilgang.erDesigner }, iDag())
         : null;
 
@@ -62,6 +67,9 @@ router.get('/', kreverInnlogget, async (req, res) => {
         kalender,
         nyKalenderlenke: req.query.nylenke === '1',
         kanStyre,
+        harMoter,
+        harBemanning,
+        erAdmin: (bruker && bruker.rolle === 'admin') || !!res.locals.session.masterAdmin,
         formaterDato,
     });
 });
@@ -102,7 +110,7 @@ router.get('/manifest.webmanifest', (req, res) => {
  * Svarer ja på alt man ikke har svart på ennå. Ligger her, ikke på møtesiden,
  * fordi det er nettopp oversikten over ALLE møtene den hører hjemme på.
  */
-router.post('/bekreft-alle', kreverInnlogget, async (req, res) => {
+router.post('/bekreft-alle', kreverInnlogget, kreverModul('bemanning'), async (req, res) => {
     const tilbake = `${req.tenant.basePath}/`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     // Samme grunn som på /mote/:id/svar: knappen er skjult, endepunktet stenges.
@@ -117,7 +125,7 @@ router.post('/bekreft-alle', kreverInnlogget, async (req, res) => {
  * å virke i samme øyeblikk — for den som har delt den ved en feil, eller mistet
  * en telefon med kalenderen på.
  */
-router.post('/kalender-lenke/ny', kreverInnlogget, async (req, res) => {
+router.post('/kalender-lenke/ny', kreverInnlogget, kreverModul('bemanning'), async (req, res) => {
     const tilbake = `${req.tenant.basePath}/`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const bruker = res.locals.session.user;

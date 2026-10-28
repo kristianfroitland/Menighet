@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const QRCode = require('qrcode');
 const { lagRouter } = require('../ruter');
+const { harModul } = require('../moduler');
 const router = lagRouter();
 
 const usersRepo = require('../repos/users');
@@ -60,7 +61,12 @@ router.post('/visning', async (req, res) => {
 
     let pa = req.body.vis || [];
     if (!Array.isArray(pa)) pa = [pa];
-    const skjulte = Object.keys(brukerVisning.VALG).filter((n) => !pa.includes(n));
+    // Bare gruppene siden viste (v1.63): notestativet med Sanger, live med Kjøreplan. Valgene
+    // i en skjult gruppe beholder det personen hadde, i stedet for å bli «skjult» av at de manglet.
+    const live = require('../repos/tenants').VISNINGSVALG_LIVE;
+    const vist = (n) => (live.includes(n) ? harModul(req.tenant, 'kjoreplan') : harModul(req.tenant, 'sanger'));
+    const fra = await brukerVisning.hentSkjulte(brukerId);
+    const skjulte = Object.keys(brukerVisning.VALG).filter((n) => (vist(n) ? !pa.includes(n) : fra.has(n)));
     await brukerVisning.sett(brukerId, skjulte);
     res.redirect(`${tilbake}?visning=1`);
 });

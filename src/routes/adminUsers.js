@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const { lagRouter } = require('../ruter');
+const { harModul } = require('../moduler');
 const aktivitet = require('../aktivitet');
 const router = lagRouter();
 
@@ -66,7 +67,13 @@ function kanEndreBruker(res, mal) {
     return nivaFor(mal.rolle) <= nivaFor(egenRolle(res));
 }
 
+/**
+ * Vanlige roller — bare når skjemaet viste dem (markøren `rollerSkjema`, v1.63). Uten
+ * modulen Bemanning er avkrysningene skjult, og «ingen avkrysning» skal da ikke tømme
+ * personens roller (samme grunn som designSkjema under). null = ikke rør.
+ */
 function lesValgteRoller(req) {
+    if (req.body.rollerSkjema !== '1') return null;
     let valgte = req.body.vanligeRoller || [];
     if (!Array.isArray(valgte)) valgte = [valgte];
     return valgte.map(Number).filter(Boolean);
@@ -79,7 +86,7 @@ function lesValgteRoller(req) {
  * som «fjern tilgangen» og stille tatt den fra folk.
  */
 function lesDesignTilgang(req) {
-    if (req.body.designSkjema !== '1') return null;
+    if (req.body.designSkjema !== '1' || !harModul(req.tenant, 'design')) return null;
     return {
         kanBestille: req.body.kanBestilleDesign === '1',
         erDesigner: req.body.erDesigner === '1',
@@ -100,7 +107,8 @@ router.post('/inviter', async (req, res) => {
 
     const { id, inviteToken } = await usersRepo.opprettInvitasjon(req.tenant.id, { navn, epost, telefon, notat, rolle });
     await aktivitet.logg(req, res, 'person.invitert', { navn });
-    await usersRepo.settVanligeRoller(req.tenant.id, id, lesValgteRoller(req));
+    const vanlige = lesValgteRoller(req);
+    if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
     const designTilgang = lesDesignTilgang(req);
     if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
 
@@ -153,7 +161,8 @@ router.post('/lagre', async (req, res) => {
     } else if (mal.navn !== navn || mal.epost !== epost || (mal.telefon || '') !== telefon) {
         await aktivitet.logg(req, res, 'person.endret', { navn });
     }
-    await usersRepo.settVanligeRoller(req.tenant.id, id, lesValgteRoller(req));
+    const vanlige = lesValgteRoller(req);
+    if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
     const designTilgang = lesDesignTilgang(req);
     if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
 

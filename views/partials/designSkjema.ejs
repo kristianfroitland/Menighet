@@ -41,6 +41,9 @@ const valgtMote = b ? b.meeting_id : (typeof valgtMoteId !== 'undefined' ? valgt
         plassholder forsvinner idet man begynner å skrive, altså akkurat når man trenger den. %>
     <p class="hjelpetekst"><%= t('design.skjema.husk') %></p>
 
+    <%# Uten møter (v1.63, bare Design) er det ingenting å velge — en bestilling som alt
+        hører til et møte, beholder det (skjult felt), så en lagring ikke løsner den. %>
+    <% if (harModul(tenant, 'moter')) { %>
     <label for="design-mote"><%= t('design.skjema.mote') %></label>
     <select id="design-mote" name="meetingId">
         <option value=""><%= t('design.skjema.ingenMote') %></option>
@@ -50,6 +53,9 @@ const valgtMote = b ? b.meeting_id : (typeof valgtMoteId !== 'undefined' ? valgt
             </option>
         <% }); %>
     </select>
+    <% } else { %>
+    <input type="hidden" name="meetingId" value="<%= valgtMote || '' %>">
+    <% } %>
 
     <label for="design-frist"><%= t('design.skjema.frist') %></label>
     <input type="date" id="design-frist" name="frist" value="<%= b && b.frist ? b.frist : '' %>">

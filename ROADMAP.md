@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 26. oktober 2026, v1.62.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 28. oktober 2026, v1.63.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -152,6 +152,10 @@ legges i drift for seg; ingenting flyttes før trinn 3.
    (`/master/ressursbruk`: lagring, høyest samtidig per måned og siste 30 dager, tillegg,
    CSV til fakturering). Neste naturlige steg er priser og betaling (⚑).
 
+5. ~~**Moduler per organisasjon**~~ — gjort i 1.63.0 (åtte moduler som MSP-admin slår av og på i
+   `/master`, og kundens admin kan skjule mer; av = skjult og stengt, dataene beholdes). Grunnlaget for
+   å selge deler av Showflow, f.eks. bare Design eller bare Bemanning.
+
 **Prismodell** (besluttet): ikke per bruker — ubegrenset antall personer. Betales etter
 lagring, samtidig bruk/ytelse og tillegg (eget domene, SSO). Ingen tall på siden ennå.
 
@@ -211,7 +215,7 @@ gamle adresser) · utlevering og sletting av en organisasjon · aktivitetslogg �
 egendomener · `test-crawl` · EasyWorship-eksport · navnet Showflow og salgssiden i appen ·
 demo per besøkende · flyttingen til showflow.church · ressursbruk per organisasjon · helsesjekk
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
-for statiske filer · skjematester for møteredigeringen og sangbiblioteket.
+for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon.
 
 ---
 

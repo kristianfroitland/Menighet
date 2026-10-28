@@ -64,7 +64,9 @@
                 </select>
                 <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
 
-                <% if (roller.length > 0) { %>
+                <% if (roller.length > 0 && harModul(tenant, 'bemanning')) { %>
+                    <%# Markøren (v1.63): bare et skjema som viste rollene, endrer dem. %>
+                    <input type="hidden" name="rollerSkjema" value="1">
                     <label><%= t('persadm.vanligeRollerValgfritt') %></label>
                     <div class="sjekkboks-gruppe">
                         <% roller.forEach(function(r) { %>
@@ -76,6 +78,7 @@
                     </div>
                 <% } %>
 
+                <% if (harModul(tenant, 'design')) { %>
                 <label><%= t('pers.design') %></label>
                 <div class="sjekkboks-gruppe">
                     <label class="sjekkboks-rad">
@@ -91,6 +94,7 @@
                 <%# Markøren gjør at et skjema som IKKE har avkrysningene (f.eks. en
                     gammel side som ligger åpen i en fane) aldri kan nullstille dem. %>
                 <input type="hidden" name="designSkjema" value="1">
+                <% } %>
 
                 <label for="notat"><%= t('felles.notatValgfritt') %></label>
                 <input type="text" id="notat" name="notat" value="<%= redigerPerson.notat || '' %>">
@@ -127,7 +131,9 @@
                 </select>
                 <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
 
-                <% if (roller.length > 0) { %>
+                <% if (roller.length > 0 && harModul(tenant, 'bemanning')) { %>
+                    <%# Markøren (v1.63): bare et skjema som viste rollene, endrer dem. %>
+                    <input type="hidden" name="rollerSkjema" value="1">
                     <label><%= t('persadm.vanligeRollerValgfritt') %></label>
                     <div class="sjekkboks-gruppe">
                         <% roller.forEach(function(r) { %>
@@ -139,6 +145,7 @@
                     </div>
                 <% } %>
 
+                <% if (harModul(tenant, 'design')) { %>
                 <label><%= t('pers.design') %></label>
                 <div class="sjekkboks-gruppe">
                     <label class="sjekkboks-rad">
@@ -154,6 +161,7 @@
                 <%# Markøren gjør at et skjema som IKKE har avkrysningene (f.eks. en
                     gammel side som ligger åpen i en fane) aldri kan nullstille dem. %>
                 <input type="hidden" name="designSkjema" value="1">
+                <% } %>
 
                 <label for="notat"><%= t('felles.notatValgfritt') %></label>
                 <input type="text" id="notat" name="notat" placeholder="<%= t('persadm.fEksKanIkkeTirsdager') %>">
@@ -182,14 +190,14 @@
                                     <span class="tag"><%= t('persadm.midlertidigSperret') %></span>
                                 <% } %>
                                 <% if (p.totp_aktivert) { %><span class="tag"><%= t('persadm.tofaktor') %></span><% } %>
-                                <% if (p.kan_bestille_design) { %><span class="tag"><%= t('pers.tagBestiller') %></span><% } %>
-                                <% if (p.er_designer) { %><span class="tag"><%= t('pers.tagDesigner') %></span><% } %>
+                                <% if (harModul(tenant, 'design') && p.kan_bestille_design) { %><span class="tag"><%= t('pers.tagBestiller') %></span><% } %>
+                                <% if (harModul(tenant, 'design') && p.er_designer) { %><span class="tag"><%= t('pers.tagDesigner') %></span><% } %>
                             </div>
                             <% if (p.epost || p.telefon) { %>
                                 <div class="hjelpetekst"><%= [p.epost, p.telefon].filter(Boolean).join(' · ') %></div>
                             <% } %>
                             <% const pVanlige = vanligeRoller[p.id] || []; %>
-                            <% if (pVanlige.length > 0) { %>
+                            <% if (pVanlige.length > 0 && harModul(tenant, 'bemanning')) { %>
                                 <div class="mote-teknikere">
                                     <% roller.forEach(function(r) { %>
                                         <% if (pVanlige.includes(r.id)) { %><span class="tag"><%= r.navn %></span><% } %>

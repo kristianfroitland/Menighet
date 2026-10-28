@@ -12,14 +12,18 @@
  */
 
 /**
- * @param {object} data — { roller, personer, settings, harKalenderfeed }
+ * @param {object} data — { roller, personer, settings, harKalenderfeed, moduler }
+ *   `moduler` (v1.63, `tenant.moduler`): roller er bare et punkt når organisasjonen har noe
+ *   som bruker dem (Bemanning, Søndagsskole, Mat) — ellers peker punktet på en side som er
+ *   stengt. Uten `moduler` tas alt med.
  * @returns {{ punkter, gjenstaarPaakrevd, ferdig, antallFerdig, antallTotalt }}
  */
 function sjekkliste(basePath, t, data) {
-    const { roller = [], personer = [], settings = {}, harKalenderfeed = false } = data || {};
+    const { roller = [], personer = [], settings = {}, harKalenderfeed = false, moduler = null } = data || {};
+    const harRoller = !moduler || ['bemanning', 'sondagsskole', 'mat'].some((m) => moduler.has(m));
 
     const punkter = [
-        {
+        harRoller && {
             key: 'roller',
             paakrevd: true,
             ferdig: roller.length > 0,
@@ -61,7 +65,7 @@ function sjekkliste(basePath, t, data) {
             hjelp: t('oppstart.kalenderHjelp'),
             url: `${basePath}/admin-kalender`,
         },
-    ];
+    ].filter(Boolean);
 
     const gjenstaarPaakrevd = punkter.filter((p) => p.paakrevd && !p.ferdig).length;
     return {

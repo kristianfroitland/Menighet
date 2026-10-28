@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { krypter, dekrypter } = require('../krypto');
+const moduler = require('../moduler');
 
 function nyNokkel() {
     return crypto.randomBytes(20).toString('base64url');
@@ -19,7 +20,8 @@ const TENANT_SELECT = `
            sso.microsoft_aktivert, sso.microsoft_client_id, sso.microsoft_client_secret, sso.microsoft_tenant,
            smtp.aktivert AS smtp_aktivert, smtp.host AS smtp_host, smtp.port AS smtp_port,
            smtp.sikker AS smtp_sikker, smtp.brukernavn AS smtp_brukernavn, smtp.passord AS smtp_passord,
-           smtp.fra_epost AS smtp_fra_epost, smtp.fra_navn AS smtp_fra_navn
+           smtp.fra_epost AS smtp_fra_epost, smtp.fra_navn AS smtp_fra_navn,
+           (SELECT GROUP_CONCAT(CONCAT(m.niva, ':', m.modul)) FROM tenant_moduler_av m WHERE m.tenant_id = t.id) AS moduler_av
     FROM tenants t
     JOIN tenant_settings ts ON ts.tenant_id = t.id
     LEFT JOIN tenant_sso_config sso ON sso.tenant_id = t.id
@@ -44,6 +46,10 @@ function tilTenantObjekt(rad, { viaCustomDomain } = {}) {
         // opplasting (middleware/tenant.js#demoSperre), og slettes når tiden er ute.
         demo: rad.demo_utloper ? { minutterIgjen: Number(rad.demo_minutter_igjen) } : null,
         basePath: viaCustomDomain ? '' : `/t/${rad.slug}`,
+        // Hvilke funksjoner organisasjonen har (v1.63, src/moduler.js): et Set med de
+        // aktive, og hva som er slått av på hvert nivå (til skjemaene).
+        moduler: moduler.aktive(moduler.tolkAv(rad.moduler_av)),
+        modulerAv: moduler.tolkAv(rad.moduler_av),
         settings: {
             siteNavn: rad.site_navn,
             siteUndertekst: rad.site_undertekst,
@@ -500,22 +506,25 @@ async function lagreSmtpConfig(tenantId, { aktivert, host, port, sikker, brukern
     );
 }
 
-const VISNINGSVALG = [
-    'vis_merknader', 'vis_autoscroll', 'vis_programpanel', 'vis_presentasjon',
-    'vis_live_sluttanslag', 'vis_live_nedtelling', 'vis_live_notater', 'vis_live_fremdrift',
-];
+// Notestativet hører til modulen Sanger, live-visningen til Kjøreplan (v1.63).
+const VISNINGSVALG_NOTESTATIV = ['vis_merknader', 'vis_autoscroll', 'vis_programpanel', 'vis_presentasjon'];
+const VISNINGSVALG_LIVE = ['vis_live_sluttanslag', 'vis_live_nedtelling', 'vis_live_notater', 'vis_live_fremdrift'];
+const VISNINGSVALG = [...VISNINGSVALG_NOTESTATIV, ...VISNINGSVALG_LIVE];
 
 /**
  * Lagrer hvilke deler av Notestativet og live-visningen menigheten bruker.
  *
  * Kolonnenavnene kommer fra listen over, ALDRI fra skjemaet — feltnavn rett
  * inn i en SQL-setning ville vært en åpen dør. `valgte` er bare et sett med
- * de som var krysset av.
+ * de som var krysset av. `berorte` er kolonnene skjemaet faktisk viste (v1.63): en
+ * gruppe som var skjult fordi modulen er av, skal ikke slås av av at den manglet.
  */
-async function settVisningsvalg(tenantId, valgte) {
+async function settVisningsvalg(tenantId, valgte, berorte = VISNINGSVALG) {
     const pa = new Set(valgte || []);
-    const settDeler = VISNINGSVALG.map((kolonne) => `${kolonne} = ?`).join(', ');
-    const verdier = VISNINGSVALG.map((kolonne) => (pa.has(kolonne) ? 1 : 0));
+    const kolonner = VISNINGSVALG.filter((k) => berorte.includes(k));
+    if (kolonner.length === 0) return;
+    const settDeler = kolonner.map((kolonne) => `${kolonne} = ?`).join(', ');
+    const verdier = kolonner.map((kolonne) => (pa.has(kolonne) ? 1 : 0));
     await pool.query(
         `UPDATE tenant_settings SET ${settDeler} WHERE tenant_id = ?`,
         [...verdier, tenantId]
@@ -537,6 +546,56 @@ async function settVisningsvalg(tenantId, valgte) {
  *  - Kun møter fra i dag og framover. Historikken forblir det som faktisk
  *    skjedde.
  */
+/**
+ * Hva som er slått av på ett nivå (v1.63): 'master' (MSP-admin) eller 'org' (kundens
+ * admin). Erstatter hele lista for nivået. Ukjente moduler siles bort. På `org` siles også
+ * det master allerede har slått av: organisasjonen kan bare skjule noe den HAR.
+ */
+async function settModulerAv(tenantId, niva, av) {
+    if (niva !== 'master' && niva !== 'org') throw new Error(`ukjent nivå: ${niva}`);
+    let liste = [...new Set((Array.isArray(av) ? av : [av]).filter(moduler.gyldig))];
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+        if (niva === 'org') {
+            const [master] = await tilkobling.query(
+                "SELECT modul FROM tenant_moduler_av WHERE tenant_id = ? AND niva = 'master' FOR UPDATE", [tenantId]);
+            const masterAv = new Set(master.map((r) => r.modul));
+            liste = liste.filter((m) => !masterAv.has(m));
+        }
+        await tilkobling.query('DELETE FROM tenant_moduler_av WHERE tenant_id = ? AND niva = ?', [tenantId, niva]);
+        for (const modul of liste) {
+            await tilkobling.query('INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, ?, ?)', [tenantId, modul, niva]);
+        }
+        await tilkobling.commit();
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+    return liste;
+}
+
+/** Aktive moduler for hver organisasjon som har slått noe av (til bakgrunnsjobbene). Map id → Set. */
+async function hentModulerForAlle() {
+    const [rader] = await pool.query('SELECT tenant_id, niva, modul FROM tenant_moduler_av');
+    const av = new Map();
+    for (const r of rader) {
+        if (!av.has(r.tenant_id)) av.set(r.tenant_id, { master: [], org: [] });
+        if (moduler.gyldig(r.modul)) av.get(r.tenant_id)[r.niva].push(r.modul);
+    }
+    const ut = new Map();
+    for (const [id, a] of av) ut.set(id, moduler.aktive(a));
+    return ut;
+}
+
+/** For en bakgrunnsjobb: har organisasjonen `modul`? En som ikke står i kartet, har alt. */
+function harModulIKart(kart, tenantId, modul) {
+    const sett = kart.get(tenantId);
+    return !sett || sett.has(modul);
+}
+
 async function settKrevSvar(tenantId, krevSvar) {
     await pool.query(
         'UPDATE tenant_settings SET krev_svar = ? WHERE tenant_id = ?',
@@ -587,6 +646,11 @@ async function settSondagsskoleEtiketter(tenantId, { eldre, yngre, mat, notat })
 module.exports = {
     settSondagsskoleEtiketter,
     settVisningsvalg,
+    VISNINGSVALG_NOTESTATIV,
+    VISNINGSVALG_LIVE,
+    settModulerAv,
+    hentModulerForAlle,
+    harModulIKart,
     settKrevSvar,
     startsvarFor,
     VISNINGSVALG,

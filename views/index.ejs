@@ -41,17 +41,27 @@
 
     <%- include('partials/designForside') %>
 
+    <%# Uten møter (v1.63: f.eks. bare Design) er det ingen møteliste. Har personen ikke
+        noe annet å se her, sier siden fra i stedet for å stå tom. %>
+    <% if (!harMoter && !designSammendrag) { %>
+        <div class="kort"><p class="tom-tilstand"><%= erAdmin && harModul(tenant, 'design') ? t('forside.utenMoterAdmin') : t('forside.utenMoter') %></p></div>
+    <% } %>
+
+    <% if (harMoter) { %>
     <div class="kort">
         <div class="moter-topp">
             <h2><%= visAlle ? t('moter.alleKommende') : t('moter.mine') %></h2>
             <%# Bytter mellom «mine» og «alle». Tallet står på knappen, slik at
-                man ser om det finnes noe mer å se på før man trykker. %>
+                man ser om det finnes noe mer å se på før man trykker. Uten Bemanning
+                (v1.63) finnes ingen «mine», og da vises alle uten knapp. %>
+            <% if (harBemanning) { %>
             <a class="knapp liten <%= visAlle ? '' : 'lampe' %>"
                href="<%= tenant.basePath %>/<%= visAlle ? '' : '?alle=1' %>">
                 <%= visAlle
                     ? t('moter.visMine').replace('{n}', antallMine)
                     : t('moter.visAlle').replace('{n}', antallAlle) %>
             </a>
+            <% } %>
         </div>
         <% if (moter.length === 0) { %>
             <div class="tom-tilstand">
@@ -84,6 +94,7 @@
         <% } %>
 
     </div>
+    <% } %>
 
     <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 

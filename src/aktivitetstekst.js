@@ -47,6 +47,7 @@ const HANDLINGER = {
     'innstillinger.url': { nokkel: 'aktivitet.innstUrl', kategori: 'innstillinger' },
     'innstillinger.urlFjernet': { nokkel: 'aktivitet.innstUrlFjernet', kategori: 'innstillinger' },
     'innstillinger.oppsett': { nokkel: 'aktivitet.innstOppsett', kategori: 'innstillinger' },
+    'innstillinger.moduler': { nokkel: 'aktivitet.innstModuler', kategori: 'innstillinger' },
     'innstillinger.kalenderlenker': { nokkel: 'aktivitet.innstKalenderlenker', kategori: 'innstillinger' },
     'innstillinger.kalenderimport': { nokkel: 'aktivitet.innstKalenderimport', kategori: 'innstillinger' },
     'eksport.lastetNed': { nokkel: 'aktivitet.eksportLastetNed', kategori: 'innstillinger' },

@@ -24,11 +24,13 @@ const _punkter = [
        2) Et møte man ikke har lagt inn sanger på ennå ga ingen fane, så
           funksjonen så ut til å mangle. Siden har en tydelig tomtilstand;
           den er bedre enn en usynlig knapp. */
-    { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: true },
-    { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: true },
-    { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere },
+    /* Modulene (v1.63): notestativet er Sanger, live/styring/program er Kjøreplan.
+       Redigeringen hører til selve møtet (dato, tittel og ev. bemanning). */
+    { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: harModul(tenant, 'sanger') },
+    { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: harModul(tenant, 'kjoreplan') },
+    { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
     { key: 'rediger', url: `${tenant.basePath}/mote/${mote.id}/rediger`, tekst: t('motenav.rediger'), vis: _kanRedigere },
-    { key: 'program', url: `${tenant.basePath}/mote/${mote.id}/program`, tekst: t('motenav.program'), vis: _kanRedigere },
+    { key: 'program', url: `${tenant.basePath}/mote/${mote.id}/program`, tekst: t('motenav.program'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
 ].filter(function (p) { return p.vis; });
 %>
 <nav class="mote-nav" aria-label="<%= t('motenav.merke') %>">

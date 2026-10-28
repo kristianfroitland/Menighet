@@ -41,6 +41,7 @@ const malerRepo = require('../src/repos/kjoreplanMaler');
 const serierRepo = require('../src/repos/moteserier');
 const { iDag } = require('../src/helpers');
 const { leggTilDager } = require('../src/moteserie');
+const { MODULER } = require('../src/moduler');
 
 const PREFIKS = 'zz-crawl-';
 const PASSORD = 'Testpassord123!';
@@ -458,6 +459,29 @@ async function kjor(basis, org, serverlogg) {
     sjekk('valgt mørk: <html data-tema="mork">, color-scheme dark, og logoen uten <picture> (valget vinner over telefonen)',
         [/<html[^>]*data-tema="mork"/.test(morkSide), morkSide.includes('name="color-scheme" content="dark"'), morkSide.includes('<picture>')], [true, true, false]);
     await usersRepo.settTema(org.T, org.brukere.admin, null);
+
+    // Moduler (v1.63): organisasjoner med bare noen funksjoner, med de SAMME dataene som over
+    // (møter med bemanning, sanger, chat, designbestillinger). En meny eller side som lenker
+    // til noe som er slått av, gir 404 her — «døde lenker». Den siste har også noe skjult av
+    // organisasjonen selv (nivå org).
+    console.log('\nModuler: bare noen funksjoner');
+    for (const [navn, masterAv, orgAv, roller] of [
+        ['bare design', MODULER.filter((m) => m !== 'design'), [], ['admin', 'medlem', 'designer', 'bestiller']],
+        ['bare bemanning', MODULER.filter((m) => m !== 'bemanning'), [], ['admin', 'moteleder', 'medlem']],
+        ['uten bemanning', ['bemanning', 'sondagsskole', 'besok', 'mat', 'design'], ['chat'], ['admin', 'moteleder', 'medlem']],
+    ]) {
+        const o = await lagOrganisasjon();
+        await tenantsRepo.settModulerAv(o.T, 'master', masterAv);
+        if (orgAv.length) await tenantsRepo.settModulerAv(o.T, 'org', orgAv);
+        const BO = `/t/${o.slug}`;
+        const iO = (sti) => sti.startsWith(BO + '/') || sti === BO;
+        for (const rolle of roller) {
+            const okt = lagOkt(basis);
+            await okt.post(BO + '/logg-inn', { epost: `${rolle}@${o.slug}.test`, passord: PASSORD });
+            await gjennomga(okt, [BO + '/', ...['Blåbær', 'Crawl'].map((q) => `${BO}/sok?q=${encodeURIComponent(q)}`)],
+                { rolle: `${navn}: ${rolle}`, sprak: 'nb', innenfor: iO, basis });
+        }
+    }
 
     console.log('\nMaster-admin');
     const epost = `${PREFIKS}master@system.test`;

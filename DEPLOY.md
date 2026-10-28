@@ -16,6 +16,12 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## Moduler (nytt i 1.63.0)
+
+Migrering **060** (én ny tabell) kjøres av Nodedash. Ingenting endrer seg for eksisterende organisasjoner:
+alt er på. Slå funksjoner av og på per kunde under `/master/tenants/<id>` → «Funksjoner». Kundens admin
+kan skjule mer under Innstillinger → Oppsett.
+
 ## Helsesjekk, gjenoppretting og tester før push (nytt i 1.61.0)
 
 Ingen migrering. Etter utrullingen:

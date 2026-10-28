@@ -207,6 +207,15 @@ async function synkroniserTenant(tenantId) {
 // startes ikke en ny oppå den.
 let rundePagar = false;
 
+/**
+ * Organisasjonene timesjobben synkroniserer: importen er slått på, og de har møter. Importen
+ * lager møter, så uten møtemoduler (v1.63, f.eks. bare Design) hoppes de over.
+ */
+async function hvemSkalSynkes() {
+    const moduler = await tenantsRepo.hentModulerForAlle();
+    return (await kalenderRepo.tenantsMedAktivFeed()).filter((id) => tenantsRepo.harModulIKart(moduler, id, 'moter'));
+}
+
 /** Synkroniserer alle tenants som har importen påslått. Returnerer null hvis forrige runde fortsatt går. */
 async function synkroniserAlle() {
     if (rundePagar) {
@@ -215,7 +224,7 @@ async function synkroniserAlle() {
     }
     rundePagar = true;
     try {
-        const tenantIder = await kalenderRepo.tenantsMedAktivFeed();
+        const tenantIder = await hvemSkalSynkes();
         for (const id of tenantIder) {
             await synkroniserTenant(id);
         }
@@ -250,4 +259,4 @@ async function varsleOmSynk(tenantId, nyeForslag, bortfalte) {
     }
 }
 
-module.exports = { synkroniserTenant, synkroniserAlle, lagNokkel, hentFeed, _synkPagar: synkPagar };
+module.exports = { synkroniserTenant, synkroniserAlle, hvemSkalSynkes, lagNokkel, hentFeed, _synkPagar: synkPagar };

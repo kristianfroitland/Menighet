@@ -36,6 +36,8 @@ m.tildelinger.forEach(function (til) {
                 <span class="tag" style="background:var(--varsel); color:#fff;"><%= t('moterad.avlystIKalenderen') %></span>
             <% } %>
         </div>
+        <%# Bemanningen og antall punkter bare med modulene Bemanning og Kjøreplan (v1.63). %>
+        <% if (harModul(tenant, 'bemanning')) { %>
         <div class="mote-teknikere">
             <% if (Object.keys(perRolle).length === 0) { %>
                 <span class="tom"><%= t('moter.ingenBemannet') %></span>
@@ -50,7 +52,8 @@ m.tildelinger.forEach(function (til) {
                 <% }); %>
             <% } %>
         </div>
-        <% if (m.kjoreplan.length > 0) { %>
+        <% } %>
+        <% if (harModul(tenant, 'kjoreplan') && m.kjoreplan.length > 0) { %>
             <div class="hjelpetekst" style="margin-top:0.3rem;"><%= t('moter.antallPunkter').replace('{n}', m.kjoreplan.length) %></div>
         <% } %>
         <% if (m.notat) { %>

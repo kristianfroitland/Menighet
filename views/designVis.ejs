@@ -48,9 +48,15 @@
                 <div>
                     <dt><%= t('design.mote') %></dt>
                     <dd>
+                        <%# Lenke bare når organisasjonen har møter (v1.63) — med bare Design
+                            står møtet som tekst, men møtesiden finnes ikke for dem. %>
+                        <% if (harModul(tenant, 'moter')) { %>
                         <a href="<%= tenant.basePath %>/mote/<%= bestilling.meeting_id %>">
                             <%= formaterDato(bestilling.mote_dato, t) %><%= bestilling.mote_tittel ? ' · ' + bestilling.mote_tittel : '' %>
                         </a>
+                        <% } else { %>
+                            <%= formaterDato(bestilling.mote_dato, t) %><%= bestilling.mote_tittel ? ' · ' + bestilling.mote_tittel : '' %>
+                        <% } %>
                     </dd>
                 </div>
             <% } %>

@@ -23,6 +23,10 @@ const harSondagsskole = typeof harSondagsskoleroller !== 'undefined' && harSonda
 const harDesign = typeof designTilgang !== 'undefined' && designTilgang
     && (designTilgang.kanBestille || designTilgang.erDesigner);
 const designAntallNye = typeof designNye !== 'undefined' ? designNye : 0;
+// Moduler (v1.63, src/moduler.js): det organisasjonen ikke har, vises ikke. Rutene er
+// stengt uansett (kreverModul); dette er bare for at ingen skal se en lenke som gir 404.
+const har = function () { return harModul(tenant, ...arguments); };
+const harMoter = har('moter');
 
 // Nedtrekket er «åpent» når du står på en av sidene inni det, slik at du
 // ser hvor du er uten å måtte åpne menyen.
@@ -57,31 +61,33 @@ function ikon(navn) {
 // `bunn: true` = viktig nok til å ligge i bunnmenyen på mobil. Resten
 // havner bak «Mer».
 const punkter = [
-    { key: 'hjem',        url: `${tenant.basePath}/`,               tekst: t('nav.mineMoter'),    kort: t('nav.kortMoter'),        ikon: 'hjem',    bunn: true,  vis: true },
-    { key: 'datoer',      url: `${tenant.basePath}/mine-datoer`,    tekst: t('nav.mineDatoer'),   kort: t('nav.kortDatoer'),       ikon: 'datoer',  bunn: true,  vis: true },
-    { key: 'chat',        url: `${tenant.basePath}/chat`,           tekst: t('nav.chat'),         ikon: 'chat',    bunn: true,  vis: true, merke: uleste },
-    { key: 'admin-moter', url: `${tenant.basePath}/admin`,          tekst: t('nav.planleggMote'), kort: t('nav.kortPlanlegg'),     ikon: 'plan',    bunn: true,  vis: erMoteredigererEllerHoyere },
-    { key: 'matrise',     url: `${tenant.basePath}/admin/matrise`,  tekst: t('nav.matrise'),      ikon: 'matrise', bunn: false, vis: erMoteredigererEllerHoyere },
-    { key: 'sanger',      url: `${tenant.basePath}/admin-sanger`,   tekst: t('nav.sanger'),       ikon: 'sanger',  bunn: false, vis: erAnsattEllerHoyere },
+    // Forsiden finnes alltid; uten møter er den ikke «Mine møter», men bare forsiden.
+    { key: 'hjem',        url: `${tenant.basePath}/`,               tekst: harMoter ? t('nav.mineMoter') : t('nav.hjem'), kort: harMoter ? t('nav.kortMoter') : t('nav.hjem'), ikon: 'hjem', bunn: true, vis: true },
+    { key: 'datoer',      url: `${tenant.basePath}/mine-datoer`,    tekst: t('nav.mineDatoer'),   kort: t('nav.kortDatoer'),       ikon: 'datoer',  bunn: true,  vis: har('bemanning') },
+    { key: 'chat',        url: `${tenant.basePath}/chat`,           tekst: t('nav.chat'),         ikon: 'chat',    bunn: true,  vis: har('chat'), merke: uleste },
+    { key: 'admin-moter', url: `${tenant.basePath}/admin`,          tekst: t('nav.planleggMote'), kort: t('nav.kortPlanlegg'),     ikon: 'plan',    bunn: true,  vis: erMoteredigererEllerHoyere && harMoter },
+    { key: 'matrise',     url: `${tenant.basePath}/admin/matrise`,  tekst: t('nav.matrise'),      ikon: 'matrise', bunn: false, vis: erMoteredigererEllerHoyere && har('bemanning') },
+    { key: 'sanger',      url: `${tenant.basePath}/admin-sanger`,   tekst: t('nav.sanger'),       ikon: 'sanger',  bunn: false, vis: erAnsattEllerHoyere && har('sanger') },
     // Åpen for ALLE innloggede, i motsetning til «Sanger» over: den redigerer
     // biblioteket, denne leser bare fra det. En musiker som skal øve på et
     // akkordark er ofte bare «Bruker», og har ingen grunn til å måtte gå via
     // et møte for å finne fram.
-    { key: 'notestativ',  url: `${tenant.basePath}/notestativ`,     tekst: t('motenav.notestativ'), ikon: 'sanger', bunn: false, vis: true },
-    { key: 'design', url: `${tenant.basePath}/design`, tekst: t('nav.design'), ikon: 'design', bunn: false,
-      vis: harDesign, merke: designAntallNye },
+    { key: 'notestativ',  url: `${tenant.basePath}/notestativ`,     tekst: t('motenav.notestativ'), ikon: 'sanger', bunn: false, vis: har('sanger') },
+    // Med Design som eneste modul hører den hjemme i bunnmenyen — den er hele appen da.
+    { key: 'design', url: `${tenant.basePath}/design`, tekst: t('nav.design'), ikon: 'design', bunn: !harMoter,
+      vis: harDesign && har('design'), merke: designAntallNye },
     // Synlig for dem som kan SETTE DEN OPP (admin og ansatt) selv om ingen
     // roller er merket ennå — ellers er punktet skjult nettopp for dem som
     // trenger å finne det, og siden som forklarer oppsettet blir uendelig
     // utilgjengelig. For alle andre vises den først når menigheten faktisk
     // bruker søndagsskole.
     { key: 'sondagsskole', url: `${tenant.basePath}/sondagsskole`,   tekst: t('nav.sondagsskole'), kort: t('nav.kortBarn'), ikon: 'barn',    bunn: true,
-      vis: erAnsattEllerHoyere || (harSondagsskoletilgang && harSondagsskole) },
+      vis: har('sondagsskole') && (erAnsattEllerHoyere || (harSondagsskoletilgang && harSondagsskole)) },
 ].filter((p) => p.vis);
 
 // Lista bor i src/innstillinger.js, delt med selve innstillingssiden. To
 // kopier ville betydd at en ny side dukket opp ett sted og ikke det andre.
-const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo);
+const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo, tenant.moduler);
 
 // Høyst fire i bunnraden, pluss «Mer» = fem. Seks faner på 375 piksler ga
 // trykkflater på 62 px og etiketter som ble kuttet. Det som ikke får plass,

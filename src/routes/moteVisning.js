@@ -6,7 +6,7 @@ const staffingRolesRepo = require('../repos/staffingRoles');
 const usersRepo = require('../repos/users');
 const punktNotaterRepo = require('../repos/punktNotater');
 const moteNotaterRepo = require('../repos/moteNotater');
-const { kreverInnlogget } = require('../middleware/tenant');
+const { kreverInnlogget, kreverModul } = require('../middleware/tenant');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { formaterDato, kjoreplanTypeNavn, iDag, lagKortDato } = require('../helpers');
 const staffing = require('../repos/staffingRoles');
@@ -26,8 +26,26 @@ const besokRepo = require('../repos/besokstall');
 const designRepo = require('../repos/design');
 const matRepo = require('../repos/mat');
 const { visFeil } = require('../feilside');
+const { harModul } = require('../moduler');
 
 router.use(kreverInnlogget);
+
+// Modulene (v1.63, src/moduler.js) for delene av møtesiden. Selve siden og det private
+// møtenotatet hører til møtet («moter», sjekket i server.js). Disse gjelder også rutene i
+// mote.js, som ligger på samme sti etter denne ruteren.
+for (const [sti, modul] of [
+    ['/:id/besokstall', 'besok'],
+    ['/:id/mat', 'mat'],
+    ['/:id/bytte', 'bemanning'],
+    ['/:id/svar', 'bemanning'],
+    ['/:id/notat', 'kjoreplan'],
+    ['/:id/punkt', 'kjoreplan'],
+    ['/:id/stand', 'sanger'],
+    ['/:id/stand-presentasjon', 'sanger'],
+    ['/:id/punkt/:punktId/min-toneart', 'sanger'],
+    ['/:id/punkt/:punktId/stand-side', 'sanger'],
+    ['/:id/punkt/:punktId/vedlegg/:vedleggId/merknad', 'sanger'],
+]) router.use(sti, kreverModul(modul));
 
 function finnPerson(personer, id) {
     return personer.find((p) => p.id === Number(id)) || null;
@@ -45,7 +63,7 @@ router.get('/:id', async (req, res) => {
         usersRepo.hentAlle(req.tenant.id),
         bruker ? punktNotaterRepo.hentForBrukerOgMote(req.tenant.id, bruker.id, mote.id) : {},
         bruker ? moteNotaterRepo.hent(bruker.id, mote.id) : '',
-        bytteRepo.hentApneForMote(req.tenant.id, mote.id),
+        harModul(req.tenant, 'bemanning') ? bytteRepo.hentApneForMote(req.tenant.id, mote.id) : [],
     ]);
 
     // Bare de forespørslene JEG faktisk kan overta vises som noe å ta —
@@ -80,7 +98,7 @@ router.get('/:id', async (req, res) => {
     // Besøkstall vises kun for dem som kan redigere møtet — se POST-ruten
     // nedenfor for hvorfor tilgangen ligger der og ikke bare i malen.
     const kanRegistrere = ['admin', 'ansatt', 'moteleder'].includes(bruker && bruker.rolle) || res.locals.session.masterAdmin;
-    const [besokKategorier, besokTall] = kanRegistrere
+    const [besokKategorier, besokTall] = kanRegistrere && harModul(req.tenant, 'besok')
         ? await Promise.all([
             besokRepo.hentKategorier(req.tenant.id),
             besokRepo.hentForMote(req.tenant.id, mote.id),
@@ -91,7 +109,7 @@ router.get('/:id', async (req, res) => {
     // bestillinger de selv får se. `erDesigner` kommer fra databasen via
     // middlewaren, aldri fra sesjonskaken.
     const designTilgang = res.locals.designTilgang;
-    const designBestillinger = bruker && designTilgang && (designTilgang.kanBestille || designTilgang.erDesigner)
+    const designBestillinger = bruker && designTilgang && (designTilgang.kanBestille || designTilgang.erDesigner) && harModul(req.tenant, 'design')
         ? await designRepo.hentForMote(req.tenant.id, mote.id, { id: bruker.id, erDesigner: designTilgang.erDesigner })
         : [];
 
@@ -99,7 +117,7 @@ router.get('/:id', async (req, res) => {
     // PÅ NETTOPP DETTE MØTET — se src/repos/mat.js#hvemHarTilgang, samme
     // regel brukes av POST-rutene under.
     const matRolleIder = new Set(roller.filter((r) => r.er_matrolle).map((r) => r.id));
-    const matTilgang = matRepo.hvemHarTilgang(bruker, mote, matRolleIder);
+    const matTilgang = harModul(req.tenant, 'mat') && matRepo.hvemHarTilgang(bruker, mote, matRolleIder);
     const [matOppgaver, matMeny, matForeslattAntall] = matTilgang
         ? await Promise.all([
             matRepo.hentOppgaver(req.tenant.id, mote.id),
