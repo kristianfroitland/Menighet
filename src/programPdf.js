@@ -31,7 +31,7 @@ function farge(verdi, standard) {
  * håndteres med en skikkelig feilmelding — strømmer vi, er statuskoden
  * allerede sendt når feilen oppstår.
  */
-function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson }) {
+function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, ferdigTekst }) {
     return new Promise((resolve, reject) => {
         const primaer = farge(tenant.settings.fargePrimaer, STANDARD_PRIMAER);
         const aksent = farge(tenant.settings.fargeAksent, STANDARD_AKSENT);
@@ -112,11 +112,17 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
 
                 const topp = doc.y;
                 const nrBredde = 26;
-                const tekstX = doc.options.margin + nrBredde;
-                const tekstBredde = bredde - nrBredde;
+                const tidBredde = tider ? 42 : 0;
+                const tekstX = doc.options.margin + nrBredde + tidBredde;
+                const tekstBredde = bredde - nrBredde - tidBredde;
 
                 doc.fillColor(aksent).font('Helvetica-Bold').fontSize(12);
                 doc.text(String(i + 1), doc.options.margin, topp + 7, { width: nrBredde });
+
+                if (tider) {
+                    doc.fillColor(primaer).font('Helvetica-Bold').fontSize(12);
+                    doc.text(tider.starter[i], doc.options.margin + nrBredde, topp + 7, { width: tidBredde, lineBreak: false });
+                }
 
                 doc.fillColor(GRA).font('Helvetica').fontSize(7.5);
                 doc.text(kjoreplanTypeNavn(punkt.type).toUpperCase(), tekstX, topp + 6, {
@@ -141,6 +147,19 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
                     doc.moveDown(0.5);
                 }
             });
+
+            // Samme tid som «Ferdig ca.» i live-visningen før møtet har begynt.
+            if (tider) {
+                if (doc.y > doc.page.height - 60) doc.addPage();
+                doc.moveDown(0.5);
+                doc.strokeColor(LYSGRA).lineWidth(0.5)
+                    .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
+                const topp = doc.y + 7;
+                doc.fillColor(primaer).font('Helvetica-Bold').fontSize(12);
+                doc.text(tider.slutt, doc.options.margin + 26, topp, { width: 42, lineBreak: false });
+                doc.fillColor(GRA).font('Helvetica').fontSize(11.5);
+                doc.text(ferdigTekst, doc.options.margin + 68, topp, { width: bredde - 68 });
+            }
         }
 
         doc.end();

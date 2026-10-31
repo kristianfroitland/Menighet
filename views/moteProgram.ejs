@@ -25,6 +25,8 @@
     .program-punkt:last-child { border-bottom: none; }
     .program-punkt-nr { counter-increment: punkt; font-family: var(--skrift-display); font-weight: 700; color: var(--lampe); font-size: 1.1rem; flex: none; width: 1.75rem; }
     .program-punkt-nr::before { content: counter(punkt); }
+    .program-punkt-tid { flex: none; font-weight: 700; color: var(--overskrift); font-variant-numeric: tabular-nums; }
+    .program-slutt-plass { flex: none; width: 1.75rem; }
     .program-punkt-tittel { font-weight: 600; }
     .program-punkt-type { font-size: 0.76rem; color: var(--tekst-lys); text-transform: uppercase; letter-spacing: 0.04em; }
     .program-punkt-notat { font-size: 0.86rem; color: var(--tekst-lys); margin-top: 0.15rem; font-style: italic; }
@@ -49,6 +51,11 @@
         <% } %>
     </div>
     <p class="hjelpetekst"><%= t('prog.pdfHjelp') %></p>
+    <% if (mote.kjoreplan.length > 0 && !tider) { %>
+        <p class="hjelpetekst"><%= t('prog.ingenVarighet') %></p>
+    <% } else if (tider && mote.kjoreplan.some((p) => !p.varighetMin)) { %>
+        <p class="hjelpetekst"><%= t('prog.nullVarighet') %></p>
+    <% } %>
     <% if (harSanger) { %>
         <p class="hjelpetekst"><%= t('prog.easyWorshipHjelp') %></p>
     <% } %>
@@ -85,9 +92,10 @@
             <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
         <% } else { %>
             <ul class="program-liste">
-                <% mote.kjoreplan.forEach(function(punkt) { %>
+                <% mote.kjoreplan.forEach(function(punkt, i) { %>
                     <li class="program-punkt">
                         <span class="program-punkt-nr"></span>
+                        <% if (tider) { %><span class="program-punkt-tid"><%= tider.starter[i] %></span><% } %>
                         <div>
                             <span class="program-punkt-type"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
                             <div class="program-punkt-tittel"><%= punkt.tittel %></div>
@@ -97,6 +105,13 @@
                         </div>
                     </li>
                 <% }); %>
+                <% if (tider) { %>
+                    <li class="program-punkt program-slutt">
+                        <span class="program-slutt-plass"></span>
+                        <span class="program-punkt-tid"><%= tider.slutt %></span>
+                        <div><%= t('live.ferdigCa') %></div>
+                    </li>
+                <% } %>
             </ul>
         <% } %>
     </div>

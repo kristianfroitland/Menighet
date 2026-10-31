@@ -551,6 +551,8 @@
   "dat.masterIngen": "El administrador maestro no tiene una cuenta personal en esta organización donde registrar ausencias.",
   "prog.tilRedigering": "← A la edición de la reunión",
   "prog.pdfHjelp": "«Descargar como PDF» crea el archivo directamente en el servidor, listo para enviar. «Imprimir» usa la impresión propia del navegador de esta página.",
+  "prog.ingenVarighet": "Las horas aparecen cuando los puntos tienen duración. Añádela al editar la reunión.",
+  "prog.nullVarighet": "Los puntos sin duración cuentan como 0 minutos, así que las horas siguientes pueden salir demasiado tempranas.",
   "prog.lastNedEasyWorship": "Descargar para EasyWorship",
   "prog.easyWorshipHjelp": "«Descargar para EasyWorship» crea un programa (.ewsx) con las canciones en orden, divididas en diapositivas. Ábrelo en EasyWorship 7 y aplica vuestro propio tema.",
   "stand.notatHint": "Escribe algo que quieras recordar durante toda la reunión…",

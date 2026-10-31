@@ -551,6 +551,8 @@
   "dat.masterIngen": "Der Master-Admin hat in dieser Organisation kein persönliches Konto, auf dem Abwesenheit eingetragen werden könnte.",
   "prog.tilRedigering": "← Zur Treffenbearbeitung",
   "prog.pdfHjelp": "„Als PDF herunterladen“ erzeugt die Datei direkt auf dem Server — bereit zum Weitergeben. „Drucken“ nutzt den Browser-Ausdruck dieser Seite.",
+  "prog.ingenVarighet": "Uhrzeiten werden angezeigt, sobald die Punkte eine Dauer haben. Trage sie beim Bearbeiten des Treffens ein.",
+  "prog.nullVarighet": "Punkte ohne Dauer zählen als 0 Minuten, daher können die Uhrzeiten danach zu früh sein.",
   "prog.lastNedEasyWorship": "Für EasyWorship herunterladen",
   "prog.easyWorshipHjelp": "„Für EasyWorship herunterladen“ erstellt einen Ablauf (.ewsx) mit den Liedern in Reihenfolge, aufgeteilt in Folien. In EasyWorship 7 öffnen und das eigene Design anwenden.",
   "stand.notatHint": "Schreibe etwas, das du das ganze Treffen über im Kopf behalten willst …",

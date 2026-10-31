@@ -8,7 +8,7 @@ const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverMoteRedigering, kreverModul } = require('../middleware/tenant');
-const { formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
+const { punktTider, formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
 const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
 const easyworship = require('../easyworship');
@@ -638,6 +638,8 @@ router.get('/:id/program.pdf', async (req, res) => {
             formaterDato,
             kjoreplanTypeNavn,
             finnPerson,
+            tider: punktTider(mote.tid, mote.kjoreplan),
+            ferdigTekst: res.locals.t('live.ferdigCa'),
         });
         res.set('Content-Type', 'application/pdf');
         res.set('Content-Disposition', `attachment; filename="program-${mote.dato}.pdf"`);
@@ -679,7 +681,7 @@ async function renderProgramHtml(req, mote, app, valg = {}) {
     return new Promise((resolve, reject) => {
         app.render(
             'moteProgram',
-            { mote, roller, personer, finnPerson, formaterDato, kjoreplanTypeNavn, t, forUtskrift: !!valg.forUtskrift, tenant: req.tenant },
+            { mote, roller, personer, finnPerson, formaterDato, kjoreplanTypeNavn, tider: punktTider(mote.tid, mote.kjoreplan), t, forUtskrift: !!valg.forUtskrift, tenant: req.tenant },
             (feil, html) => (feil ? reject(feil) : resolve(html))
         );
     });

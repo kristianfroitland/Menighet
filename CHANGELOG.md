@@ -2,6 +2,17 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.66.0 – 31. oktober 2026
+
+**Klokkeslett på punktene i programmet.** PDF-en og utskriftssiden viser nå når hvert punkt begynner, regnet fra møtets
+starttid og varighetene foran det: 11:00 Velkommen, 11:05 Sang, og så videre. Nederst står «Ferdig ca.», samme tid som
+live-visningen viser før møtet begynner.
+
+- **Punkter uten varighet** teller som 0 minutter, samme regel som «forventet slutt» i live-visningen. Programsiden sier fra
+  når det gjelder noen av punktene, siden klokkeslettene etter dem da kan bli for tidlige.
+- **Har ingen punkter varighet,** vises ingen klokkeslett, og programsiden forklarer hvorfor.
+- **Testene:** `test-redigering` leser teksten ut av den ekte PDF-en og sjekker at riktig klokkeslett står foran riktig punkt.
+
 ## 1.65.1 – 31. oktober 2026
 
 **Admin i en organisasjon uten møter kom ikke inn.** Innlogging, valget av organisasjon, invitasjonen og «Gå til admin» i

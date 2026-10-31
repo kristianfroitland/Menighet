@@ -285,8 +285,27 @@ function gyldigTid(s) {
     return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(String(s || ''));
 }
 
+/**
+ * Klokkeslettet hvert punkt i møteplanen begynner: møtets start pluss varighetene foran det. Et punkt uten
+ * varighet teller som 0 minutter, som i live-visningen. Har INGEN punkter varighet, finnes det ikke noe å
+ * regne på, og svaret er null i stedet for samme klokkeslett på alt. `slutt` er det samme som «Ferdig ca.»
+ * i live-visningen før møtet har begynt (views/moteLive.ejs: oppdaterSluttanslag) — hold reglene like.
+ */
+function punktTider(tid, punkter) {
+    if (!gyldigTid(tid) || !punkter.some((p) => p.varighetMin > 0)) return null;
+    const klokka = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+    const [timer, minutter] = tid.split(':').map(Number);
+    let naa = timer * 60 + minutter;
+    const starter = punkter.map((p) => {
+        const start = klokka(naa);
+        if (p.varighetMin > 0) naa += p.varighetMin;
+        return start;
+    });
+    return { starter, slutt: klokka(naa) };
+}
+
 module.exports = {
-    gyldigDato, gyldigTid,
+    gyldigDato, gyldigTid, punktTider,
     iDag, lagKortDato, lagTidspunkt, lagStorrelse,
     formaterVarselTid,
     trygLokalSti,

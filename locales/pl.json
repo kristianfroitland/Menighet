@@ -551,6 +551,8 @@
   "dat.masterIngen": "Główny administrator nie ma osobistego konta w tej organizacji, na którym można zapisać nieobecność.",
   "prog.tilRedigering": "← Do edycji spotkania",
   "prog.pdfHjelp": "„Pobierz jako PDF” tworzy plik bezpośrednio na serwerze — gotowy do przekazania. „Drukuj” używa własnego wydruku przeglądarki tej strony.",
+  "prog.ingenVarighet": "Godziny pojawią się, gdy punkty będą miały czas trwania. Dodaj go podczas edycji spotkania.",
+  "prog.nullVarighet": "Punkty bez czasu trwania liczą się jako 0 minut, więc godziny po nich mogą być za wczesne.",
   "prog.lastNedEasyWorship": "Pobierz dla EasyWorship",
   "prog.easyWorshipHjelp": "„Pobierz dla EasyWorship” tworzy plan (.ewsx) z pieśniami w kolejności, podzielonymi na slajdy. Otwórz go w EasyWorship 7 i zastosuj własny motyw.",
   "stand.notatHint": "Zapisz coś, co chcesz pamiętać przez całe spotkanie…",

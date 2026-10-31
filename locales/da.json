@@ -551,6 +551,8 @@
   "dat.masterIngen": "Master-admin har ingen personlig konto i denne organisation at registrere fravær på.",
   "prog.tilRedigering": "← Til møderedigering",
   "prog.pdfHjelp": "«Download som PDF» laver filen direkte på serveren — klar til at sende videre. «Udskriv» bruger browserens egen udskrift af denne side.",
+  "prog.ingenVarighet": "Klokkeslæt vises, når punkterne har en varighed. Tilføj den under møderedigering.",
+  "prog.nullVarighet": "Punkter uden varighed tæller som 0 minutter, så klokkeslættene efter dem kan blive for tidlige.",
   "prog.lastNedEasyWorship": "Hent til EasyWorship",
   "prog.easyWorshipHjelp": "»Hent til EasyWorship« laver en plan (.ewsx) med sangene i rækkefølge, delt i slides. Åbn den i EasyWorship 7 og læg jeres eget tema på.",
   "stand.notatHint": "Skriv noget du vil huske gennem hele mødet …",

@@ -551,6 +551,8 @@
   "dat.masterIngen": "Master-admin har inget personligt konto i denna organisation att registrera frånvaro på.",
   "prog.tilRedigering": "← Till mötesredigering",
   "prog.pdfHjelp": "”Ladda ner som PDF” skapar filen direkt på servern — klar att skicka vidare. ”Skriv ut” använder webbläsarens egen utskrift av denna sida.",
+  "prog.ingenVarighet": "Klockslag visas när punkterna har en längd. Lägg in den under mötesredigering.",
+  "prog.nullVarighet": "Punkter utan längd räknas som 0 minuter, så klockslagen efter dem kan bli för tidiga.",
   "prog.lastNedEasyWorship": "Ladda ner för EasyWorship",
   "prog.easyWorshipHjelp": "”Ladda ner för EasyWorship” gör ett schema (.ewsx) med sångerna i ordning, uppdelade i bilder. Öppna det i EasyWorship 7 och lägg på ert eget tema.",
   "stand.notatHint": "Skriv något du vill minnas genom hela mötet …",

@@ -18,6 +18,7 @@
 require('dotenv').config();
 const path = require('path');
 const fs = require('fs');
+const zlib = require('zlib');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
 const tenantsRepo = require('../src/repos/tenants');
@@ -31,6 +32,8 @@ const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
 const utilgjengelighetRepo = require('../src/repos/utilgjengelighet');
 const vedlegg = require('../src/vedlegg');
 const { tilCsv } = require('../src/eksport');
+const { punktTider } = require('../src/helpers');
+const nbTekst = require('../locales/nb.json');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
 
 const PREFIKS = 'zz-red-';
@@ -41,6 +44,19 @@ const { sjekk, sjekkSant, overskrift, feil, oppsummer } = (() => {
 })();
 
 const PDF = Buffer.from('%PDF-1.4\n% test\n');
+
+/** Tekstlinjene i en PDF fra pdfkit, i tegnerekkefølge: pakker ut sidene og leser strengene. */
+function pdfLinjer(pdf) {
+    const linjer = [];
+    for (const m of pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+        let innhold;
+        try { innhold = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { continue; }
+        for (const tj of innhold.matchAll(/\[([^\]]*)\]\s*TJ/g)) {
+            linjer.push([...tj[1].matchAll(/<([0-9a-fA-F]*)>/g)].map((h) => Buffer.from(h[1], 'hex').toString('latin1')).join(''));
+        }
+    }
+    return linjer;
+}
 
 async function ryddBort() {
     const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
@@ -429,6 +445,65 @@ async function kjor(basis, A, Bo) {
         await Promise.all(['/program', '/program.pdf', '/easyworship.ewsx'].map(async (s) => (await admin.hent(M(Bo.m1) + s)).status)), [404, 404, 404]);
     const program = await okter.moteleder.hent(M(A.m1) + '/program');
     sjekk('møtelederen får programmet', [program.status, program.tekst.includes('Gudstjeneste')], [200, true]);
+
+    // ---------------------------------------------------------------
+    overskrift('Klokkeslett i programmet og PDF-en');
+    // ---------------------------------------------------------------
+    const v = (...min) => min.map((varighetMin) => ({ varighetMin }));
+    sjekk('hvert punkt begynner når det forrige er ferdig, og slutten er summen', punktTider('11:00', v(5, 10, 30)), { starter: ['11:00', '11:05', '11:15'], slutt: '11:45' });
+    sjekk('et punkt uten varighet teller som 0 minutter, som i live-visningen', punktTider('11:00', v(5, null, 30, 10)), { starter: ['11:00', '11:05', '11:05', '11:35'], slutt: '11:45' });
+    sjekk('...også når det er det første', punktTider('11:00', v(null, 5, 5)).starter, ['11:00', '11:00', '11:05']);
+    sjekk('ledende null i timer og minutter', punktTider('09:05', v(5, 1)), { starter: ['09:05', '09:10'], slutt: '09:11' });
+    sjekk('over en time, og over midnatt', [punktTider('10:30', v(45, 45, 1)), punktTider('23:50', v(20, 5))],
+        [{ starter: ['10:30', '11:15', '12:00'], slutt: '12:01' }, { starter: ['23:50', '00:10'], slutt: '00:15' }]);
+    sjekk('ingen varigheter, ingen punkter eller ugyldig start: ingen klokkeslett, ikke samme tid på alt',
+        [punktTider('11:00', v(null, null)), punktTider('11:00', []), punktTider('', v(5)), punktTider('99:00', v(5))], [null, null, null, null]);
+
+    const lagTidsmote = async (tittel, punkter) => {
+        const id = await meetingsRepo.opprett(A.tenantId, { dato: '2099-06-07', tid: '11:00', tittel, notat: '' });
+        for (const [navn, varighetMin] of punkter) await meetingsRepo.leggTilPunkt(A.tenantId, id, { tittel: navn, type: 'annet', varighetMin });
+        return id;
+    };
+    const programRader = (html) => [...html.matchAll(/<li class="program-punkt">([\s\S]*?)<\/li>/g)].map((m) => [
+        (m[1].match(/program-punkt-tid">([^<]*)</) || [])[1] || null, (m[1].match(/program-punkt-tittel">([^<]*)</) || [])[1],
+    ]);
+    const programSlutt = (html) => {
+        const m = /<li class="program-punkt program-slutt">([\s\S]*?)<\/li>/.exec(html);
+        return m ? [(m[1].match(/program-punkt-tid">([^<]*)</) || [])[1], m[1].includes(nbTekst['live.ferdigCa'])] : null;
+    };
+    const pdfTider = async (id, titler) => {
+        const svar = await admin.hent(M(id) + '/program.pdf', { binaer: true });
+        return pdfLinjer(svar.data).filter((l) => /^\d\d:\d\d$/.test(l) || [...titler, nbTekst['live.ferdigCa']].some((t) => l.startsWith(t)));
+    };
+
+    const blandet = await lagTidsmote('Blandet', [['Velkommen æøå', 5], ['Bønn uten varighet', null], ['Talen', 30], ['Avslutning', 10]]);
+    let tidsside = (await admin.hent(M(blandet) + '/program')).tekst;
+    sjekk('programsiden har klokkeslettet ved riktig punkt', programRader(tidsside),
+        [['11:00', 'Velkommen æøå'], ['11:05', 'Bønn uten varighet'], ['11:05', 'Talen'], ['11:35', 'Avslutning']]);
+    sjekk('...og sier fra at punkter uten varighet kan gjøre tiden for tidlig', [tidsside.includes(nbTekst['prog.nullVarighet']), tidsside.includes(nbTekst['prog.ingenVarighet'])], [true, false]);
+    const pdfSvar = await admin.hent(M(blandet) + '/program.pdf', { binaer: true });
+    sjekk('PDF-en er en ekte PDF', [pdfSvar.status, pdfSvar.headers.get('content-type'), pdfSvar.data.subarray(0, 5).toString()], [200, 'application/pdf', '%PDF-']);
+    sjekk('PDF-en har klokkeslettet foran riktig punkt, med varigheten etter tittelen',
+        await pdfTider(blandet, ['Velkommen', 'Bønn', 'Talen', 'Avslutning']),
+        ['11:00', 'Velkommen æøå  (5 min)', '11:05', 'Bønn uten varighet', '11:05', 'Talen  (30 min)', '11:35', 'Avslutning  (10 min)', '11:45', nbTekst['live.ferdigCa']]);
+    sjekk('...og programsiden har den samme sluttiden', programSlutt(tidsside), ['11:45', true]);
+
+    const komplett = await lagTidsmote('Komplett', [['Første', 15], ['Andre', 20]]);
+    tidsside = (await admin.hent(M(komplett) + '/program')).tekst;
+    sjekk('alle punkter har varighet: klokkeslett og ingen merknad',
+        [programRader(tidsside).map((r) => r[0]), tidsside.includes(nbTekst['prog.nullVarighet']), tidsside.includes(nbTekst['prog.ingenVarighet'])], [['11:00', '11:15'], false, false]);
+    sjekk('...og slutten er summen av varighetene', programSlutt(tidsside), ['11:35', true]);
+
+    const utenTid = await lagTidsmote('Uten tid', [['Ett', null], ['To', null]]);
+    tidsside = (await admin.hent(M(utenTid) + '/program')).tekst;
+    sjekk('ingen punkter har varighet: ingen klokkeslett på siden, men beskjed om hva som mangler',
+        [programRader(tidsside), tidsside.includes(nbTekst['prog.ingenVarighet']), tidsside.includes(nbTekst['prog.nullVarighet'])], [[[null, 'Ett'], [null, 'To']], true, false]);
+    sjekk('...heller ingen sluttid', programSlutt(tidsside), null);
+    sjekk('...og ingen i PDF-en', await pdfTider(utenTid, ['Ett', 'To']), ['Ett', 'To']);
+
+    const tomtMote = await lagTidsmote('Tomt møte', []);
+    tidsside = (await admin.hent(M(tomtMote) + '/program')).tekst;
+    sjekk('et møte uten punkter har ingen merknad om varighet', [tidsside.includes(nbTekst['prog.ingenVarighet']), tidsside.includes(nbTekst['prog.nullVarighet'])], [false, false]);
 
     // ---------------------------------------------------------------
     overskrift('Sangbiblioteket: hvem som får, og CSRF');

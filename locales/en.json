@@ -551,6 +551,8 @@
   "dat.masterIngen": "The master admin has no personal account in this organisation to record absence on.",
   "prog.tilRedigering": "← To meeting editing",
   "prog.pdfHjelp": "“Download as PDF” builds the file directly on the server — ready to pass on. “Print” uses the browser’s own printout of this page.",
+  "prog.ingenVarighet": "Times are shown once the items have a duration. Add it when you edit the meeting.",
+  "prog.nullVarighet": "Items without a duration count as 0 minutes, so the times after them may be too early.",
   "prog.lastNedEasyWorship": "Download for EasyWorship",
   "prog.easyWorshipHjelp": "“Download for EasyWorship” makes a schedule (.ewsx) with the songs in the order of the plan, split into slides. Open it in EasyWorship 7 and apply your own theme — fonts and backgrounds are not included.",
   "stand.notatHint": "Write something you want to remember through the whole meeting …",
