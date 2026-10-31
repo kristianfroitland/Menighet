@@ -1073,6 +1073,7 @@
   "konto.feilEpostDelt": "Kontoen brukes også i en annen organisasjon, så e-posten kan bare endres av personen selv eller Showflow.",
   "konto.feilDelt": "Kontoen brukes også i en annen organisasjon. Passord, tofaktor og sperre kan bare endres av personen selv (Glemt passord) eller Showflow.",
   "konto.lagtTil": "{navn} hadde allerede en Showflow-konto og er lagt til. De logger inn med sitt vanlige passord.",
+  "konto.lagtTilSelv": "Du er lagt til her. Når du er innlogget som MSP-admin, er det denne personen som er deg i organisasjonen: vakter, design og varsler.",
   "konto.invitasjonSendt": "Invitasjonen er sendt på e-post til {navn}.",
   "konto.flereOrg": "Flere organisasjoner",
   "konto.flereOrgHjelp": "Personen bruker samme Showflow-konto i flere organisasjoner. E-post, passord og tofaktor er personens egne.",

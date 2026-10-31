@@ -1073,6 +1073,7 @@
   "konto.feilEpostDelt": "The account is also used in another organisation, so the email can only be changed by the person or by Showflow.",
   "konto.feilDelt": "The account is also used in another organisation. Password, two-factor and lock can only be changed by the person (Forgot password) or by Showflow.",
   "konto.lagtTil": "{navn} already had a Showflow account and has been added. They sign in with their usual password.",
+  "konto.lagtTilSelv": "You've been added here. When you're signed in as MSP admin, this person is you in the organisation: shifts, design and notifications.",
   "konto.invitasjonSendt": "The invitation has been emailed to {navn}.",
   "konto.flereOrg": "Several organisations",
   "konto.flereOrgHjelp": "The person uses the same Showflow account in several organisations. Email, password and two-factor belong to them.",

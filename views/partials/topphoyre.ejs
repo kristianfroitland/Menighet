@@ -71,7 +71,7 @@
                     <span class="profil-epost"><%= session.user.epost %></span>
                     <span class="profil-rolle"><%= rolleEtikett(session.user.rolle, t) %><%= session.user.erMasterAdmin ? ' · ' + t('topp.superAdmin') : '' %></span>
                 </div>
-                <% if (!session.user.erMasterAdmin) { %>
+                <% if (!session.user.erMasterAdmin || session.user.egenRad) { %>
                     <a href="<%= tenant.basePath %>/min-konto"><%= t('profil.minKonto') %></a>
                     <%# Kontoen er med i flere organisasjoner (v1.64, src/routes/konto.js). %>
                     <% if (typeof kanByttOrganisasjon !== 'undefined' && kanByttOrganisasjon) { %>

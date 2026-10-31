@@ -1,6 +1,6 @@
 {
   "name": "teknikerkalender",
-  "version": "1.64.3",
+  "version": "1.64.4",
   "description": "Vaktplan, møteplan og live-styring for møter/gudstjenester",
   "private": true,
   "type": "commonjs",

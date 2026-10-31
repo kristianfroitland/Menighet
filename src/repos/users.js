@@ -26,6 +26,7 @@ const MED_KONTO = `SELECT u.*, k.passord_hash AS passord_hash, k.totp_hemmelighe
 // Bare A-Z gjøres om: toLowerCase() gjør også for eksempel Kelvin-tegnet (U+212A) om til «k», og da
 // ble to ulike adresser samme konto. `kontoer.epost` er utf8mb4_bin av samme grunn (se migrering 061).
 const normEpost = (epost) => String(epost || '').trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
+const sammeEpost = (a, b) => !!normEpost(a) && normEpost(a) === normEpost(b);
 
 async function hentAlle(tenantId) {
     const [rader] = await pool.query(`${MED_KONTO} WHERE u.tenant_id = ? AND u.skjult = FALSE ORDER BY u.navn`, [tenantId]);
@@ -540,6 +541,22 @@ async function settVanligeRoller(tenantId, userId, roleIds) {
  * (ekskludert via `skjult = FALSE`-filteret i `hentAlle`), men har en ekte
  * `id` slik at fravær, private notater og live-token kan knyttes til den.
  */
+/**
+ * Master-adminens egen rad i organisasjonen, hvis hen også er en person her (for eksempel designer
+ * hos en kunde). Bare en aktiv, vanlig rad, og bare NØYAKTIG samme adresse: `users.epost` har vanlig
+ * sortering, der kåri@x.no og kari@x.no er like, og en kundes admin skal ikke kunne gjøre
+ * master-adminen til en annen rad.
+ */
+async function finnMasterAdminsEgenRad(tenantId, epost) {
+    const e = normEpost(epost);
+    if (!e) return null;
+    const [rader] = await pool.query(
+        "SELECT id, navn, epost, sprak, tema FROM users WHERE tenant_id = ? AND skjult = FALSE AND status = 'active' AND LOWER(epost) = ?",
+        [tenantId, e]
+    );
+    return rader.find((r) => sammeEpost(r.epost, e)) || null;
+}
+
 async function finnEllerOpprettMasterAdminBruker(tenantId, epost, navn) {
     const e = epost.trim().toLowerCase();
     const [rader] = await pool.query(
@@ -606,4 +623,6 @@ module.exports = {
     hentVanligeRoller,
     settVanligeRoller,
     finnEllerOpprettMasterAdminBruker,
+    finnMasterAdminsEgenRad,
+    sammeEpost,
 };

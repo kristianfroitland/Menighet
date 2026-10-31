@@ -24,6 +24,7 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
 const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
+const designRepo = require('../src/repos/design');
 const totp = require('../src/totp');
 const tofaktor = require('../src/tofaktor');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
@@ -49,7 +50,7 @@ async function ryddBort() {
     await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [PREFIKS + '%']);
     await pool.query('DELETE FROM feillogg WHERE sti LIKE ?', [`/t/${PREFIKS}%`]);
     // Kontoene, nå uten rader. Bare ved id, og bare de uten rader (lærdommen fra 13. okt 2026).
-    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%@${PREFIKS}%`]);
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
     await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
 }
@@ -473,6 +474,117 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     sjekk('slettet i den eneste organisasjonen: kontoen er borte; slettet i én av to: den står',
         [await usersRepo.finnKonto(kariKonto), !!(await konto(perEpost)), (await lagOkt(basis).post('/logg-inn', { epost: perEpost, passord: PASSORD })).sted],
         [null, true, `${B.B}/`]);
+
+    // ---------------------------------------------------------------
+    overskrift('MSP-admin som også er person i en organisasjon (samme e-post)');
+    // ---------------------------------------------------------------
+    const msp = lagOkt(basis);
+    await msp.post('/master/logg-inn', { epost: masterEpost, passord: PASSORD });
+    const SUPPORT = '(support)';
+    const designStatus = async (org) => (await msp.hent(org.B + '/design')).status;
+    sjekk('uten egen rad: support-brukeren, uten design', [await designStatus(A), (await msp.hent(A.B + '/varsler')).tekst.includes(SUPPORT)], [403, true]);
+
+    // Slik det skal virke: MSP-adminen legger til seg selv som designer, og kan motta bestillinger med én gang.
+    const F = await lagOrganisasjon('f', { smtpPort: stub.port });
+    const fCsrf = csrfFra((await msp.hent(F.B + '/admin-personer')).tekst);
+    const forSelv = stub.meldinger.length;
+    const selvInv = await msp.post(F.B + '/admin-personer/inviter', { csrf: fCsrf, navn: 'MSP Designer', epost: masterEpost, rolle: 'member', designSkjema: '1', erDesigner: '1' });
+    const selvRad = await rad(F, masterEpost);
+    sjekk('MSP-adminen legger til seg selv: aktiv med én gang, uten invitasjon og uten e-post',
+        [selvInv.sted, selvRad.status, selvRad.invite_token, stub.meldinger.length - forSelv], [`${F.B}/admin-personer?lagtTilSelv=1`, 'active', null, 0]);
+    const selvMelding = (await msp.hent(selvInv.sted)).tekst;
+    sjekk('...med en melding som stemmer: ikke at personen «hadde en konto» fra før',
+        [selvMelding.includes(nb['konto.lagtTilSelv']), selvMelding.includes(nb['konto.lagtTil'].split('{navn}')[1])], [true, false]);
+    const selvDesign = await msp.hent(F.B + '/design');
+    sjekk('...og er designer med en gang: siden, menypunktet og varsel om nye bestillinger',
+        [selvDesign.status, selvDesign.tekst.includes(`href="${F.B}/design"`), (await usersRepo.hentDesignere(F.T)).includes(selvRad.id)], [200, true, true]);
+    const forAnnen = stub.meldinger.length;
+    const annenInv = await msp.post(F.B + '/admin-personer/inviter', { csrf: fCsrf, navn: 'Noen Andre', epost: `andre-${r}@${F.slug}.local`, rolle: 'member' });
+    sjekk('MSP-adminen inviterer en annen: vanlig invitasjon på e-post',
+        [/invitertId=\d+&epostSendt=1/.test(annenInv.sted || ''), stub.meldinger.length - forAnnen], [true, 1]);
+    const adminFOkt = await loggInnSomAdmin(basis, F);
+    sjekk('en vanlig admin kan ikke late som: samme regel gjelder ikke uten master-økten',
+        /lagtTilId/.test((await adminFOkt.post(F.B + '/admin-personer/inviter', { csrf: adminFOkt.csrf, navn: 'Falsk', epost: `falsk-${r}@${F.slug}.local`, rolle: 'admin' })).sted || ''), false);
+    // Rollen teller der den brukes: en «Bruker» kan ikke endre en admin, men MSP-adminen kan, også med egen rad.
+    const endreAdmin = await msp.post(F.B + '/admin-personer/lagre', { csrf: fCsrf, id: F.admin, navn: 'Admin f', epost: F.adminEpost, rolle: 'admin' });
+    sjekk('...og beholder full tilgang, selv om raden bare er «Bruker»: kan endre en admin', [selvRad.rolle, endreAdmin.sted], ['member', `${F.B}/admin-personer`]);
+
+    // Varslene: en bestilling kommer inn, og MSP-adminen får vite det og kan ta den.
+    await usersRepo.settDesignTilgang(F.T, F.admin, { kanBestille: true, erDesigner: false });
+    const nySkjema = new FormData();
+    nySkjema.append('csrf', csrfFra((await adminFOkt.hent(F.B + '/design/ny')).tekst));
+    nySkjema.append('type', 'plakat');
+    nySkjema.append('tittel', 'Plakat fra kunden');
+    nySkjema.append('beskrivelse', 'Til søndag');
+    const nyBestilling = await adminFOkt.post(F.B + '/design/ny', nySkjema);
+    const bestillingId = Number((/\/design\/(\d+)/.exec(nyBestilling.sted || '') || [])[1]);
+    const antallVarsler = async (id) => Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND lest = FALSE', [F.T, id]))[0][0].n);
+    // Den skjulte raden ble laget da MSP-adminen åpnet organisasjonen, før raden fantes. Den skal ikke få noe.
+    const [[skjultRad]] = await pool.query('SELECT id FROM users WHERE tenant_id = ? AND skjult = TRUE', [F.T]);
+    const varselSide = await msp.hent(F.B + '/varsler');
+    sjekk('en ny bestilling: varsel til MSP-adminens egen rad, synlig i bjella, og ingenting til den skjulte raden',
+        [bestillingId > 0, await antallVarsler(selvRad.id), varselSide.tekst.includes('Plakat fra kunden'), await antallVarsler(skjultRad.id)], [true, 1, true, 0]);
+    const egenBestilling = await msp.hent(`${F.B}/design/${bestillingId}`);
+    const startet = await msp.post(`${F.B}/design/${bestillingId}/status`, { csrf: csrfFra(egenBestilling.tekst), handling: 'start' });
+    const [[iArbeid]] = await pool.query('SELECT status FROM design_bestillinger WHERE id = ?', [bestillingId]);
+    const adminFVarsel = (await adminFOkt.hent(F.B + '/varsler')).tekst;
+    sjekk('...kan ta oppdraget, og bestilleren får beskjed fra personen, ikke fra «support»',
+        [egenBestilling.status, startet.status, iArbeid.status, await antallVarsler(F.admin), adminFVarsel.includes(SUPPORT), adminFVarsel.includes('MSP Designer')], [200, 302, 'pagar', 1, false, true]);
+
+    // Push slås på under «Min konto»: den må finnes for den som har en egen rad.
+    const minKontoF = await msp.hent(F.B + '/min-konto');
+    const profilF = (await msp.hent(F.B + '/design')).tekst;
+    sjekk('med egen rad: «Min konto» virker, med push-oppsettet, og står i profilmenyen',
+        [minKontoF.status, minKontoF.tekst.includes('data-push-kort'), profilF.includes(`href="${F.B}/min-konto"`)], [200, true, true]);
+    sjekk('uten egen rad: «Min konto» er fortsatt stengt for MSP-økten',
+        [(await msp.hent(B.B + '/min-konto')).status, (await msp.hent(B.B + '/admin')).tekst.includes(`href="${B.B}/min-konto"`)], [302, false]);
+    const sprakCsrf = csrfFra(minKontoF.tekst);
+    await msp.post(F.B + '/min-konto/sprak', { csrf: sprakCsrf, sprak: 'en', tilbake: F.B + '/' });
+    sjekk('språket følger personens rad her, ikke andre organisasjoner',
+        [(await usersRepo.finn(F.T, selvRad.id)).sprak, (await msp.hent(F.B + '/design')).tekst.includes('<html lang="en"'), (await msp.hent(B.B + '/admin')).tekst.includes('<html lang="en"')], ['en', true, false]);
+    await msp.post(F.B + '/min-konto/sprak', { csrf: sprakCsrf, sprak: 'nb', tilbake: F.B + '/' });
+
+    const forMsp = stub.meldinger.length;
+    const mspInv = await adminA.post(A.B + '/admin-personer/inviter', { csrf: adminA.csrf, navn: 'MSP Selv', epost: masterEpost, rolle: 'member', designSkjema: '1', erDesigner: '1' });
+    sjekk('admin krysser av MSP-adminens e-post som designer: invitert, ikke aktiv ennå, så ingen design', [/invitertId=/.test(mspInv.sted || ''), await designStatus(A)], [true, 403]);
+    const mspToken = tokenFra(eposterTil(stub, masterEpost, forMsp)[0], A);
+    await lagOkt(basis).post(`${A.B}/invite/${mspToken}`, { passord: 'Mitt-eget-passord-1', passordGjenta: 'Mitt-eget-passord-1' });
+    const mspRad = await rad(A, masterEpost);
+    const mspForside = await msp.hent(A.B + '/varsler');
+    sjekk('aktiv rad med samme e-post: MSP-adminen ER den personen, og har design',
+        [mspRad.status, await designStatus(A), mspForside.tekst.includes('MSP Selv'), mspForside.tekst.includes(SUPPORT)], ['active', 200, true, false]);
+    sjekk('...med menypunktet, og varsel om nye bestillinger',
+        [(await msp.hent(A.B + '/design')).tekst.includes(`href="${A.B}/design"`), (await usersRepo.hentDesignere(A.T)).includes(mspRad.id)], [true, true]);
+    sjekk('...og beholder full tilgang, selv om raden bare er «Bruker»', [mspRad.rolle, (await msp.hent(A.B + '/admin-sso')).status], ['member', 200]);
+    const adminARad = await rad(A, A.adminEpost);
+    const bestilling = await designRepo.opprett(A.T, { bestiltAv: adminARad.id, meetingId: null, type: 'plakat', tittel: 'Plakat til designeren', beskrivelse: '', frist: '' });
+    const bestillingSide = await msp.hent(`${A.B}/design/${bestilling}`);
+    sjekk('ser bestillinger fra andre som designer', [bestillingSide.status, bestillingSide.tekst.includes('Plakat til designeren')], [200, true]);
+    const mspVanlig = lagOkt(basis);
+    await mspVanlig.post(A.B + '/logg-inn', { epost: masterEpost, passord: 'Mitt-eget-passord-1' });
+    sjekk('logget inn som personen, uten master-økten: bare det personen har',
+        [(await mspVanlig.hent(A.B + '/design')).status, (await mspVanlig.hent(A.B + '/admin-sso')).status], [200, 403]);
+
+    sjekk('en annen organisasjon uten rad: fortsatt support-brukeren, uten design', [await designStatus(B), (await msp.hent(B.B + '/varsler')).tekst.includes(SUPPORT)], [403, true]);
+    // Store og små bokstaver er samme person, men bare det: en admin skal ikke kunne gjøre MSP-adminen til en annen rad.
+    const medStore = await usersRepo.opprettInvitasjon(C.T, { navn: 'MSP Store', epost: masterEpost.toUpperCase(), rolle: 'member' });
+    await usersRepo.aktiverRad(medStore.id);
+    await usersRepo.settDesignTilgang(C.T, medStore.id, { kanBestille: false, erDesigner: true });
+    sjekk('samme e-post med store bokstaver er samme person', await designStatus(C), 200);
+    const D = await lagOrganisasjon('d');
+    const ligner = await usersRepo.opprettInvitasjon(D.T, { navn: 'Lignende', epost: masterEpost.replace('master', 'mäster'), rolle: 'member' });
+    await usersRepo.aktiverRad(ligner.id);
+    await usersRepo.settDesignTilgang(D.T, ligner.id, { kanBestille: true, erDesigner: true });
+    sjekk('en adresse som bare ligner: ikke samme person', [await designStatus(D), (await msp.hent(D.B + '/varsler')).tekst.includes(SUPPORT)], [403, true]);
+    const E = await lagOrganisasjon('e');
+    await pool.query("INSERT INTO users (tenant_id, navn, epost, rolle, status, skjult, er_designer) VALUES (?, 'Skjult', ?, 'member', 'active', TRUE, TRUE)", [E.T, masterEpost]);
+    sjekk('en skjult rad med samme e-post teller ikke', await designStatus(E), 403);
+
+    await adminA.post(A.B + '/admin-personer/deaktiver', { csrf: adminA.csrf, id: mspRad.id });
+    sjekk('deaktivert: tilbake til support-brukeren, med full tilgang, uten design',
+        [await designStatus(A), (await msp.hent(A.B + '/varsler')).tekst.includes(SUPPORT), (await msp.hent(A.B + '/admin-sso')).status], [403, true, 200]);
+    await adminA.post(A.B + '/admin-personer/reaktiver', { csrf: adminA.csrf, id: mspRad.id });
+    sjekk('reaktivert: personen igjen, med en gang', await designStatus(A), 200);
 
     // ---------------------------------------------------------------
     overskrift('Tilgjengelighet på de nye sidene (samme regler som test-crawl)');

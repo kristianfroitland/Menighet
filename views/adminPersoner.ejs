@@ -28,6 +28,9 @@
     <% if (kontoFeil) { %>
         <div class="melding feil"><%= ({ finnes: t('konto.feilFinnes'), epostOpptatt: t('konto.feilEpostOpptatt'), epostDelt: t('konto.feilEpostDelt'), delt: t('konto.feilDelt') })[kontoFeil] %></div>
     <% } %>
+    <% if (lagtTilSelv) { %>
+        <div class="melding"><%= t('konto.lagtTilSelv') %></div>
+    <% } %>
     <% if (lagtTilNavn) { %>
         <div class="melding"><%= t('konto.lagtTil', { navn: lagtTilNavn }) %></div>
     <% } %>

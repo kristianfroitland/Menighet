@@ -2,6 +2,33 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.64.4 – 31. oktober 2026
+
+**Rettet: du som MSP-admin kan være designer (eller noe annet) hos en kunde.** Ingen migrering.
+
+Når du var innlogget som MSP-admin, var du alltid den skjulte support-brukeren i kundens organisasjon. En person med
+din e-post, krysset av som designer, ble aldri brukt, så du fikk verken bestillingene eller varslene.
+
+- **Har organisasjonen en aktiv person med nøyaktig din e-post, er det nå deg.** Designtilgang, bestillinger, varsler
+  og vakter følger den personen, og andre ser navnet ditt i stedet for «(support)». Du beholder full tilgang uansett
+  hva personen selv har.
+- **Legger du til din egen e-post mens du er innlogget som MSP-admin, gjelder det med én gang.** Ingen invitasjon og
+  ingen e-post, for innloggingen din viser hvem det er. Inviterer noen andre adressen din, går det som vanlig.
+- **Varsler:** nye bestillinger kommer i bjella. Push på telefonen slår du på under «Min konto», som nå er åpen når du
+  har en egen person i organisasjonen. Den er per organisasjon.
+- En adresse som bare ligner på din (`kåri@` mot `kari@`), teller ikke, heller ikke en deaktivert person.
+- «Mer»-menyen viste «Min konto» også når siden var stengt, slik at lenken bare sendte deg til forsiden. Rettet.
+
+**Står du allerede som «invitert» hos en kunde:** slett personen og legg deg til på nytt, eller åpne invitasjonslenken.
+
+**Testet:** alle ti pakkene er grønne (1 856 sjekker).
+- `test-kontoer` (80, +24): hele veien over HTTP, fra du legger deg selv til, via en bestilling fra kunden, til
+  varselet og «Ta oppdraget», og at bestilleren får beskjed fra navnet ditt. Testen feilet før rettelsen.
+- 17 sabotasjer, alle fanget. Én først etter at testen ble skjerpet: «full tilgang» ble bare prøvd på en side der rollen
+  ikke betyr noe.
+- Sett i nettleseren: legge seg selv til, varselet i bjella og bestillingen med «Ta oppdraget».
+- **Ikke testet:** ekte push til en telefon. Push går til samme person som bjella, men krever en ekte enhet.
+
 ## 1.64.3 – 31. oktober 2026
 
 **Rettet: utrullingen av 1.64 stoppet på migrering 061.** Ingen ny migrering: den rettede 061 kjøres på nytt.

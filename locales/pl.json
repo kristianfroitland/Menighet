@@ -1073,6 +1073,7 @@
   "konto.feilEpostDelt": "Konto jest używane także w innej organizacji, więc adres może zmienić tylko ta osoba lub Showflow.",
   "konto.feilDelt": "Konto jest używane także w innej organizacji. Hasło, weryfikację dwuetapową i blokadę może zmienić tylko ta osoba (Nie pamiętam hasła) lub Showflow.",
   "konto.lagtTil": "{navn} miał już konto Showflow i został dodany. Loguje się swoim zwykłym hasłem.",
+  "konto.lagtTilSelv": "Dodano Cię tutaj. Gdy logujesz się jako administrator MSP, ta osoba to Ty w organizacji: dyżury, projekty i powiadomienia.",
   "konto.invitasjonSendt": "Zaproszenie wysłano e-mailem do {navn}.",
   "konto.flereOrg": "Kilka organizacji",
   "konto.flereOrgHjelp": "Ta osoba używa tego samego konta Showflow w kilku organizacjach. E-mail, hasło i weryfikacja należą do niej.",

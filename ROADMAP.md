@@ -22,7 +22,7 @@ selge til flere menigheter, og til slutt nye funksjoner.
 | ✓ | ~~**Deploy 1.55.1**~~ — **gjort 3. okt 2026** (migrering 047–056 kjørt i produksjonen) | 047 stoppet først på serverens eldre MariaDB; rettet i 1.55.1 |
 | ✓ | ~~**`X-Forwarded-Proto` for hvert egendomene**~~ — Nodedash sender den for alle domener (fra flyttingen 17. okt) | |
 | S | **Showflow inn i Vaktbikkja:** `Showflow=https://showflow.church/healthz` i `CHECKS` (Nodedash → vaktbikkje → Miljø) | Fra 1.61 svarer `/healthz` 503 når databasen er nede, ikke bare når prosessen er det. Nodedash melder selv fra når appen krasjer |
-| S | **Én prøvegjenoppretting av en ekte nattlig dump** — `npm run prov-gjenoppretting` (1.61), oppskrift i `GJENOPPRETTING.md` | Nodedash tar kopi hver natt, men en dump derfra er aldri lest inn igjen. Skriptet er prøvd på en dump i samme form, ikke på produksjonens |
+| ✓ | ~~**Én prøvegjenoppretting av en ekte dump**~~ — **gjort 31. okt 2026** med en dump lastet ned fra Nodedash rett før 1.64 (5 organisasjoner, 30 personer) | En sikkerhetskopi er ikke bevist før den er lest inn igjen |
 
 ---
 
@@ -239,8 +239,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
-1. **Drift (10 minutter, ingen kode):** Showflow inn i Vaktbikkja, og én prøvegjenoppretting
-   av en ekte nattlig dump (Fase 0).
+1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
 2. **Teknisk gjeld:** sidene som henter alle møtene, JavaScript ut av malene (strengere
    innholdssikkerhetspolicy), og de samme skjematestene for personer, oppsett og møtesiden.
 3. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,

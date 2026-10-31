@@ -1073,6 +1073,7 @@
   "konto.feilEpostDelt": "Kontot används även i en annan organisation, så e-postadressen kan bara ändras av personen själv eller Showflow.",
   "konto.feilDelt": "Kontot används även i en annan organisation. Lösenord, tvåfaktor och spärr kan bara ändras av personen själv (Glömt lösenord) eller Showflow.",
   "konto.lagtTil": "{navn} hade redan ett Showflow-konto och är tillagd. Hen loggar in med sitt vanliga lösenord.",
+  "konto.lagtTilSelv": "Du är tillagd här. När du är inloggad som MSP-admin är det den här personen som är du i organisationen: pass, design och aviseringar.",
   "konto.invitasjonSendt": "Inbjudan har skickats via e-post till {navn}.",
   "konto.flereOrg": "Flera organisationer",
   "konto.flereOrgHjelp": "Personen använder samma Showflow-konto i flera organisationer. E-post, lösenord och tvåfaktor är personens egna.",

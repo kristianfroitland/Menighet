@@ -91,6 +91,29 @@ function demoSperre(req, res, next) {
  * bemanningssøket (se `skjult`-kolonnen/`hentAlle` i repos/users.js).
  */
 async function settEffektivMasterAdminBruker(req, res) {
+    // Er master-adminen også en person her (samme e-post, v1.64.4), er det den raden som gjelder:
+    // designtilgang, vakter og varsler ligger på den, og den skjulte raden ville aldri fått dem.
+    // Tilgangen er fortsatt full (rolle admin), uansett hva raden selv har.
+    const egenRad = await usersRepo.finnMasterAdminsEgenRad(req.tenant.id, req.session.masterAdmin.epost);
+    if (egenRad) {
+        res.locals.session = {
+            ...req.session,
+            user: {
+                id: egenRad.id,
+                tenantId: req.tenant.id,
+                rolle: 'admin',
+                navn: egenRad.navn,
+                epost: egenRad.epost,
+                sprak: egenRad.sprak || null,
+                tema: egenRad.tema || null,
+                erMasterAdmin: true,
+                // Raden er personens egen: «Min konto» (push, språk, tofaktor) gjelder da også her.
+                egenRad: true,
+            },
+        };
+        return;
+    }
+
     const epost = `master-admin-${req.session.masterAdmin.id}@system.local`;
 
     // Navnet er ikke kosmetikk: master-admin kan skrive i chatten, og en

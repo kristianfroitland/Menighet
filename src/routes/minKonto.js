@@ -20,11 +20,12 @@ router.use(kreverInnlogget);
  * Master-admin ser på tenanten gjennom en skjult systembruker-rad (se
  * middleware/tenant.js). Den raden har verken passord eller egen innlogging,
  * så tofaktor på den ville vært meningsløst — master-admin styrer sin egen
- * tofaktor under /master.
+ * tofaktor under /master. Har master-admin en EGEN rad i organisasjonen (samme e-post, v1.64.4),
+ * gjelder siden den raden, som for alle andre: det er her push-varslene slås på.
  */
 function egenBrukerId(res) {
     const bruker = res.locals.session && res.locals.session.user;
-    if (!bruker || bruker.erMasterAdmin) return null;
+    if (!bruker || (bruker.erMasterAdmin && !bruker.egenRad)) return null;
     return bruker.id;
 }
 

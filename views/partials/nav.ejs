@@ -168,8 +168,12 @@ const harMer = merPunkter.length > 0 || innstillingsPunkter.length > 0 || sessio
                     profilmenyen et lite ikon oppe i hjørnet, og «Varsler på
                     telefonen» ligger inne på Min konto — den var i praksis
                     umulig å finne for den som lette i «Mer». %>
-                <a href="<%= tenant.basePath %>/min-konto" class="nav-nedtrekk-skille"><%= t('profil.minKonto') %></a>
-                <a href="<%= tenant.basePath %>/varsler"><%= t('nav.varsler') %></a>
+                <% if (!session.user.erMasterAdmin || session.user.egenRad) { %>
+                    <a href="<%= tenant.basePath %>/min-konto" class="nav-nedtrekk-skille"><%= t('profil.minKonto') %></a>
+                    <a href="<%= tenant.basePath %>/varsler"><%= t('nav.varsler') %></a>
+                <% } else { %>
+                    <a href="<%= tenant.basePath %>/varsler" class="nav-nedtrekk-skille"><%= t('nav.varsler') %></a>
+                <% } %>
                 <% if (session.masterAdmin) { %>
                     <a href="/master"><%= t('nav.superAdmin') %></a>
                 <% } %>

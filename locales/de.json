@@ -1073,6 +1073,7 @@
   "konto.feilEpostDelt": "Das Konto wird auch in einer anderen Organisation genutzt; die E-Mail kann nur die Person selbst oder Showflow ändern.",
   "konto.feilDelt": "Das Konto wird auch in einer anderen Organisation genutzt. Passwort, Zwei-Faktor und Sperre kann nur die Person selbst (Passwort vergessen) oder Showflow ändern.",
   "konto.lagtTil": "{navn} hatte schon ein Showflow-Konto und wurde hinzugefügt. Die Anmeldung erfolgt mit dem gewohnten Passwort.",
+  "konto.lagtTilSelv": "Du wurdest hier hinzugefügt. Wenn du als MSP-Admin angemeldet bist, bist du in der Organisation diese Person: Dienste, Design und Benachrichtigungen.",
   "konto.invitasjonSendt": "Die Einladung wurde per E-Mail an {navn} gesendet.",
   "konto.flereOrg": "Mehrere Organisationen",
   "konto.flereOrgHjelp": "Die Person nutzt dasselbe Showflow-Konto in mehreren Organisationen. E-Mail, Passwort und Zwei-Faktor gehören ihr.",

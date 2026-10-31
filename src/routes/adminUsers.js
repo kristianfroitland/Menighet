@@ -123,6 +123,18 @@ router.post('/inviter', async (req, res) => {
         if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
     };
 
+    // Master-adminen legger til seg selv (v1.64.4), for eksempel som designer hos en kunde: innloggingen
+    // beviser hvem det er, så det trengs ingen invitasjon. Raden gjelder med én gang (se
+    // settEffektivMasterAdminBruker). Inviterer en ANNEN den samme adressen, går det som vanlig under.
+    const master = res.locals.session.masterAdmin;
+    if (master && usersRepo.sammeEpost(epost, master.epost)) {
+        const kontoId = await usersRepo.sikreKonto(req.tenant.id, epost);
+        const id = await usersRepo.leggTilEksisterende(req.tenant.id, kontoId, { navn, epost, telefon, notat, rolle });
+        await aktivitet.logg(req, res, 'person.lagtTil', { navn });
+        await settRollerOgDesign(id);
+        return res.redirect(`${tilbake}?lagtTilSelv=1`);
+    }
+
     // Har personen allerede en BEKREFTET konto (v1.64), legges de til med én gang og logger inn
     // med passordet de har — ingen invitasjon, intet nytt passord (valgt av brukeren). En konto
     // som ikke er bekreftet, kan en admin ha laget selv; da går det som en vanlig invitasjon.
@@ -359,6 +371,7 @@ router.get('/', async (req, res) => {
         kontoFeil: ['finnes', 'epostOpptatt', 'epostDelt', 'delt'].includes(req.query.feil) ? req.query.feil : null,
         sendtTilNavn,
         lagtTilNavn: lagtTil ? lagtTil.navn : null,
+        lagtTilSelv: req.query.lagtTilSelv === '1',
         erMaster: !!res.locals.session.masterAdmin,
         passordSattNavn: passordSattNavn,
         minPassordlengde: MIN_PASSORDLENGDE,
