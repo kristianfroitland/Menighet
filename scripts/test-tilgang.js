@@ -2655,6 +2655,197 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('SSO: bare e-postadresser leverandøren står inne for');
+    // ---------------------------------------------------------------
+    {
+        const oauth = require('../src/oauth');
+        const path = require('path');
+        const http = require('http');
+        const express = require('express');
+        const bcrypt = require('bcryptjs');
+        const { lagOversetter } = require('../src/i18n');
+        const nb = require('../locales/nb.json');
+        const r = Math.random().toString(36).slice(2, 8);
+        const b64 = (tekst) => Buffer.from(tekst).toString('base64url');
+        const tokenAv = (krav) => `hode.${b64(JSON.stringify(krav))}.signatur`;
+
+        sjekk('ID-tokenet leses, også med æøå', oauth.lesIdToken(tokenAv({ name: 'Åse Blåbær' })), { name: 'Åse Blåbær' });
+        sjekk('et ødelagt ID-token gir null',
+            ['', null, undefined, `x.${b64('{"a":1}')}`, `x.${b64('{"a":1}')}.y.z`, 'x.@@@.y', `x.${b64('"tekst"')}.y`, `x.${b64('[1]')}.y`, `x.${b64('null')}.y`].map((t) => oauth.lesIdToken(t)),
+            Array(9).fill(null));
+
+        const UBEKREFTET = { feil: 'ubekreftet' };
+        const KARI = { epost: 'kari@eksempel.no', navn: 'Kari' };
+
+        // Google
+        const google = (ekstra) => oauth.googleBruker({ email: 'kari@eksempel.no', name: 'Kari', ...ekstra });
+        sjekk('Google: bekreftet adresse godtas (boolsk og som tekst, begge er dokumentert)',
+            [google({ email_verified: true }), google({ email_verified: 'true' })], [KARI, KARI]);
+        sjekk('Google: ikke bekreftet, eller uten svar, avvises',
+            [google({ email_verified: false }), google({ email_verified: 'false' }), google({}), google({ email_verified: null })], Array(4).fill(UBEKREFTET));
+        sjekk('Google: uten e-post eller uten svar: null', [oauth.googleBruker({ email_verified: true }), oauth.googleBruker(null)], [null, null]);
+
+        // Microsoft
+        const KLIENT = 'klient-id';
+        const KATALOG = '11111111-2222-3333-4444-555555555555';
+        const krav = (ekstra = {}) => ({ aud: KLIENT, exp: Math.floor(Date.now() / 1000) + 600, tid: KATALOG, email: 'kari@eksempel.no', name: 'Kari', ...ekstra });
+        const ms = (k, tenant = 'common') => oauth.microsoftBruker(k, { clientId: KLIENT, tenant });
+        sjekk('Microsoft felles inngang: xms_edov sant godtas',
+            [true, 'true', 1, '1'].map((v) => ms(krav({ xms_edov: v }))), Array(4).fill(KARI));
+        sjekk('Microsoft felles inngang: xms_edov usant avvises',
+            [false, 'false', 0, '0', ''].map((v) => ms(krav({ xms_edov: v }))), Array(5).fill(UBEKREFTET));
+        sjekk('Microsoft: uten xms_edov avvises alle de felles inngangene (uansett skrivemåte), også uten valg',
+            ['common', 'organizations', 'consumers', ' COMMON ', '', null, undefined].map((t) => oauth.microsoftBruker(krav(), { clientId: KLIENT, tenant: t })),
+            Array(7).fill(UBEKREFTET));
+        sjekk('Microsoft egen katalog: uten xms_edov godtas (Directory ID og domenenavn)',
+            [ms(krav(), KATALOG), ms(krav(), KATALOG.toUpperCase()), ms(krav(), 'menigheten.onmicrosoft.com')], [KARI, KARI, KARI]);
+        sjekk('Microsoft egen katalog: xms_edov usant gjelder fortsatt',
+            [ms(krav({ xms_edov: false }), KATALOG), ms(krav({ xms_edov: false }), 'menigheten.onmicrosoft.com')], [UBEKREFTET, UBEKREFTET]);
+        sjekk('Microsoft: en annen katalog enn den valgte avvises, også med xms_edov',
+            [ms(krav({ tid: '99999999-2222-3333-4444-555555555555' }), KATALOG), ms(krav({ tid: '99999999-2222-3333-4444-555555555555', xms_edov: true }), KATALOG), ms(krav({ tid: undefined }), KATALOG)],
+            Array(3).fill(UBEKREFTET));
+        sjekk('Microsoft: uten e-post avvises, og preferred_username brukes aldri i stedet',
+            [ms(krav({ email: undefined, xms_edov: true })), ms(krav({ email: '  ', xms_edov: true })), ms(krav({ email: undefined, preferred_username: 'kari@eksempel.no', xms_edov: true }), KATALOG)],
+            Array(3).fill(UBEKREFTET));
+        sjekk('Microsoft: feil mottaker, utløpt eller uten utløpstid: null',
+            [ms(krav({ aud: 'annen-app', xms_edov: true })), ms(krav({ exp: Math.floor(Date.now() / 1000) - 1, xms_edov: true })), ms(krav({ exp: undefined, xms_edov: true })), ms(null),
+                oauth.microsoftBruker(krav({ xms_edov: true, aud: undefined }), { clientId: undefined, tenant: 'common' })],
+            Array(5).fill(null));
+
+        // Hele veien gjennom den ekte ruten og de ekte malene, med leverandørene byttet ut. Alt annet
+        // enn de kjente adressene kaster, så testen aldri kan nå en ekte leverandør.
+        const S = await lagOrganisasjon('sso');
+        const Annen = await lagOrganisasjon('ssoannen');
+        const ssoOppsett = (microsoftTenant) => tenantsRepo.lagreSsoConfig(S.tenantId, {
+            googleAktivert: true, googleClientId: 'g-klient', googleClientSecret: 'g-hemmelig',
+            microsoftAktivert: true, microsoftClientId: KLIENT, microsoftClientSecret: 'm-hemmelig', microsoftTenant,
+        });
+        await ssoOppsett('common');
+        const lagPerson = async (navn) => {
+            const epost = `${navn}-${r}@${S.slug}.local`;
+            await tenantsRepo.leggTilSsoEpost(S.tenantId, epost);
+            const her = await usersRepo.opprettInvitasjon(S.tenantId, { navn, epost, rolle: 'member' });
+            // Et passord en admin kan kjenne, på en konto som er i bruk i en annen organisasjon.
+            const der = await usersRepo.opprettInvitasjon(Annen.tenantId, { navn, epost, rolle: 'member' });
+            await usersRepo.settPassordOgAktiver(der.id, bcrypt.hashSync('kjent-av-admin', 4));
+            return { epost, id: her.id };
+        };
+        const ms1 = await lagPerson('ms-en');
+        const ms2 = await lagPerson('ms-to');
+        const go = await lagPerson('go');
+        const harPassord = async (p) => !!(await usersRepo.finn(S.tenantId, p.id)).passord_hash;
+        const statusHer = async (p) => (await usersRepo.finn(S.tenantId, p.id)).status;
+
+        let okt = {};
+        const app = express();
+        app.set('view engine', 'ejs');
+        app.set('views', path.join(__dirname, '..', 'views'));
+        app.locals.appVersjon = 'test';
+        app.locals.jsonForScript = require('../src/helpers').jsonForScript;
+        app.locals.eiendel = require('../src/eiendeler').eiendel;
+        app.use(async (req, res, next) => {
+            req.tenant = await tenantsRepo.hentTenantVedId(S.tenantId);
+            req.session = okt;
+            Object.assign(res.locals, { tenant: req.tenant, session: okt, t: lagOversetter('nb') });
+            next();
+        });
+        app.use('/oauth', require('../src/routes/oauthCallback'));
+        const tjener = app.listen(0, '127.0.0.1');
+        await new Promise((ok) => tjener.once('listening', ok));
+
+        const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
+        const GOOGLE_INFO = 'https://openidconnect.googleapis.com/v1/userinfo';
+        const msToken = (t) => `https://login.microsoftonline.com/${t}/oauth2/v2.0/token`;
+        let svar = {};
+        let kall = [];
+        const ekteFetch = global.fetch;
+        const ekteVarsel = console.warn;
+        global.fetch = async (adresse) => {
+            kall.push(String(adresse));
+            if (!(adresse in svar)) throw new Error('uventet adresse');
+            return { json: async () => svar[adresse] };
+        };
+        console.warn = () => {};
+        const logg = (leverandor, svarene, state = 'tilstand') => new Promise((ok, avvis) => {
+            okt = { oauthState: 'tilstand', oauthLeverandor: leverandor };
+            svar = svarene;
+            kall = [];
+            http.get(`http://127.0.0.1:${tjener.address().port}/oauth/callback?state=${state}&code=kode`, (s) => {
+                let tekst = '';
+                s.setEncoding('utf8');
+                s.on('data', (d) => { tekst += d; });
+                s.on('end', () => ok({ status: s.statusCode, sted: s.headers.location, tekst }));
+            }).on('error', avvis);
+        });
+        const feilTekst = (leverandor) => nb['innlogging.ssoUbekreftet'].replace('{leverandor}', leverandor);
+        const msKrav = (p, ekstra = {}) => krav({ email: p.epost, name: 'Fra Microsoft', ...ekstra });
+        const googleSvar = (epost) => ({ [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { email: epost, name: 'Fra Google', email_verified: true } });
+        try {
+            const feilState = await logg('google', googleSvar(go.epost), 'noe-annet');
+            sjekk('feil state: avvist før leverandøren i det hele tatt spørres',
+                [feilState.tekst.includes(nb['innlogging.ssoUgyldig']), kall, !!okt.user], [true, [], false]);
+            // En person med en ekte rad: uten listen ville hen kommet rett inn.
+            const utenforEpost = `utenfor-${r}@${S.slug}.local`;
+            const utenfor = await usersRepo.opprettInvitasjon(S.tenantId, { navn: 'Utenfor', epost: utenforEpost, rolle: 'member' });
+            const ikkeTillatt = await logg('google', googleSvar(utenforEpost));
+            sjekk('bekreftet adresse og en rad, men ikke på tillatelseslisten: avvist, og raden er urørt',
+                [ikkeTillatt.tekst.includes(nb['innlogging.ssoIkkeTillatt'].replace('{epost}', utenforEpost)), !!okt.user, await statusHer(utenfor)], [true, false, 'invited']);
+            const utenRadEpost = `uten-rad-${r}@${S.slug}.local`;
+            await tenantsRepo.leggTilSsoEpost(S.tenantId, utenRadEpost);
+            const utenRad = await logg('google', googleSvar(utenRadEpost));
+            const deaktivert = await lagPerson('deaktivert');
+            await usersRepo.settStatus(S.tenantId, deaktivert.id, 'disabled');
+            const stengt = await logg('google', googleSvar(deaktivert.epost));
+            sjekk('på listen, men ingen rad eller deaktivert rad: avvist',
+                [utenRad.tekst.includes(nb['innlogging.ssoIkkeBruker'].replace('{epost}', utenRadEpost)), stengt.tekst.includes(nb['innlogging.ssoIkkeBruker'].replace('{epost}', deaktivert.epost)), !!okt.user, await statusHer(deaktivert)],
+                [true, true, false, 'disabled']);
+            sjekk('domenesjekken er grense-trygg',
+                [oauth.tilgangOk('kari@wlg.no', [], ['wlg.no']), oauth.tilgangOk('kari@evilwlg.no', [], ['wlg.no']), oauth.tilgangOk('KARI@Wlg.No ', [], ['wlg.no']), oauth.tilgangOk('', ['a@b.no'], ['b.no'])],
+                [true, false, true, false]);
+
+            const gUbekreftet = await logg('google', { [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { email: go.epost, email_verified: false } });
+            sjekk('Google uten bekreftet adresse: feilsiden, ingen innlogging, raden og passordet urørt',
+                [gUbekreftet.status, gUbekreftet.tekst.includes(feilTekst('Google')), !!okt.user, await statusHer(go), await harPassord(go)], [200, true, false, 'invited', true]);
+            const gUtenToken = await logg('google', { [GOOGLE_TOKEN]: { error: 'invalid_grant' } });
+            sjekk('Google uten token: «klarte ikke å bekrefte», ingen innlogging', [gUtenToken.tekst.includes(nb['innlogging.ssoBekreft']), !!okt.user], [true, false]);
+            const gNede = await logg('google', {});
+            sjekk('leverandøren svarer ikke: «klarte ikke å bekrefte», ingen innlogging', [gNede.tekst.includes(nb['innlogging.ssoBekreft']), !!okt.user], [true, false]);
+
+            const mFelles = await logg('microsoft', { [msToken('common')]: { access_token: 'a', id_token: tokenAv(msKrav(ms1)) } });
+            sjekk('Microsoft felles inngang uten xms_edov: feilsiden, ingen innlogging, raden og passordet urørt',
+                [mFelles.tekst.includes(feilTekst('Microsoft')), !!okt.user, await statusHer(ms1), await harPassord(ms1)], [true, false, 'invited', true]);
+            sjekk('Microsoft spør bare token-adressen: e-posten kommer fra samme token som xms_edov', kall, [msToken('common')]);
+            const mUtenEpost = await logg('microsoft', { [msToken('common')]: { id_token: tokenAv(krav({ email: undefined, preferred_username: ms1.epost, xms_edov: true })) } });
+            sjekk('Microsoft utelater e-posten: feilsiden, ikke brukernavnet i stedet', [mUtenEpost.tekst.includes(feilTekst('Microsoft')), !!okt.user], [true, false]);
+            const mFeilApp = await logg('microsoft', { [msToken('common')]: { id_token: tokenAv(msKrav(ms1, { aud: 'annen-app', xms_edov: true })) } });
+            const mUtenTok = await logg('microsoft', { [msToken('common')]: { access_token: 'a' } });
+            sjekk('Microsoft med token til en annen app, eller uten ID-token: «klarte ikke å bekrefte»',
+                [mFeilApp.tekst.includes(nb['innlogging.ssoBekreft']), mUtenTok.tekst.includes(nb['innlogging.ssoBekreft']), !!okt.user], [true, true, false]);
+
+            const mInn = await logg('microsoft', { [msToken('common')]: { id_token: tokenAv(msKrav(ms1, { xms_edov: true })) } });
+            sjekk('Microsoft med xms_edov: logget inn i denne organisasjonen, og raden er aktiv',
+                [mInn.status, mInn.sted, okt.user && okt.user.id, okt.user && okt.user.tenantId, okt.user && okt.user.navn, await statusHer(ms1)],
+                [302, `/t/${S.slug}/`, ms1.id, S.tenantId, 'Fra Microsoft', 'active']);
+            sjekk('SSO gjelder bare denne organisasjonen, og et ubekreftet passord på kontoen er fjernet', [okt.konto, await harPassord(ms1)], [null, false]);
+
+            await ssoOppsett(KATALOG);
+            const mEgen = await logg('microsoft', { [msToken(KATALOG)]: { id_token: tokenAv(msKrav(ms2)) } });
+            sjekk('egen katalog uten xms_edov: logget inn, via katalogens egen adresse',
+                [mEgen.status, okt.user && okt.user.id, kall], [302, ms2.id, [msToken(KATALOG)]]);
+            const mAnnen = await logg('microsoft', { [msToken(KATALOG)]: { id_token: tokenAv(msKrav(ms2, { tid: '99999999-2222-3333-4444-555555555555' })) } });
+            sjekk('...men ikke fra en annen katalog', [mAnnen.tekst.includes(feilTekst('Microsoft')), !!okt.user], [true, false]);
+
+            const gInn = await logg('google', { [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { email: go.epost, name: 'Fra Google', email_verified: true } });
+            sjekk('Google med bekreftet adresse: logget inn i denne organisasjonen, uten å huske kontoen',
+                [gInn.status, okt.user && okt.user.id, okt.konto, await statusHer(go)], [302, go.id, null, 'active']);
+        } finally {
+            global.fetch = ekteFetch;
+            console.warn = ekteVarsel;
+            tjener.close();
+        }
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Helsesjekken: 503 når databasen ikke svarer');
     // ---------------------------------------------------------------
     {

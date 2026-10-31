@@ -16,6 +16,27 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## SSO krever bekreftet e-post (1.64.1)
+
+Ingen migrering. **Sjekk dette før du pusher:** en organisasjon med Microsoft-innlogging på «common» slutter
+å slippe folk inn, inntil appregistreringen deres sender `xms_edov`. Slik ser du hvem det gjelder (Databaser →
+mariadb → teknikker → SQL):
+
+```sql
+SELECT t.slug, c.microsoft_tenant
+  FROM tenant_sso_config c JOIN tenants t ON t.id = c.tenant_id
+ WHERE c.microsoft_aktivert = TRUE;
+```
+
+Står `microsoft_tenant` tom eller som `common`, `organizations` eller `consumers`, må organisasjonen gjøre én
+av to ting (forklart på Innstillinger → SSO):
+- legge til de valgfrie kravene `email` og `xms_edov` for ID-tokenet i appregistreringen (Token configuration →
+  Add optional claim), eller
+- skrive inn sin egen Directory ID i feltet.
+
+Google-innlogging trenger ingen endring. Har du en organisasjon med Microsoft, prøv en ekte innlogging etter
+utrullingen: dette er ikke testet mot Microsoft selv.
+
 ## Én konto på tvers av organisasjoner (nytt i 1.64.0)
 
 Migrering **061** kjøres av Nodedash. Den flytter passord, tofaktor og gjettingssperren fra hver

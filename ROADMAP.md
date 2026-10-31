@@ -166,6 +166,10 @@ databehandleravtale (Fase 3).
 
 ## Teknisk gjeld (flettes inn underveis)
 
+- **SSO kjenner igjen folk på e-posten.** 1.64.1 krever at adressen er bekreftet, men Microsoft sier at
+  e-posten ikke bør avgjøre tilgang i det hele tatt: den kan endres og brukes om igjen. Neste steg er å knytte
+  raden i `users` til leverandørens faste id (`tid`+`oid`, Googles `sub`) ved første innlogging, og bare bruke
+  e-posten til den første koblingen. Krever en migrering.
 - **Flere sider henter ALLE møtene** med kjøreplan og bemanning
   (`meetingsRepo.hentAlle`): forsiden, kalenderfeeden, søndagsskolen og
   møteredigeringen («kopier fra»). Møtelista er gjort om i 1.51; de andre merkes
@@ -216,7 +220,7 @@ egendomener · `test-crawl` · EasyWorship-eksport · navnet Showflow og salgssi
 demo per besøkende · flyttingen til showflow.church · ressursbruk per organisasjon · helsesjekk
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
 for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon ·
-én konto på tvers av organisasjoner (innlogging og valg på showflow.church).
+én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post.
 
 ---
 

@@ -2,6 +2,46 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.64.1 – 31. oktober 2026
+
+**SSO slipper bare inn e-postadresser leverandøren står inne for.** Ingen migrering. Les DEPLOY.md før du
+pusher: organisasjoner med Microsoft-innlogging på «common» må gjøre en endring.
+
+Før godtok innloggingen den e-postadressen Google eller Microsoft oppga, uten å sjekke at den var bekreftet.
+Administratoren av en hvilken som helst Microsoft-katalog kan skrive hvilken adresse som helst på sine brukere,
+og via «common» kunne de dermed logge inn som en annen person som står på organisasjonens tillatelsesliste.
+
+- **Google:** adressen må være bekreftet (`email_verified`).
+- **Microsoft:** e-posten leses nå fra ID-tokenet, ikke fra et eget oppslag, og godtas bare når
+  - Microsoft sier at domenet er bekreftet (`xms_edov`), eller
+  - kravet mangler, og organisasjonen har skrevet inn sin egen katalog. Da kommer ingen andre enn deres egne
+    inn hit, og innloggingen gjelder bare denne organisasjonen. En Directory ID må også stemme med tokenet.
+
+  Sier `xms_edov` nei, gjelder det uansett. `preferred_username` brukes aldri som reserve. Tokenet må også være
+  til vår app og ikke utløpt.
+- Den som avvises, får en forklaring på sitt eget språk, og den som drifter, ser avvisningen i loggen.
+  Innstillinger → SSO forklarer hva Microsoft-oppsettet krever.
+
+**Dette er ikke hele veien.** Microsoft sier at e-posten ikke bør avgjøre tilgang i det hele tatt. Neste steg er
+å knytte personen til leverandørens faste id (se ROADMAP.md, teknisk gjeld).
+
+**Testet:** alle ti pakkene er grønne (1 825 sjekker).
+- `test-tilgang` (624, +29): reglene for begge leverandørene, og hele veien gjennom den ekte ruten og de ekte
+  malene med leverandørene byttet ut. Det dekker også det 1.64.0 ikke fikk testet: at en SSO-innlogging ikke
+  husker kontoen, og at et ubekreftet passord fjernes. I tillegg feil `state`, tillatelseslisten og deaktiverte
+  personer, som aldri har hatt en test.
+- `test-sikkerhet` (538, +1): SSO-siden forklarer kravet.
+- **28 sabotasjer, alle fanget, to først etter at testene ble skjerpet.** Testen av tillatelseslisten kunne ikke
+  feile: den lette etter «Kontoen», som begge feilmeldingene begynner med, og personen hadde ingen rad å komme
+  inn på. Nå brukes hele teksten og en person som ville kommet inn uten listen. Testen av `lesIdToken` brukte
+  verdier som uansett ikke lot seg tolke.
+- **Ikke testet mot ekte Google eller Microsoft.** Særlig Microsoft-veien er ny, siden den leser ID-tokenet.
+  Prøv en ekte innlogging før du regner med den.
+
+**`npm audit`:** 4 moderate funn, nye siden 1.64.0 og alle fra samme kjede (`minimatch` ← `filelist` ← `jake` ←
+`ejs`). Bare `ejs` sitt kommandolinjeverktøy bruker `jake`, og appen bruker det aldri, så det nås ikke når appen
+kjører. Rettelsen er ejs 7, en stor versjonshopp, og den er holdt utenfor denne endringen.
+
 ## 1.64.0 – 28. oktober 2026
 
 **Én konto på tvers av organisasjoner.** **Migrering 061** (kjøres av Nodedash). Les «Ved

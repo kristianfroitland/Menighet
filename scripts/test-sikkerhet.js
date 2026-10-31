@@ -1444,6 +1444,7 @@ async function kjor(basis, org, annen, smtpStub) {
         const sso = await beMedVertsnavn(port, '/admin-sso', egetDomene, { kake: inn.kake });
         sjekk('egendomene uten X-Forwarded-Proto: SSO-adressen admin skal registrere er https',
             ((sso.tekst.match(/value="([^"]*oauth\/callback)"/) || [])[1] || ''), `https://${egetDomene}/oauth/callback`);
+        sjekk('SSO-siden forklarer hva Microsoft-innloggingen krever', sso.tekst.includes('xms_edov'), true);
         await tenantsRepo.settCustomDomain(org.tenantId, '', new Set());
     }
 

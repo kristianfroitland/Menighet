@@ -1,6 +1,67 @@
 const crypto = require('crypto');
 const { grunnUrlFraForesporsel } = require('./helpers');
 
+// Microsofts felles innganger: her kan hvem som helst med en egen Entra-katalog logge inn, og
+// administratoren av en katalog kan skrive hvilken e-postadresse som helst på sine brukere.
+const MICROSOFT_FELLES = ['common', 'organizations', 'consumers'];
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Leverandørene skriver «sant» på flere måter (Google dokumenterer både true og "true").
+const erSant = (verdi) => verdi === true || verdi === 'true' || verdi === 1 || verdi === '1';
+
+/**
+ * Innholdet i et ID-token, eller null. Signaturen sjekkes ikke: tokenet kommer direkte fra
+ * leverandørens token-adresse over TLS, hentet med vår client secret, og da er TLS nok (OpenID
+ * Connect Core 3.1.3.7, punkt 6). Bruk den ALDRI på et token som har vært innom nettleseren.
+ */
+function lesIdToken(idToken) {
+    const deler = String(idToken || '').split('.');
+    if (deler.length !== 3) return null;
+    try {
+        const innhold = JSON.parse(Buffer.from(deler[1], 'base64url').toString('utf8'));
+        return innhold && typeof innhold === 'object' && !Array.isArray(innhold) ? innhold : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Personen fra Googles userinfo. En Google-konto kan ha en adresse som ikke er bekreftet.
+ * Svarer { epost, navn }, { feil: 'ubekreftet' }, eller null når svaret ikke kan brukes.
+ */
+function googleBruker(info) {
+    if (!info || !info.email) return null;
+    if (!erSant(info.email_verified)) return { feil: 'ubekreftet' };
+    return { epost: info.email, navn: info.name || info.email };
+}
+
+/**
+ * Personen fra Microsofts ID-token. E-postkravet kan administratoren av en hvilken som helst
+ * katalog sette selv, så det godtas bare når
+ *  - Microsoft sier at domenet er bekreftet (`xms_edov`, må legges til i appregistreringen), eller
+ *  - kravet mangler, og organisasjonen har valgt sin EGEN katalog: da er det ingen andre enn
+ *    deres egne som kommer inn hit, og innloggingen gjelder bare denne organisasjonen.
+ * Sier `xms_edov` nei, gjelder det uansett. `preferred_username` brukes aldri: det kan også settes fritt.
+ * Svarer { epost, navn }, { feil: 'ubekreftet' }, eller null når tokenet ikke kan brukes.
+ */
+function microsoftBruker(krav, { clientId, tenant }, naa = Date.now()) {
+    // Det OpenID Connect krever også uten signatursjekk: riktig mottaker, og ikke utløpt.
+    if (!krav || !clientId || krav.aud !== clientId) return null;
+    if (!(Number(krav.exp) * 1000 > naa)) return null;
+
+    const valgt = String(tenant || '').trim().toLowerCase();
+    const egenKatalog = !!valgt && !MICROSOFT_FELLES.includes(valgt);
+    // En Directory ID må stemme. Et domenenavn kan ikke sammenlignes med `tid`, men da er både
+    // innloggingen og tokenet allerede hentet fra den katalogens egen adresse.
+    if (GUID.test(valgt) && String(krav.tid || '').toLowerCase() !== valgt) return { feil: 'ubekreftet' };
+
+    const epost = typeof krav.email === 'string' ? krav.email.trim() : '';
+    if (!epost) return { feil: 'ubekreftet' };
+    const manglerKrav = krav.xms_edov === undefined || krav.xms_edov === null;
+    if (!(manglerKrav ? egenKatalog : erSant(krav.xms_edov))) return { feil: 'ubekreftet' };
+    return { epost, navn: krav.name || epost };
+}
+
 /** Bygger redirect-URI-en vi oppgir hos Google/Microsoft (må matche eksakt det som er registrert der). */
 function redirectUri(req, tenant) {
     return grunnUrlFraForesporsel(req) + `${tenant.basePath}/oauth/callback`;
@@ -42,7 +103,10 @@ function innloggingsUrl(req, tenant, leverandor) {
     throw new Error('Ukjent leverandør: ' + leverandor);
 }
 
-/** Bytter engangskoden fra leverandøren mot brukerens e-post og navn. Returnerer null hvis noe feiler. */
+/**
+ * Bytter engangskoden fra leverandøren mot brukerens e-post og navn. Svarer { epost, navn },
+ * { feil: 'ubekreftet' } når leverandøren ikke står inne for adressen, eller null hvis noe feiler.
+ */
 async function hentBruker(req, tenant, leverandor, code) {
     const redirect = redirectUri(req, tenant);
 
@@ -65,9 +129,7 @@ async function hentBruker(req, tenant, leverandor, code) {
             const brukerSvar = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
                 headers: { Authorization: 'Bearer ' + token.access_token },
             });
-            const bruker = await brukerSvar.json();
-            if (!bruker.email) return null;
-            return { epost: bruker.email, navn: bruker.name || bruker.email };
+            return googleBruker(await brukerSvar.json());
         }
 
         if (leverandor === 'microsoft') {
@@ -84,15 +146,10 @@ async function hentBruker(req, tenant, leverandor, code) {
                     scope: 'openid email profile',
                 }),
             });
+            // Fra ID-tokenet, ikke fra userinfo: `xms_edov` står bare der, og det må gjelde den samme
+            // e-posten som vi bruker.
             const token = await tokenSvar.json();
-            if (!token.access_token) return null;
-
-            const brukerSvar = await fetch('https://graph.microsoft.com/oidc/userinfo', {
-                headers: { Authorization: 'Bearer ' + token.access_token },
-            });
-            const bruker = await brukerSvar.json();
-            if (!bruker.email) return null;
-            return { epost: bruker.email, navn: bruker.name || bruker.email };
+            return microsoftBruker(lesIdToken(token.id_token), { clientId: tenant.sso.microsoft.clientId, tenant: msTenant });
         }
     } catch (feil) {
         return null;
@@ -113,4 +170,4 @@ function tilgangOk(epost, tillatteEposter, tillatteDomener) {
     return tillatteDomener.some((d) => d.trim() !== '' && e.endsWith('@' + d.trim().toLowerCase()));
 }
 
-module.exports = { redirectUri, innloggingsUrl, hentBruker, tilgangOk };
+module.exports = { redirectUri, innloggingsUrl, hentBruker, tilgangOk, lesIdToken, googleBruker, microsoftBruker };

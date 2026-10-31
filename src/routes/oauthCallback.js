@@ -6,6 +6,8 @@ const { hentBruker, tilgangOk } = require('../oauth');
 const usersRepo = require('../repos/users');
 const tenantsRepo = require('../repos/tenants');
 
+const LEVERANDORNAVN = { google: 'Google', microsoft: 'Microsoft' };
+
 router.get('/callback', async (req, res) => {
     const leverandor = req.session.oauthLeverandor || '';
     const tilbakeTil = `${req.tenant.basePath}/logg-inn`;
@@ -35,6 +37,11 @@ router.get('/callback', async (req, res) => {
     const bruker = await hentBruker(req, req.tenant, leverandor, code);
     if (!bruker) {
         return visFeil(res, res.locals.t('innlogging.ssoBekreft'), tilbakeTil);
+    }
+
+    if (bruker.feil === 'ubekreftet') {
+        console.warn(`SSO avvist (org ${req.tenant.id}, ${leverandor}): leverandøren står ikke inne for e-postadressen`);
+        return visFeil(res, res.locals.t('innlogging.ssoUbekreftet', { leverandor: LEVERANDORNAVN[leverandor] }), tilbakeTil);
     }
 
     const { eposter, domener } = await tenantsRepo.hentSsoAllowlist(req.tenant.id);
