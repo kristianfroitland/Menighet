@@ -2520,6 +2520,24 @@ async function kjor() {
             [flyttSvar, etterFlytt && etterFlytt.id === kontoC, etterFlytt && !!etterFlytt.bekreftet, await usersRepo.finnKontoVedEpost(annenEpost)],
             [{ ok: true }, true, false, null]);
 
+        // Bare nøyaktig samme adresse er samme konto. Ellers kunne den som eier kåri@x.no, få en
+        // passordlenke som setter passordet på kontoen til kari@x.no.
+        const likEpost = `kari-${r}@${A.slug}.local`;
+        const lik = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Kari', epost: likEpost, rolle: 'member' });
+        await usersRepo.settPassordOgAktiver(lik.id, bcrypt.hashSync('karis-passord', 4), { bekreftet: true });
+        const likKonto = (await rad(A, lik.id)).konto_id;
+        const medAksent = likEpost.replace('kari', 'kåri');
+        const medKelvin = likEpost.replace('kari', '\u212Aari');
+        sjekk('store og små bokstaver er samme konto', (await usersRepo.finnKontoVedEpost(likEpost.toUpperCase())).id, likKonto);
+        sjekk('en adresse med aksent eller et lignende tegn er IKKE samme konto',
+            [await usersRepo.finnKontoVedEpost(medAksent), await usersRepo.finnKontoVedEpost(medKelvin)], [null, null]);
+        const aksentRad = await usersRepo.opprettInvitasjon(B.tenantId, { navn: 'Kåri', epost: medAksent, rolle: 'member' });
+        const kelvinRad = await usersRepo.opprettInvitasjon((await lagOrganisasjon('kelvin')).tenantId, { navn: 'Kelvin', epost: medKelvin, rolle: 'member' });
+        await usersRepo.settPassordOgAktiver(aksentRad.id, bcrypt.hashSync('annet-passord', 4), { bekreftet: true });
+        sjekk('...og et passord satt via den andre adressen rører ikke kontoen',
+            [(await rad(B, aksentRad.id)).konto_id !== likKonto, (await usersRepo.finnVedId(kelvinRad.id)).konto_id !== likKonto, await usersRepo.sjekkKontoPassord(likKonto, 'karis-passord'), await usersRepo.sjekkKontoPassord(likKonto, 'annet-passord')],
+            [true, true, true, false]);
+
         // SSO beviser adressen: et ubekreftet passord følger ikke med inn i flere organisasjoner.
         const ssoEpost = `sso-${r}@${A.slug}.local`;
         const sa = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'SSO A', epost: ssoEpost });
@@ -2609,6 +2627,13 @@ async function kjor() {
             sjekk('alle migreringene kjører på en tom database', [migrert.status, (migrert.stderr || '').trim()], [0, '']);
             db = await mysql.createConnection({ ...tilkobling, database: navn, multipleStatements: true });
 
+            // Slik produksjonen faktisk så ut da 061 stoppet første gang: personradene med sorteringen
+            // fra den gamle serveren, og en halvferdig kontotabell med databasens standard. Lokalt er
+            // begge like, så feilen («Illegal mix of collations») viste seg ikke før utrullingen.
+            await db.query('ALTER TABLE users MODIFY epost VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL');
+            await db.query('ALTER TABLE kontoer MODIFY epost VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci NOT NULL');
+            await db.query("INSERT INTO kontoer (epost, passord_hash, totp_hemmelighet, totp_aktivert) VALUES ('per@eksempel.no', 'h-eldst', 'hemmelig', TRUE)");
+
             // Slik lå dataene før 061: passord og sperre på hver rad, ingen konto.
             const [t1] = await db.query("INSERT INTO tenants (slug, navn) VALUES ('en', 'En')");
             const [t2] = await db.query("INSERT INTO tenants (slug, navn) VALUES ('to', 'To')");
@@ -2622,6 +2647,8 @@ async function kjor() {
             const [eldst] = await person(t2, ' per@eksempel.no', { hash: 'h-eldst', opprettet: '2024-01-01', totp: 'hemmelig' });
             await person(t3, 'per@eksempel.no', { opprettet: '2023-01-01' });
             const [ola] = await person(t1, 'ola@eksempel.no');
+            // En annen adresse, selv om en vanlig sortering regner den som lik.
+            const [perAksent] = await person(t2, 'pér@eksempel.no', { hash: 'h-aksent', opprettet: '2022-01-01' });
             const [demo] = await person(td, 'per@eksempel.no', { hash: 'h-demo', opprettet: '2020-01-01' });
             const [skjult] = await person(t1, 'master@eksempel.no', { hash: 'h-master', skjult: true });
             await db.query("UPDATE users SET konto_id = NULL");
@@ -2633,7 +2660,13 @@ async function kjor() {
             const [rader] = await db.query('SELECT id, tenant_id, konto_id, passord_hash, totp_hemmelighet, feilede_innlogginger FROM users ORDER BY id');
             const radFor = (res) => rader.find((x) => x.id === res.insertId);
             sjekk('én konto per e-post (små bokstaver, uten mellomrom), ikke for demoer og skjulte rader',
-                kontoer.map((k) => k.epost), ['ola@eksempel.no', 'per@eksempel.no']);
+                kontoer.map((k) => k.epost).sort(), ['ola@eksempel.no', 'per@eksempel.no', 'pér@eksempel.no']);
+            const [[kolonne]] = await db.query("SELECT COLLATION_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'kontoer' AND COLUMN_NAME = 'epost'");
+            sjekk('kontoens e-post er utf8mb4_bin, også når tabellen fantes fra før', kolonne.c, 'utf8mb4_bin');
+            const aksent = kontoer.find((k) => k.epost === 'pér@eksempel.no');
+            const aksentRad = rader.find((x) => x.id === perAksent.insertId);
+            sjekk('en adresse som bare er lik i en vanlig sortering, får sin egen konto og sitt eget passord',
+                [aksent && aksent.passord_hash, aksentRad.konto_id === (aksent && aksent.id), aksentRad.konto_id === per.id], ['h-aksent', true, false]);
             sjekk('den ELDSTE raden med passord vinner — med sin tofaktor og sperreteller, og ingen er bekreftet',
                 [per.passord_hash, per.totp_hemmelighet, !!per.totp_aktivert, per.feilede_innlogginger, kontoer.some((k) => k.bekreftet)],
                 ['h-eldst', 'hemmelig', true, 0, false]);
@@ -2646,7 +2679,7 @@ async function kjor() {
             await db.query(sql);
             const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM kontoer');
             const [[igjen]] = await db.query('SELECT passord_hash FROM kontoer WHERE epost = ?', ['per@eksempel.no']);
-            sjekk('kjørt på nytt: ingenting endres', [Number(n), igjen.passord_hash], [2, 'h-eldst']);
+            sjekk('kjørt på nytt: ingenting endres', [Number(n), igjen.passord_hash], [3, 'h-eldst']);
         } finally {
             if (db) await db.end();
             await tjener.query(`DROP DATABASE IF EXISTS \`${navn}\``);

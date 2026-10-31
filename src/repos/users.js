@@ -23,7 +23,9 @@ const MED_KONTO = `SELECT u.*, k.passord_hash AS passord_hash, k.totp_hemmelighe
        (SELECT COUNT(*) FROM users a WHERE a.konto_id = u.konto_id AND a.id <> u.id AND a.status = 'active') AS andre_aktive
   FROM users u LEFT JOIN kontoer k ON k.id = u.konto_id`;
 
-const normEpost = (epost) => String(epost || '').trim().toLowerCase();
+// Bare A-Z gjøres om: toLowerCase() gjør også for eksempel Kelvin-tegnet (U+212A) om til «k», og da
+// ble to ulike adresser samme konto. `kontoer.epost` er utf8mb4_bin av samme grunn (se migrering 061).
+const normEpost = (epost) => String(epost || '').trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 async function hentAlle(tenantId) {
     const [rader] = await pool.query(`${MED_KONTO} WHERE u.tenant_id = ? AND u.skjult = FALSE ORDER BY u.navn`, [tenantId]);

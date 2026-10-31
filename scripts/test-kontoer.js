@@ -357,6 +357,24 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
         [liseInn.sted, (await rad(C, liseEpost)).status, (await konto(liseEpost)).feilede_innlogginger, await usersRepo.sjekkKontoPassord((await konto(liseEpost)).id, 'Lises-passord-1')],
         [`${C.B}/`, 'active', 0, true]);
 
+    // En adresse som bare ligner: en admin (kanskje med et eget domene) inviterer en variant av adressen
+    // til en bekreftet konto. Den skal verken legges til med én gang eller kunne sette passordet.
+    const monaEpost = `mona-${r}@${A.slug}.local`;
+    const monaA = await usersRepo.opprettInvitasjon(A.T, { navn: 'Mona', epost: monaEpost, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(monaA.id, bcrypt.hashSync('Monas-passord-1', 4), { bekreftet: true });
+    const variantEpost = monaEpost.replace('mona', 'móna');
+    const variantInv = await inviter(adminB, B, 'Móna', variantEpost);
+    const variantId = Number((/invitertId=(\d+)/.exec(variantInv.sted || '') || [])[1]);
+    const variant = await usersRepo.finn(B.T, variantId);
+    sjekk('en adresse som bare ligner på en bekreftet konto: ikke lagt til, og en egen konto',
+        [/lagtTilId/.test(variantInv.sted || ''), variant.status, variant.konto_id === (await konto(monaEpost)).id, !!variant.passord_hash, !!variant.konto_bekreftet],
+        [false, 'invited', false, false, false]);
+    const variantSatt = await lagOkt(basis).post(`${B.B}/invite/${variant.invite_token}`, { passord: 'Falskt-passord-1', passordGjenta: 'Falskt-passord-1' });
+    const monaKonto = await konto(monaEpost);
+    sjekk('passordet som settes via den lignende adressen, rører ikke den ekte kontoen',
+        [variantSatt.status, await usersRepo.sjekkKontoPassord(monaKonto.id, 'Monas-passord-1'), await usersRepo.sjekkKontoPassord(monaKonto.id, 'Falskt-passord-1'), (await lagOkt(basis).post(A.B + '/logg-inn', { epost: monaEpost, passord: 'Falskt-passord-1' })).status],
+        [302, true, false, 200]);
+
     // ---------------------------------------------------------------
     overskrift('En konto som brukes et annet sted: bare personen selv og master-admin');
     // ---------------------------------------------------------------

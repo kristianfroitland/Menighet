@@ -2,6 +2,29 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.64.3 – 31. oktober 2026
+
+**Rettet: utrullingen av 1.64 stoppet på migrering 061.** Ingen ny migrering: den rettede 061 kjøres på nytt.
+
+Feilen var «Illegal mix of collations». Tabellene i produksjonen har sorteringen fra den gamle serveren
+(`utf8mb4_general_ci`), mens en ny tabell får databasens standard (`utf8mb4_uca1400_ai_ci`). Lokalt er begge like,
+så testene så det ikke. Migreringen stoppet før passordene ble fjernet fra personradene, så ingenting gikk tapt, og
+den gamle versjonen kjørte videre. Den rettede migreringen tar også hensyn til den halvferdige tabellen.
+
+**Også rettet, oppdaget underveis: to ulike adresser kunne bli samme konto.** Med en vanlig sortering er
+`kåri@x.no` og `kari@x.no` like. Den som eide den ene, kunne dermed fått en passordlenke som satte passordet på
+den andres konto, i alle organisasjonene. Dette er aldri lagt ut, for 1.64 ble ikke startet. Nå er `kontoer.epost`
+`utf8mb4_bin`, og bare A–Z gjøres om til små bokstaver, så bare nøyaktig samme adresse er samme konto.
+
+**Testet:** alle ti pakkene er grønne (1 832 sjekker).
+- `test-tilgang` (629, +5): migreringen kjøres nå mot slik produksjonen faktisk så ut, med ulike sorteringer og en
+  halvferdig tabell, og adresser som bare ligner.
+- `test-kontoer` (56, +2): en admin inviterer en adresse som ligner på en bekreftet konto. Den legges ikke til, og
+  passordet som settes via den, rører ikke den ekte kontoen.
+- 6 sabotasjer, alle fanget, også den opprinnelige feilen.
+- **Ikke testet på MariaDB 11.8** (produksjonens versjon). Utviklingsmaskinen har 12.3, men det som er brukt, er
+  vanlig SQL som begge versjonene har.
+
 ## 1.64.2 – 31. oktober 2026
 
 **ejs 7: `npm audit` viser 0 igjen.** Ingen migrering, og ingen endring i maler eller kode.

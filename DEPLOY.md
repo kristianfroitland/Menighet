@@ -16,6 +16,13 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## Stoppet utrullingen på migrering 061? (rettet i 1.64.3)
+
+Første utrulling av 1.64 stoppet på 061 med «Illegal mix of collations». Da kjører den gamle versjonen videre, og
+passordene ligger urørt på personradene. **Ikke trykk Restart før den rettede versjonen er ute:** koden på disken er
+den nye, og den kan ikke logge inn noen før 061 er ferdig. Push 1.64.3 (eller nyere). 061 tåler å kjøres på nytt, også
+med den halvferdige tabellen. Ta en dump først: det er dette steget som flytter passordene.
+
 ## SSO krever bekreftet e-post (1.64.1)
 
 Ingen migrering. **Sjekk dette før du pusher:** en organisasjon med Microsoft-innlogging på «common» slutter

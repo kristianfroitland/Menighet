@@ -8,9 +8,16 @@
 --
 -- Tåler å kjøres på nytt: IF NOT EXISTS, INSERT IGNORE, og fremmednøkkelen lages bare når den
 -- mangler (navnet slås opp, aldri gjettes — se 047).
+--
+-- `epost` er utf8mb4_bin, og alltid lagret med små bokstaver: kontoen er nøkkelen til personens
+-- organisasjoner, så to ULIKE adresser må aldri bli samme konto. Med en vanlig sortering er
+-- kåri@x.no og kari@x.no like, og den som eier den ene, kunne fått en passordlenke til den andres
+-- konto. Sorteringen settes også uttrykkelig fordi tabellene i produksjonen har en annen enn
+-- databasens standard (dumpet fra den gamle serveren): 061 stoppet på dette i første utrulling,
+-- etter at tabellen var laget, og derfor retter ALTER-en under også en tabell som finnes fra før.
 CREATE TABLE IF NOT EXISTS kontoer (
   id                   INT AUTO_INCREMENT PRIMARY KEY,
-  epost                VARCHAR(255) NOT NULL,
+  epost                VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   passord_hash         VARCHAR(255) NULL,
   bekreftet            BOOLEAN NOT NULL DEFAULT FALSE,
   feilede_innlogginger INT NOT NULL DEFAULT 0,
@@ -22,6 +29,8 @@ CREATE TABLE IF NOT EXISTS kontoer (
   opprettet            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT uq_kontoer_epost UNIQUE (epost)
 ) ENGINE=InnoDB;
+
+ALTER TABLE kontoer MODIFY epost VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS konto_id INT NULL;
 -- Lenken (invitasjon/nytt passord) gikk bare på e-post — da vises den ikke for admin, og den
@@ -53,7 +62,7 @@ SELECT LOWER(TRIM(u.epost)), u.passord_hash, COALESCE(u.feilede_innlogginger, 0)
 
 UPDATE users u
   JOIN tenants t ON t.id = u.tenant_id
-  JOIN kontoer k ON k.epost = LOWER(TRIM(u.epost))
+  JOIN kontoer k ON k.epost = CONVERT(LOWER(TRIM(u.epost)) USING utf8mb4) COLLATE utf8mb4_bin
    SET u.konto_id = k.id
  WHERE u.konto_id IS NULL AND u.skjult = FALSE AND t.demo_utloper IS NULL;
 
