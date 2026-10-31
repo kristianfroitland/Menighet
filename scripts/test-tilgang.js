@@ -2879,6 +2879,39 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Bak Cloudflare: den ekte adressen, også med forfalskninger i kjeden');
+    // ---------------------------------------------------------------
+    {
+        const express = require('express');
+        const http = require('http');
+        const { config: appConfig } = require('../src/config');
+        const app = express();
+        app.set('trust proxy', appConfig.trustProxy);
+        app.get('/ip', (req, res) => res.json({ ip: req.ip, protokoll: req.protocol }));
+        const tjener = app.listen(0, '127.0.0.1');
+        await new Promise((ok) => tjener.once('listening', ok));
+        const spor = (xff, proto) => new Promise((ok, avvis) => {
+            http.get({ host: '127.0.0.1', port: tjener.address().port, path: '/ip', headers: { 'X-Forwarded-For': xff, 'X-Forwarded-Proto': proto || 'https' } }, (s) => {
+                let tekst = '';
+                s.on('data', (d) => { tekst += d; });
+                s.on('end', () => ok(JSON.parse(tekst)));
+            }).on('error', avvis);
+        });
+        try {
+            sjekk('uten Cloudflare: den nginx så', (await spor('6.6.6.6')).ip, '6.6.6.6');
+            sjekk('via Cloudflare (IPv4): den besøkende, ikke Cloudflare', (await spor('5.5.5.5, 173.245.48.7')).ip, '5.5.5.5');
+            sjekk('via Cloudflare (IPv6)', (await spor('2001:db8::1, 2606:4700::1')).ip, '2001:db8::1');
+            sjekk('alle områdene virker: siste IPv4 og siste IPv6', [(await spor('5.5.5.5, 131.0.72.9')).ip, (await spor('5.5.5.5, 2c0f:f248::9')).ip], ['5.5.5.5', '5.5.5.5']);
+            sjekk('den besøkende forfalsker en adresse, via Cloudflare: forfalskningen hjelper ikke', (await spor('9.9.9.9, 5.5.5.5, 162.158.1.1')).ip, '5.5.5.5');
+            sjekk('forfalsker en Cloudflare-adresse og går rett på serveren: den ekte adressen', (await spor('5.5.5.5, 173.245.48.7, 6.6.6.6')).ip, '6.6.6.6');
+            sjekk('en adresse like utenfor Cloudflare teller ikke som Cloudflare', (await spor('5.5.5.5, 173.245.64.1')).ip, '173.245.64.1');
+            sjekk('protokollen kommer fra proxyen', (await spor('6.6.6.6', 'https')).protokoll, 'https');
+        } finally {
+            tjener.close();
+        }
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Helsesjekken: 503 når databasen ikke svarer');
     // ---------------------------------------------------------------
     {

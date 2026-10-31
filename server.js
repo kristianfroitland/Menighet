@@ -139,6 +139,15 @@ app.use(express.json({ limit: '64kb' }));
 app.use(compression());
 app.use(express.static(path.join(__dirname, 'public'), { setHeaders: require('./src/eiendeler').settHurtigbuffer }));
 
+// Alt som ikke er en offentlig fil, er privat (v1.64.5). En mellomlagring foran appen (Cloudflare) tar vare på
+// svar etter ENDELSEN i adressen (.pdf, .csv, .zip) når svaret ikke sier noe annet, uansett om det krevde
+// innlogging: uten denne kunne neste besøkende fått dataeksporten eller programmet fra Cloudflare.
+// Under static, så offentlige filer beholder sitt. Ruter som setter noe eget, overstyrer.
+app.use((req, res, next) => {
+    res.set('Cache-Control', 'private, no-cache');
+    next();
+});
+
 app.use(
     cookieSession({
         name: 'tk_sesjon',

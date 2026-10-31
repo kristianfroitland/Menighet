@@ -2319,12 +2319,43 @@ async function kjor(basis, org, annen, smtpStub) {
             const ws = new WebSocket(`${basis.replace(/^http/, 'ws')}/ws/live?id=${org.moteId}&token=${encodeURIComponent(lagLiveToken(org.adminId, org.moteId))}`);
             await new Promise((ok, feil) => { ws.once('message', ok); ws.once('error', feil); setTimeout(() => feil(new Error('fikk ingen live-status')), 5000); });
             const under = await naa();
+            // Cloudflare kutter stille tilkoblinger: serveren må holde dem i live selv.
+            const ping = await new Promise((ok) => { ws.once('ping', () => ok(true)); setTimeout(() => ok(false), 3000); });
+            sjekk('serveren sender hjerteslag på en åpen live-tilkobling', ping, true);
             ws.close();
             await new Promise((r) => setTimeout(r, 300));
             sjekk('en ekte live-tilkobling telles som samtidig bruk nå, og forsvinner når den lukkes', [under, await naa()], ['1', '0']);
         } finally {
             await pool.query('DELETE FROM master_admins WHERE epost = ?', [epost]);
         }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Mellomlagring: ingenting bak innlogging kan havne i Cloudflare');
+    // ---------------------------------------------------------------
+    {
+        // Cloudflare lagrer etter endelsen i adressen, så disse er de farlige. Sjekket både med innlogging og uten.
+        const privatSvar = (r) => /(^|[\s,])(private|no-store)([\s,]|$)/.test(r.headers.get('cache-control') || '');
+        const moteId = org.moteId;
+        const stier = ['/admin', '/min-konto', '/admin-eksport/personer.csv', '/admin-eksport/moter.csv', '/admin-besok/rapport.csv', '/admin-sanger/rapport.csv',
+            `/mote/${moteId}/program.pdf`, `/mote/${moteId}/easyworship.ewsx`];
+        const utenPrivat = [];
+        for (const sti of stier) {
+            const r = await okt.hent(B + sti);
+            if (!privatSvar(r)) utenPrivat.push(`${sti} (${r.status}): ${r.headers.get('cache-control')}`);
+        }
+        sjekk('innlogget: alt er privat, også der svaret er en fil', utenPrivat, []);
+        const eksport = await okt.hent(B + '/admin-eksport/personer.csv');
+        sjekk('...og det er ekte filer som prøves, ikke en omdirigering', [eksport.status, /text\/csv/.test(eksport.headers.get('content-type') || '')], [200, true]);
+        const utenInnlogging = lagOkt(basis);
+        const utenPrivatAnon = [];
+        for (const sti of [...stier, '/logg-inn']) {
+            const r = await utenInnlogging.hent(B + sti);
+            if (!privatSvar(r)) utenPrivatAnon.push(`${sti} (${r.status})`);
+        }
+        sjekk('ikke innlogget: omdirigeringer og innlogging er heller ikke til å lagre', utenPrivatAnon, []);
+        const css = await utenInnlogging.hent('/style.css');
+        sjekk('offentlige filer kan fortsatt lagres', privatSvar(css), false);
     }
 
     // ---------------------------------------------------------------
@@ -2455,7 +2486,7 @@ async function lagOrganisasjon(navn) {
         console.log(`(starter egen server på port ${port})`);
         server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
             // DESIGN_MAKS_MB=1: så «for stor fil» kan testes uten å sende titalls MB.
-            env: Object.assign({}, process.env, { PORT: String(port), DESIGN_MAKS_MB: '1', FEILLOGG_FLUSH_MS: '100',
+            env: Object.assign({}, process.env, { PORT: String(port), DESIGN_MAKS_MB: '1', WS_HJERTESLAG_MS: '200', FEILLOGG_FLUSH_MS: '100',
                 KONTAKT_SMTP_HOST: '127.0.0.1', KONTAKT_SMTP_PORT: String(smtpStub.port), KONTAKT_SMTP_UTEN_TLS: '1',
                 KONTAKT_FRA: 'salg@zz-sec.test', KONTAKT_TIL: 'mottak@zz-sec.test',
                 AAPANEL_URL: 'http://127.0.0.1:1/' + AAPANEL_STI, AAPANEL_API_KEY: PREFIKS + 'nokkel' }),

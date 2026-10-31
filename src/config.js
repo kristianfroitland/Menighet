@@ -1,5 +1,15 @@
 require('dotenv').config();
 
+// Cloudflares adresser, fra https://www.cloudflare.com/ips-v4 og /ips-v6 (hentet 31. okt 2026). De endres
+// sjelden. Kommer det en ny, blir besøkende bak den behandlet som den ene adressen til den er lagt til.
+const CLOUDFLARE_ADRESSER = [
+    '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+    '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+    '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+    '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+    '2a06:98c0::/29', '2c0f:f248::/32',
+];
+
 const config = {
     port: parseInt(process.env.PORT || '3000', 10),
 
@@ -18,13 +28,16 @@ const config = {
     // (Express «trust proxy»). Var `true` (alle) til 1.58 — da kunne hvem som helst
     // skrive sin egen IP i X-Forwarded-For og komme rundt grensene per IP (demoen,
     // demoskjemaet). `loopback` = nginx på samme maskin, som på aaPanel. Står det en
-    // proxy til foran (f.eks. Cloudflare), legg den til her: «loopback, 173.245.48.0/20».
+    // proxy til foran, legg den til her. Cloudflares adresser er alltid med (v1.64.5), så den oransje
+    // skyen kan slås av og på uten å endre noe: uten dem ble hele verden Cloudflares IP, og grensene
+    // per IP felles. Det er trygt også uten Cloudflare: Express leser kjeden fra høyre, og nginx legger
+    // alltid til den ekte motparten bakerst, så en forfalsket adresse i kjeden hjelper ingen.
     trustProxy: (() => {
         const v = String(process.env.TRUST_PROXY || 'loopback').trim();
         if (v === 'true') return true;
         if (v === 'false') return false;
         if (/^\d+$/.test(v)) return Number(v);
-        return v;
+        return [...v.split(',').map((d) => d.trim()).filter(Boolean), ...CLOUDFLARE_ADRESSER];
     })(),
 
     // Tillat SMTP mot interne adresser (egen e-posttjener på samme maskin eller

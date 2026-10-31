@@ -2,6 +2,26 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.64.5 – 31. oktober 2026
+
+**Appen tåler nå Cloudflare foran (oransje sky).** Ingen migrering. Innstillingene i Cloudflare står i DEPLOY.md, og
+SSL må stå på «Full (strict)»: «Flexible» gir den evige omdirigeringen som tok ned siden.
+
+- **Viktigst: ingenting bak innlogging kan havne i Cloudflare.** Cloudflare lagrer svar etter endelsen i adressen
+  (`.pdf`, `.csv`, `.zip`) når svaret ikke sier noe annet, uansett om det krevde innlogging. Dataeksporten, programmet
+  og rapportene sa ingenting, så neste besøkende kunne fått dem. Nå er alt privat, bortsett fra de offentlige filene.
+  Dette ble rettet før det var i bruk med proxy over tid. **Slå ikke på skyen med en eldre versjon.**
+- **Ekte IP-adresser:** Cloudflares adresser er innebygd, så grensene per IP (demoen, demoskjemaet) gjelder den enkelte
+  besøkende. Uten dette var hele verden én adresse. Forfalskede adresser i kjeden hjelper fortsatt ingen.
+- **Live-tilkoblinger:** Cloudflare kutter stille tilkoblinger etter 100 sekunder. Serveren sender nå hjerteslag hvert
+  30. sekund, så live-visningen, notestativet og chatten holder seg oppe.
+
+**Testet:** alle pakkene er grønne. 7 nye sabotasjer, alle fanget.
+- `test-tilgang` (+8): adressene gjennom Cloudflare, IPv4 og IPv6, forfalskninger, og en adresse like utenfor.
+- `test-sikkerhet` (+5): eksport, PDF og rapporter er private med og uten innlogging, offentlige filer kan lagres, og
+  en ekte live-tilkobling får hjerteslag.
+- **Ikke prøvd bak ekte Cloudflare.** Fornyelsen av sertifikatet bak proxyen er heller ikke prøvd, så følg utløpsdatoen.
+
 ## 1.64.4 – 31. oktober 2026
 
 **Rettet: du som MSP-admin kan være designer (eller noe annet) hos en kunde.** Ingen migrering.

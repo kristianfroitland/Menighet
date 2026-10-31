@@ -23,6 +23,34 @@ passordene ligger urørt på personradene. **Ikke trykk Restart før den rettede
 den nye, og den kan ikke logge inn noen før 061 er ferdig. Push 1.64.3 (eller nyere). 061 tåler å kjøres på nytt, også
 med den halvferdige tabellen. Ta en dump først: det er dette steget som flytter passordene.
 
+## Cloudflare foran showflow.church (1.64.5 eller nyere)
+
+Appen tåler den oransje skyen fra 1.64.5. **Ikke slå den på med en eldre versjon:** da kunne Cloudflare lagret
+dataeksporter og programark og gitt dem til neste besøkende. Ingen miljøvariabel trengs. Cloudflares adresser er
+innebygd i `TRUST_PROXY`-listen. Står det `TRUST_PROXY` under Miljø, beholder du den.
+
+Innstillinger i Cloudflare:
+
+| Hvor | Sett til | Hvorfor |
+|---|---|---|
+| SSL/TLS → Overview | **Full (strict)** | «Flexible» gir en evig omdirigering: nginx sender http til https. Sertifikatet fra Nodedash er gyldig. |
+| Security → Bots | **Bot Fight Mode av** (eller et unntak for `/t/*/feed.ics` og `/healthz`) | Google og Apple henter kalenderfeeden med roboter. Blir de stoppet, slutter kalenderne å oppdatere seg, uten feilmelding. Det samme gjelder Vaktbikkja. |
+| Speed → Optimization | **Rocket Loader av** | Den skriver om skriptene, og innholdssikkerhetspolicyen stopper dem. |
+| Scrape Shield | **Email Address Obfuscation av** | Skriver om e-postadresser på sidene med et skript som policyen stopper. |
+| Caching → Configuration | **Browser Cache TTL: Respect Existing Headers** | Appen bestemmer selv. |
+| Rules | **Ingen «Cache Everything»-regel** | Den kan overstyre det som hindrer at innloggede sider lagres. |
+
+WebSockets er på som standard. Maks opplasting er 100 MB på gratisplanen, mer enn de 50 MB appen tillater.
+
+Sjekk etterpå:
+1. `curl -sI https://showflow.church/healthz` gir 200 og `server: cloudflare`.
+2. Fire demoer fra samme nett gir avslag på den fjerde, og én fra mobilen på 4G går. Da ser appen ekte adresser.
+3. Abonnerte kalendere oppdaterer seg, og live-visningen virker.
+4. **Sertifikatet:** Nodedash fornyer med HTTP-01 på `/.well-known/acme-challenge/`, som begge nginx-blokkene svarer på, så det skal
+   gå gjennom Cloudflare. Det er ikke prøvd i praksis, så sjekk utløpsdatoen under Domener etter neste fornyelse.
+
+Kundenes egne domener går utenom, med mindre kunden selv setter Cloudflare foran. Da gjelder den samme tabellen for dem.
+
 ## SSO krever bekreftet e-post (1.64.1)
 
 Ingen migrering. **Sjekk dette før du pusher:** en organisasjon med Microsoft-innlogging på «common» slutter

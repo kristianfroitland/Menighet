@@ -21,6 +21,15 @@ const chatKlienter = new Map(); // userId -> Set<ws>
 function settOpp(server) {
     const wss = new WebSocketServer({ noServer: true });
 
+    // Cloudflare kutter en stille tilkobling etter 100 sekunder (v1.64.5). Live-visningen er stille lenge
+    // mellom hvert punkt, og selv om sidene kobler til igjen, kan en oppdatering komme i det hullet.
+    // Nettleseren svarer på ping av seg selv, så sidene merker ingenting.
+    setInterval(() => {
+        for (const klient of wss.clients) {
+            if (klient.readyState === klient.OPEN) klient.ping();
+        }
+    }, Number(process.env.WS_HJERTESLAG_MS) || 30000).unref();
+
     server.on('upgrade', async (req, socket, head) => {
         let url;
         try {
