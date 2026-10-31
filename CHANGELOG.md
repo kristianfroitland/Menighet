@@ -2,6 +2,20 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.65.1 – 31. oktober 2026
+
+**Admin i en organisasjon uten møter kom ikke inn.** Innlogging, valget av organisasjon, invitasjonen og «Gå til admin» i
+master-panelet sender en admin til møtelista (`/admin`). Har organisasjonen ingen møtemoduler, for eksempel bare Design som
+Betania Åseral, finnes ikke møtelista, og admin fikk «Fant ikke siden» etter hver innlogging. Feilen har vært der siden 1.63.
+
+- **Rettet:** `/admin` sender nå til forsiden når organisasjonen ikke har møter. Det gjelder også gamle bokmerker. Alt under
+  `/admin` (matrisen, faste møter, skjemaene) er fortsatt stengt.
+- **«Gå til admin» vises ikke lenger for en suspendert organisasjon**, siden den ikke kan åpnes.
+- **Test-e-posten** snakker ikke lenger om «SMTP-oppsettet».
+- **Testene:** `test-moduler` følger innloggingene og master-knappen helt fram. `test-crawl` følger nå også lenkene fra
+  master-panelet til organisasjonene, og sjekker at hver rolle havner på en side som virker etter innlogging. Begge feilet på
+  denne feilen før rettelsen.
+
 ## 1.65.0 – 31. oktober 2026
 
 **All e-post går nå gjennom smtp2go.** Du legger inn én API-nøkkel, og den gjelder alt appen sender. **Migrering 062** (kjøres

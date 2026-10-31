@@ -1201,7 +1201,7 @@
   "epost.paKnapp": "Odpowiedz na przydział",
   "epost.tidspunkt": "{dato}, godz. {tid}",
   "epost.testEmne": "Testowy e-mail z {site}",
-  "epost.testTekst": "To testowy e-mail potwierdzający, że ustawienia SMTP działają. Jeśli go widzisz, wszystko jest dobrze skonfigurowane!",
+  "epost.testTekst": "To jest e-mail testowy potwierdzający, że wysyłanie poczty działa. Jeśli to widzisz, wszystko jest poprawnie skonfigurowane!",
   "epost.motet": "spotkanie",
   "felles.hoppTilInnhold": "Przejdź do treści",
   "feilside.tilForsiden": "Na stronę główną",

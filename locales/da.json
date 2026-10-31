@@ -1201,7 +1201,7 @@
   "epost.paKnapp": "Svar på opgaven",
   "epost.tidspunkt": "{dato} kl. {tid}",
   "epost.testEmne": "Test-e-mail fra {site}",
-  "epost.testTekst": "Dette er en test-e-mail, der bekræfter, at SMTP-opsætningen virker. Ser du den, er alt sat rigtigt op!",
+  "epost.testTekst": "Dette er en test-e-mail for at bekræfte, at afsendelse af e-mail virker. Hvis du kan se denne, er alt sat rigtigt op!",
   "epost.motet": "mødet",
   "felles.hoppTilInnhold": "Spring til indhold",
   "feilside.tilForsiden": "Til forsiden",

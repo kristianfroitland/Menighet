@@ -45,6 +45,7 @@ function lagTeller() {
 function lagOkt(basis) {
     const kaker = new Map();
     return {
+        basis,
         async hent(sti, valg = {}) {
             const headere = Object.assign({}, valg.headers);
             if (kaker.size > 0) headere.cookie = [...kaker].map(([k, v]) => `${k}=${v}`).join('; ');
@@ -65,6 +66,19 @@ function lagOkt(basis) {
             return this.hent(sti, { method: 'POST', body: kropp, headers: Object.assign(headere, valg.headers) });
         },
     };
+}
+
+/** Følger omdirigeringene på samme server. Gir siste svar, med adressen det kom fra i `endelig`. */
+async function folg(okt, sti) {
+    let endelig = sti;
+    let r = await okt.hent(endelig);
+    for (let hopp = 0; hopp < 5 && r.status >= 300 && r.status < 400 && r.sted; hopp++) {
+        const neste = new URL(r.sted, okt.basis + endelig);
+        if (neste.origin !== okt.basis) break;
+        endelig = neste.pathname + neste.search;
+        r = await okt.hent(endelig);
+    }
+    return Object.assign(r, { endelig });
 }
 
 /** csrf-tokenet fra et skjema på siden. */
@@ -125,4 +139,4 @@ async function startServer(env = {}) {
     };
 }
 
-module.exports = { lagTeller, lagOkt, csrfFra, ledigPort, ventPaaServer, startServer };
+module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer };

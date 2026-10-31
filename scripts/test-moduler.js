@@ -25,7 +25,7 @@ const sangerRepo = require('../src/repos/sanger');
 const samtalerRepo = require('../src/repos/moteChat');
 const designRepo = require('../src/repos/design');
 const { MODULER, MOTEMODULER } = require('../src/moduler');
-const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
+const { lagTeller, lagOkt, folg, csrfFra, startServer } = require('./testhjelp');
 
 const PREFIKS = 'zz-mod-';
 const PASSORD = 'Testpassord123!';
@@ -122,10 +122,26 @@ async function kjor(basis, o) {
     sjekk('påminnelsene i Oppsett følger Bemanning', [oppsettUten.includes('name="paaminnelseDager"'), (await kall('GET', '/admin-oppsett')).tekst.includes('name="paaminnelseDager"')], [false, true]);
     await sett(['kjoreplan']);
     sjekk('Kjøreplan av stenger også Sanger (som bygger på den)', (await kall('GET', '/admin-sanger')).status, 404);
+    const moteliste = await kall('GET', '/admin');
+    sjekk('med en møtemodul er /admin møtelista', [moteliste.status, moteliste.tekst.includes('Modulmøtet')], [200, true]);
     await sett(MOTEMODULER);
-    const moteSider = ['/admin', `/mote/${o.M}`, `/mote/${o.M}/rediger`, '/admin-kalender', '/admin-roller'];
-    sjekk('ingen møtemoduler: møtelista, møtesiden, redigeringen, importen og rollene gir 404',
+    const moteSider = [`/mote/${o.M}`, `/mote/${o.M}/rediger`, '/admin/matrise', '/admin/serie/1', '/admin-kalender', '/admin-roller'];
+    sjekk('ingen møtemoduler: møtesiden, redigeringen, matrisen, serien, importen og rollene gir 404',
         await Promise.all(moteSider.map(async (s) => (await kall('GET', s)).status)), moteSider.map(() => 404));
+    sjekk('...også skjemaet for nytt møte, med gyldig CSRF', (await kall('POST', '/admin/nytt-mote', true)).status, 404);
+    // Adressen en admin sendes til etter innlogging, fra «Gå til admin» i /master og fra bokmerker.
+    // Feilside her stengte admin ute fra hele organisasjonen (1.63–1.65.0).
+    const tilAdmin = [];
+    for (const s of ['/admin', '/admin/', '/admin?x=1']) { const r = await kall('GET', s); tilAdmin.push([r.status, r.sted]); }
+    sjekk('...men /admin sender til forsiden i stedet for til en feilside', tilAdmin, tilAdmin.map(() => [302, o.B + '/']));
+    const egenInn = lagOkt(basis);
+    const etterEgen = await folg(egenInn, (await egenInn.post(o.B + '/logg-inn', { epost: `admin@${o.slug}.local`, passord: PASSORD })).sted);
+    const kontoInn = lagOkt(basis);
+    const etterKonto = await folg(kontoInn, (await kontoInn.post('/logg-inn', { epost: `admin@${o.slug}.local`, passord: PASSORD })).sted);
+    sjekk('...admin havner på forsiden etter både organisasjonens innlogging og kontoinnloggingen',
+        [etterEgen.status, etterEgen.endelig, etterKonto.status, etterKonto.endelig], [200, o.B + '/', 200, o.B + '/']);
+    const gjest = await folg(lagOkt(basis), o.B + '/admin');
+    sjekk('...og den som ikke er innlogget, på innloggingen', [gjest.status, gjest.endelig], [200, o.B + '/logg-inn']);
     sjekk('...men forsiden, personer, oppsett og søk svarer', await Promise.all(['/', '/admin-personer', '/admin-oppsett', '/sok?q=a'].map(async (s) => (await kall('GET', s)).status)),
         [200, 200, 200, 200]);
     await sett(['bemanning', 'kjoreplan', 'besok', 'mat']);
@@ -195,6 +211,15 @@ async function kjor(basis, o) {
     await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [masterEpost, bcrypt.hashSync(PASSORD, 4), 'Mod Master']);
     const master = lagOkt(basis);
     await master.post('/master/logg-inn', { epost: masterEpost, passord: PASSORD });
+    await sett(MOTEMODULER);
+    const gaaTilAdmin = `href="${o.B}/admin"`;
+    const paaMaster = async () => [(await master.hent('/master')).tekst.includes(gaaTilAdmin), (await master.hent(`/master/tenants/${o.T}`)).tekst.includes(gaaTilAdmin)];
+    const inne = await folg(master, o.B + '/admin');
+    sjekk('«Gå til admin» uten møtemoduler: knappen står i panelet og åpner forsiden', [await paaMaster(), inne.status, inne.endelig], [[true, true], 200, o.B + '/']);
+    await pool.query("UPDATE tenants SET status = 'suspended' WHERE id = ?", [o.T]);
+    sjekk('...en suspendert organisasjon kan ikke åpnes, og har ingen slik knapp', await paaMaster(), [false, false]);
+    await pool.query("UPDATE tenants SET status = 'active' WHERE id = ?", [o.T]);
+    await sett([]);
     const masterSide = await master.hent(`/master/tenants/${o.T}`);
     const csrfMaster = csrfFra(masterSide.tekst);
     sjekk('master-siden viser bryterne', [masterSide.status, masterSide.tekst.includes('/moduler"'), (masterSide.tekst.match(/name="modul"/g) || []).length], [200, true, MODULER.length]);

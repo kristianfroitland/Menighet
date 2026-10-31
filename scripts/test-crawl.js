@@ -63,6 +63,19 @@ function sjekk(beskrivelse, faktisk, forventet) {
     else feilet.push(`${beskrivelse}\n      forventet: ${b}\n      fikk:      ${a}`);
 }
 
+/** Følger omdirigeringene på samme server. Gir siste svar, med adressen det kom fra i `endelig`. */
+async function folg(okt, sti, basis) {
+    let endelig = sti;
+    let r = await okt.hent(endelig);
+    for (let hopp = 0; hopp < 5 && r.status >= 300 && r.status < 400 && r.sted; hopp++) {
+        const neste = new URL(r.sted, basis + endelig);
+        if (neste.origin !== basis) break;
+        endelig = neste.pathname + neste.search;
+        r = await okt.hent(endelig);
+    }
+    return Object.assign(r, { endelig });
+}
+
 function lagOkt(basis) {
     const kaker = new Map();
     return {
@@ -178,15 +191,17 @@ const HOPP_OVER = [/\/logg-ut$/, /\.pdf$/, /\.zip$/, /\.(css|js|png|jpe?g|svg|ic
 
 /**
  * Følger lenker fra `start`. `innenfor` avgjør hvilke stier som hører til
- * gjennomgangen (tenantens sider, eller /master).
+ * gjennomgangen (tenantens sider, eller /master). `prov` er lenker UT av gjennomgangen som
+ * skal virke, men ikke følges videre: «Gå til admin» fra /master til hver organisasjon.
  */
-async function gjennomga(okt, start, { rolle, sprak, innenfor, basis }) {
+async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
     // Flere startsider: søkeresultater er sider ingen lenke fører til (skjemaet
     // sender dem), men lenkene I dem skal også holde.
     const starter = Array.isArray(start) ? start : [start];
     const ko = starter.map((s) => [s, '(start)']);
     const sett = new Set(starter);
     const perMonster = new Map();
+    const utenfor = new Map();
     const funn = { feilside: [], dod: [], nektet: [], innlogging: [], lang: [], tilgjengelighet: new Map() };
     let besokt = 0;
     while (ko.length > 0 && besokt < MAKS_SIDER) {
@@ -216,6 +231,7 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis }) {
         }
 
         for (const lenke of lenkerFra(r.tekst, endelig, basis)) {
+            if (prov && prov(lenke) && !utenfor.has(lenke)) utenfor.set(lenke, endelig);
             if (sett.has(lenke) || !innenfor(lenke) || HOPP_OVER.some((re) => re.test(new URL(lenke, 'http://x').pathname))) continue;
             const m = monster(lenke);
             if ((perMonster.get(m) || 0) >= PER_MONSTER) continue;
@@ -223,6 +239,11 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis }) {
             sett.add(lenke);
             ko.push([lenke, endelig]);
         }
+    }
+    for (const [lenke, fra] of utenfor) {
+        const r = await folg(okt, lenke, basis);
+        if (r.status >= 500) funn.feilside.push(`${r.status} ${lenke} (fra ${fra})`);
+        else if (r.status !== 200) funn.dod.push(`${r.status} ${lenke} (fra ${fra})`);
     }
     const navn = `${rolle}${sprak !== 'nb' ? ` (${sprak})` : ''}`;
     console.log(`  ${navn.padEnd(24)} ${String(besokt).padStart(4)} sider, ${perMonster.size} ulike`);
@@ -480,7 +501,8 @@ async function kjor(basis, org, serverlogg) {
         const iO = (sti) => sti.startsWith(BO + '/') || sti === BO;
         for (const rolle of roller) {
             const okt = lagOkt(basis);
-            await okt.post(BO + '/logg-inn', { epost: `${rolle}@${o.slug}.test`, passord: PASSORD });
+            const inn = await okt.post(BO + '/logg-inn', { epost: `${rolle}@${o.slug}.test`, passord: PASSORD });
+            sjekk(`${navn}: ${rolle} havner på en side som virker etter innloggingen`, (await folg(okt, inn.sted, basis)).status, 200);
             await gjennomga(okt, [BO + '/', ...['Blåbær', 'Crawl'].map((q) => `${BO}/sok?q=${encodeURIComponent(q)}`)],
                 { rolle: `${navn}: ${rolle}`, sprak: 'nb', innenfor: iO, basis });
         }
@@ -491,7 +513,7 @@ async function kjor(basis, org, serverlogg) {
     await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [epost, bcrypt.hashSync(PASSORD, 4), 'Crawl Master']);
     const master = lagOkt(basis);
     await master.post('/master/logg-inn', { epost, passord: PASSORD });
-    await gjennomga(master, '/master', { rolle: 'master (panel)', sprak: 'nb', innenfor: (s) => s.startsWith('/master'), basis });
+    await gjennomga(master, '/master', { rolle: 'master (panel)', sprak: 'nb', innenfor: (s) => s.startsWith('/master'), prov: (s) => s.startsWith('/t/'), basis });
     await gjennomga(master, starter, { rolle: 'master (i org)', sprak: 'nb', innenfor: iOrg, basis });
 
     // Salgssiden og «finn organisasjonen din» (v1.57): offentlige sider, uten innlogging.

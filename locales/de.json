@@ -1201,7 +1201,7 @@
   "epost.paKnapp": "Auf die Einteilung antworten",
   "epost.tidspunkt": "{dato} um {tid}",
   "epost.testEmne": "Test-E-Mail von {site}",
-  "epost.testTekst": "Dies ist eine Test-E-Mail, die bestätigt, dass die SMTP-Einrichtung funktioniert. Wenn du sie siehst, ist alles richtig eingerichtet!",
+  "epost.testTekst": "Dies ist eine Test-E-Mail, um zu bestätigen, dass der E-Mail-Versand funktioniert. Wenn du das siehst, ist alles richtig eingerichtet!",
   "epost.motet": "den Termin",
   "felles.hoppTilInnhold": "Zum Inhalt springen",
   "feilside.tilForsiden": "Zur Startseite",

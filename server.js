@@ -247,6 +247,10 @@ tenantRouter.use('/demo', require('./src/routes/demoRolle'));
 tenantRouter.use('/', require('./src/routes/index'));
 // Moduler (v1.63): en del organisasjonen ikke har, gir 404 (kreverModul). «moter» er på når
 // minst én møtemodul er det; delene inni de felles møterutene stenges i rutene selv.
+// `/admin` er dit en admin sendes etter innlogging, fra valget av organisasjon og fra «Gå til admin» i /master.
+// Uten møtemoduler finnes ingen møteliste, og da er forsiden hjemmet — en feilside her stengte admin ute fra hele
+// organisasjonen (1.63–1.65.0). Alt UNDER /admin er fortsatt 404.
+tenantRouter.get('/admin', (req, res, next) => (app.locals.harModul(req.tenant, 'moter') ? next() : res.redirect(`${req.tenant.basePath}/`)));
 tenantRouter.use('/admin', kreverModul('moter'), require('./src/routes/admin'));
 tenantRouter.use('/admin-roller', kreverModul('bemanning', 'sondagsskole', 'mat'), require('./src/routes/adminStaffingRoles'));
 tenantRouter.use('/admin-personer', require('./src/routes/adminUsers'));

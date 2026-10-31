@@ -14,7 +14,7 @@
         <div class="topp"><%- include('partials/logo') %><h1><%= org.navn %> <span class="tag"><%= t(org.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert') %></span></h1></div>
         <div class="rad-knapper">
             <a href="/master" class="knapp liten">← <%= t('masteradm.alleOrganisasjoner') %></a>
-            <a href="/t/<%= org.slug %>/admin" class="knapp liten" target="_blank"><%= t('mst.gaaTilAdmin') %></a>
+            <% if (org.status === 'active') { %><a href="/t/<%= org.slug %>/admin" class="knapp liten" target="_blank"><%= t('mst.gaaTilAdmin') %></a><% } %>
         </div>
     </div>
 

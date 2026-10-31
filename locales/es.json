@@ -1201,7 +1201,7 @@
   "epost.paKnapp": "Responder a la tarea",
   "epost.tidspunkt": "{dato} a las {tid}",
   "epost.testEmne": "Correo de prueba de {site}",
-  "epost.testTekst": "Este es un correo de prueba para confirmar que la configuración SMTP funciona. Si lo ves, todo está bien configurado.",
+  "epost.testTekst": "Este es un correo de prueba para confirmar que el envío de correo funciona. Si puedes ver esto, todo está bien configurado.",
   "epost.motet": "la reunión",
   "felles.hoppTilInnhold": "Saltar al contenido",
   "feilside.tilForsiden": "Ir a la página principal",

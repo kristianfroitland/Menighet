@@ -108,7 +108,7 @@
                                       klikket "Gå til admin" på en tenant med egendomen, havnet på
                                       kundens EGEN innloggingsside i stedet for admin-panelet, og
                                       så ut som om "super admin" plutselig ikke hadde tilgang. */ %>
-                                <a href="/t/<%= org.slug %>/admin" class="knapp liten" target="_blank"><%= t('mst.gaaTilAdmin') %></a>
+                                <% if (org.status === 'active') { %><a href="/t/<%= org.slug %>/admin" class="knapp liten" target="_blank"><%= t('mst.gaaTilAdmin') %></a><% } %>
                                 <a href="/master/tenants/<%= org.id %>" class="knapp liten"><%= t('felles.rediger') %></a>
                                 <% if (org.status === 'active') { %>
                                     <form method="post" action="/master/tenants/<%= org.id %>/suspender" style="margin:0;">
