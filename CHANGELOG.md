@@ -2,6 +2,37 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.64.2 – 31. oktober 2026
+
+**ejs 7: `npm audit` viser 0 igjen.** Ingen migrering, og ingen endring i maler eller kode.
+
+ejs 3.1.10 → 7.0.2. ejs drar ikke lenger inn noen pakker når appen installeres, så de fire moderate funnene fra 1.64.1
+er borte, sammen med sju indirekte pakker (`jake`, `filelist`, `minimatch`, `async`, `brace-expansion`,
+`balanced-match`, `picocolors`). Ingen annen pakke endret versjon.
+
+Det som er endret i ejs 4–7, treffer ikke appen:
+- **7:** opsjoner i dataene og `view options` leses ikke lenger. Appen har ingen, sjekket under kjøring. `views` og
+  `view cache` virker som før.
+- **6:** malen får en kopi av dataene uten prototype. Express har allerede slått dem sammen til et vanlig objekt.
+- **5:** `client` er borte, og kommandolinjeverktøyet er skrevet om uten `jake`. Appen bruker ingen av delene.
+- **4:** ny filstruktur med `exports`. `require('ejs')` virker som før, og appen henter ikke noe annet fra pakken.
+
+**En ny felle, som utgivelsesnotatene ikke nevner:** malen kjører på kopien, men `include()` leser originalen. Er
+`tittel` allerede en local, gir `<% var tittel = 'Ny'; %>` før en `include` partialen den GAMLE verdien, uten feil.
+Ingen av malene gjør dette i dag (alle skrivinger i de 78 malene er gått gjennom). Send verdien med
+`include('partials/x', { tittel: 'Ny' })`. Står også i CLAUDE.md.
+
+**Testet:** alle ti pakkene er grønne (1 825 sjekker), med samme resultat som på 3.1.10.
+- Alle 78 maler kompilerer til nøyaktig samme JavaScript i begge versjonene, og escapingen er lik.
+- Hele `npm test` er kjørt med hver visning tegnet av både 7.0.2 og 3.1.10: 1 859 tegninger av 54 sider, ingen forskjell
+  på en eneste byte. Kontrollert med fellen over, som sammenligningen fanger. De fem tofaktorsidene ingen test tegner, er
+  tegnet for seg med oppdiktede data i begge versjonene, også de likt.
+- `test-crawl` også med `NODE_ENV=production`, så maler og includes går gjennom `view cache`.
+- `npm ci` fra en tom mappe, slik Nodedash gjør det.
+- Sett i nettleseren: salgssiden, innloggingen og en demo som admin (forsiden, møteredigeringen, matrisen,
+  live-styringen), uten feil i konsollen eller serverloggen. 25 sider hentet som admin svarer 200.
+- Ikke prøvd i Nodedash ennå.
+
 ## 1.64.1 – 31. oktober 2026
 
 **SSO slipper bare inn e-postadresser leverandøren står inne for.** Ingen migrering. Les DEPLOY.md før du
