@@ -41,8 +41,6 @@ function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = f
           beskrivelse: t('innst.oppsett'),   vis: ansattEllerHoyere },
         { key: 'merkevare', url: `${basePath}/admin-merkevare`, tekst: t('nav.merkevare'),
           beskrivelse: t('innst.merkevare'), vis: erAdmin },
-        { key: 'smtp',      url: `${basePath}/admin-smtp`,      tekst: t('nav.epost'),
-          beskrivelse: t('innst.smtp'),      vis: erAdmin && !erDemo },
         { key: 'sso',       url: `${basePath}/admin-sso`,       tekst: t('nav.sso'),
           beskrivelse: t('innst.sso'),       vis: erAdmin && !erDemo },
         { key: 'url',       url: `${basePath}/admin-url`,       tekst: t('nav.url'),

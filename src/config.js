@@ -40,9 +40,15 @@ const config = {
         return [...v.split(',').map((d) => d.trim()).filter(Boolean), ...CLOUDFLARE_ADRESSER];
     })(),
 
-    // Tillat SMTP mot interne adresser (egen e-posttjener på samme maskin eller
-    // i samme nett). Av som standard — se smtpMaal() i src/mailer.js.
-    smtpTillatInterne: process.env.SMTP_TILLAT_INTERNE === '1',
+    // All e-post fra appen går gjennom smtp2go (v1.65, src/smtp2go.js). Uten nøkkel og avsender sendes ingenting:
+    // admin får invitasjonslenken å kopiere, og påminnelsene står stille. `fra` må være på et domene som er
+    // verifisert i smtp2go. `perTime` er grensen per organisasjon: kontoen og avsenderdomenet er felles.
+    epost: {
+        apiNokkel: process.env.SMTP2GO_API_KEY || '',
+        fra: process.env.EPOST_FRA || '',
+        apiUrl: process.env.SMTP2GO_API_URL || 'https://api.smtp2go.com/v3/email/send',
+        perTime: parseInt(process.env.EPOST_PER_TIME || '500', 10),
+    },
 
     // Demoene på /demo (v1.58): høyst så mange levende om gangen, og høyst så mange
     // nye i timen totalt (i tillegg til grensen per IP i src/routes/salg.js).
@@ -51,23 +57,14 @@ const config = {
         maksPerTime: parseInt(process.env.DEMO_PER_TIME || '60', 10),
     },
 
-    // Demoskjemaet på salgssiden (v1.57, POST /api/contact). Installasjonens egen
-    // e-post, IKKE en organisasjons — verdiene er de som sto i salgssidens gamle
-    // server/.env. Mangler host, svarer skjemaet 503 og siden åpner besøkerens
-    // e-postprogram med forespørselen ferdig utfylt i stedet (til `til`).
+    // Demoskjemaet på salgssiden (v1.57, POST /api/contact): hit går forespørslene. Er e-post ikke satt opp,
+    // svarer skjemaet 503, og siden åpner besøkerens e-postprogram med forespørselen ferdig utfylt.
     kontakt: {
-        smtpHost: process.env.KONTAKT_SMTP_HOST || '',
-        smtpPort: parseInt(process.env.KONTAKT_SMTP_PORT || '587', 10),
-        smtpBruker: process.env.KONTAKT_SMTP_BRUKER || '',
-        smtpPassord: process.env.KONTAKT_SMTP_PASSORD || '',
-        fra: process.env.KONTAKT_FRA || '',
         til: process.env.KONTAKT_TIL || 'post@wlg.no',
-        // Bare for en e-posttjener på samme maskin (og testene): send uten TLS.
-        utenTls: process.env.KONTAKT_SMTP_UTEN_TLS === '1',
     },
 
     // Nøkkelen som krypterer hemmeligheter som må kunne leses tilbake
-    // (SMTP-passord, SSO client secrets — se src/krypto.js). Faller tilbake
+    // (SSO client secrets — se src/krypto.js). Faller tilbake
     // på SESSION_SECRET hvis den ikke er satt, slik at eksisterende
     // installasjoner ikke stopper ved oppgradering. MERK: bytter du denne
     // (eller SESSION_SECRET når den brukes som reserve), kan lagrede
@@ -187,11 +184,11 @@ function oppstartsAdvarsler() {
     // Uten egen KRYPTERINGSNOKKEL brukes SESSION_SECRET til å kryptere lagrede
     // hemmeligheter. Det VIRKER, men binder to uavhengige ting sammen: bytter
     // du SESSION_SECRET for å logge ut alle (helt legitimt), blir samtidig
-    // alle SMTP-passord og SSO-nøkler uleselige. Verdt en advarsel FØR det
+    // alle SSO-nøkler uleselige. Verdt en advarsel FØR det
     // skjer, ikke en feilsøkingsrunde etterpå.
     if (!process.env.KRYPTERINGSNOKKEL) {
         advarsler.push(
-            'KRYPTERINGSNOKKEL er ikke satt — lagrede hemmeligheter (SMTP-passord, SSO-nøkler) krypteres da med\n' +
+            'KRYPTERINGSNOKKEL er ikke satt — lagrede hemmeligheter (SSO-nøkler) krypteres da med\n' +
                 '    SESSION_SECRET. Bytter du SESSION_SECRET senere, blir de uleselige og må legges inn på nytt.\n' +
                 '    Sett en egen nøkkel NÅ, mens det er få hemmeligheter lagret:\n' +
                 '    node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'

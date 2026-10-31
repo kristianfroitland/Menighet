@@ -42,14 +42,6 @@ function sjekkliste(basePath, t, data) {
             url: `${basePath}/admin-personer`,
         },
         {
-            key: 'epost',
-            paakrevd: false,
-            ferdig: !!(settings.smtp && settings.smtp.aktivert),
-            tekst: t('oppstart.epost'),
-            hjelp: t('oppstart.epostHjelp'),
-            url: `${basePath}/admin-smtp`,
-        },
-        {
             key: 'merkevare',
             paakrevd: false,
             ferdig: !!(settings.logoUrl || settings.fargePrimaer),

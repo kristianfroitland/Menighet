@@ -2,6 +2,44 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.65.0 – 31. oktober 2026
+
+**All e-post går nå gjennom smtp2go.** Du legger inn én API-nøkkel, og den gjelder alt appen sender. **Migrering 062** (kjøres
+av Nodedash). **Legg inn nøkkelen før du pusher**, se DEPLOY.md: uten den sendes ingen e-post.
+
+- **Én nøkkel for alt:** `SMTP2GO_API_KEY` og `EPOST_FRA` under Miljø i Nodedash. Invitasjoner, passordlenker, påminnelser og
+  demoskjemaet på salgssiden går alle samme vei.
+- **Avsender:** organisasjonens navn og adressen din, for eksempel «Filadelfia Bergen <noreply@showflow.church>». Har
+  organisasjonen ikke eget visningsnavn, brukes navnet du ga den.
+- **Kundene har ikke egen e-post lenger.** Siden Innstillinger → E-post er borte. Det de hadde lagret, ligger urørt i databasen,
+  men brukes ikke.
+- **Påminnelser** flyttet til Innstillinger → Oppsett. De som ikke hadde e-post satt opp, står på «ikke send»: de har aldri
+  sendt påminnelser, og standarden ville ellers startet utsending til folk samme dag.
+- **`/master` → E-post** viser hva som er satt opp, med en knapp for å sende en test til deg selv.
+- **Går en e-post ikke ut,** får admin invitasjonslenken å kopiere, som før, og svaret fra smtp2go står i feilloggen.
+
+**Vern, siden kontoen nå er felles:**
+- **En demo sender aldri e-post.** Hvem som helst kan åpne en demo, og uten dette kunne de sendt e-post til hvem som helst fra din konto.
+- **Grense per organisasjon:** 500 e-poster i timen (`EPOST_PER_TIME`), så én kunde ikke kan ødelegge leveringen for de andre.
+- **Bare én mottaker per sending:** «a@x.no, b@y.no» i adressefeltet sendes ikke.
+- **Påminnelser står stille uten e-post.** Jobben merker en påminnelse som sendt før den sender, så ellers hadde de gått tapt.
+- **Nøkkelen** er aldri i databasen, på en side eller i loggen.
+
+**Fjernet:** `nodemailer`, og alt vernet rundt kundens egen SMTP (portliste, interne adresser, feilkoder), som ikke trengs lenger.
+
+**Testet:** alle ti pakkene er grønne (1 902 sjekker).
+- `test-tilgang` (662, +25): formatet på kallet, feilsvarene (også 200 med `failed: 1`), avsendernavn og mottakere,
+  demoene, grensen, demoskjemaet, at påminnelser ikke brukes opp uten e-post, og migrering 062.
+- `test-sikkerhet` (548, +5): hele veien over HTTP mot et falskt smtp2go-API, lister med adresser, master-panelet,
+  og påminnelsene i Oppsett.
+- `test-kontoer` (82, +2): kontoreglene mot det samme falske API-et, og at en demo aldri sender.
+- **31 sabotasjer, alle fanget, én først etter at testen ble skjerpet:** ingenting sjekket at påminnelsesvalget forsvinner fra Oppsett uten
+  Bemanning. Testen fant også en ekte feil: `a@b@c.no` ble godtatt som mottaker.
+- `npm audit`: 0 kjente sårbarheter.
+- Sett i nettleseren: kortet i `/master`, påminnelsene under Oppsett, og at E-post er borte fra innstillingene.
+- **Ikke prøvd mot ekte smtp2go**, siden det krever nøkkelen din. Særlig avsendernavn med æøå må sjekkes med ekte e-post: smtp2go
+  dokumenterer det ikke. Se DEPLOY.md.
+
 ## 1.64.5 – 31. oktober 2026
 
 **Appen tåler nå Cloudflare foran (oransje sky).** Ingen migrering. Innstillingene i Cloudflare står i DEPLOY.md, og

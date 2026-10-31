@@ -84,8 +84,7 @@
                     <td>
                         <% if (r.egetDomene) { %><span class="tag" title="<%= r.egetDomene %>"><%= t('ressurs.egetDomene') %></span> <% } %>
                         <% if (r.sso) { %><span class="tag"><%= t('ressurs.sso') %></span> <% } %>
-                        <% if (r.egenEpost) { %><span class="tag"><%= t('ressurs.egenEpost') %></span> <% } %>
-                        <% if (!r.egetDomene && !r.sso && !r.egenEpost) { %><span class="hjelpetekst"><%= t('ressurs.ingenTillegg') %></span><% } %>
+                        <% if (!r.egetDomene && !r.sso) { %><span class="hjelpetekst"><%= t('ressurs.ingenTillegg') %></span><% } %>
                     </td>
                     <td class="tall"><%= r.aktive %></td>
                 </tr>

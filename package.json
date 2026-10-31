@@ -1,6 +1,6 @@
 {
   "name": "teknikerkalender",
-  "version": "1.64.5",
+  "version": "1.65.0",
   "description": "Vaktplan, møteplan og live-styring for møter/gudstjenester",
   "private": true,
   "type": "commonjs",
@@ -42,7 +42,6 @@
     "multer": "^2.2.0",
     "mysql2": "^3.23.3",
     "node-ical": "^0.26.1",
-    "nodemailer": "^10.0.16",
     "pdfkit": "^0.19.1",
     "qrcode": "^1.5.4",
     "sql.js": "^1.14.2",

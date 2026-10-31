@@ -26,6 +26,26 @@
     <%# Hver innstilling som sin egen seksjon. Alle sammenlagt: de settes opp
         én gang, og en side med alt utbrettet blir en vegg av felter. %>
 
+    <%# Påminnelser på e-post (lå på e-postsiden til 1.65). %>
+    <% if (kanEndreVisning && harModul(tenant, 'bemanning')) { %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('paaminnelse.tittel') %></h2></summary>
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/paaminnelse">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="paaminnelseDager"><%= t('paaminnelse.foerMotet') %></label>
+            <select id="paaminnelseDager" name="paaminnelseDager">
+                <% paaminnelseValg.forEach(function (d) { %>
+                    <option value="<%= d %>" <%= tenant.settings.paaminnelseDager === d ? 'selected' : '' %>>
+                        <%= d === 0 ? t('paaminnelse.ikkeSend') : t(d === 1 ? 'paaminnelse.dagFor' : 'paaminnelse.dagerFor').replace('{n}', d) %>
+                    </option>
+                <% }); %>
+            </select>
+            <p class="hjelpetekst"><%= t('paaminnelse.hjelp') %></p>
+            <button type="submit" class="knapp utvidet" style="margin-top:1rem;"><%= t('paaminnelse.lagre') %></button>
+        </form>
+    </details>
+    <% } %>
+
     <%# Funksjoner (v1.63, src/moduler.js): organisasjonen skjuler det den har, men ikke
         bruker. Det MSP-admin har slått av, står med, men kan ikke krysses av. %>
     <% if (kanEndreVisning) { %>

@@ -31,6 +31,7 @@ router.use(kreverAnsattEllerHoyere);
 // (Kjøreplan) og ja/nei (Bemanning), og lagrer bare det organisasjonen har — se under.
 router.use('/visning', kreverModul('kjoreplan', 'bemanning'));
 router.use('/bytt-feed-nokkel', kreverModul('bemanning'));
+router.use('/paaminnelse', kreverModul('bemanning'));
 router.use('/sondagsskole-etiketter', kreverModul('sondagsskole'));
 router.use('/besok-kategori', kreverModul('besok'));
 router.use('/mat-oppgave', kreverModul('mat'));
@@ -45,6 +46,7 @@ router.get('/', async (req, res) => {
         kategorier,
         matMaler,
         kanEndreVisning: erAdmin(res),
+        paaminnelseValg: PAAMINNELSE_DAGER,
         moduler: modulTekster(res.locals.t),
         csrf: sikreCsrf(req),
         aktivFane: 'oppsett',
@@ -93,6 +95,21 @@ router.post('/moduler', async (req, res) => {
     if (!Array.isArray(pa)) pa = [pa];
     await tenantsRepo.settModulerAv(req.tenant.id, 'org', MODULER.filter((m) => !pa.includes(m)));
     await aktivitet.logg(req, res, 'innstillinger.moduler');
+    res.redirect(`${tilbake}?lagret=1`);
+});
+
+// ---------- Påminnelser på e-post (admin) ----------
+
+// Lå på e-postsiden til 1.65. Det samme valget gjelder fortsatt: 0 = ikke send.
+const PAAMINNELSE_DAGER = [0, 1, 2, 3, 4, 5, 7, 10, 14];
+
+router.post('/paaminnelse', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/admin-oppsett`;
+    if (!sjekkCsrf(req) || !erAdmin(res)) return res.redirect(tilbake);
+    const dager = Number(req.body.paaminnelseDager);
+    if (!PAAMINNELSE_DAGER.includes(dager)) return res.redirect(tilbake);
+    await tenantsRepo.settPaaminnelseDager(req.tenant.id, dager);
+    await aktivitet.logg(req, res, 'innstillinger.paaminnelse');
     res.redirect(`${tilbake}?lagret=1`);
 });
 

@@ -166,6 +166,8 @@ databehandleravtale (Fase 3).
 
 ## Teknisk gjeld (flettes inn underveis)
 
+- **`tenant_smtp_config` er ubrukt fra 1.65** og har kundenes gamle innstillinger, også krypterte passord. Fjern
+  tabellen med en migrering når ingen savner dem.
 - **SSO kjenner igjen folk på e-posten.** 1.64.1 krever at adressen er bekreftet, men Microsoft sier at
   e-posten ikke bør avgjøre tilgang i det hele tatt: den kan endres og brukes om igjen. Neste steg er å knytte
   raden i `users` til leverandørens faste id (`tid`+`oid`, Googles `sub`) ved første innlogging, og bare bruke
@@ -220,7 +222,8 @@ egendomener · `test-crawl` · EasyWorship-eksport · navnet Showflow og salgssi
 demo per besøkende · flyttingen til showflow.church · ressursbruk per organisasjon · helsesjekk
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
 for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon ·
-én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post.
+én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
+Cloudflare foran appen · all e-post gjennom smtp2go.
 
 ---
 

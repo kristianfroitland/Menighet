@@ -23,6 +23,35 @@ passordene ligger urørt på personradene. **Ikke trykk Restart før den rettede
 den nye, og den kan ikke logge inn noen før 061 er ferdig. Push 1.64.3 (eller nyere). 061 tåler å kjøres på nytt, også
 med den halvferdige tabellen. Ta en dump først: det er dette steget som flytter passordene.
 
+## All e-post gjennom smtp2go (nytt i 1.65.0)
+
+Organisasjonene har ikke egen SMTP lenger. Alt går gjennom én konto hos smtp2go. Migrering **062** kjøres av Nodedash.
+
+**Gjør dette FØR du pusher.** Uten nøkkelen sendes ingen e-post: admin får invitasjonslenker å kopiere, «Glemt passord» sier
+at det ikke går, og påminnelsene står stille.
+
+1. **I smtp2go:** verifiser avsenderdomenet (Sending → Verified Senders), og lag en API-nøkkel (Sending → API Keys) som bare har
+   lov til å sende. Bruker du Cloudflare DNS: postene smtp2go ber om, må stå som **DNS only (grå sky)**, ellers feiler verifiseringen.
+2. **I Nodedash** (Apper → teknikker → Miljø):
+   - `SMTP2GO_API_KEY=` nøkkelen
+   - `EPOST_FRA=noreply@showflow.church` (må være på det verifiserte domenet)
+   - `KONTAKT_TIL` beholdes. Disse kan fjernes, de leses ikke lenger: `KONTAKT_SMTP_HOST`, `KONTAKT_SMTP_PORT`,
+     `KONTAKT_SMTP_BRUKER`, `KONTAKT_SMTP_PASSORD`, `KONTAKT_FRA`, `KONTAKT_SMTP_UTEN_TLS`, `SMTP_TILLAT_INTERNE`.
+   - Valgfritt: `SMTP2GO_API_URL=https://eu-api.smtp2go.com/v3/email/send` for EU-regionen, `EPOST_PER_TIME` (grense per
+     organisasjon i timen, standard 500).
+
+**Etter utrullingen:**
+1. `/master` → E-post viser avsenderen. Trykk «Send test-e-post til meg». Går den ikke, står koden der og svaret fra smtp2go i `/master/feil`.
+2. **Inviter noen i en organisasjon med æøå i navnet**, og se at avsendernavnet ser riktig ut. Det er ikke dokumentert hos
+   smtp2go, så det må prøves med ekte e-post.
+3. Svar går til `EPOST_FRA`. Er det `noreply@`, forsvinner de hvis ingen leser den adressen.
+
+**Påminnelser:** gikk bare fra dem som hadde egen e-post på, og slik er det fortsatt etter 062. De andre står på «ikke send», og
+kan slå det på under Innstillinger → Oppsett → Påminnelser på e-post. Nye organisasjoner starter med 3 dager.
+
+Det kundene hadde lagret av egen SMTP (også krypterte passord), ligger urørt i `tenant_smtp_config`, men brukes ikke. Si fra til
+kunder som har egen e-post: e-posten kommer nå fra `EPOST_FRA`, med navnet deres som avsendernavn.
+
 ## Cloudflare foran showflow.church (1.64.5 eller nyere)
 
 Appen tåler den oransje skyen fra 1.64.5. **Ikke slå den på med en eldre versjon:** da kunne Cloudflare lagret

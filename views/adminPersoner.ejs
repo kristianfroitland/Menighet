@@ -44,7 +44,7 @@
             <% if (epostSendt) { %>
                 <p class="forklaring"><%= invitasjonsLenke.navn %> <%= t('pers.fikkLenke') %></p>
             <% } else { %>
-                <p class="forklaring"><%= t('mst.sendLenkeTil') %> <%= invitasjonsLenke.navn %> <%= t('pers.lenkeForklaring') %> <a href="<%= tenant.basePath %>/admin-smtp"><%= t('innlogging.epost') %></a> <%= t('pers.slippeManuelt') %></p>
+                <p class="forklaring"><%= t('mst.sendLenkeTil') %> <%= invitasjonsLenke.navn %> <%= t('pers.lenkeForklaring') %> <%= t('pers.ikkeSendtEpost') %></p>
             <% } %>
             <div class="lenke-boks">
                 <input type="text" readonly value="<%= invitasjonsLenke.url %>" id="lenke-invitasjon" aria-label="<%= t('felles.kopierbarLenke') %>">

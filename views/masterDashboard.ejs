@@ -68,6 +68,24 @@
         </form>
     </div>
 
+    <%# E-post (v1.65, src/smtp2go.js). Mangler rett etter at en organisasjon er opprettet, da tegnes siden fra den ruten. %>
+    <% if (typeof epostPa !== 'undefined') { %>
+    <div class="kort">
+        <h2><%= t('mst.epostTittel') %></h2>
+        <% if (epostTestSendt) { %><div class="melding"><%= t('mst.epostTestSendt', { til: session.masterAdmin.epost }) %></div><% } %>
+        <% if (epostTestFeil) { %><div class="melding feil"><%= t('mst.epostTestFeil', { kode: epostTestFeil }) %></div><% } %>
+        <% if (epostPa) { %>
+            <p class="forklaring"><%= t('mst.epostPa', { fra: epostFra }) %></p>
+            <form method="post" action="/master/epost-test" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten"><%= t('mst.epostTestKnapp') %></button>
+            </form>
+        <% } else { %>
+            <div class="melding feil"><%= t('mst.epostAv') %></div>
+        <% } %>
+    </div>
+    <% } %>
+
     <div class="kort">
         <h2><%= t('masteradm.alleOrganisasjoner') %></h2>
         <% if (tenants.length === 0) { %>

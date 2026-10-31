@@ -18,14 +18,10 @@ const TENANT_SELECT = `
            ts.krev_svar,
            sso.google_aktivert, sso.google_client_id, sso.google_client_secret,
            sso.microsoft_aktivert, sso.microsoft_client_id, sso.microsoft_client_secret, sso.microsoft_tenant,
-           smtp.aktivert AS smtp_aktivert, smtp.host AS smtp_host, smtp.port AS smtp_port,
-           smtp.sikker AS smtp_sikker, smtp.brukernavn AS smtp_brukernavn, smtp.passord AS smtp_passord,
-           smtp.fra_epost AS smtp_fra_epost, smtp.fra_navn AS smtp_fra_navn,
            (SELECT GROUP_CONCAT(CONCAT(m.niva, ':', m.modul)) FROM tenant_moduler_av m WHERE m.tenant_id = t.id) AS moduler_av
     FROM tenants t
     JOIN tenant_settings ts ON ts.tenant_id = t.id
     LEFT JOIN tenant_sso_config sso ON sso.tenant_id = t.id
-    LEFT JOIN tenant_smtp_config smtp ON smtp.tenant_id = t.id
 `;
 
 /**
@@ -95,16 +91,6 @@ function tilTenantObjekt(rad, { viaCustomDomain } = {}) {
                 clientSecret: dekrypter(rad.microsoft_client_secret),
                 tenant: rad.microsoft_tenant,
             },
-        },
-        smtp: {
-            aktivert: !!rad.smtp_aktivert,
-            host: rad.smtp_host,
-            port: rad.smtp_port,
-            sikker: !!rad.smtp_sikker,
-            brukernavn: rad.smtp_brukernavn,
-            passord: dekrypter(rad.smtp_passord),
-            fraEpost: rad.smtp_fra_epost,
-            fraNavn: rad.smtp_fra_navn,
         },
     };
 }
@@ -407,7 +393,6 @@ async function opprettMedTilkobling(tilkobling, { slug, navn, kalenderDomene, op
             [tenantId, kalenderDomene, nyNokkel(), nyNokkel()]
         );
         await tilkobling.query('INSERT INTO tenant_sso_config (tenant_id) VALUES (?)', [tenantId]);
-        await tilkobling.query('INSERT INTO tenant_smtp_config (tenant_id) VALUES (?)', [tenantId]);
         await tilkobling.commit();
         return tenantId;
     } catch (feil) {
@@ -494,15 +479,6 @@ async function lagreSsoConfig(tenantId, { googleAktivert, googleClientId, google
             microsoftTenant || null,
             tenantId,
         ]
-    );
-}
-
-async function lagreSmtpConfig(tenantId, { aktivert, host, port, sikker, brukernavn, passord, fraEpost, fraNavn }) {
-    await pool.query(
-        `UPDATE tenant_smtp_config SET
-            aktivert = ?, host = ?, port = ?, sikker = ?, brukernavn = ?, passord = ?, fra_epost = ?, fra_navn = ?
-         WHERE tenant_id = ?`,
-        [aktivert, host || null, port || null, sikker, brukernavn || null, krypter(passord) || null, fraEpost || null, fraNavn || null, tenantId]
     );
 }
 
@@ -686,5 +662,4 @@ module.exports = {
     lagreSsoConfig,
     lagreMerkevare,
     settPaaminnelseDager,
-    lagreSmtpConfig,
 };

@@ -92,7 +92,7 @@ async function kjor(basis, o) {
     const RUTER = {
         bemanning: [['GET', '/admin/matrise'], ['GET', '/mine-datoer'], ['GET', '/feed.ics?k=x'], ['POST', '/bekreft-alle'],
             ['POST', '/kalender-lenke/ny'], ['POST', `/mote/${o.M}/oppdater-bemanning`], ['POST', `/mote/${o.M}/foresla-bemanning`],
-            ['POST', `/mote/${o.M}/svar`], ['POST', `/mote/${o.M}/bytte`], ['POST', '/admin-oppsett/bytt-feed-nokkel']],
+            ['POST', `/mote/${o.M}/svar`], ['POST', `/mote/${o.M}/bytte`], ['POST', '/admin-oppsett/bytt-feed-nokkel'], ['POST', '/admin-oppsett/paaminnelse']],
         kjoreplan: [['GET', `/mote/${o.M}/styring`], ['GET', `/mote/${o.M}/program`], ['GET', `/mote/${o.M}/program.pdf`],
             ['GET', `/live/${o.M}`], ['GET', '/admin-maler'], ['POST', `/mote/${o.M}/legg-til-punkt`], ['POST', `/mote/${o.M}/notat`],
             ['POST', `/mote/${o.M}/styring/handling`]],
@@ -116,6 +116,10 @@ async function kjor(basis, o) {
         for (const [metode, sti] of RUTER[modul]) if ((await kall(metode, sti, false)).status === 404) stengte.push(`${metode} ${sti}`);
         sjekk(`${modul}: av gir 404 på alt, på igjen gir svar på alt`, [apne, stengte], [[], []]);
     }
+    await sett(['bemanning']);
+    const oppsettUten = (await kall('GET', '/admin-oppsett')).tekst;
+    await sett([]);
+    sjekk('påminnelsene i Oppsett følger Bemanning', [oppsettUten.includes('name="paaminnelseDager"'), (await kall('GET', '/admin-oppsett')).tekst.includes('name="paaminnelseDager"')], [false, true]);
     await sett(['kjoreplan']);
     sjekk('Kjøreplan av stenger også Sanger (som bygger på den)', (await kall('GET', '/admin-sanger')).status, 404);
     await sett(MOTEMODULER);

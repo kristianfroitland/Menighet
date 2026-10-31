@@ -36,6 +36,7 @@ const PREFIKS = 'zz-sec-';
 // vises for en organisasjons admin (se «aaPanel» under).
 const AAPANEL_STI = PREFIKS + 'hemmelig-inngang-' + Math.random().toString(36).slice(2, 8);
 const PASSORD = 'Testpassord123!';
+const NOKKEL_EPOST = 'api-zz-sec-hemmelig';
 
 let bestått = 0;
 const feilet = [];
@@ -181,46 +182,30 @@ async function ryddBort() {
 
 // ---------- Selve testene ----------
 
-// Summen av SMTP-testfeil med kodene denne testen lager, i hele feilloggen.
-let smtpFeilFor = 0;
-async function smtpFeilSum() {
-    const [[{ sum }]] = await pool.query(
-        "SELECT COALESCE(SUM(antall), 0) AS sum FROM feillogg WHERE melding REGEXP '^SMTP-test feilet \\\\(org [0-9]+\\\\): (intern|port)$'");
+// Summen av e-poster smtp2go avviste, i hele feilloggen (samme feil grupperes på tvers av organisasjoner).
+let epostFeilFor = 0;
+async function epostFeilSum() {
+    const [[{ sum }]] = await pool.query("SELECT COALESCE(SUM(antall), 0) AS sum FROM feillogg WHERE melding LIKE 'E-post ble ikke sendt (smtp2go 200)%'");
     return Number(sum);
 }
 
 /**
- * En bitteliten e-posttjener for demoskjemaet (v1.57): svarer 250 på alt, og tar
- * vare på hver melding. Serveren startes med KONTAKT_SMTP_UTEN_TLS=1 mot den.
+ * Et falskt smtp2go-API (v1.65): tar vare på hver e-post som parsed JSON. En mottaker som begynner med
+ * «avvis», får svaret API-et gir når en e-post ikke går ut (200 med failed: 1).
  */
-function lagSmtpStub() {
+function lagEpostStub() {
     const meldinger = [];
-    const server = net.createServer((sock) => {
-        sock.setEncoding('utf8');
-        let buffer = '';
-        let iData = false;
-        let data = '';
-        const svar = (l) => sock.write(l + '\r\n');
-        svar('220 stub ESMTP');
-        sock.on('data', (bit) => {
-            buffer += bit;
-            let i;
-            while ((i = buffer.indexOf('\r\n')) !== -1) {
-                const linje = buffer.slice(0, i);
-                buffer = buffer.slice(i + 2);
-                if (iData) {
-                    if (linje === '.') { iData = false; meldinger.push(data); data = ''; svar('250 OK'); }
-                    else data += (linje.startsWith('..') ? linje.slice(1) : linje) + '\n';
-                    continue;
-                }
-                const kommando = linje.slice(0, 4).toUpperCase();
-                if (kommando === 'EHLO' || kommando === 'HELO') svar('250 stub');
-                else if (kommando === 'DATA') { iData = true; svar('354 send'); }
-                else if (kommando === 'QUIT') { svar('221 bye'); sock.end(); }
-                else svar('250 OK');
-            }
+    const server = http.createServer((req, res) => {
+        let kropp = '';
+        req.setEncoding('utf8');
+        req.on('data', (d) => { kropp += d; });
+        req.on('end', () => {
+            const m = JSON.parse(kropp);
+            res.setHeader('Content-Type', 'application/json');
+            if (m.to.some((t) => t.startsWith('avvis'))) return res.end(JSON.stringify({ data: { succeeded: 0, failed: 1, failures: ['avvist'] } }));
+            meldinger.push(m);
+            return res.end(JSON.stringify({ data: { succeeded: 1, failed: 0, failures: [], email_id: 'x' } }));
         });
-        sock.on('error', () => {});
     });
     return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, port: server.address().port, meldinger })));
 }
@@ -228,7 +213,7 @@ function lagSmtpStub() {
 // Demoer testene lager (v1.58): «demo-»-adresser, ryddes i finally (PREFIKS fanger dem ikke).
 const demoSlugger = [];
 
-async function kjor(basis, org, annen, smtpStub) {
+async function kjor(basis, org, annen, epostStub) {
     const B = `/t/${org.slug}`;
     const okt = lagOkt(basis);
 
@@ -513,7 +498,7 @@ async function kjor(basis, org, annen, smtpStub) {
     // som skriver adressen. Derfor sjekkes BEGGE her, ikke bare den ene.
     const ALLE_INNSTILLINGER = ['/admin-roller', '/admin-personer', '/admin-maler',
         '/admin-kalender', '/admin-besok', '/admin-oppsett', '/admin-merkevare',
-        '/admin-smtp', '/admin-sso', '/admin-url', '/admin-eksport'];
+        '/admin-sso', '/admin-url', '/admin-eksport'];
 
     async function innstillingerFor(okt) {
         const side = await okt.hent(B + '/innstillinger');
@@ -552,7 +537,7 @@ async function kjor(basis, org, annen, smtpStub) {
     // En ansatt skal komme til sine, men ikke til admins.
     sjekk('ansatt slipper inn på /admin-oppsett',
         (await ansattOkt.hent(B + '/admin-oppsett')).status, 200);
-    for (const sti of ['/admin-sso', '/admin-smtp', '/admin-merkevare', '/admin-url', '/admin-eksport']) {
+    for (const sti of ['/admin-sso', '/admin-merkevare', '/admin-url', '/admin-eksport']) {
         sjekk(`ansatt avvises fra ${sti}`,
             (await ansattOkt.hent(B + sti)).status === 200, false);
     }
@@ -1484,45 +1469,68 @@ async function kjor(basis, org, annen, smtpStub) {
     }
 
     // ---------------------------------------------------------------
-    overskrift('SMTP: admin kan ikke bruke e-postoppsettet til å undersøke det interne nettet');
+    overskrift('E-post: alt går gjennom smtp2go, og ingen kan bruke kontoen til noe annet');
     // ---------------------------------------------------------------
     {
-        const smtpNaa = async () => (await tenantsRepo.hentTenantVedId(org.tenantId)).smtp;
-        // Utgangspunkt for feilloggtesten lenger ned: hvor mange SMTP-feil som alt står
-        // der (fra andre organisasjoner i dev-databasen — samme feil grupperes på tvers).
-        smtpFeilFor = await smtpFeilSum();
-        const side = await okt.hent(B + '/admin-smtp');
-        const csrfSmtp = csrfFra(side.tekst);
-        const felt = (host, port) => ({ csrf: csrfSmtp, host, port: String(port), brukernavn: '', passord: '', fraEpost: 'post@example.com', fraNavn: '', paaminnelseDager: '0' });
+        sjekk('organisasjonens egen e-postside er borte', [(await okt.hent(B + '/admin-smtp')).status, (await okt.post(B + '/admin-smtp/lagre', { csrf: 'x' })).status], [404, 404]);
+        epostFeilFor = await epostFeilSum();
+        const pCsrf = csrfFra((await okt.hent(B + '/admin-personer')).tekst);
+        const inviter = (epost) => okt.post(B + '/admin-personer/inviter', { csrf: pCsrf, navn: 'E-postprøve', epost, rolle: 'member' });
+        const for0 = epostStub.meldinger.length;
+        const sendt = await inviter(`epostprove@${org.slug}.local`);
+        const m = epostStub.meldinger[epostStub.meldinger.length - 1] || { to: [] };
+        const etterSendt = (await okt.hent(sendt.sted)).tekst;
+        sjekk('en invitasjon går ut på e-post: fra organisasjonen og vår adresse, til den ene, med lenken',
+            [/epostSendt=1/.test(sendt.sted || ''), epostStub.meldinger.length - for0, /<salg@zz-sec\.test>$/.test(m.sender || ''), m.to, /\/invite\/[a-f0-9]{64}/.test(m.text_body || '')],
+            [true, 1, true, [`epostprove@${org.slug}.local`], true]);
+        sjekk('...og lenken vises ikke for admin', /\/invite\/[a-f0-9]{64}/.test(etterSendt), false);
 
-        const intern = await okt.post(B + '/admin-smtp/lagre', felt('127.0.0.1', 587));
-        const internNavn = await okt.post(B + '/admin-smtp/lagre', felt('localhost', 25));
-        const feilPort = await okt.post(B + '/admin-smtp/lagre', felt('smtp.example.com', 3306));
-        sjekk('lagring av intern adresse eller ikke-e-postport avvises, med grunn',
-            [/feil=intern/.test(intern.sted || ''), /feil=intern/.test(internNavn.sted || ''), /feil=port/.test(feilPort.sted || '')], [true, true, true]);
-        sjekk('...og ble ikke lagret', ['127.0.0.1', 'localhost', 'smtp.example.com'].includes((await smtpNaa()).host), false);
-        sjekkSant('admin ser hvorfor', /melding feil/.test((await okt.hent(B + '/admin-smtp?feil=port')).tekst));
-        await okt.post(B + '/admin-smtp/lagre', felt('8.8.8.8', 587));
-        sjekk('en offentlig adresse på port 587 lagres', [(await smtpNaa()).host, (await smtpNaa()).port], ['8.8.8.8', 587]);
+        const forListe = epostStub.meldinger.length;
+        const liste = await inviter(`liste@${org.slug}.local, ond@angriper.example`);
+        sjekk('en liste med adresser sendes ikke: admin får lenken', [epostStub.meldinger.length - forListe, /epostSendt/.test(liste.sted || ''), /\/invite\/[a-f0-9]{64}/.test((await okt.hent(liste.sted)).tekst)], [0, false, true]);
 
-        // Lagret FØR sperren fantes (eller et navn som senere peker internt):
-        // sperren ved sending tar det likevel.
-        await tenantsRepo.lagreSmtpConfig(org.tenantId, { aktivert: false, host: '127.0.0.1', port: 587, sikker: false, brukernavn: '', passord: '', fraEpost: 'post@example.com', fraNavn: '' });
-        const test1 = await okt.post(B + '/admin-smtp/test', { csrf: csrfSmtp, testEpost: 'x@example.com' });
-        sjekk('«Send test-e-post» mot en allerede lagret intern adresse gir koden «intern», ikke tjenerens tekst',
-            (test1.sted || '').split('?')[1], 'testResultat=feil&testFeil=intern');
-        const lurt = (await okt.hent(B + '/admin-smtp?testResultat=feil&testFeil=' + encodeURIComponent('Ring 99 99 99 99 for hjelp'))).tekst;
-        sjekk('en lenke med egen «feiltekst» viser ikke den teksten', lurt.includes('Ring 99 99 99 99'), false);
+        // Avvist av smtp2go: admin får lenken, og feilen havner i feilloggen (sjekkes under).
+        const avvist1 = await inviter(`avvis1@${org.slug}.local`);
+        const avvist2 = await inviter(`avvis2@${org.slug}.local`);
+        sjekk('smtp2go avviser (200 med failed: 1): regnes ikke som sendt, og admin får lenken',
+            [/epostSendt/.test(avvist1.sted || ''), /\/invite\/[a-f0-9]{64}/.test((await okt.hent(avvist2.sted)).tekst)], [false, true]);
 
-        await tenantsRepo.lagreSmtpConfig(org.tenantId, { aktivert: false, host: '8.8.8.8', port: 3306, sikker: false, brukernavn: '', passord: '', fraEpost: 'post@example.com', fraNavn: '' });
-        const koder = [];
-        for (let i = 0; i < 10; i++) {
-            const r = await okt.post(B + '/admin-smtp/test', { csrf: csrfSmtp, testEpost: 'x@example.com' });
-            koder.push(((r.sted || '').match(/testFeil=(\w+)/) || [])[1]);
-        }
-        sjekk('høyst 10 tester per 10 minutter per organisasjon (den første over var én)', [koder.slice(0, 9).every((k) => k === 'port'), koder[9]], [true, 'formange']);
-        await okt.post(B + '/admin-smtp/test', { csrf: 'feil', testEpost: 'x@example.com' });
-        await tenantsRepo.lagreSmtpConfig(org.tenantId, { aktivert: false, host: '', port: null, sikker: false, brukernavn: '', passord: '', fraEpost: '', fraNavn: '' });
+        // Påminnelsene flyttet til Oppsett.
+        const dager = async () => (await tenantsRepo.hentTenantVedId(org.tenantId)).settings.paaminnelseDager;
+        const oppsett = await okt.hent(B + '/admin-oppsett');
+        const oCsrf = csrfFra(oppsett.tekst);
+        sjekk('Oppsett har valget for påminnelser', oppsett.tekst.includes('name="paaminnelseDager"'), true);
+        const fra = await dager();
+        const lagre = (o, csrf, v) => o.post(B + '/admin-oppsett/paaminnelse', { csrf, paaminnelseDager: v });
+        await lagre(okt, oCsrf, '7');
+        sjekk('admin kan endre påminnelsene', await dager(), 7);
+        await lagre(okt, oCsrf, '99');
+        await lagre(okt, oCsrf, 'tull');
+        await lagre(okt, 'feil', '1');
+        sjekk('ukjente verdier og feil CSRF gjør ingenting', await dager(), 7);
+        const ansatt = lagOkt(basis);
+        await ansatt.post(B + '/logg-inn', { epost: org.ansattEpost, passord: PASSORD });
+        const ansattOppsett = await ansatt.hent(B + '/admin-oppsett');
+        await lagre(ansatt, csrfFra(ansattOppsett.tekst), '1');
+        sjekk('en ansatt ser ikke valget og kan ikke endre det', [ansattOppsett.tekst.includes('name="paaminnelseDager"'), await dager()], [false, 7]);
+        await lagre(okt, oCsrf, String(fra));
+
+        // Master-panelet: status og test.
+        const mEpost = `${PREFIKS}master-epost-${Date.now()}@system.local`;
+        await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [mEpost, bcrypt.hashSync(PASSORD, 4), 'Epostmaster']);
+        const master = lagOkt(basis);
+        await master.post('/master/logg-inn', { epost: mEpost, passord: PASSORD });
+        const dash = (await master.hent('/master')).tekst;
+        sjekk('master-panelet viser avsenderen, men aldri nøkkelen', [dash.includes('salg@zz-sec.test'), dash.includes(NOKKEL_EPOST)], [true, false]);
+        const forTest = epostStub.meldinger.length;
+        await master.post('/master/epost-test', { csrf: 'feil' });
+        const adminForsok = await okt.post('/master/epost-test', { csrf: pCsrf });
+        sjekk('testen krever CSRF og master-admin', [epostStub.meldinger.length - forTest, adminForsok.sted], [0, '/master']);
+        const test = await master.post('/master/epost-test', { csrf: csrfFra(dash) });
+        const testM = epostStub.meldinger[epostStub.meldinger.length - 1] || { to: [] };
+        sjekk('testen går til master-adminen selv, og panelet sier fra', [test.sted, testM.to, (await master.hent(test.sted)).tekst.includes(mEpost)], ['/master?epostTest=ok', [mEpost], true]);
+        const lurt = (await master.hent('/master?epostTest=' + encodeURIComponent('<script>alert(1)</script>'))).tekst;
+        sjekk('tekst fra adressen vises aldri', [lurt.includes('<script>alert(1)'), lurt.includes('&lt;script&gt;alert(1)')], [false, false]);
     }
 
     // ---------------------------------------------------------------
@@ -1532,11 +1540,11 @@ async function kjor(basis, org, annen, smtpStub) {
         const feilloggRepo = require('../src/repos/feillogg');
         const vent = (ms) => new Promise((r) => setTimeout(r, ms));
         await vent(400); // serveren skriver hvert 100. ms i testene (FEILLOGG_FLUSH_MS)
-        const [smtp] = await pool.query("SELECT * FROM feillogg WHERE sti = ? AND kilde = 'logget' ORDER BY melding", [B + '/admin-smtp/test']);
-        sjekk('feilene fra SMTP-testene over står i loggen: side, metode, organisasjon, og gruppert (1 + 9 = to rader, 10 til sammen)',
-            [smtp.length, smtp.map((r) => r.metode), smtp.map((r) => r.siste_tenant_id), (await smtpFeilSum()) - smtpFeilFor,
-                smtp.every((r) => /^SMTP-test feilet \(org \d+\): (intern|port)$/.test(r.melding))],
-            [2, ['POST', 'POST'], [org.tenantId, org.tenantId], 10, true]);
+        const [epostRader] = await pool.query("SELECT * FROM feillogg WHERE sti = ? AND kilde = 'logget' ORDER BY melding", [B + '/admin-personer/inviter']);
+        sjekk('e-postene smtp2go avviste, står i loggen: side, metode, organisasjon, og gruppert (2 til sammen, uten nøkkelen)',
+            [epostRader.length, epostRader.map((r) => r.metode), epostRader.map((r) => r.siste_tenant_id), (await epostFeilSum()) - epostFeilFor,
+                epostRader.every((r) => /^E-post ble ikke sendt \(smtp2go 200\)/.test(r.melding) && !r.melding.includes(NOKKEL_EPOST))],
+            [1, ['POST'], [org.tenantId], 2, true]);
 
         const ugyldig = await okt.hent(B + '/admin/matrise/bemanning', { method: 'POST', body: '{', headers: { 'Content-Type': 'application/json' } });
         await vent(300);
@@ -1555,19 +1563,19 @@ async function kjor(basis, org, annen, smtpStub) {
         const dash = (await master.hent('/master')).tekst;
         const side = (await master.hent('/master/feil')).tekst;
         sjekk('master-admin ser feilene, og panelet sier fra om at de finnes',
-            [side.includes('SMTP-test feilet'), /href="\/master\/feil"/.test(dash), /class="melding feil"/.test(dash)], [true, true, true]);
+            [side.includes('E-post ble ikke sendt'), /href="\/master\/feil"/.test(dash), /class="melding feil"/.test(dash)], [true, true, true]);
         sjekk('en feilmelding med HTML vises som tekst', [side.includes('<script>alert(1)</script>'), side.includes('&lt;script&gt;alert(1)')], [false, true]);
 
-        const [[smtpRad]] = await pool.query('SELECT id FROM feillogg WHERE sti = ? LIMIT 1', [B + '/admin-smtp/test']);
-        const lostTid = async () => (await pool.query('SELECT lost_tid FROM feillogg WHERE id = ?', [smtpRad.id]))[0][0].lost_tid;
-        await master.post(`/master/feil/${smtpRad.id}/lost`, { csrf: 'feil' });
+        const [[epostRad]] = await pool.query('SELECT id FROM feillogg WHERE sti = ? LIMIT 1', [B + '/admin-personer/inviter']);
+        const lostTid = async () => (await pool.query('SELECT lost_tid FROM feillogg WHERE id = ?', [epostRad.id]))[0][0].lost_tid;
+        await master.post(`/master/feil/${epostRad.id}/lost`, { csrf: 'feil' });
         sjekk('«Marker som løst» uten CSRF gjør ingenting', await lostTid(), null);
-        await okt.post(`/master/feil/${smtpRad.id}/lost`, { csrf: csrfFra((await okt.hent(B + '/admin')).tekst) });
+        await okt.post(`/master/feil/${epostRad.id}/lost`, { csrf: csrfFra((await okt.hent(B + '/admin')).tekst) });
         sjekk('...og en organisasjons admin kan ikke', await lostTid(), null);
-        await master.post(`/master/feil/${smtpRad.id}/lost`, { csrf: csrfFra(side) });
+        await master.post(`/master/feil/${epostRad.id}/lost`, { csrf: csrfFra(side) });
         sjekk('master-admin kan markere som løst', (await lostTid()) !== null, true);
         await master.post('/master/feil/slett-loste', { csrf: csrfFra(side) });
-        sjekk('...og slette de løste', (await pool.query('SELECT id FROM feillogg WHERE id = ?', [smtpRad.id]))[0].length, 0);
+        sjekk('...og slette de løste', (await pool.query('SELECT id FROM feillogg WHERE id = ?', [epostRad.id]))[0].length, 0);
     }
 
     // ---------------------------------------------------------------
@@ -2158,34 +2166,27 @@ async function kjor(basis, org, annen, smtpStub) {
         const gyldig = { name: 'Kari Test', church: 'Testmenigheten', email: 'kari@eksempel.no', size: 'Under 25',
             message: 'Vi vil se live-visningen.', elapsed: '9000', token: 'abc.def123.xyz' };
         const send = (felter) => lagOkt(basis).post('/api/contact', felter);
-        const for0 = smtpStub.meldinger.length;
+        const for0 = epostStub.meldinger.length;
         const krukke = await send({ ...gyldig, website: 'http://spam.example' });
         const utenToken = await send({ ...gyldig, token: '' });
         const forFort = await send({ ...gyldig, elapsed: '1500' });
         const feilEpost = await send({ ...gyldig, email: 'ikke-en-adresse' });
         const lenker = await send({ ...gyldig, message: 'http://a.x http://b.x http://c.x http://d.x' });
         sjekk('honningkrukke og lenkespam: «ok» til roboten, men ingenting sendt; uten token, for fort og ugyldig e-post: 400',
-            [krukke.status, lenker.status, JSON.parse(lenker.tekst).ok, utenToken.status, forFort.status, feilEpost.status, smtpStub.meldinger.length - for0],
+            [krukke.status, lenker.status, JSON.parse(lenker.tekst).ok, utenToken.status, forFort.status, feilEpost.status, epostStub.meldinger.length - for0],
             [200, 200, true, 400, 400, 400, 0]);
-        // Et hode som kan være brettet over flere linjer og MIME-kodet (=?UTF-8?Q?…?=).
-        const hode = (melding, navn) => {
-            const m = new RegExp(`^${navn}: ((?:.*)(?:\n[ \t].*)*)`, 'mi').exec(melding);
-            // Mellomrom MELLOM to kodede ord teller ikke (RFC 2047).
-            return m ? m[1].replace(/\n[ \t]+/g, ' ').replace(/\?=\s+=\?/g, '?==?').replace(/=\?UTF-8\?([QB])\?([^?]*)\?=/gi, (_, koding, innhold) => (koding.toUpperCase() === 'B'
-                ? Buffer.from(innhold, 'base64').toString('utf8')
-                : Buffer.from(innhold.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (__, h) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8'))) : '';
-        };
         const ok = await send(gyldig);
-        const mld = smtpStub.meldinger[smtpStub.meldinger.length - 1] || '';
-        sjekk('en ekte forespørsel sendes: til mottakeren, svar til den som spurte, menigheten i emnet',
-            [ok.status, /^To: .*mottak@zz-sec\.test/m.test(mld), /^Reply-To: .*kari@eksempel\.no/m.test(mld), hode(mld, 'Subject').includes('Testmenigheten'), mld.includes('Kari Test')],
-            [200, true, true, true, true]);
+        const mld = epostStub.meldinger[epostStub.meldinger.length - 1] || { to: [] };
+        sjekk('en ekte forespørsel sendes: til mottakeren, svar til den som spurte, menigheten i emnet, feltene i teksten',
+            [ok.status, mld.to, mld.custom_headers, (mld.subject || '').includes('Testmenigheten'), (mld.text_body || '').includes('Kari Test')],
+            [200, ['mottak@zz-sec.test'], [{ header: 'Reply-To', value: 'kari@eksempel.no' }], true, true]);
         const injeksjon = await send({ ...gyldig, name: 'Ola\r\nBcc: ond@angriper.example', church: 'Kirke\r\nBcc: ond@angriper.example' });
-        const mld2 = smtpStub.meldinger[smtpStub.meldinger.length - 1] || '';
-        sjekk('linjeskift i navn og menighet gir ingen ekstra e-posthoder', [injeksjon.status, /^Bcc:/mi.test(mld2)], [200, false]);
+        const mld2 = epostStub.meldinger[epostStub.meldinger.length - 1] || { to: [] };
+        sjekk('linjeskift i navn og menighet gir ingen ekstra mottakere eller hoder',
+            [injeksjon.status, mld2.to, /[\r\n]/.test(mld2.subject || ''), (mld2.custom_headers || []).length], [200, ['mottak@zz-sec.test'], false, 1]);
         await send(gyldig);
         const fjerde = await send(gyldig);
-        sjekk('fjerde forespørsel i timen fra samme sted: 429, og ikke sendt', [fjerde.status, smtpStub.meldinger.length - for0], [429, 3]);
+        sjekk('fjerde forespørsel i timen fra samme sted: 429, og ikke sendt', [fjerde.status, epostStub.meldinger.length - for0], [429, 3]);
     }
 
     // ---------------------------------------------------------------
@@ -2225,12 +2226,12 @@ async function kjor(basis, org, annen, smtpStub) {
         const bytt = await besok.post(D + '/demo/bytt', { csrf: csrfInne, persona: 'admin' });
         sjekk('bytte til admin: krever CSRF, og gir admin-sidene', [byttUten.status, bytt.status, (await besok.hent(D + '/admin-roller')).status], [403, 302, 200]);
         const sperret = [];
-        for (const s of ['/admin-smtp', '/admin-sso', '/admin-url', '/admin-kalender']) {
+        for (const s of ['/admin-sso', '/admin-url', '/admin-kalender']) {
             const r = await besok.hent(D + s);
             sperret.push([s, r.status, /slått av i demoen/.test(r.tekst)]);
         }
         sjekk('e-post, SSO, egendomene og kalenderimport er stengt i demoen, også for admin', sperret,
-            ['/admin-smtp', '/admin-sso', '/admin-url', '/admin-kalender'].map((s) => [s, 403, true]));
+            ['/admin-sso', '/admin-url', '/admin-kalender'].map((s) => [s, 403, true]));
         const skjemaFil = new FormData();
         skjemaFil.append('csrf', csrfInne);
         skjemaFil.append('logo', new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' }), 'logo.png');
@@ -2472,14 +2473,14 @@ async function lagOrganisasjon(navn) {
 (async () => {
     let kode = 0;
     let server = null;
-    let smtpStub = null;
+    let epostStub = null;
     try {
         const gamle = await ryddBort();
         if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
 
         const org = await lagOrganisasjon('a');
         const annen = await lagOrganisasjon('b');
-        smtpStub = await lagSmtpStub();
+        epostStub = await lagEpostStub();
 
         const port = await ledigPort();
         const basis = `http://127.0.0.1:${port}`;
@@ -2487,8 +2488,8 @@ async function lagOrganisasjon(navn) {
         server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
             // DESIGN_MAKS_MB=1: så «for stor fil» kan testes uten å sende titalls MB.
             env: Object.assign({}, process.env, { PORT: String(port), DESIGN_MAKS_MB: '1', WS_HJERTESLAG_MS: '200', FEILLOGG_FLUSH_MS: '100',
-                KONTAKT_SMTP_HOST: '127.0.0.1', KONTAKT_SMTP_PORT: String(smtpStub.port), KONTAKT_SMTP_UTEN_TLS: '1',
-                KONTAKT_FRA: 'salg@zz-sec.test', KONTAKT_TIL: 'mottak@zz-sec.test',
+                SMTP2GO_API_KEY: NOKKEL_EPOST, EPOST_FRA: 'salg@zz-sec.test', SMTP2GO_API_URL: `http://127.0.0.1:${epostStub.port}/v3/email/send`,
+                KONTAKT_TIL: 'mottak@zz-sec.test',
                 AAPANEL_URL: 'http://127.0.0.1:1/' + AAPANEL_STI, AAPANEL_API_KEY: PREFIKS + 'nokkel' }),
             // TEST_SERVERLOGG=fil.log tar vare på serverens utdata. Uten det kastes de,
             // og en 500 i en test gir ingen ledetråd om hva som gikk galt.
@@ -2500,7 +2501,7 @@ async function lagOrganisasjon(navn) {
         if (!(await ventPaaServer(basis))) {
             throw new Error('serveren startet ikke innen tidsfristen');
         }
-        await kjor(basis, org, annen, smtpStub);
+        await kjor(basis, org, annen, epostStub);
     } catch (feil) {
         feilet.push('Uventet feil under kjøring: ' + feil.stack);
     } finally {
@@ -2511,7 +2512,7 @@ async function lagOrganisasjon(navn) {
             server.kill();
             if (ferdig) await ferdig;
         }
-        if (smtpStub) smtpStub.server.close();
+        if (epostStub) epostStub.server.close();
         if (demoSlugger.length) await pool.query("DELETE FROM tenants WHERE slug IN (?) AND slug LIKE 'demo-%'", [demoSlugger]);
         const ryddet = await ryddBort();
         console.log(`\n(ryddet bort ${ryddet} testorganisasjon(er))`);

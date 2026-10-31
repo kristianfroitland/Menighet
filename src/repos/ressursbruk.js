@@ -42,7 +42,6 @@ async function oversikt({ fra, til }) {
     const [rader] = await pool.query(
         `SELECT t.id, t.slug, t.navn, t.status, t.custom_domain,
                 (COALESCE(sso.google_aktivert, FALSE) OR COALESCE(sso.microsoft_aktivert, FALSE)) AS sso,
-                COALESCE(smtp.aktivert, FALSE) AS egen_epost,
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.status = 'active' AND u.skjult = FALSE) AS aktive,
                 l.bytes, l.filer, l.malt_tid,
                 (SELECT MAX(d.maks_samtidige) FROM ressursbruk_dag d
@@ -51,7 +50,6 @@ async function oversikt({ fra, til }) {
                   WHERE d.tenant_id = t.id AND d.dato >= CURDATE() - INTERVAL 30 DAY) AS maks_30
            FROM tenants t
            LEFT JOIN tenant_sso_config sso ON sso.tenant_id = t.id
-           LEFT JOIN tenant_smtp_config smtp ON smtp.tenant_id = t.id
            LEFT JOIN ressursbruk_lagring l ON l.tenant_id = t.id
           WHERE t.demo_utloper IS NULL
           ORDER BY t.navn, t.id`,
@@ -65,7 +63,6 @@ async function oversikt({ fra, til }) {
         status: r.status,
         egetDomene: r.custom_domain || null,
         sso: !!Number(r.sso),
-        egenEpost: !!Number(r.egen_epost),
         aktive: Number(r.aktive) || 0,
         bytes: r.bytes === null || r.bytes === undefined ? null : Number(r.bytes),
         filer: r.filer === null || r.filer === undefined ? null : Number(r.filer),

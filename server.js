@@ -252,7 +252,6 @@ tenantRouter.use('/admin-roller', kreverModul('bemanning', 'sondagsskole', 'mat'
 tenantRouter.use('/admin-personer', require('./src/routes/adminUsers'));
 tenantRouter.use('/admin-sso', require('./src/routes/adminSso'));
 tenantRouter.use('/admin-merkevare', require('./src/routes/adminMerkevare'));
-tenantRouter.use('/admin-smtp', require('./src/routes/adminSmtp'));
 tenantRouter.use('/admin-url', require('./src/routes/adminUrl'));
 tenantRouter.use('/admin-kalender', kreverModul('moter'), require('./src/routes/adminKalender'));
 tenantRouter.use('/admin-maler', kreverModul('kjoreplan'), require('./src/routes/adminMaler'));

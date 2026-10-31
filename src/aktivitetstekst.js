@@ -44,6 +44,7 @@ const HANDLINGER = {
     'mal.slettet': { nokkel: 'aktivitet.malSlettet', kategori: 'innhold' },
     'innstillinger.sso': { nokkel: 'aktivitet.innstSso', kategori: 'innstillinger' },
     'innstillinger.smtp': { nokkel: 'aktivitet.innstSmtp', kategori: 'innstillinger' },
+    'innstillinger.paaminnelse': { nokkel: 'aktivitet.innstPaaminnelse', kategori: 'innstillinger' },
     'innstillinger.merkevare': { nokkel: 'aktivitet.innstMerkevare', kategori: 'innstillinger' },
     'innstillinger.url': { nokkel: 'aktivitet.innstUrl', kategori: 'innstillinger' },
     'innstillinger.urlFjernet': { nokkel: 'aktivitet.innstUrlFjernet', kategori: 'innstillinger' },

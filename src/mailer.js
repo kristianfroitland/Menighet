@@ -1,7 +1,5 @@
-const dns = require('dns').promises;
-const net = require('net');
-const nodemailer = require('nodemailer');
-const { erPrivatAdresse } = require('./tryggHenting');
+const smtp2go = require('./smtp2go');
+const { innenfor } = require('./ratelimit');
 const { config } = require('./config');
 const { lagOversetter } = require('./i18n');
 
@@ -20,90 +18,12 @@ function htmlMedFet(t, nokkel, verdier) {
         (verdier[navn] !== undefined ? `<strong>${escapeHtml(verdier[navn])}</strong>` : treff));
 }
 
-function avsender(smtp) {
-    return smtp.fraNavn ? `"${smtp.fraNavn}" <${smtp.fraEpost || smtp.brukernavn}>` : (smtp.fraEpost || smtp.brukernavn);
-}
-
 function escapeHtml(tekst) {
     return String(tekst)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-}
-
-/**
- * Portene e-post faktisk leveres på. SMTP-oppsettet er kundens eget, og uten
- * denne lista kunne en admin peke «Send test-e-post» mot en hvilken som helst
- * port — og feilteksten skilte åpne porter fra lukkede (og viste de første
- * bytene fra tjenesten, f.eks. MySQL sin hilsen). Funnet 21. sept 2026.
- */
-const SMTP_PORTER = [25, 26, 465, 587, 2525, 8025, 8465];
-
-class SmtpFeil extends Error {
-    constructor(kode) {
-        super(kode);
-        this.kode = kode;
-    }
-}
-
-/**
- * Hvor skal vi koble til? Sjekker porten og at ingen av adressene vertsnavnet
- * peker til er intern — ved HVER sending, ikke bare ved lagring, siden DNS kan
- * endres etterpå. Vi kobler så til nøyaktig den adressen som ble sjekket
- * (sertifikatet kontrolleres fortsatt mot vertsnavnet via `servername`).
- *
- * En installasjon med egen e-posttjener på samme maskin kan slå sjekken av med
- * SMTP_TILLAT_INTERNE=1 i .env — det er et valg for den som drifter, ikke for
- * en kunde.
- */
-async function smtpMaal(smtp, { tillatInterne = config.smtpTillatInterne } = {}) {
-    const port = Number(smtp.port) || (smtp.sikker ? 465 : 587);
-    if (!SMTP_PORTER.includes(port)) throw new SmtpFeil('port');
-    const vert = String(smtp.host || '').trim().replace(/^\[(.*)\]$/, '$1');
-    if (!vert) throw new SmtpFeil('vert');
-    let adresser;
-    if (net.isIP(vert)) {
-        adresser = [vert];
-    } else {
-        try {
-            adresser = (await dns.lookup(vert, { all: true })).map((a) => a.address);
-        } catch {
-            throw new SmtpFeil('kontakt');
-        }
-    }
-    if (!tillatInterne && adresser.some(erPrivatAdresse)) throw new SmtpFeil('intern');
-    return { ip: adresser[0], port, servername: net.isIP(vert) ? undefined : vert };
-}
-
-async function byggTransport(smtp, valg) {
-    const maal = await smtpMaal(smtp, valg);
-    return nodemailer.createTransport({
-        host: maal.ip,
-        port: maal.port,
-        servername: maal.servername,
-        secure: smtp.sikker,
-        auth: smtp.brukernavn ? { user: smtp.brukernavn, pass: smtp.passord } : undefined,
-        // Standarden er 2 minutter på å koble til — da hang «Send test-e-post»
-        // like lenge mot en adresse som aldri svarer.
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 20000,
-    });
-}
-
-/**
- * Nodemailers feil gjort om til noe admin kan handle på — uten å vise selve
- * teksten fra tjeneren. Alt som handler om tilkoblingen blir ÉN kode, så et
- * forsøk ikke kan skille en lukket port fra en åpen.
- */
-function feilKode(feil) {
-    if (feil instanceof SmtpFeil) return feil.kode;
-    // 530 «Authentication Required» kommer ved MAIL FROM når innlogging mangler.
-    if (feil && (feil.code === 'EAUTH' || feil.responseCode === 530 || feil.responseCode === 535)) return 'innlogging';
-    if (feil && feil.code === 'EENVELOPE') return 'mottaker';
-    if (feil && (feil.code === 'ETLS' || /certificate|ssl|tls|wrong version/i.test(feil.message || ''))) return 'tls';
-    return 'kontakt';
 }
 
 const STANDARD_PRIMAER = '#1f3a2e'; // samme som --grantre i public/style.css
@@ -220,98 +140,64 @@ function lagEpost(type, tenant, data = {}) {
     throw new Error(`Ukjent e-posttype: ${type}`);
 }
 
-/**
- * Sender en invitasjons-e-post via tenantens egen SMTP-config. Kaster ALDRI
- * — feiler sendingen (feil creds, SMTP nede, ikke konfigurert) logges og
- * returneres som { sendt: false }, slik at admin uansett får den
- * kopierbare invitasjonslenken i UI-et som fallback.
- */
-async function sendInvitasjon(tenant, { til, mottakerNavn, lenke, t }) {
-    if (!tenant.smtp || !tenant.smtp.aktivert || !tenant.smtp.host) {
-        return { sendt: false, grunn: 'smtp_ikke_aktivert' };
-    }
-    try {
-        const transport = await byggTransport(tenant.smtp);
-        await transport.sendMail({ from: avsender(tenant.smtp), to: til, ...lagEpost('invitasjon', tenant, { mottakerNavn, lenke, t }) });
-        return { sendt: true };
-    } catch (feil) {
-        console.error('Klarte ikke sende invitasjons-e-post:', feil.message);
-        return { sendt: false, grunn: feil.message };
-    }
+// Standardnavnet en ny organisasjon får (migrering 057) sier ingenting om hvem e-posten er fra.
+const STANDARD_VISNINGSNAVN = 'Showflow';
+
+/** Kan det sendes e-post for denne organisasjonen? Bestemmer også hva sidene sier og viser. */
+function kanSende(tenant) {
+    return smtp2go.erPaa() && !(tenant && tenant.demo);
 }
 
-/** «Du er lagt til i <organisasjon>» (v1.64) — se 'lagtTil' i lagEpost. Kaster aldri. */
-async function sendLagtTil(tenant, { til, mottakerNavn, lenke, t }) {
-    if (!tenant.smtp || !tenant.smtp.aktivert || !tenant.smtp.host) {
-        return { sendt: false, grunn: 'smtp_ikke_aktivert' };
+/**
+ * Sender én e-post for en organisasjon (v1.65). Kaster ALDRI: feiler sendingen, svares det { sendt: false },
+ * slik at admin uansett får den kopierbare invitasjonslenken.
+ *
+ * En demo sender aldri: den er åpen for hvem som helst, og kunne ellers brukt vår konto til å sende e-post
+ * til hvem som helst. Grensen per organisasjon er av samme grunn: kontoen og avsenderdomenet er felles, så én
+ * organisasjon skal ikke kunne ødelegge leveringen for de andre.
+ */
+async function sendFor(tenant, til, type, data) {
+    if (!kanSende(tenant)) return { sendt: false, grunn: tenant && tenant.demo ? 'demo' : 'av' };
+    if (!innenfor(`epost:${tenant.id}`, config.epost.perTime, 60 * 60 * 1000)) {
+        console.warn(`E-post stoppet: organisasjon ${tenant.id} har nådd grensen på ${config.epost.perTime} i timen`);
+        return { sendt: false, grunn: 'grense' };
     }
-    try {
-        const transport = await byggTransport(tenant.smtp);
-        await transport.sendMail({ from: avsender(tenant.smtp), to: til, ...lagEpost('lagtTil', tenant, { mottakerNavn, lenke, t }) });
-        return { sendt: true };
-    } catch (feil) {
-        console.error('Klarte ikke sende «lagt til»-e-post:', feil.message);
-        return { sendt: false, grunn: feil.message };
-    }
+    const innhold = lagEpost(type, tenant, data);
+    const siteNavn = tenant.settings && tenant.settings.siteNavn;
+    return smtp2go.send({
+        fraNavn: siteNavn && siteNavn !== STANDARD_VISNINGSNAVN ? siteNavn : tenant.navn,
+        til,
+        emne: innhold.subject,
+        tekst: innhold.text,
+        html: innhold.html,
+    });
+}
+
+function sendInvitasjon(tenant, { til, mottakerNavn, lenke, t }) {
+    return sendFor(tenant, til, 'invitasjon', { mottakerNavn, lenke, t });
+}
+
+/** «Du er lagt til i <organisasjon>» (v1.64) — se 'lagtTil' i lagEpost. */
+function sendLagtTil(tenant, { til, mottakerNavn, lenke, t }) {
+    return sendFor(tenant, til, 'lagtTil', { mottakerNavn, lenke, t });
 }
 
 /**
  * Engangslenke for å sette NYTT passord på en eksisterende konto — fra admin
  * («Send nytt passord») eller fra brukeren selv («Glemt passord», `selv`).
  */
-async function sendPassordLenke(tenant, { til, mottakerNavn, lenke, t, selv }) {
-    if (!tenant.smtp || !tenant.smtp.aktivert || !tenant.smtp.host) {
-        return { sendt: false, grunn: 'smtp_ikke_aktivert' };
-    }
-    try {
-        const transport = await byggTransport(tenant.smtp);
-        await transport.sendMail({ from: avsender(tenant.smtp), to: til, ...lagEpost('passord', tenant, { mottakerNavn, lenke, t, selv }) });
-        return { sendt: true };
-    } catch (feil) {
-        console.error('Klarte ikke sende passord-lenke:', feil.message);
-        return { sendt: false, grunn: feil.message };
-    }
+function sendPassordLenke(tenant, { til, mottakerNavn, lenke, t, selv }) {
+    return sendFor(tenant, til, 'passord', { mottakerNavn, lenke, t, selv });
 }
 
-/**
- * Påminnelse noen dager før møtet: hva du er satt opp på, og en lenke for å
- * bekrefte eller melde avbud.
- *
- * Dette er den ene e-posten som faktisk avgjør om folk møter opp, så den er
- * bevisst kort: rolle, dato, klokkeslett, én knapp.
- */
-async function sendPaaminnelse(tenant, { til, mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t }) {
-    if (!tenant.smtp || !tenant.smtp.aktivert || !tenant.smtp.host) {
-        return { sendt: false, grunn: 'smtp_ikke_aktivert' };
-    }
-    try {
-        const transport = await byggTransport(tenant.smtp);
-        await transport.sendMail({
-            from: avsender(tenant.smtp), to: til,
-            ...lagEpost('paaminnelse', tenant, { mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t }),
-        });
-        return { sendt: true };
-    } catch (feil) {
-        console.error('Klarte ikke sende påminnelse:', feil.message);
-        return { sendt: false, grunn: feil.message };
-    }
+function sendPaaminnelse(tenant, { til, mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t }) {
+    return sendFor(tenant, til, 'paaminnelse', { mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t });
 }
 
-/** Sender en enkel test-e-post til en oppgitt adresse — brukt av SMTP-admin-siden til å verifisere oppsettet. */
-async function sendTest(tenant, tilEpost, t) {
-    if (!tenant.smtp || !tenant.smtp.host) {
-        return { sendt: false, kode: 'vert' };
-    }
-    try {
-        const transport = await byggTransport(tenant.smtp);
-        await transport.sendMail({ from: avsender(tenant.smtp), to: tilEpost, ...lagEpost('test', tenant, { t }) });
-        return { sendt: true };
-    } catch (feil) {
-        // Den ekte feilteksten til serverloggen (for den som drifter), bare en
-        // kode til admin.
-        console.error(`SMTP-test feilet (org ${tenant.id}):`, feil.message);
-        return { sendt: false, kode: feilKode(feil) };
-    }
+/** Test-e-post fra master-panelet, for å se at nøkkelen og avsenderen virker. Går ikke via noen organisasjon. */
+function sendTest(til, t) {
+    const innhold = lagEpost('test', { settings: { siteNavn: STANDARD_VISNINGSNAVN } }, { t });
+    return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text });
 }
 
-module.exports = { sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendTest, lagEpost, smtpMaal, feilKode, byggTransport, SMTP_PORTER };
+module.exports = { kanSende, sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendTest, lagEpost };

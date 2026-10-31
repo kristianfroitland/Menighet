@@ -270,7 +270,7 @@ async function kjor() {
     {
         const t2 = (n) => n;
         const antall = (rolle, master) => innstillingssider('/t/x', t2, rolle, master).length;
-        sjekk('admin ser alle innstillingssidene', antall('admin'), 12); // 12 fra 1.54 (aktivitetsloggen)
+        sjekk('admin ser alle innstillingssidene', antall('admin'), 11); // 12 fra 1.54 (aktivitetsloggen)
         sjekk('ansatt ser færre enn admin', antall('ansatt') < antall('admin'), true);
         sjekk('møteleder ser kun besøkstall',
             innstillingssider('/t/x', t2, 'moteleder').map((p) => p.key), ['besok']);
@@ -311,11 +311,11 @@ async function kjor() {
         // det der for alltid hos en menighet som ikke vil ha e-post.
         sjekk('valgfrie punkter holder ikke lista i live', klar.gjenstaarPaakrevd, 0);
         sjekk('men de vises fortsatt som ugjort',
-            klar.punkter.filter((p) => !p.ferdig && !p.paakrevd).length, 3);
+            klar.punkter.filter((p) => !p.ferdig && !p.paakrevd).length, 2);
 
         const alt = sjekkliste('/t/x', t2, {
             roller: [{}], personer: [{}, {}], harKalenderfeed: true,
-            settings: { smtp: { aktivert: true }, logoUrl: 'x' },
+            settings: { logoUrl: 'x' },
         });
         sjekk('alt satt opp gir alle punkter ferdige', alt.antallFerdig, alt.antallTotalt);
     }
@@ -1448,49 +1448,146 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
-    overskrift('SMTP: bare e-postporter, ingen interne adresser, ingen rå feiltekst');
+    overskrift('E-post gjennom smtp2go: formatet, feilsvarene, demoene og grensene');
     // ---------------------------------------------------------------
-    // Funnet 21. sept med en sonde: «Send test-e-post» koblet til hvilken som
-    // helst vert og port, og feilteksten skilte åpne porter fra lukkede — og
-    // viste de første bytene fra tjenesten (MySQL sin hilsen). Se src/mailer.js.
     {
-        const net = require('net');
+        const { config: appConfig } = require('../src/config');
+        const smtp2go = require('../src/smtp2go');
         const mailer = require('../src/mailer');
-        const kode = async (smtp, valg) => { try { await mailer.smtpMaal(smtp, valg); return 'ok'; } catch (e) { return e.kode || e.message; } };
-        sjekk('andre porter enn e-postporter avvises (MySQL, SSH, http, tilfeldig)',
-            [await kode({ host: '8.8.8.8', port: 3306 }), await kode({ host: '8.8.8.8', port: 22 }), await kode({ host: '8.8.8.8', port: 80 }), await kode({ host: '8.8.8.8', port: 49152 })],
-            ['port', 'port', 'port', 'port']);
-        sjekk('vanlige e-postporter godtas, og tom port betyr 587/465 som før',
-            [await kode({ host: '8.8.8.8', port: 587 }), await kode({ host: '8.8.8.8', port: 465 }), await kode({ host: '8.8.8.8', port: 2525 }),
-                (await mailer.smtpMaal({ host: '8.8.8.8', port: null })).port, (await mailer.smtpMaal({ host: '8.8.8.8', port: null, sikker: true })).port],
-            ['ok', 'ok', 'ok', 587, 465]);
-        sjekk('interne adresser avvises — også via et navn (localhost) og IPv6-innpakket',
-            [await kode({ host: '127.0.0.1', port: 587 }), await kode({ host: 'localhost', port: 25 }), await kode({ host: '[::ffff:127.0.0.1]', port: 587 }),
-                await kode({ host: '169.254.169.254', port: 587 }), await kode({ host: '10.1.2.3', port: 25 }), await kode({ host: '192.168.1.1', port: 587 })],
-            ['intern', 'intern', 'intern', 'intern', 'intern', 'intern']);
-        sjekk('tom host', await kode({ host: '', port: 587 }), 'vert');
-        sjekk('...men driften kan tillate interne (SMTP_TILLAT_INTERNE)', await kode({ host: '127.0.0.1', port: 25 }, { tillatInterne: true }), 'ok');
+        const kontaktskjema = require('../src/kontaktskjema');
+        const paaminnelser = require('../src/paaminnelser');
+        const NOKKEL = 'api-zz-hemmelig-nokkel';
+        const OK = { status: 200, json: { data: { succeeded: 1, failed: 0, failures: [], email_id: 'x' } } };
+        const opprinnelig = { ...appConfig.epost, baseUrl: appConfig.baseUrlOverride, til: appConfig.kontakt.til };
+        const ekteFetch = global.fetch;
+        const ekteFeil = console.error;
+        const ekteVarsel = console.warn;
+        const logget = [];
+        let kall = [];
+        let svar = OK;
+        global.fetch = async (url, valg) => {
+            kall.push({ url: String(url), valg, kropp: JSON.parse(valg.body) });
+            if (svar instanceof Error) throw svar;
+            return { ok: svar.status < 400, status: svar.status, json: async () => { if (svar.json === undefined) throw new Error('ikke JSON'); return svar.json; } };
+        };
+        console.error = (...a) => logget.push(a.join(' '));
+        console.warn = () => {};
+        const paa = () => Object.assign(appConfig.epost, { apiNokkel: NOKKEL, fra: 'post@showflow.test', apiUrl: 'https://stub.test/v3/email/send', perTime: 500 });
+        const med = async (s, felter = { til: 'kari@x.no', emne: 'E', tekst: 'T' }) => { svar = s; kall = []; return smtp2go.send(felter); };
+        try {
+            Object.assign(appConfig.epost, { apiNokkel: '', fra: '' });
+            sjekk('uten nøkkel: ingenting sendes', [await med(OK), kall.length, smtp2go.erPaa()], [{ sendt: false, grunn: 'av' }, 0, false]);
+            Object.assign(appConfig.epost, { apiNokkel: NOKKEL, fra: '' });
+            sjekk('uten avsender: ingenting sendes', [await med(OK), kall.length], [{ sendt: false, grunn: 'av' }, 0]);
+            paa();
 
-        const tr = await mailer.byggTransport({ host: 'localhost', port: 2525 }, { tillatInterne: true });
-        sjekk('tilkoblingen går til den SJEKKEDE adressen, sertifikatet kontrolleres mot navnet, og den gir opp etter 10 s',
-            [['127.0.0.1', '::1'].includes(tr.transporter.options.host), tr.transporter.options.servername, tr.transporter.options.connectionTimeout],
-            [true, 'localhost', 10000]);
+            svar = OK; kall = [];
+            const sendt = await smtp2go.send({ fraNavn: 'Filadelfia Ålesund', til: 'kari@x.no', emne: 'Hei', tekst: 'Tekst', html: '<b>Hei</b>', svarTil: 'ola@y.no' });
+            const k = kall[0];
+            sjekk('riktig kall: adressen, metoden og nøkkelen i et hode, ikke i innholdet',
+                [sendt, k.url, k.valg.method, k.valg.headers['X-Smtp2go-Api-Key'], k.valg.headers['Content-Type'], k.valg.body.includes(NOKKEL)],
+                [{ sendt: true }, 'https://stub.test/v3/email/send', 'POST', NOKKEL, 'application/json', false]);
+            sjekk('riktig innhold: navn og adresse, én mottaker, emne, begge deler av teksten og svar-til',
+                k.kropp, { sender: '"Filadelfia Ålesund" <post@showflow.test>', to: ['kari@x.no'], subject: 'Hei', text_body: 'Tekst', html_body: '<b>Hei</b>', custom_headers: [{ header: 'Reply-To', value: 'ola@y.no' }] });
+            await med(OK);
+            sjekk('uten html og svar-til: feltene er ikke med', Object.keys(kall[0].kropp).sort(), ['sender', 'subject', 'text_body', 'to']);
+            sjekk('kallet har en tidsfrist', kall[0].valg.signal instanceof AbortSignal, true);
 
-        sjekk('feil blir koder, ikke tjenerens tekst — alt om tilkoblingen blir samme kode',
-            [{ code: 'EAUTH' }, { responseCode: 530, code: 'EENVELOPE' }, { code: 'EENVELOPE', responseCode: 550 }, { code: 'ETLS' },
-                { message: 'certificate has expired' }, { code: 'ECONNECTION', message: 'connect ECONNREFUSED 127.0.0.1:25' },
-                { code: 'ETIMEDOUT' }, { code: 'EPROTOCOL', message: 'Invalid greeting. response=R' }, { message: 'Unexpected socket close' }].map(mailer.feilKode),
-            ['innlogging', 'innlogging', 'mottaker', 'tls', 'tls', 'kontakt', 'kontakt', 'kontakt', 'kontakt']);
+            // Nøkkelen: API-et svarer 200 også når e-posten feiler.
+            sjekk('svarer 200, men e-posten feilet: ikke sendt', await med({ status: 200, json: { data: { succeeded: 0, failed: 1, failures: ['bad'] } } }), { sendt: false, grunn: 'avvist' });
+            sjekk('svarer 200 uten tall: ikke sendt', await med({ status: 200, json: { data: {} } }), { sendt: false, grunn: 'avvist' });
+            sjekk('blandet svar (noe gikk, noe feilet): ikke sendt', await med({ status: 200, json: { data: { succeeded: 1, failed: 1 } } }), { sendt: false, grunn: 'avvist' });
+            logget.length = 0;
+            sjekk('400 med feilkode under data', await med({ status: 400, json: { data: { error_code: 'E_ApiResponseCodes.ENDPOINT_PERMISSION_DENIED', error: 'Nei' } } }), { sendt: false, grunn: 'avvist' });
+            sjekk('...og koden står i feilloggen', logget.some((l) => l.includes('smtp2go 400') && l.includes('ENDPOINT_PERMISSION_DENIED')), true);
+            sjekk('401 med feilkode på toppnivå', await med({ status: 401, json: { error_code: 'UNAUTHORIZED', error: 'Nei' } }), { sendt: false, grunn: 'avvist' });
+            sjekk('429, for mange', await med({ status: 429, json: {} }), { sendt: false, grunn: 'avvist' });
+            sjekk('500 uten JSON', await med({ status: 500 }), { sendt: false, grunn: 'avvist' });
+            sjekk('får ikke kontakt: kaster ikke', await med(new Error('ECONNREFUSED')), { sendt: false, grunn: 'kontakt' });
+            sjekk('nøkkelen står aldri i loggen', logget.some((l) => l.includes(NOKKEL)), false);
 
-        // Ingen tilkobling i det hele tatt mot en intern adresse på en lovlig port.
-        const lytter = net.createServer((sock) => { lytter.antall = (lytter.antall || 0) + 1; sock.destroy(); });
-        const ledigPort = await new Promise((r) => { lytter.once('error', () => r(null)); lytter.listen(2525, '127.0.0.1', () => r(2525)); });
-        if (ledigPort) {
-            const svar = await mailer.sendTest({ id: 0, settings: { siteNavn: 'X' }, smtp: { host: '127.0.0.1', port: 2525, fraEpost: 'a@b.no' } }, 'x@example.com');
-            sjekk('«Send test-e-post» mot 127.0.0.1:2525 kobler aldri til', [svar, lytter.antall || 0], [{ sendt: false, kode: 'intern' }, 0]);
-            await new Promise((r) => lytter.close(r));
-        } else {
-            console.log('  (port 2525 opptatt — hopper over tilkoblingstesten)');
+            // Det brukerne skriver inn.
+            sjekk('avsendernavnet kan ikke endre formatet', [
+                smtp2go.medNavn('Ond"\r\nBcc: x@y.no', 'f@x.no'), smtp2go.medNavn('A <b@c.no>', 'f@x.no'),
+                smtp2go.medNavn('Kirken, Bergen', 'f@x.no'), smtp2go.medNavn('Æ Ø Å', 'f@x.no'), smtp2go.medNavn('  ', 'f@x.no'), smtp2go.medNavn(null, 'f@x.no'),
+            ], ['"Ond Bcc: x@y.no" <f@x.no>', '"A b@c.no" <f@x.no>', '"Kirken, Bergen" <f@x.no>', '"Æ Ø Å" <f@x.no>', 'f@x.no', 'f@x.no']);
+            sjekk('bare én enkelt adresse godtas', [
+                'a@b.no', 'kåri@blåbær.no', 'a+b@c.no',
+            ].map(smtp2go.gyldigMottaker), [true, true, true]);
+            sjekk('...ikke lister, navn, linjeskift eller tull', [
+                'a@b.no, c@d.no', 'a@b.no;c@d.no', 'Navn <a@b.no>', 'a@b.no\r\nBcc: c@d.no', 'a b@c.no', 'ingen-krøllalfa', '', null, undefined, 'a@b@c.no', `${'x'.repeat(250)}@b.no`,
+            ].filter(smtp2go.gyldigMottaker), []);
+            sjekk('en ugyldig adresse sendes ikke', [await med(OK, { til: 'a@b.no, c@d.no', emne: 'E', tekst: 'T' }), kall.length], [{ sendt: false, grunn: 'mottaker' }, 0]);
+            svar = OK; kall = [];
+            await smtp2go.send({ til: 'a@b.no', emne: 'E', tekst: 'T', svarTil: 'x@y.no\r\nBcc: z@y.no' });
+            sjekk('et ugyldig svar-til droppes', kall[0].kropp.custom_headers, undefined);
+
+            // Organisasjonens e-post.
+            const org = (id, ekstra = {}) => ({ id, navn: 'Kirken AS', settings: { siteNavn: 'Kirken' }, ...ekstra });
+            const felt = { til: 'kari@x.no', mottakerNavn: 'Kari', lenke: 'https://x/y' };
+            kall = []; svar = OK;
+            await mailer.sendInvitasjon(org('zz-a'), felt);
+            sjekk('organisasjonens visningsnavn er avsendernavnet, og lenken står i e-posten',
+                [kall[0].kropp.sender, kall[0].kropp.to, kall[0].kropp.text_body.includes('https://x/y'), kall[0].kropp.html_body.includes('https://x/y')],
+                ['"Kirken" <post@showflow.test>', ['kari@x.no'], true, true]);
+            kall = [];
+            await mailer.sendInvitasjon(org('zz-b', { settings: { siteNavn: 'Showflow' } }), felt);
+            sjekk('har den ikke eget visningsnavn: organisasjonens navn', kall[0].kropp.sender, '"Kirken AS" <post@showflow.test>');
+            kall = [];
+            const fraDemo = [
+                await mailer.sendInvitasjon(org('zz-c', { demo: { minutterIgjen: 5 } }), felt),
+                await mailer.sendPassordLenke(org('zz-c', { demo: { minutterIgjen: 5 } }), felt),
+                await mailer.sendLagtTil(org('zz-c', { demo: { minutterIgjen: 5 } }), felt),
+                await mailer.sendPaaminnelse(org('zz-c', { demo: { minutterIgjen: 5 } }), { ...felt, moteNavn: 'M', tidspunkt: 'T', roller: [] }),
+            ];
+            sjekk('en demo sender aldri, uansett type', [fraDemo.every((r) => r.grunn === 'demo' && !r.sendt), kall.length, mailer.kanSende(org('zz-c', { demo: {} })), mailer.kanSende(org('zz-a'))], [true, 0, false, true]);
+            appConfig.epost.perTime = 2;
+            const svarene = [];
+            for (let i = 0; i < 3; i++) svarene.push((await mailer.sendInvitasjon(org('zz-grense'), felt)).grunn || 'sendt');
+            sjekk('grensen per organisasjon stopper den tredje', svarene, ['sendt', 'sendt', 'grense']);
+            sjekk('...men ikke en annen organisasjon', (await mailer.sendInvitasjon(org('zz-annen'), felt)).sendt, true);
+            appConfig.epost.perTime = 500;
+            kall = [];
+            await mailer.sendTest('master@x.no', null);
+            sjekk('testen fra master-panelet', [kall[0].kropp.sender, kall[0].kropp.to, !!kall[0].kropp.subject], ['"Showflow" <post@showflow.test>', ['master@x.no'], true]);
+
+            // Demoskjemaet.
+            appConfig.kontakt.til = 'mottak@x.no';
+            sjekk('demoskjemaet er satt opp når e-post er det', kontaktskjema.erSattOpp(), true);
+            kall = []; svar = OK;
+            await kontaktskjema.send({ navn: 'Kari', kirke: 'Salem', epost: 'kari@y.no', telefon: '', storrelse: 'Under 25', melding: 'Hei' });
+            sjekk('demoskjemaet: til oss, svar til den som spurte',
+                [kall[0].kropp.to, kall[0].kropp.custom_headers, kall[0].kropp.subject, kall[0].kropp.sender],
+                [['mottak@x.no'], [{ header: 'Reply-To', value: 'kari@y.no' }], 'Demoforespørsel — Salem', '"Showflow" <post@showflow.test>']);
+            svar = { status: 200, json: { data: { succeeded: 0, failed: 1 } } };
+            let kastet = false;
+            try { await kontaktskjema.send({ navn: 'K', kirke: 'S', epost: 'k@y.no', telefon: '', storrelse: 'U', melding: '' }); } catch { kastet = true; }
+            sjekk('...og den som spurte, får vite det hvis det ikke gikk', kastet, true);
+
+            // Påminnelsene merkes som sendt FØR utsending, så uten e-post skal jobben stå stille.
+            svar = OK;
+            appConfig.baseUrlOverride = 'https://test.local';
+            const P = await lagOrganisasjon('paaminnelse');
+            await usersRepo.settPassordOgAktiver(P.brukere.a, 'x');
+            const iMorgen = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+            const mote = await meetingsRepo.opprett(P.tenantId, { dato: iMorgen, tid: '11:00', tittel: 'Møte i morgen', notat: '' });
+            await meetingsRepo.settTildelinger(P.tenantId, mote, [{ roleId: P.rolleId, userId: P.brukere.a }]);
+            const merket = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM sendte_paaminnelser WHERE meeting_id = ?', [mote]))[0][0].n);
+            Object.assign(appConfig.epost, { apiNokkel: '' });
+            kall = [];
+            sjekk('påminnelser uten e-post: ingenting sendt, og INGEN er merket som sendt',
+                [await paaminnelser.kjorForTenant(P.tenantId), kall.length, await merket()], [0, 0, 0]);
+            paa();
+            kall = [];
+            sjekk('når e-posten er tilbake, går påminnelsen ut, én gang',
+                [await paaminnelser.kjorForTenant(P.tenantId), kall.length, kall[0] && kall[0].kropp.subject.includes('Møte i morgen'), await merket(), await paaminnelser.kjorForTenant(P.tenantId)], [1, 1, true, 1, 0]);
+        } finally {
+            global.fetch = ekteFetch;
+            console.error = ekteFeil;
+            console.warn = ekteVarsel;
+            Object.assign(appConfig.epost, { apiNokkel: opprinnelig.apiNokkel, fra: opprinnelig.fra, apiUrl: opprinnelig.apiUrl, perTime: opprinnelig.perTime });
+            appConfig.baseUrlOverride = opprinnelig.baseUrl;
+            appConfig.kontakt.til = opprinnelig.til;
         }
     }
 
@@ -2216,7 +2313,7 @@ async function kjor() {
             (await demo.personaBruker(en.tenantId, 'musiker')).tenant_id,
         ], ['mari@demo.invalid', null, en.tenantId]);
         sjekk('innstillingene skjuler det som er sperret i en demo',
-            innstillingssider('/t/x', (k) => k, 'admin', false, true).map((s) => s.key).filter((k) => ['smtp', 'sso', 'url', 'kalender'].includes(k)), []);
+            innstillingssider('/t/x', (k) => k, 'admin', false, true).map((s) => s.key).filter((k) => ['sso', 'url', 'kalender'].includes(k)), []);
 
         // Oppryddingen: bare utløpte demoer, med filene — aldri en ekte organisasjon.
         // ALLTID med `bare`: testen kjører mot den delte utviklingsdatabasen, og en
@@ -2318,8 +2415,8 @@ async function kjor() {
         const radA = oversikt.find((r) => r.id === A.tenantId);
         const radB = oversikt.find((r) => r.id === B2.tenantId);
         sjekk('oversikten: lagring, toppen i måneden (ikke september), tillegg, aktive (ikke inviterte eller skjulte)', [
-            radA.bytes, radA.filer, radA.maksPeriode, radA.egetDomene, radA.sso, radA.egenEpost, radA.aktive,
-        ], [3 * 1048576, 1, 12, `ressurs-${A.slug}.no`, true, false, 1]);
+            radA.bytes, radA.filer, radA.maksPeriode, radA.egetDomene, radA.sso, radA.aktive,
+        ], [3 * 1048576, 1, 12, `ressurs-${A.slug}.no`, true, 1]);
         sjekk('...og den andre organisasjonen har sine egne tall', [radB.bytes, radB.maksPeriode, radB.sso, radB.egetDomene], [null, 3, false, null]);
         sjekk('demoene er ikke med i oversikten', oversikt.some((r) => r.slug.startsWith('demo-')), false);
 
@@ -2676,6 +2773,14 @@ async function kjor() {
             sjekk('kopiene på radene er fjernet, demoen og den skjulte raden er urørt',
                 [radFor(nyest).passord_hash, radFor(eldst).totp_hemmelighet, radFor(nyest).feilede_innlogginger, radFor(demo).passord_hash, radFor(demo).konto_id, radFor(skjult).passord_hash, radFor(skjult).konto_id],
                 [null, null, 0, 'h-demo', null, 'h-master', null]);
+            // 062: all e-post er felles fra 1.65. Bare den som hadde egen e-post på, sendte påminnelser, og slik skal det fortsette.
+            await db.query("INSERT INTO tenant_settings (tenant_id, paaminnelse_dager, feed_nokkel, live_nokkel, kalender_domene) VALUES (?, 3, ?, ?, 'x'), (?, 3, ?, ?, 'x'), (?, 3, ?, ?, 'x'), (?, 3, ?, ?, 'x')",
+                [t1.insertId, 'f1', 'l1', t2.insertId, 'f2', 'l2', t3.insertId, 'f3', 'l3', td.insertId, 'f4', 'l4']);
+            await db.query("INSERT INTO tenant_smtp_config (tenant_id, aktivert, host) VALUES (?, TRUE, 'mail.x.no'), (?, FALSE, 'mail.y.no'), (?, TRUE, NULL)", [t1.insertId, t2.insertId, td.insertId]);
+            await db.query(fs.readFileSync(path.join(__dirname, '..', 'migrations', '062_paaminnelser_uten_egen_epost.sql'), 'utf8'));
+            const [dager] = await db.query('SELECT tenant_id, paaminnelse_dager AS d FROM tenant_settings WHERE tenant_id IN (?) ORDER BY tenant_id', [[t1.insertId, t2.insertId, t3.insertId, td.insertId]]);
+            sjekk('062: påminnelser beholdes bare der egen e-post var på; av, uten oppsett og uten vert blir «ikke send»', dager.map((r) => r.d), [3, 0, 0, 0]);
+
             await db.query(sql);
             const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM kontoer');
             const [[igjen]] = await db.query('SELECT passord_hash FROM kontoer WHERE epost = ?', ['per@eksempel.no']);

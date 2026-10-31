@@ -1,7 +1,7 @@
 const { pool } = require('./db');
 const { lagOversetter } = require('./i18n');
 const tenantsRepo = require('./repos/tenants');
-const { sendPaaminnelse } = require('./mailer');
+const { sendPaaminnelse, kanSende } = require('./mailer');
 const { formaterDato } = require('./helpers');
 const { config } = require('./config');
 
@@ -18,8 +18,7 @@ async function tenantsMedPaaminnelse() {
     const [rader] = await pool.query(
         `SELECT ts.tenant_id FROM tenant_settings ts
          JOIN tenants t ON t.id = ts.tenant_id
-         JOIN tenant_smtp_config sc ON sc.tenant_id = ts.tenant_id
-         WHERE t.status = 'active' AND ts.paaminnelse_dager > 0 AND sc.aktivert = TRUE AND sc.host IS NOT NULL`
+         WHERE t.status = 'active' AND t.demo_utloper IS NULL AND ts.paaminnelse_dager > 0`
     );
     return rader.map((r) => r.tenant_id);
 }
@@ -99,6 +98,9 @@ async function kjorForTenant(tenantId) {
     if (!tenant) return 0;
     // Påminnelser er om vakter — uten Bemanning (v1.63) sendes ingen, heller ikke om gamle.
     if (!require('./moduler').harModul(tenant, 'bemanning')) return 0;
+    // Uten e-post står jobben stille: påminnelsen merkes som sendt FØR utsending (under), så ellers var
+    // alle påminnelsene brukt opp den dagen e-posten kom tilbake.
+    if (!kanSende(tenant)) return 0;
 
     const grunnUrl = grunnUrlFor(tenant);
     if (!grunnUrl) {
@@ -113,7 +115,7 @@ async function kjorForTenant(tenantId) {
     let sendt = 0;
 
     for (const p of grupper(rader)) {
-        // Merkes som sendt FØR utsending. Feiler SMTP, er det bedre at én
+        // Merkes som sendt FØR utsending. Feiler e-posten, er det bedre at én
         // påminnelse uteblir enn at samme person får den hver time til
         // e-postserveren svarer igjen.
         try {

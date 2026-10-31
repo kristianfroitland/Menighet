@@ -20,6 +20,9 @@ const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { erGyldig } = require('../i18n');
 const { kreverMasterAdmin, revaliderMasterAdmin } = require('../middleware/tenant');
 const { grunnUrlFraForesporsel } = require('../helpers');
+const smtp2go = require('../smtp2go');
+const { sendTest } = require('../mailer');
+const { config } = require('../config');
 
 const feilloggRepo = require('../repos/feillogg');
 const { visFeil } = require('../feilside');
@@ -264,7 +267,27 @@ router.get('/', async (req, res) => {
         nyTenantFeil: '',
         opprettetInvitasjon: null,
         slettet: req.query.slettet === '1',
+        ...epostStatus(req),
     });
+});
+
+// ---------- E-post (v1.65): status, og en test av nøkkelen og avsenderen ----------
+
+// Faste koder, aldri tekst fra adressen. Hva smtp2go svarte, står i feilloggen.
+const EPOST_TESTKODER = ['av', 'mottaker', 'kontakt', 'avvist'];
+function epostStatus(req) {
+    return {
+        epostPa: smtp2go.erPaa(),
+        epostFra: config.epost.fra,
+        epostTestSendt: req.query.epostTest === 'ok',
+        epostTestFeil: EPOST_TESTKODER.includes(req.query.epostTest) ? req.query.epostTest : '',
+    };
+}
+
+router.post('/epost-test', kreverMasterAdmin, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect('/master');
+    const { sendt, grunn } = await sendTest(req.session.masterAdmin.epost, res.locals.t);
+    res.redirect(`/master?epostTest=${sendt ? 'ok' : grunn}`);
 });
 
 // ---------- Feillogg (src/feillogg.js) ----------
@@ -334,13 +357,13 @@ router.get('/ressursbruk.csv', kreverMasterAdmin, async (req, res) => {
     const linjer = [[
         t('ressurs.kolOrganisasjon'), t('ressurs.kolAdresse'), t('ressurs.kolStatus'), t('ressurs.kolLagringMb'),
         t('ressurs.kolFiler'), t('ressurs.kolMaaned'), t('ressurs.kol30'), t('ressurs.egetDomene'), t('ressurs.sso'),
-        t('ressurs.egenEpost'), t('ressurs.kolPersoner'),
+        t('ressurs.kolPersoner'),
     ]];
     for (const r of rader) {
         linjer.push([
             r.navn, r.slug, t(r.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert'),
             r.bytes === null ? '' : tall.format(r.bytes / 1048576), r.filer === null ? '' : r.filer,
-            r.maksPeriode, r.maks30, r.egetDomene || jaNei(false), jaNei(r.sso), jaNei(r.egenEpost), r.aktive,
+            r.maksPeriode, r.maks30, r.egetDomene || jaNei(false), jaNei(r.sso), r.aktive,
         ]);
     }
     res.set('Content-Type', 'text/csv; charset=utf-8');

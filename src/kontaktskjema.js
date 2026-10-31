@@ -14,10 +14,10 @@
  *   - mest lenker eller kjente spamord → «takk», og kastes (ingen tilbakemelding
  *     å finjustere etter)
  *
- * `vurder` er ren og testes uten nettverk. Sendingen bruker installasjonens egen
- * SMTP fra .env (KONTAKT_*), aldri en organisasjons.
+ * `vurder` er ren og testes uten nettverk. Sendingen går gjennom smtp2go som all annen
+ * e-post (src/smtp2go.js), til adressen i KONTAKT_TIL.
  */
-const nodemailer = require('nodemailer');
+const smtp2go = require('./smtp2go');
 const { config } = require('./config');
 
 const MIN_MS = 4000;
@@ -75,41 +75,20 @@ function lagEpost(data) {
         'Svar rett på denne e-posten, så går svaret til ' + data.epost + '.',
     ].join('\n');
     return {
-        from: { name: 'Showflow', address: config.kontakt.fra },
-        to: config.kontakt.til,
-        replyTo: { name: data.navn, address: data.epost },
-        subject: 'Demoforespørsel — ' + data.kirke,
-        text: tekst,
+        til: config.kontakt.til,
+        svarTil: data.epost,
+        emne: 'Demoforespørsel — ' + data.kirke,
+        tekst,
     };
 }
 
 function erSattOpp() {
-    return !!(config.kontakt.smtpHost && config.kontakt.fra && config.kontakt.til);
-}
-
-let transport = null;
-function hentTransport() {
-    if (!transport) {
-        const k = config.kontakt;
-        transport = nodemailer.createTransport({
-            host: k.smtpHost,
-            port: k.smtpPort,
-            // 465 er TLS fra start; 587/2525 bruker STARTTLS, og da kreves det —
-            // med mindre KONTAKT_SMTP_UTEN_TLS=1 (egen tjener på samme maskin).
-            secure: !k.utenTls && k.smtpPort === 465,
-            requireTLS: !k.utenTls && k.smtpPort !== 465,
-            ignoreTLS: k.utenTls,
-            auth: k.smtpBruker ? { user: k.smtpBruker, pass: k.smtpPassord } : undefined,
-            connectionTimeout: 10000,
-            greetingTimeout: 10000,
-            socketTimeout: 20000,
-        });
-    }
-    return transport;
+    return smtp2go.erPaa() && !!config.kontakt.til;
 }
 
 async function send(data) {
-    await hentTransport().sendMail(lagEpost(data));
+    const { sendt, grunn } = await smtp2go.send({ fraNavn: 'Showflow', ...lagEpost(data) });
+    if (!sendt) throw new Error(`demoforespørselen ble ikke sendt (${grunn})`);
 }
 
 module.exports = { vurder, lagEpost, send, erSattOpp, MIN_MS };

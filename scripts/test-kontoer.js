@@ -14,11 +14,11 @@
  *    kobler seg til ekte kontoer.
  * Datalagets regler (og migreringen) prøves i test-tilgang.
  *
- * Kjøres med: npm run test-kontoer. Egen server og egne organisasjoner `zz-kto-`. E-post går til
- * en liten falsk e-posttjener på maskinen (serveren startes med SMTP_TILLAT_INTERNE=1).
+ * Kjøres med: npm run test-kontoer. Egen server og egne organisasjoner `zz-kto-`. E-post går til et lite
+ * falskt smtp2go-API på maskinen (se src/smtp2go.js). Med `stub.feiler` går e-posten ikke ut, og da får admin
+ * lenken å kopiere: det er den veien en lenke kan bli sett av andre enn personen selv.
  */
 require('dotenv').config();
-const net = require('net');
 const http = require('http');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
@@ -55,54 +55,31 @@ async function ryddBort() {
     return rader.length;
 }
 
-/** En falsk e-posttjener: svarer 250 på alt og tar vare på hver melding. Må stå på en e-postport. */
-async function lagSmtpStub() {
+/** Et falskt smtp2go-API: tar vare på hver e-post. Med `feiler` svarer det som når en e-post ikke går ut. */
+async function lagEpostStub() {
     const meldinger = [];
-    const server = net.createServer((sock) => {
-        sock.setEncoding('utf8');
-        let buffer = '';
-        let iData = false;
-        let data = '';
-        const svar = (l) => sock.write(l + '\r\n');
-        svar('220 stub ESMTP');
-        sock.on('data', (bit) => {
-            buffer += bit;
-            let i;
-            while ((i = buffer.indexOf('\r\n')) !== -1) {
-                const linje = buffer.slice(0, i);
-                buffer = buffer.slice(i + 2);
-                if (iData) {
-                    if (linje === '.') { iData = false; meldinger.push(data); data = ''; svar('250 OK'); }
-                    else data += (linje.startsWith('..') ? linje.slice(1) : linje) + '\n';
-                    continue;
-                }
-                const kommando = linje.slice(0, 4).toUpperCase();
-                if (kommando === 'EHLO' || kommando === 'HELO') svar('250 stub');
-                else if (kommando === 'DATA') { iData = true; svar('354 send'); }
-                else if (kommando === 'QUIT') { svar('221 bye'); sock.end(); }
-                else svar('250 OK');
-            }
+    const stub = { meldinger, feiler: false, nokler: [] };
+    stub.server = http.createServer((req, res) => {
+        let kropp = '';
+        req.on('data', (d) => { kropp += d; });
+        req.on('end', () => {
+            stub.nokler.push(req.headers['x-smtp2go-api-key']);
+            res.setHeader('Content-Type', 'application/json');
+            if (stub.feiler) return res.end(JSON.stringify({ data: { succeeded: 0, failed: 1, failures: ['avvist'] } }));
+            meldinger.push(JSON.parse(kropp));
+            return res.end(JSON.stringify({ data: { succeeded: 1, failed: 0, failures: [], email_id: 'x' } }));
         });
-        sock.on('error', () => {});
     });
-    // Organisasjonenes e-post går bare til e-postporter (mailer.js#SMTP_PORTER).
-    for (const port of [2525, 8025, 8465]) {
-        const ok = await new Promise((r) => {
-            server.once('error', () => r(false));
-            server.listen(port, '127.0.0.1', () => r(true));
-        });
-        if (ok) return { server, port, meldinger };
-    }
-    throw new Error('ingen ledig e-postport (2525, 8025, 8465) til den falske e-posttjeneren');
+    await new Promise((ok) => stub.server.listen(0, '127.0.0.1', ok));
+    stub.port = stub.server.address().port;
+    return stub;
 }
 
-/** Meldingene til én adresse fra og med nr. `fra`, avkodet (quoted-printable og base64) så lenkene kan leses. */
+/** Innholdet i e-postene til én adresse (store og små bokstaver er like), fra og med nr. `fra`. */
 function eposterTil(stub, adresse, fra = 0) {
-    return stub.meldinger.slice(fra).filter((m) => new RegExp(`^To:.*${adresse.replace(/[.+]/g, '\\$&')}`, 'mi').test(m)).map((m) => {
-        const qp = m.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-        const b64 = (m.match(/\n\n([A-Za-z0-9+/=\n]{40,})/g) || []).map((b) => Buffer.from(b.replace(/\s/g, ''), 'base64').toString('utf8'));
-        return [qp, ...b64].join('\n');
-    });
+    return stub.meldinger.slice(fra)
+        .filter((m) => m.to.some((t) => t.toLowerCase() === adresse.toLowerCase()))
+        .map((m) => `${m.subject}\n${m.text_body}\n${m.html_body || ''}`);
 }
 
 /** Rå forespørsel med egen Host-header (fetch nekter å sette den). */
@@ -126,12 +103,9 @@ function beMedVertsnavn(port, sti, vertsnavn, { metode = 'GET', felter } = {}) {
     });
 }
 
-async function lagOrganisasjon(navn, { smtpPort = null } = {}) {
+async function lagOrganisasjon(navn) {
     const slug = PREFIKS + navn + '-' + Math.random().toString(36).slice(2, 8);
     const T = await tenantsRepo.opprett({ slug, navn: `Kontotest ${navn}`, kalenderDomene: 'test.local', opprettetAv: null });
-    if (smtpPort) {
-        await tenantsRepo.lagreSmtpConfig(T, { aktivert: true, host: '127.0.0.1', port: smtpPort, sikker: false, fraEpost: `post@${slug}.local`, fraNavn: navn });
-    }
     const admin = await usersRepo.opprettInvitasjon(T, { navn: `Admin ${navn}`, epost: `admin@${slug}.local`, rolle: 'admin' });
     await usersRepo.settPassordOgAktiver(admin.id, bcrypt.hashSync(PASSORD, 4));
     return { T, slug, B: `/t/${slug}`, navn: `Kontotest ${navn}`, admin: admin.id, adminEpost: `admin@${slug}.local` };
@@ -295,11 +269,13 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     // ---------------------------------------------------------------
     overskrift('Et passord admin kan kjenne, åpner aldri en ny organisasjon');
     // ---------------------------------------------------------------
-    // C har ikke e-post: lenken vises for admin, som kan bruke den selv.
+    // E-posten går ikke ut: lenken vises for admin, som kan bruke den selv.
     const veraEpost = `vera-${r}@${A.slug}.local`;
+    stub.feiler = true;
     const invC = await inviter(adminC, C, 'Vera', veraEpost);
+    stub.feiler = false;
     const veraTokenC = tokenFra((await adminC.hent(invC.sted)).tekst, C);
-    sjekk('uten e-post: lenken vises for admin', [!!veraTokenC, /epostSendt/.test(invC.sted || '')], [true, false]);
+    sjekk('e-posten gikk ikke ut: lenken vises for admin', [!!veraTokenC, /epostSendt/.test(invC.sted || '')], [true, false]);
     await lagOkt(basis).post(`${C.B}/invite/${veraTokenC}`, { passord: 'Kjent-av-admin-1', passordGjenta: 'Kjent-av-admin-1' });
     sjekk('passord satt via en lenke admin har sett: ikke bekreftet', !!(await konto(veraEpost)).bekreftet, false);
     const forVera = stub.meldinger.length;
@@ -323,7 +299,9 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     const olaEpost = `ola-${r}@${A.slug}.local`;
     const olaA = await usersRepo.opprettInvitasjon(A.T, { navn: 'Ola', epost: olaEpost, rolle: 'member' });
     await usersRepo.settPassordOgAktiver(olaA.id, bcrypt.hashSync('Olas-passord-1', 4));
+    stub.feiler = true;
     const invOlaC = await inviter(adminC, C, 'Ola i C', olaEpost);
+    stub.feiler = false;
     const olaTokenC = tokenFra((await adminC.hent(invOlaC.sted)).tekst, C);
     const kaprer = lagOkt(basis);
     const olaSide = husk('invitasjon som ikke kan brukes', await kaprer.hent(`${C.B}/invite/${olaTokenC}`));
@@ -457,7 +435,13 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     const demoTenant = await tenantsRepo.hentTenantVedSlug(demoSlug);
     demoer.push(demoTenant.id);
     const demoCsrf = csrfFra((await besok.hent(`/t/${demoSlug}/admin-personer`)).tekst);
+    const forDemo = stub.meldinger.length;
     const demoInv = await besok.post(`/t/${demoSlug}/admin-personer/inviter`, { csrf: demoCsrf, navn: 'Per', epost: perEpost, rolle: 'member' });
+    const fremmedInv = await besok.post(`/t/${demoSlug}/admin-personer/inviter`, { csrf: demoCsrf, navn: 'Fremmed', epost: `fremmed-${r}@${A.slug}.local`, rolle: 'member' });
+    sjekk('en demo sender aldri e-post, så hvem som helst ikke kan bruke vår konto: lenken vises i stedet',
+        [stub.meldinger.length - forDemo, /epostSendt/.test(fremmedInv.sted || ''), tokenFra((await besok.hent(fremmedInv.sted)).tekst, { B: `/t/${demoSlug}` }) !== null], [0, false, true]);
+    sjekk('...og «Glemt passord» i demoen sier at det ikke går',
+        (await besok.hent(`/t/${demoSlug}/glemt-passord`)).tekst.includes(nb['glemt.smtpMangler']), true);
     const demoRad = await usersRepo.finnVedEpost(demoTenant.id, perEpost);
     const demoSide = (await besok.hent(demoInv.sted || '/')).tekst;
     sjekk('en bekreftet konto lagt inn i en demo: vanlig invitasjon, ingen konto, ingenting røpes',
@@ -485,7 +469,7 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     sjekk('uten egen rad: support-brukeren, uten design', [await designStatus(A), (await msp.hent(A.B + '/varsler')).tekst.includes(SUPPORT)], [403, true]);
 
     // Slik det skal virke: MSP-adminen legger til seg selv som designer, og kan motta bestillinger med én gang.
-    const F = await lagOrganisasjon('f', { smtpPort: stub.port });
+    const F = await lagOrganisasjon('f');
     const fCsrf = csrfFra((await msp.hent(F.B + '/admin-personer')).tekst);
     const forSelv = stub.meldinger.length;
     const selvInv = await msp.post(F.B + '/admin-personer/inviter', { csrf: fCsrf, navn: 'MSP Designer', epost: masterEpost, rolle: 'member', designSkjema: '1', erDesigner: '1' });
@@ -600,10 +584,12 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     try {
         const gamle = await ryddBort();
         if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
-        stub = await lagSmtpStub();
-        server = await startServer({ SMTP_TILLAT_INTERNE: '1' });
-        const A = await lagOrganisasjon('a', { smtpPort: stub.port });
-        const B = await lagOrganisasjon('b', { smtpPort: stub.port });
+        stub = await lagEpostStub();
+        server = await startServer({
+            SMTP2GO_API_KEY: 'test-nokkel', EPOST_FRA: 'post@zz-kto.test', SMTP2GO_API_URL: `http://127.0.0.1:${stub.port}/v3/email/send`,
+        });
+        const A = await lagOrganisasjon('a');
+        const B = await lagOrganisasjon('b');
         const C = await lagOrganisasjon('c');
         const masterEpost = `${PREFIKS}master-${Math.random().toString(36).slice(2, 8)}@test.local`;
         await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [masterEpost, bcrypt.hashSync(PASSORD, 4), 'Kontomaster']);

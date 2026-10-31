@@ -7,7 +7,7 @@ const sperre = require('../innloggingssperre');
 const tofaktor = require('../tofaktor');
 const { loggUt } = require('../auth');
 const { innloggingsUrl } = require('../oauth');
-const { sendPassordLenke } = require('../mailer');
+const { sendPassordLenke, kanSende } = require('../mailer');
 const { grunnUrlFraForesporsel } = require('../helpers');
 const { innenfor } = require('../ratelimit');
 
@@ -136,7 +136,7 @@ router.post('/logg-inn/kode', async (req, res) => {
 const RESET_PER_TIME = 5;
 
 router.get('/glemt-passord', (req, res) => {
-    res.render('glemtPassord', { sendt: false, feil: '', smtpMangler: !req.tenant.smtp.aktivert, epostUtfylt: '' });
+    res.render('glemtPassord', { sendt: false, feil: '', smtpMangler: !kanSende(req.tenant), epostUtfylt: '' });
 });
 
 /**
@@ -153,7 +153,7 @@ router.get('/glemt-passord', (req, res) => {
 router.post('/glemt-passord', async (req, res) => {
     const epost = (req.body.epost || '').trim();
 
-    if (!req.tenant.smtp.aktivert) {
+    if (!kanSende(req.tenant)) {
         return res.render('glemtPassord', { sendt: false, feil: '', smtpMangler: true, epostUtfylt: epost });
     }
 
