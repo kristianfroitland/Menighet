@@ -76,7 +76,7 @@
             <ul class="medvirkende-liste">
                 <% roller.forEach(function(rolle) { %>
                     <% if (!perRolle[rolle.id]) return; %>
-                    <% const navnListe = perRolle[rolle.id].map(pid => { const p = finnPerson(personer, pid); return p ? p.navn : 'Ikke satt'; }); %>
+                    <% const navnListe = perRolle[rolle.id].map(pid => { const p = finnPerson(personer, pid); return p ? p.navn : t('motevisning.ikkeSatt'); }); %>
                     <li>
                         <span class="rolle-navn"><%= rolle.navn %></span>
                         <%= navnListe.join(', ') %>

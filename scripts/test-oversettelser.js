@@ -22,6 +22,8 @@
  *   8. Ingen setninger i svar fra serverkoden (server.js, src/): det som sendes med
  *      .send(…), som feil:/melding: til en mal, til en vis…()-funksjon eller legges i
  *      en …meldinger-liste, skal komme fra t() — på ALLE språk, ikke bare norsk (v1.51).
+ *  11. PDF-er (filene som bruker pdfkit): ingen bokstavelig tekst i .text(…) eller andre steder i
+ *      fila, og den ekte program-PDF-en er på riktig språk uten manglende tegn, på alle åtte (v1.66.1).
  *
  * Punkt 6 og 7 er heuristikker, ikke bevis: de fanger den vanlige feilen (en
  * norsk setning limt rett inn), ikke alle tenkelige. Ting som med rette står
@@ -170,6 +172,13 @@ function tekstIMal(src) {
         }
     }
     for (const m of s.matchAll(/confirm\('([^'<]*[A-Za-zÆØÅæøå]{3,}[^']*)'/g)) funn.push(['confirm', m[1]]);
+    // <% … %> havner også på siden: «Ikke satt» sto her i moteProgram.ejs til 1.66.1. SVG-biter er ikke tekst.
+    for (const m of s.matchAll(/<%(?![=-])([\s\S]*?)%>/g)) {
+        for (const q of m[1].matchAll(/'([^'\n]*)'/g)) {
+            const t = q[1].trim();
+            if (ORD.test(t) && !/[<>="]/.test(t) && (/\s/.test(t) || /^[A-ZÆØÅ]/.test(t))) funn.push(['i kode', t]);
+        }
+    }
     return funn.filter(([, t]) => !UNNTAK.has(t) && !ER_URL.test(t) && !/^https?:\/\/|^\S+@\S+$/.test(t) && !/^…?\/\S*$/.test(t));
 }
 const hardkodet = [];
@@ -184,8 +193,9 @@ const NORSK = new RegExp('[æøåÆØÅ]|(?<![\\w\\-.#])' + NORSK_ORD + '(?![\\w
 // Ser strengen ut som tekst en bruker leser? Ord med mellomrom, æøå, eller ett ord med stor forbokstav.
 // Ikke: id-er, klassenavn og selektorer (små bokstaver, bindestrek, punktum, hakeparenteser).
 const SER_UT_SOM_TEKST = (s) => /\s/.test(s) || /[æøåÆØÅ]/.test(s) || /^[A-ZÆØÅ][a-zæøå]{2,}[!.…:]?$/.test(s);
+const utenKommentarer = (js) => js.replace(/(?<![:'"\\])\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 function jsStrenger(js) {
-    js = js.replace(/(?<![:'"\\])\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    js = utenKommentarer(js);
     const ut = [];
     for (const m of js.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) ut.push(m[1] || m[2] || m[3] || '');
     return ut;
@@ -326,10 +336,93 @@ for (const sprak of salgstekst.SPRAK) {
 sjekk('/demo har tekst for nøyaktig de fire rollene demoen kan lages som',
     salgstekst.SPRAK.map((sprak) => Object.keys(S[sprak].demo.personas).sort().join(',')), salgstekst.SPRAK.map(() => [...demoPersonas].sort().join(',')));
 
-console.log('');
-if (feil === 0) {
-    console.log(`Alle ${kjort} sjekker gikk gjennom.`);
-} else {
-    console.error(`${feil} av ${kjort} sjekker FEILET.`);
-    process.exit(1);
+// ---------------------------------------------------------------- 11: PDF-er
+console.log('Tekst i PDF-er');
+// Sjekk 8 ser ikke inn i en PDF: program-PDF-en var norsk for alle til 1.66.1. To av tekstene gikk
+// dessuten utenom .text(…) (en hjelpefunksjon og en variabel), så hele fila leses, ikke bare kallene.
+const NOKKEL = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$/;
+const pdfFiler = kode.filter((f) => /require\('pdfkit'\)/.test(les(f)));
+/** Strengene i en kodebit, med ${…} tatt ut av malstrenger og lest for seg. Oversettelsesnøkler er ikke tekst. */
+function bokstaveligeStrenger(js) {
+    return jsStrenger(js)
+        .flatMap((s) => [s.replace(/\$\{[^}]*\}/g, ' '), ...[...s.matchAll(/\$\{([^}]*)\}/g)].flatMap((m) => jsStrenger(m[1]))])
+        .filter((s) => /\p{L}{2,}/u.test(s) && !NOKKEL.test(s) && !UNNTAK.has(s.trim()));
 }
+/** Første argument i hvert .text(…): det er teksten, resten er plassering og valg. */
+function tekstArgumenter(js) {
+    return [...js.matchAll(/\.text\(/g)].map((m) => {
+        const start = m.index + m[0].length;
+        let i = start;
+        let dybde = 0;
+        let streng = null;
+        for (; i < js.length; i++) {
+            const c = js[i];
+            if (streng) {
+                if (c === '\\') i++;
+                else if (c === streng) streng = null;
+            } else if (`'"\``.includes(c)) streng = c;
+            else if ('([{'.includes(c)) dybde++;
+            else if (')]}'.includes(c) && dybde === 0) break;
+            else if (')]}'.includes(c)) dybde--;
+            else if (c === ',' && dybde === 0) break;
+        }
+        return js.slice(start, i);
+    });
+}
+const pdfFunn = [];
+let antallTekstKall = 0;
+for (const f of pdfFiler) {
+    const js = utenKommentarer(les(f).split('\n').filter((l) => !/console\.(log|warn|error|info)\(/.test(l)).join('\n'));
+    for (const arg of tekstArgumenter(js)) {
+        antallTekstKall++;
+        for (const s of bokstaveligeStrenger(arg)) pdfFunn.push(`${rel(f)} [.text] ${s.trim().slice(0, 50)}`);
+    }
+    // Også utenfor .text(…), men da må det se ut som tekst, på ethvert språk: 'center' og 'data' er kode.
+    for (const s of bokstaveligeStrenger(js).map((x) => x.trim())) {
+        if (/\s/.test(s) || /[^\x00-\x7F]/.test(s) || /^\p{Lu}\p{Ll}{2,}[!.…:]?$/u.test(s)) pdfFunn.push(`${rel(f)} [i fila] ${s.slice(0, 50)}`);
+    }
+}
+sjekk('ingen bokstavelig tekst i filene som lager PDF (bruk t())', [...new Set(pdfFunn)].slice(0, 8), []);
+sjekk('...og skanningen fant programmet og kallene (ellers beviser den ingenting)',
+    [pdfFiler.map(rel).includes(path.join('src', 'programPdf.js')), antallTekstKall > 10], [true, true]);
+
+// Den ekte PDF-en på alle språk. Trenger verken database eller server.
+const { lagProgramPdf } = require(path.join(ROT, 'src', 'programPdf'));
+const { lagOversetter } = require(path.join(ROT, 'src', 'i18n'));
+const { formaterDato, kjoreplanTypeNavn, punktTider } = require(path.join(ROT, 'src', 'helpers'));
+const { pdfLinjer } = require('./testhjelp');
+async function programPaa(sprak, kjoreplan) {
+    const mote = {
+        dato: '2099-06-07', tid: '11:00', tittel: 'X', notat: '', kjoreplan,
+        // Person 2 finnes ikke: da står «ikke satt» i stedet for navnet.
+        tildelinger: [{ roleId: 1, userId: 2 }],
+    };
+    return pdfLinjer(await lagProgramPdf({
+        mote, roller: [{ id: 1, navn: 'Y' }], personer: [], tenant: { settings: { siteNavn: 'Z' } }, formaterDato, kjoreplanTypeNavn,
+        finnPerson: (personer, id) => personer.find((p) => p.id === id), tider: punktTider(mote.tid, kjoreplan), t: lagOversetter(sprak),
+    }));
+}
+async function sjekkPdfPaaAlleSprak() {
+    const TYPER = ['annet', 'annonsering', 'bonn', 'nadverd', 'pause', 'sang', 'tale'];
+    const punkter = TYPER.map((type) => ({ tittel: 'P', type, varighetMin: 5, notat: '' }));
+    for (const sprak of SPRAK) {
+        const t = lagOversetter(sprak);
+        const [fullt, tomt] = [await programPaa(sprak, punkter), await programPaa(sprak, [])];
+        const dato = `${formaterDato('2099-06-07', t)} · 11:00`;
+        const venter = [t('program.medvirkende'), t('motenav.program'), t('motevisning.ikkeSatt'), t('live.ferdigCa'), dato,
+            `P  (${t('felles.antallMinutter', { n: 5 })})`, ...TYPER.map((type) => t('type.' + type).toUpperCase())];
+        sjekk(`${sprak}: hver tekst står i PDF-en`, venter.filter((tekst) => !fullt.includes(tekst)), []);
+        sjekk(`${sprak}: «ingen punkter» når møtet er tomt`, tomt.includes(t('mote.ingenPunkter')), true);
+        sjekk(`${sprak}: fonten har hvert tegn`, [...fullt, ...tomt].filter((l) => l.includes('\0')), []);
+    }
+}
+
+sjekkPdfPaaAlleSprak().catch((e) => sjekk(`PDF-en kunne lages: ${e.message}`, false, true)).then(() => {
+    console.log('');
+    if (feil === 0) {
+        console.log(`Alle ${kjort} sjekker gikk gjennom.`);
+    } else {
+        console.error(`${feil} av ${kjort} sjekker FEILET.`);
+        process.exit(1);
+    }
+});

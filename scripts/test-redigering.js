@@ -18,7 +18,6 @@
 require('dotenv').config();
 const path = require('path');
 const fs = require('fs');
-const zlib = require('zlib');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
 const tenantsRepo = require('../src/repos/tenants');
@@ -34,7 +33,8 @@ const vedlegg = require('../src/vedlegg');
 const { tilCsv } = require('../src/eksport');
 const { punktTider } = require('../src/helpers');
 const nbTekst = require('../locales/nb.json');
-const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
+const enTekst = require('../locales/en.json');
+const { lagTeller, lagOkt, csrfFra, startServer, pdfLinjer } = require('./testhjelp');
 
 const PREFIKS = 'zz-red-';
 const PASSORD = 'Testpassord123!';
@@ -44,19 +44,6 @@ const { sjekk, sjekkSant, overskrift, feil, oppsummer } = (() => {
 })();
 
 const PDF = Buffer.from('%PDF-1.4\n% test\n');
-
-/** Tekstlinjene i en PDF fra pdfkit, i tegnerekkefølge: pakker ut sidene og leser strengene. */
-function pdfLinjer(pdf) {
-    const linjer = [];
-    for (const m of pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
-        let innhold;
-        try { innhold = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { continue; }
-        for (const tj of innhold.matchAll(/\[([^\]]*)\]\s*TJ/g)) {
-            linjer.push([...tj[1].matchAll(/<([0-9a-fA-F]*)>/g)].map((h) => Buffer.from(h[1], 'hex').toString('latin1')).join(''));
-        }
-    }
-    return linjer;
-}
 
 async function ryddBort() {
     const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
@@ -504,6 +491,65 @@ async function kjor(basis, A, Bo) {
     const tomtMote = await lagTidsmote('Tomt møte', []);
     tidsside = (await admin.hent(M(tomtMote) + '/program')).tekst;
     sjekk('et møte uten punkter har ingen merknad om varighet', [tidsside.includes(nbTekst['prog.ingenVarighet']), tidsside.includes(nbTekst['prog.nullVarighet'])], [false, false]);
+
+    // ---------------------------------------------------------------
+    overskrift('Program-PDF-en: på brukerens språk, og med tegnene brukerne skriver');
+    // ---------------------------------------------------------------
+    // Til 1.66.1 var den norsk for alle, og «Paweł» ble til søppeltegn uten at noe feilet.
+    const pdfTekst = async (okt, id) => {
+        const svar = await okt.hent(M(id) + '/program.pdf', { binaer: true });
+        return { status: svar.status, linjer: pdfLinjer(svar.data), data: svar.data };
+    };
+    // Ansatt leser engelsk (det er språket i økten fra innloggingen), admin fortsatt norsk.
+    await usersRepo.settSprak(A.tenantId, A.ansatt, 'en');
+    const engelsk = await loggInn(basis, A, 'ansatt');
+    await usersRepo.settSprak(A.tenantId, A.ansatt, null);
+
+    const bemannet = await lagTidsmote('Pinsemøte', [['Velkommen', 5]]);
+    await meetingsRepo.leggTilPunkt(A.tenantId, bemannet, { tittel: 'Lovsang', type: 'sang', varighetMin: 10, notat: 'Husk gitar' });
+    await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?)', [bemannet, A.lyd, A.fri]);
+
+    const iEngelsk = (await pdfTekst(engelsk, bemannet)).linjer;
+    // Fasiten er skrevet ut her, ikke hentet fra formaterDato: testen skal feile om den kalles uten språk.
+    sjekk('engelsk bruker: overskriftene, datoen, typene, «min» og «Ferdig ca.» er engelske',
+        [enTekst['program.medvirkende'], enTekst['motenav.program'], 'Sunday, 7 June 2099 · 11:00', 'OTHER', 'SONG', 'Velkommen  (5 min)', 'Lovsang  (10 min)', enTekst['live.ferdigCa']]
+            .map((tekst) => iEngelsk.includes(tekst)),
+        [true, true, true, true, true, true, true, true]);
+    const norskeOrd = [nbTekst['program.medvirkende'], nbTekst['live.ferdigCa'], 'Søndag', 'juni', nbTekst['type.annet'].toUpperCase(), nbTekst['type.sang'].toUpperCase(), nbTekst['mote.ingenPunkter']];
+    sjekk('...og ingen norske ord står igjen', iEngelsk.filter((l) => norskeOrd.some((o) => l.includes(o))), []);
+    sjekk('...det brukerne selv har skrevet, står urørt', ['Pinsemøte', 'Husk gitar', 'LYD', 'Frida Fri'].map((tekst) => iEngelsk.includes(tekst)), [true, true, true, true]);
+    sjekk('uten punkter: den engelske teksten', (await pdfTekst(engelsk, tomtMote)).linjer.includes(enTekst['mote.ingenPunkter']), true);
+    const iNorsk = (await pdfTekst(admin, bemannet)).linjer;
+    sjekk('norsk bruker får fortsatt norsk, med norsk dato',
+        [nbTekst['program.medvirkende'], 'Søndag 7. juni 2099 · 11:00', 'ANNET', 'SANG', nbTekst['live.ferdigCa']].map((tekst) => iNorsk.includes(tekst)), [true, true, true, true, true]);
+    sjekk('uten punkter: den norske teksten', (await pdfTekst(admin, tomtMote)).linjer.includes(nbTekst['mote.ingenPunkter']), true);
+
+    // Polsk og ukrainsk i alt brukerne skriver selv: tittel, notat, punkt, navn, rolle og organisasjon.
+    const [[orgNavn]] = await pool.query('SELECT site_navn FROM tenant_settings WHERE tenant_id = ?', [A.tenantId]);
+    await pool.query('UPDATE tenant_settings SET site_navn = ? WHERE tenant_id = ?', ['Kościół Łódź', A.tenantId]);
+    const { id: polskPerson } = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Paweł Łukasz', epost: `pawel@${A.slug}.local`, rolle: 'member' });
+    const { id: ukrainskPerson } = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Ґалина Їжак', epost: `halyna@${A.slug}.local`, rolle: 'member' });
+    await staffingRepo.opprett(A.tenantId, 'Світло');
+    const lysUk = (await staffingRepo.hentAlle(A.tenantId)).find((r) => r.navn === 'Світло').id;
+    const flerspraklig = await meetingsRepo.opprett(A.tenantId, { dato: '2099-06-14', tid: '11:00', tittel: 'Nabożeństwo świąteczne', notat: 'Святкове богослужіння' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, flerspraklig, { tittel: 'Пісня: Отче наш', type: 'sang', varighetMin: 4, notat: 'Żółć gęślą jaźń' });
+    await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?), (?, ?, ?)', [flerspraklig, A.lyd, polskPerson, flerspraklig, lysUk, ukrainskPerson]);
+    const fler = await pdfTekst(admin, flerspraklig);
+    sjekk('polsk og ukrainsk i titler, navn og roller kommer ut som det ble skrevet',
+        ['KOŚCIÓŁ ŁÓDŹ', 'Nabożeństwo świąteczne', 'Paweł Łukasz', 'Ґалина Їжак', 'СВІТЛО', 'Пісня: Отче наш  (4 min)', 'Żółć gęślą jaźń'].map((tekst) => fler.linjer.includes(tekst)),
+        [true, true, true, true, true, true, true]);
+    sjekk('...og notatet, etter datoen', fler.linjer.some((l) => l.endsWith('· 11:00 · Святкове богослужіння')), true);
+    sjekk('...uten et eneste tegn fonten mangler', fler.linjer.filter((l) => l.includes('\0')), []);
+    const kilde = fler.data.toString('latin1');
+    sjekk('fontene er bygget inn, og Helvetica er ikke med', [(kilde.match(/\/FontFile2 /g) || []).length, /\/BaseFont \/Helvetica/.test(kilde)], [3, false]);
+    sjekkSant(`...som delmengder: PDF-en er liten (${Math.round(fler.data.length / 1024)} KB, de tre fontfilene er 1,2 MB)`, fler.data.length < 100 * 1024);
+    await pool.query('UPDATE tenant_settings SET site_navn = ? WHERE tenant_id = ?', [orgNavn.site_navn, A.tenantId]);
+
+    // Skrift fonten ikke har, skal bli en firkant, ikke en feilside.
+    const ukjentSkrift = await lagTidsmote('中文 🎵 Lovsang', [['日本語 Sang', 5]]);
+    const ukjent = await pdfTekst(admin, ukjentSkrift);
+    sjekk('tegn fonten ikke har: PDF-en lages likevel, og resten av teksten står der',
+        [ukjent.status, ukjent.linjer.some((l) => l.endsWith(' Lovsang')), ukjent.linjer.some((l) => l.includes('\0') && l.endsWith(' Sang  (5 min)'))], [200, true, true]);
 
     // ---------------------------------------------------------------
     overskrift('Sangbiblioteket: hvem som får, og CSRF');

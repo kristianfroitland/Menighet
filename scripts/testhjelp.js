@@ -7,6 +7,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const zlib = require('zlib');
 
 /** sjekk/sjekkSant/overskrift og oppsummeringen til slutt, som i de andre pakkene. */
 function lagTeller() {
@@ -139,4 +140,44 @@ async function startServer(env = {}) {
     };
 }
 
-module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer };
+/**
+ * Tekstlinjene i en PDF fra pdfkit, i tegnerekkefølge: pakker ut sidene og leser strengene med
+ * fontens ToUnicode-tabell (v1.66.1), som er det kopiering og søk i PDF-en også bruker. Tegnet
+ * fonten mangler, leses som \0. En font uten tabell (pdfkits Helvetica) leses som latin1.
+ * Strømmene avgrenses nøyaktig slik pdfkit skriver dem: en komprimert strøm kan slutte på byten
+ * \r, og `\r?\nendstream` spiste den, så omtrent hver 256. PDF leste tomt.
+ */
+function pdfLinjer(pdf) {
+    const kilde = pdf.toString('latin1');
+    const strom = (id) => {
+        const m = new RegExp(`(?:^|\\s)${id} 0 obj[\\s\\S]*?stream\\n([\\s\\S]*?)\\nendstream`).exec(kilde);
+        return zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1');
+    };
+    const tabeller = new Map();
+    for (const [, navn, id] of kilde.matchAll(/\/(F\d+) (\d+) 0 R/g)) {
+        const font = new RegExp(`(?:^|\\s)${id} 0 obj([\\s\\S]*?)endobj`).exec(kilde);
+        const tabell = font && /\/ToUnicode (\d+) 0 R/.exec(font[1]);
+        if (!tabell) continue;
+        const koder = [];
+        for (const [, start, liste] of strom(tabell[1]).matchAll(/<([0-9a-f]+)> <[0-9a-f]+> \[([^\]]*)\]/gi)) {
+            [...liste.matchAll(/<([0-9a-f ]*)>/gi)].forEach((v, i) => {
+                koder[parseInt(start, 16) + i] = String.fromCharCode(...v[1].split(' ').map((h) => parseInt(h, 16)));
+            });
+        }
+        tabeller.set(navn, koder);
+    }
+    const linjer = [];
+    for (const m of kilde.matchAll(/stream\n([\s\S]*?)\nendstream/g)) {
+        const innhold = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1');
+        let koder = null;
+        for (const biten of innhold.matchAll(/\/(F\d+) [\d.]+ Tf|\[([^\]]*)\]\s*TJ/g)) {
+            if (biten[1]) { koder = tabeller.get(biten[1]) || null; continue; }
+            linjer.push([...biten[2].matchAll(/<([0-9a-fA-F]*)>/g)].map((h) => (koder
+                ? h[1].match(/.{4}/g).map((kode) => koder[parseInt(kode, 16)]).join('')
+                : Buffer.from(h[1], 'hex').toString('latin1'))).join(''));
+        }
+    }
+    return linjer;
+}
+
+module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer, pdfLinjer };

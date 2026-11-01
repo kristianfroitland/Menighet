@@ -2,6 +2,29 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.66.1 – 1. november 2026
+
+**Program-PDF-en var norsk for alle, og polske og ukrainske tegn ble til søppel.** PDF-en følger nå språket til den som laster
+den ned: overskrifter, dato, punkttyper, «min» og «Ferdig ca.». Før var bare «Ferdig ca.» oversatt.
+
+- **Tegnene:** pdfkits innebygde Helvetica har bare vesteuropeiske tegn, og resten ble stille til feil tegn uten noen feilmelding:
+  «Paweł Łukasz» ble `Pawe"Aukasz`, og «Програма» ble `Aô@Cä3D0CÄ0`. Det gjaldt også titler og navn brukerne skriver selv,
+  uansett språkvalg. PDF-en bygger nå inn Liberation Sans 2.1.5 (SIL Open Font License, lisensen ligger i `src/fonter/`).
+- **Utseendet er nesten det samme:** fonten har de samme bokstavbreddene som Helvetica, så sidene brytes som før.
+- **Størrelsen:** fontene er 1,2 MB i repoet. Bare tegnene som brukes, bygges inn, så en PDF går fra rundt 2,5 KB til rundt 28 KB.
+- **Fortsatt ikke:** kinesisk, japansk, koreansk, arabisk, tigrinja og emoji blir firkanter i PDF-en. Resten av teksten står der, og
+  «Skriv ut» på programsiden viser dem.
+- **Utskriftssiden:** «Ikke satt» var norsk der også. Begge bruker nå samme tekst som resten av appen.
+
+**Testene:** alle ti pakkene er grønne (1 974 sjekker).
+- `test-oversettelser` leser nå filene som lager PDF: ingen bokstavelig tekst i `.text(…)`, og heller ikke andre steder i fila, siden
+  «Medvirkende» og «Ikke satt» gikk utenom `.text(…)`. Den lager også den ekte PDF-en på alle åtte språk, og sjekker at hver tekst står
+  der og at fonten har hvert tegn. Tekst i `<% … %>` i malene sjekkes også nå.
+- `test-redigering`: en engelsk bruker får engelsk PDF over HTTP, en norsk får norsk, polsk og ukrainsk kommer ut som de ble skrevet,
+  og tegn fonten mangler gir ikke en feilside.
+- `pdfLinjer` er flyttet til `testhjelp.js` og leser nå fontens ToUnicode-tabell. Den gamle leste tomt for omtrent hver 256. PDF (en
+  komprimert strøm kan slutte på byten `\r`), og en `catch` skjulte det.
+
 ## 1.66.0 – 31. oktober 2026
 
 **Klokkeslett på punktene i programmet.** PDF-en og utskriftssiden viser nå når hvert punkt begynner, regnet fra møtets

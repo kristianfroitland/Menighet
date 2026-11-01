@@ -639,7 +639,7 @@ router.get('/:id/program.pdf', async (req, res) => {
             kjoreplanTypeNavn,
             finnPerson,
             tider: punktTider(mote.tid, mote.kjoreplan),
-            ferdigTekst: res.locals.t('live.ferdigCa'),
+            t: res.locals.t,
         });
         res.set('Content-Type', 'application/pdf');
         res.set('Content-Disposition', `attachment; filename="program-${mote.dato}.pdf"`);

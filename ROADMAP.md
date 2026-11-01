@@ -178,7 +178,7 @@ databehandleravtale (Fase 3).
   først når en menighet har flere hundre møter.
 - **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`,
   hvert skjema; fant fem feil). Fortsatt uten egne tester: `ws`, `oauth`, `mailer`,
-  `paaminnelser`, `programPdf`, `kalenderimport` og `tofaktor`. Neste kandidater med mange
+  `paaminnelser`, `kalenderimport` og `tofaktor`. Neste kandidater med mange
   skjemaer: `adminUsers.js`, `adminOppsett.js`, `moteVisning.js`, `adminSondagsskole`/matsidene.
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til
