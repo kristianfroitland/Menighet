@@ -16,6 +16,7 @@ const router = lagRouter();
 
 const usersRepo = require('../repos/users');
 const sperre = require('../innloggingssperre');
+const masterInnlogging = require('../masterInnlogging');
 const tofaktor = require('../tofaktor');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 
@@ -73,14 +74,27 @@ router.post('/logg-inn', async (req, res) => {
     const passord = req.body.passord || '';
     const konto = await usersRepo.finnKontoVedEpost(epost);
 
+    // MSP-adminen bruker samme skjema, med sitt EGET passord (v1.70.1, src/masterInnlogging.js). Alle får like mange
+    // sammenligninger, så svartiden ikke røper hvilken adresse som er MSP-adminens. Et gjett som verken er MSP-adminens
+    // eller kontoens passord, teller på MSP-adminens sperre, ellers var dette en vei rundt den.
+    const master = await masterInnlogging.finnMedNoyaktigEpost(epost);
+    const kanProve = master && !sperre.erUtestengt(master);
+    if (kanProve ? await bcrypt.compare(passord, master.passord_hash) : (await bcrypt.compare(passord, UKJENT_HASH)) && false) {
+        return masterInnlogging.slippInn(req, res, master);
+    }
+    const feilMaster = async () => { if (kanProve) await masterInnlogging.registrerFeil(master); };
+
     // Sperret: avvist uten å sjekke passordet (se tenantAuth.js for hvorfor).
-    if (sperre.erUtestengt(konto)) return visInnlogging(res, sperre.sperremelding(konto, res.locals.t), epost);
-    if (konto && konto.sperret) return visInnlogging(res, sperre.deaktivertMelding(res.locals.t), epost);
+    if (sperre.erUtestengt(konto) || (konto && konto.sperret)) {
+        await feilMaster();
+        return visInnlogging(res, sperre.erUtestengt(konto) ? sperre.sperremelding(konto, res.locals.t) : sperre.deaktivertMelding(res.locals.t), epost);
+    }
 
     const ok = konto && konto.passord_hash
         ? await bcrypt.compare(passord, konto.passord_hash)
         : (await bcrypt.compare(passord, UKJENT_HASH)) && false;
     if (!ok) {
+        await feilMaster();
         if (konto) {
             const tilstand = sperre.nesteTilstandEtterFeil(konto);
             await usersRepo.registrerFeiletKonto(konto.id, tilstand);

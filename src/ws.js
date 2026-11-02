@@ -31,6 +31,10 @@ function settOpp(server) {
     }, Number(process.env.WS_HJERTESLAG_MS) || 30000).unref();
 
     server.on('upgrade', async (req, socket, head) => {
+        // Node tar bort sin egen feilbehandler fra socketen ved en oppgradering, og `ws` setter sin først i handleUpgrade,
+        // etter at vi har ventet på databasen. Bryter klienten tilkoblingen i det hullet (en telefon som bytter nett, eller
+        // noen som gjør det med vilje), blir feilen et ufanget unntak som tar ned HELE prosessen, for alle kundene (v1.70.1).
+        socket.on('error', () => socket.destroy());
         let url;
         try {
             url = new URL(req.url, 'http://localhost');

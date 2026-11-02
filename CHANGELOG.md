@@ -2,6 +2,18 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.70.1 – 2. november 2026
+
+**MSP-adminen fant ikke veien til MSP-siden når samme e-post også er en person i en organisasjon.** Innloggingen på showflow.church logget inn kontoen og sendte deg rett
+inn i organisasjonen, uten noen lenke videre.
+
+- **MSP-passordet virker nå på den vanlige innloggingen** og går rett til MSP-siden. Sperren og tofaktor er de samme som på `/master`.
+- **Logger du inn med kontoens passord**, kommer du inn i organisasjonen, og profilmenyen har en lenke til MSP-siden, som spør etter MSP-passordet.
+- Kontoens passord gir aldri MSP-tilgang, for en admin i organisasjonen kan kjenne det.
+
+**Hele appen kunne krasje når en tilkobling ble brutt midt i oppkoblingen til live-visningen.** Det rammet alle kundene samtidig, og kunne skje ved et uhell (en telefon som bytter nett) eller
+med vilje for hvem som helst med innlogging. Nå lukkes bare den ene tilkoblingen.
+
 ## 1.70.0 – 2. november 2026
 
 **Innboks hos MSP-admin: kontaktskjemaet og feilmeldinger som samtaler.** **Migrering 068** (kjøres av Nodedash).

@@ -2372,6 +2372,28 @@ async function kjor(basis, org, annen, epostStub) {
         /for mange|prøv igjen om/i.test(etterFem.tekst));
     const [[rad]] = await pool.query('SELECT k.laast_ute_til FROM users u JOIN kontoer k ON k.id = u.konto_id WHERE u.epost = ?', [org.offerEpost]);
     sjekkSant('utestengelsen er lagret i databasen (overlever omstart)', rad && rad.laast_ute_til);
+
+    // ---------------------------------------------------------------
+    overskrift('En tilkobling som brytes midt i en WebSocket-oppkobling, velter ikke serveren');
+    // ---------------------------------------------------------------
+    {
+        // Node tar bort feilbehandleren ved en oppgradering, og med et gyldig token venter serveren på databasen før
+        // `ws` setter sin. En brutt tilkobling i det hullet var et ufanget unntak: hele prosessen falt, for alle kundene (v1.70.1).
+        const net = require('net');
+        const { lagLiveToken } = require('../src/liveAuth');
+        const adresse = new URL(basis);
+        const sti = `/ws/live?id=${org.moteId}&token=${encodeURIComponent(lagLiveToken(org.adminId, org.moteId))}`;
+        for (let i = 0; i < 400; i++) {
+            const s = net.connect(Number(adresse.port), adresse.hostname);
+            s.on('error', () => {});
+            s.write(`GET ${sti} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+            await new Promise((ok) => setTimeout(ok, i % 4));
+            s.resetAndDestroy();
+        }
+        await new Promise((ok) => setTimeout(ok, 800));
+        const svar = await fetch(`${basis}/healthz`).then((r) => r.status, () => 'serveren krasjet');
+        sjekk('400 brutte oppkoblinger med gyldig token: serveren svarer fortsatt', svar, 200);
+    }
 }
 
 // ---------- Oppsett ----------

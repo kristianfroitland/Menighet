@@ -13,6 +13,7 @@ const TOFAKTOR_VINDU_MS = 5 * 60 * 1000;
 
 const masterAdminsRepo = require('../repos/masterAdmins');
 const sperre = require('../innloggingssperre');
+const masterInnlogging = require('../masterInnlogging');
 const tenantsRepo = require('../repos/tenants');
 const usersRepo = require('../repos/users');
 const staffingRolesRepo = require('../repos/staffingRoles');
@@ -71,31 +72,13 @@ router.post('/logg-inn', async (req, res) => {
     }
 
     const ok = bruker && (await bcrypt.compare(passord, bruker.passord_hash));
-    if (ok) {
-        // Med tofaktor på opprettes ingen sesjon før koden er bekreftet — og
-        // feiltelleren nullstilles først da, ellers kunne den som har passordet
-        // resette sperren mellom hver runde med kodegjetting.
-        if (tofaktor.harTofaktor(bruker)) {
-            req.session.masterTofaktor = { id: bruker.id, startet: Date.now() };
-            return res.render('masterTofaktor', { feil: '' });
-        }
-        if (bruker.feilede_innlogginger > 0) {
-            await masterAdminsRepo.nullstillFeiledeInnlogginger(bruker.id);
-        }
-        req.session.masterAdmin = { id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
-        return res.redirect('/master');
-    }
+    // Med tofaktor på opprettes ingen sesjon før koden er bekreftet — og
+    // feiltelleren nullstilles først da, ellers kunne den som har passordet
+    // resette sperren mellom hver runde med kodegjetting.
+    if (ok) return masterInnlogging.slippInn(req, res, bruker);
 
     if (bruker) {
-        const tilstand = sperre.nesteTilstandEtterFeil(bruker);
-        // Master-admin deaktiveres ALDRI automatisk (da kunne en angrider låst
-        // eieren ute av hele installasjonen med vilje) — vedvarende gjetting
-        // gir i stedet en ny utestengelsesperiode.
-        if (tilstand.deaktiver) {
-            tilstand.deaktiver = false;
-            tilstand.laastUteTil = new Date(Date.now() + sperre.SPERRE_MINUTTER * 60000);
-        }
-        await masterAdminsRepo.registrerFeiletInnlogging(bruker.id, tilstand);
+        const tilstand = await masterInnlogging.registrerFeil(bruker);
         if (tilstand.laastUteTil) {
             return res.render('masterLogin', {
                 feil: sperre.sperremelding({ laast_ute_til: tilstand.laastUteTil }, res.locals.t),

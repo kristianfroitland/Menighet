@@ -109,6 +109,8 @@
                 <% } %>
                 <% if (session.masterAdmin) { %>
                     <a href="/master"><%= t('nav.superAdmin') %></a>
+                <% } else if (typeof mspLenke !== 'undefined' && mspLenke) { %>
+                    <a href="<%= mspLenke %>"><%= t('nav.superAdmin') %></a>
                 <% } %>
                 <a href="<%= tenant.basePath %>/logg-ut" class="profil-logg-ut"><%= t('profil.loggUt') %></a>
             </div>

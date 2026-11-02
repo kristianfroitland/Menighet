@@ -1,5 +1,6 @@
 const tenantsRepo = require('../repos/tenants');
 const usersRepo = require('../repos/users');
+const { config } = require('../config');
 const masterAdminsRepo = require('../repos/masterAdmins');
 const varslerRepo = require('../repos/varsler');
 const samtalerRepo = require('../repos/samtaler');
@@ -206,6 +207,16 @@ async function lastVarsler(req, res) {
         if (req.session.konto && req.tenant.basePath) {
             try {
                 res.locals.kanByttOrganisasjon = (await usersRepo.medlemskap(req.session.konto.id)).length > 1;
+            } catch { /* menyen klarer seg uten */ }
+        }
+        // Personen er også MSP-admin (samme e-post, v1.70.1): en vei dit fra menyen. Den spør etter MSP-passordet,
+        // kontoen gir ikke tilgang i seg selv. På et egendomene står innloggingen på vår egen adresse.
+        res.locals.mspLenke = null;
+        if (!req.session.masterAdmin && bruker.epost) {
+            try {
+                if (await require('../masterInnlogging').finnMedNoyaktigEpost(bruker.epost)) {
+                    res.locals.mspLenke = req.tenant.basePath ? '/master' : (config.baseUrlOverride ? `${config.baseUrlOverride.replace(/\/$/, '')}/master` : null);
+                }
             } catch { /* menyen klarer seg uten */ }
         }
         // Teksten lages her, på brukerens språk (settSprak over) — se src/varseltekst.js.

@@ -571,6 +571,120 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     sjekk('reaktivert: personen igjen, med en gang', await designStatus(A), 200);
 
     // ---------------------------------------------------------------
+    overskrift('MSP-adminen på den vanlige innloggingen (1.70.1)');
+    // ---------------------------------------------------------------
+    // Egen MSP-admin og egen organisasjon: kontoen er bare med i denne ene, som hos brukeren, så innloggingen går rett inn.
+    const KONTO_PW = 'Kontopassord456!';
+    const G = await lagOrganisasjon('g');
+    const mspEpost = `${PREFIKS}maria-${r}@test.local`;
+    await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [mspEpost, bcrypt.hashSync(PASSORD, 4), 'MSP Maria']);
+    const gRad = await usersRepo.opprettInvitasjon(G.T, { navn: 'MSP Maria', epost: mspEpost, rolle: 'member' });
+    await usersRepo.settDesignTilgang(G.T, gRad.id, { kanBestille: false, erDesigner: true });
+    await usersRepo.settPassordOgAktiver(gRad.id, bcrypt.hashSync(KONTO_PW, 4), { bekreftet: true });
+    const adminGOkt = await loggInnSomAdmin(basis, G);
+    const inn = (okt, passord, epost = mspEpost) => okt.post('/logg-inn', { epost, passord });
+    const masterRad = async () => (await pool.query('SELECT id, feilede_innlogginger, laast_ute_til, totp_aktivert FROM master_admins WHERE epost = ?', [mspEpost]))[0][0];
+    const kontoRad = async () => (await pool.query('SELECT id, feilede_innlogginger FROM kontoer WHERE epost = ?', [mspEpost]))[0][0];
+    const utenMsp = async (okt) => (await okt.hent('/master/innboks')).sted;
+
+    const viaKonto = lagOkt(basis);
+    const svarKonto = await inn(viaKonto, KONTO_PW);
+    const iOrgen = await viaKonto.hent(`${G.B}/min-konto`);
+    sjekk('kontoens passord: inn i organisasjonen, uten MSP-tilgang', [svarKonto.sted, iOrgen.status, await utenMsp(viaKonto)], [`${G.B}/`, 200, '/master']);
+    sjekk('...men menyen har en vei dit, som spør etter MSP-passordet',
+        [iOrgen.tekst.includes(`<a href="/master">${nb['nav.superAdmin']}</a>`), (await viaKonto.hent('/master')).tekst.includes('action="/master/logg-inn"')], [true, true]);
+    await viaKonto.post('/master/logg-inn', { epost: mspEpost, passord: PASSORD });
+    const beggeOkter = await viaKonto.hent('/master');
+    sjekk('...og MSP-passordet der åpner MSP-siden, også når du allerede er inne i organisasjonen', [beggeOkter.status, beggeOkter.tekst.includes('href="/master/innboks"')], [200, true]);
+
+    const viaMaster = lagOkt(basis);
+    const svarMaster = await inn(viaMaster, PASSORD);
+    sjekk('MSP-passordet på den vanlige innloggingen: rett til MSP-siden', [svarMaster.sted, (await viaMaster.hent('/master')).tekst.includes('href="/master/innboks"')], ['/master', true]);
+    sjekk('...og er designer i organisasjonen med én gang', (await viaMaster.hent(G.B + '/design')).status, 200);
+    sjekk('...og forsiden sender dit', (await viaMaster.hent('/')).sted, '/master');
+
+    await usersRepo.settPassordOgAktiver(gRad.id, bcrypt.hashSync(PASSORD, 4), { bekreftet: true });
+    sjekk('samme passord på begge: MSP-siden', (await inn(lagOkt(basis), PASSORD)).sted, '/master');
+    await usersRepo.settPassordSomAdmin(G.T, gRad.id, bcrypt.hashSync('AdminVet123!', 4));
+    const viaAdminPassord = lagOkt(basis);
+    const svarAdminPassord = await inn(viaAdminPassord, 'AdminVet123!');
+    sjekk('et passord en admin har satt på kontoen, gir ALDRI MSP-tilgang', [svarAdminPassord.sted, await utenMsp(viaAdminPassord)], [`${G.B}/`, '/master']);
+    await usersRepo.settPassordOgAktiver(gRad.id, bcrypt.hashSync(KONTO_PW, 4), { bekreftet: true });
+
+    // Bare NØYAKTIG samme adresse: databasens sortering regner á og a som like.
+    const lignende = mspEpost.replace('a', 'á');
+    const viaLignende = lagOkt(basis);
+    const svarLignende = await inn(viaLignende, PASSORD, lignende);
+    sjekk('en adresse som bare ligner, er ikke MSP-adminen', [svarLignende.sted, await utenMsp(viaLignende)], [null, '/master']);
+    const annenRad = await usersRepo.opprettInvitasjon(A.T, { navn: 'Lignende', epost: lignende, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(annenRad.id, bcrypt.hashSync(KONTO_PW, 4), { bekreftet: true });
+    const lignendeOkt = lagOkt(basis);
+    await inn(lignendeOkt, KONTO_PW, lignende);
+    sjekk('...og får ingen lenke til MSP-siden', (await lignendeOkt.hent(`${A.B}/min-konto`)).tekst.includes('href="/master"'), false);
+    sjekk('en vanlig person får ingen lenke', (await adminGOkt.hent(`${G.B}/min-konto`)).tekst.includes('href="/master"'), false);
+    await usersRepo.slett(A.T, annenRad.id);
+
+    // Sperren: et gjett skal telle uansett hvilken vei det kom.
+    await pool.query('UPDATE master_admins SET feilede_innlogginger = 0, laast_ute_til = NULL WHERE epost = ?', [mspEpost]);
+    const feilMelding = (s) => (s.tekst.includes(nb['innlogging.feilPassord']) ? 'feil' : s.sted);
+    const kontoFor = (await kontoRad()).feilede_innlogginger;
+    sjekk('feil på begge: samme melding som ellers, og det teller på begge sperrene',
+        [feilMelding(await inn(lagOkt(basis), 'HeltFeil123!')), (await masterRad()).feilede_innlogginger, (await kontoRad()).feilede_innlogginger - kontoFor], ['feil', 1, 1]);
+    await inn(lagOkt(basis), KONTO_PW);
+    sjekk('kontoens passord teller ikke mot MSP-adminen', (await masterRad()).feilede_innlogginger, 1);
+    await inn(lagOkt(basis), PASSORD);
+    sjekk('riktig MSP-passord nullstiller telleren', (await masterRad()).feilede_innlogginger, 0);
+    await pool.query('UPDATE kontoer SET laast_ute_til = NOW() + INTERVAL 1 HOUR WHERE epost = ?', [mspEpost]);
+    await inn(lagOkt(basis), 'HeltFeil123!');
+    sjekk('kontoen sperret: gjettet teller likevel på MSP-adminen', (await masterRad()).feilede_innlogginger, 1);
+    sjekk('...og MSP-passordet virker', (await inn(lagOkt(basis), PASSORD)).sted, '/master');
+    await pool.query('UPDATE kontoer SET laast_ute_til = NULL, feilede_innlogginger = 0 WHERE epost = ?', [mspEpost]);
+    await pool.query('UPDATE master_admins SET feilede_innlogginger = 2, laast_ute_til = NOW() + INTERVAL 1 HOUR WHERE epost = ?', [mspEpost]);
+    const viaSperret = lagOkt(basis);
+    const svarSperret = await inn(viaSperret, PASSORD);
+    sjekk('MSP-adminen sperret: riktig passord slipper ikke inn her heller, og røper ingenting', [feilMelding(svarSperret), await utenMsp(viaSperret), (await masterRad()).feilede_innlogginger], ['feil', '/master', 2]);
+    sjekk('...men kontoen virker', (await inn(lagOkt(basis), KONTO_PW)).sted, `${G.B}/`);
+    await pool.query('UPDATE master_admins SET feilede_innlogginger = 0, laast_ute_til = NULL WHERE epost = ?', [mspEpost]);
+
+    // Den vanlige innloggingen og /master deler sperren, og /master teller som før.
+    await lagOkt(basis).post('/master/logg-inn', { epost: mspEpost, passord: 'HeltFeil123!' });
+    sjekk('feil passord på /master teller på samme sperre', (await masterRad()).feilede_innlogginger, 1);
+    await pool.query('UPDATE master_admins SET feilede_innlogginger = 0 WHERE epost = ?', [mspEpost]);
+
+    // Svartiden skal ikke røpe hvilken adresse som er MSP-adminens. Bare med ekte kostnad på hashene (testene bruker 4).
+    await pool.query('UPDATE master_admins SET passord_hash = ? WHERE epost = ?', [bcrypt.hashSync(PASSORD, 10), mspEpost]);
+    await usersRepo.settPassordOgAktiver(gRad.id, bcrypt.hashSync(KONTO_PW, 10), { bekreftet: true });
+    const tidPa = async (epost) => {
+        const tider = [];
+        for (let i = 0; i < 3; i++) {
+            const start = performance.now();
+            await inn(lagOkt(basis), 'HeltFeil123!', epost);
+            tider.push(performance.now() - start);
+        }
+        return tider.sort((x, y) => x - y)[1];
+    };
+    const tidMsp = await tidPa(mspEpost);
+    const tidIngen = await tidPa(`finnes-ikke-${r}@${G.slug}.local`);
+    sjekk(`ukjent e-post bruker like lang tid som MSP-adressen (${Math.round(tidIngen)} mot ${Math.round(tidMsp)} ms)`, tidIngen > tidMsp * 0.7, true);
+    await pool.query('UPDATE master_admins SET feilede_innlogginger = 0, laast_ute_til = NULL, passord_hash = ? WHERE epost = ?', [bcrypt.hashSync(PASSORD, 4), mspEpost]);
+    await usersRepo.nullstillKonto((await kontoRad()).id);
+
+    // Tofaktor: MSP-adminens egen gjelder, og ingen økt før koden er riktig.
+    const mspHemmelighet = totp.lagHemmelighet();
+    await pool.query('UPDATE master_admins SET totp_hemmelighet = ?, totp_aktivert = TRUE WHERE epost = ?', [tofaktor.krypterHemmelighet(mspHemmelighet), mspEpost]);
+    const viaTofaktor = lagOkt(basis);
+    const svarTofaktor = await inn(viaTofaktor, PASSORD);
+    sjekk('med tofaktor: spør etter koden, og ingen MSP-tilgang ennå', [svarTofaktor.tekst.includes('action="/master/logg-inn/kode"'), await utenMsp(viaTofaktor)], [true, '/master']);
+    await pool.query('UPDATE master_admins SET totp_hemmelighet = NULL, totp_aktivert = FALSE WHERE epost = ?', [mspEpost]);
+
+    // På en menighets eget domene gjelder organisasjonens egen innlogging.
+    const mspDomene = `kto-msp-${r}.no`;
+    await tenantsRepo.settCustomDomain(G.T, mspDomene, new Set());
+    const paaDomene = await beMedVertsnavn(port, '/logg-inn', mspDomene, { metode: 'POST', felter: { epost: mspEpost, passord: PASSORD } });
+    sjekk('på et egendomene er MSP-passordet bare et feil passord', [paaDomene.sted === '/master'], [false]);
+    await tenantsRepo.settCustomDomain(G.T, '', new Set());
+
+    // ---------------------------------------------------------------
     overskrift('Tilgjengelighet på de nye sidene (samme regler som test-crawl)');
     // ---------------------------------------------------------------
     sjekk('alle sidene ble hentet', sider.map(([navn, html]) => [navn, !!html && html.includes('<main')]).filter(([, ok]) => !ok), []);
