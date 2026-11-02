@@ -2,6 +2,11 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.70.2 – 2. november 2026
+
+**Ny rekkefølge på møtesidene.** Møtesiden: øvelse, kjøreplan, bemanning, chat, mine notater, design, antall besøkende og mat. Din egen vakt står fortsatt øverst, siden den er noe du må svare på.
+Redigeringen: øvelse før møtet, kjøreplan, bemanning, og til slutt toppbilde og logo.
+
 ## 1.70.1 – 2. november 2026
 
 **MSP-adminen fant ikke veien til MSP-siden når samme e-post også er en person i en organisasjon.** Innloggingen på showflow.church logget inn kontoen og sendte deg rett

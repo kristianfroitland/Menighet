@@ -164,49 +164,6 @@
             <% }); %>
         </div>
     <% } %>
-
-    <%# Bemanningen lå nederst, under kjøreplan, notater og chat — nesten
-        1800 piksler ned på en telefon. «Hvem andre er på med meg?» er et av
-        de vanligste spørsmålene en frivillig har, og lista er kort og lett å
-        skumme. Kjøreplanen er lengre og mer detaljert, og tåler å komme etter. %>
-    <div class="kort">
-        <h2><%= t('mote.bemanning') %></h2>
-        <% if (mote.tildelinger.length === 0) { %>
-            <div class="tom-tilstand"><%= t('mote.ingenBemanning') %></div>
-        <% } else { %>
-            <% roller.forEach(function(rolle) { %>
-                <% const paaRollen = mote.tildelinger.filter(function (x) { return x.roleId === rolle.id; }); %>
-                <% if (paaRollen.length === 0) return; %>
-                <div class="rolle-blokk">
-                    <div class="rolle-blokk-tittel"><%= rolle.navn %></div>
-                    <div class="rolle-tildelinger">
-                        <% paaRollen.forEach(function (til) { %>
-                            <% const p = finnPerson(personer, til.userId); %>
-                            <%
-                               /* Svaret vises som et lite merke på navnet, slik at den
-                                  som har ansvaret ser hvem som mangler uten å telle. */
-                               const visSvar = tenant.settings.krevSvar;
-                               const merke = !visSvar ? ''
-                                           : til.svar === 'bekreftet' ? 'svar-ja'
-                                           : til.svar === 'avslatt' ? 'svar-nei' : 'svar-venter';
-                               const merkeTekst = til.svar === 'bekreftet' ? '✓'
-                                                : til.svar === 'avslatt' ? '✕' : '?';
-                               const merkeTittel = til.svar === 'bekreftet' ? t('svar.tagBekreftet')
-                                                 : til.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter');
-                            %>
-                            <span class="tag bemanning-navn <%= merke %>" title="<%= visSvar ? merkeTittel + (til.svarNotat ? ' — ' + til.svarNotat : '') : (p ? p.navn : '') %>">
-                                <%= p ? p.navn : t('motevisning.ikkeSatt') %><% if (visSvar) { %><span class="svar-merke" role="img" aria-label="<%= merkeTittel %>"><%= merkeTekst %></span><% } %>
-                            </span>
-                        <% }); %>
-                    </div>
-                </div>
-            <% }); %>
-            <%# Forklaringen på ✓ ✕ ? — på telefon finnes ingen musepeker å holde over navnet med. %>
-            <% if (tenant.settings.krevSvar) { %>
-                <p class="hjelpetekst svar-forklaring">✓ <%= t('svar.tagBekreftet') %> · ✕ <%= t('svar.tagAvslatt') %> · ? <%= t('svar.tagVenter') %></p>
-            <% } %>
-        <% } %>
-    </div>
     <% } %>
 
     <% if (harModul(tenant, 'kjoreplan')) { %>
@@ -262,6 +219,83 @@
             <%- include('partials/planSlutt', { listeTider: tider }) %>
         <% } %>
     </div>
+    <% } %>
+
+    <%# Rekkefølgen er brukerens valg (v1.70.2): øvelse, kjøreplan, bemanning, chat, notater, design, besøkende, mat.
+        Egen vakt og bytter står over dem, for det er noe personen må svare på. %>
+    <% if (harModul(tenant, 'bemanning')) { %>
+    <div class="kort">
+        <h2><%= t('mote.bemanning') %></h2>
+        <% if (mote.tildelinger.length === 0) { %>
+            <div class="tom-tilstand"><%= t('mote.ingenBemanning') %></div>
+        <% } else { %>
+            <% roller.forEach(function(rolle) { %>
+                <% const paaRollen = mote.tildelinger.filter(function (x) { return x.roleId === rolle.id; }); %>
+                <% if (paaRollen.length === 0) return; %>
+                <div class="rolle-blokk">
+                    <div class="rolle-blokk-tittel"><%= rolle.navn %></div>
+                    <div class="rolle-tildelinger">
+                        <% paaRollen.forEach(function (til) { %>
+                            <% const p = finnPerson(personer, til.userId); %>
+                            <%
+                               /* Svaret vises som et lite merke på navnet, slik at den
+                                  som har ansvaret ser hvem som mangler uten å telle. */
+                               const visSvar = tenant.settings.krevSvar;
+                               const merke = !visSvar ? ''
+                                           : til.svar === 'bekreftet' ? 'svar-ja'
+                                           : til.svar === 'avslatt' ? 'svar-nei' : 'svar-venter';
+                               const merkeTekst = til.svar === 'bekreftet' ? '✓'
+                                                : til.svar === 'avslatt' ? '✕' : '?';
+                               const merkeTittel = til.svar === 'bekreftet' ? t('svar.tagBekreftet')
+                                                 : til.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter');
+                            %>
+                            <span class="tag bemanning-navn <%= merke %>" title="<%= visSvar ? merkeTittel + (til.svarNotat ? ' — ' + til.svarNotat : '') : (p ? p.navn : '') %>">
+                                <%= p ? p.navn : t('motevisning.ikkeSatt') %><% if (visSvar) { %><span class="svar-merke" role="img" aria-label="<%= merkeTittel %>"><%= merkeTekst %></span><% } %>
+                            </span>
+                        <% }); %>
+                    </div>
+                </div>
+            <% }); %>
+            <%# Forklaringen på ✓ ✕ ? — på telefon finnes ingen musepeker å holde over navnet med. %>
+            <% if (tenant.settings.krevSvar) { %>
+                <p class="hjelpetekst svar-forklaring">✓ <%= t('svar.tagBekreftet') %> · ✕ <%= t('svar.tagAvslatt') %> · ? <%= t('svar.tagVenter') %></p>
+            <% } %>
+        <% } %>
+    </div>
+    <% } %>
+
+    <% if (harModul(tenant, 'chat')) { %>
+    <div class="kort" id="chat">
+        <h2><%= t('chat.tittel') %></h2>
+        <p class="forklaring"><%= t('chat.forklaring') %></p>
+
+        <div class="chat-vindu" id="chat-vindu"
+             data-hent="<%= tenant.basePath %>/mote/<%= mote.id %>/chat/meldinger"
+             data-send="<%= tenant.basePath %>/mote/<%= mote.id %>/chat/send"
+             data-csrf="<%= csrf %>">
+            <p class="chat-tom" id="chat-tom"><%= t('chat.laster') %></p>
+        </div>
+
+        <form class="chat-skjema" id="chat-skjema" autocomplete="off">
+            <input type="text" id="chat-felt" placeholder="<%= t('chat.skrivMelding') %>" maxlength="2000" aria-label="<%= t('chat.nyMelding') %>"
+                   data-omtale data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>">
+            <button type="submit" class="knapp liten"><%= t('chat.send') %></button>
+        </form>
+        <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('mote.omtaleHale') %></p>
+        <p class="hjelpetekst" id="chat-status"></p>
+    </div>
+    <% } %>
+
+    <% if (session.user && session.user.id) { %>
+        <div class="kort">
+            <h2><%= t('mote.mineNotater') %></h2>
+            <p class="forklaring"><%= t('mote.mineNotaterForklaring') %></p>
+            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mote-notat">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <textarea name="notat" rows="4" placeholder="<%= t('mote.notatPlassholder') %>" aria-label="<%= t('mote.mineNotater') %>"><%= mittMoteNotat %></textarea>
+                <button type="submit" class="knapp liten" style="margin-top:0.75rem;"><%= t('mote.lagre') %></button>
+            </form>
+        </div>
     <% } %>
 
     <% if (harModul(tenant, 'design')) { %><%- include('partials/moteDesign') %><% } %>
@@ -364,41 +398,6 @@
             </form>
         </details>
     <% } %>
-
-    <% if (session.user && session.user.id) { %>
-        <div class="kort">
-            <h2><%= t('mote.mineNotater') %></h2>
-            <p class="forklaring"><%= t('mote.mineNotaterForklaring') %></p>
-            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mote-notat">
-                <input type="hidden" name="csrf" value="<%= csrf %>">
-                <textarea name="notat" rows="4" placeholder="<%= t('mote.notatPlassholder') %>" aria-label="<%= t('mote.mineNotater') %>"><%= mittMoteNotat %></textarea>
-                <button type="submit" class="knapp liten" style="margin-top:0.75rem;"><%= t('mote.lagre') %></button>
-            </form>
-        </div>
-    <% } %>
-
-    <% if (harModul(tenant, 'chat')) { %>
-    <div class="kort" id="chat">
-        <h2><%= t('chat.tittel') %></h2>
-        <p class="forklaring"><%= t('chat.forklaring') %></p>
-
-        <div class="chat-vindu" id="chat-vindu"
-             data-hent="<%= tenant.basePath %>/mote/<%= mote.id %>/chat/meldinger"
-             data-send="<%= tenant.basePath %>/mote/<%= mote.id %>/chat/send"
-             data-csrf="<%= csrf %>">
-            <p class="chat-tom" id="chat-tom"><%= t('chat.laster') %></p>
-        </div>
-
-        <form class="chat-skjema" id="chat-skjema" autocomplete="off">
-            <input type="text" id="chat-felt" placeholder="<%= t('chat.skrivMelding') %>" maxlength="2000" aria-label="<%= t('chat.nyMelding') %>"
-                   data-omtale data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>">
-            <button type="submit" class="knapp liten"><%= t('chat.send') %></button>
-        </form>
-        <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('mote.omtaleHale') %></p>
-        <p class="hjelpetekst" id="chat-status"></p>
-    </div>
-    <% } %>
-
 
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 

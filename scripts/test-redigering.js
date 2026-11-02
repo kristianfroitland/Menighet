@@ -24,6 +24,7 @@ const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
 const meetingsRepo = require('../src/repos/meetings');
 const staffingRepo = require('../src/repos/staffingRoles');
+const besokRepo = require('../src/repos/besokstall');
 const forslagRepo = require('../src/bemanningsforslag');
 const sangerRepo = require('../src/repos/sanger');
 const arrRepo = require('../src/repos/arrangementer');
@@ -1177,6 +1178,26 @@ async function kjor(basis, A, Bo) {
     await admin.post(`${UL}/bemanningstype/${A.lyd}/fjern`, { csrf: csrf.admin });
     await meetingsRepo.slett(A.tenantId, utenLys);
     sjekk('et slettet møte tar merket med seg, og rollen består', [(await pool.query('SELECT COUNT(*) AS n FROM mote_roller_av WHERE meeting_id = ?', [utenLys]))[0][0].n, (await staffingRepo.hentAlle(A.tenantId)).some((r) => r.id === A.lyd)], [0, true]);
+
+    // ---------------------------------------------------------------
+    overskrift('Rekkefølgen på møtesidene');
+    // ---------------------------------------------------------------
+    // Testdataene må få fram alle delene: ellers er en del bare borte, og sjekken kan ikke feile på den.
+    const rekkeMote = await lagTidsmote('Rekkefølge', [['Sang', 5]]);
+    await meetingsRepo.settOvelse(A.tenantId, rekkeMote, { dato: '2099-03-01', tid: '09:00' });
+    await meetingsRepo.settTildelinger(A.tenantId, rekkeMote, [{ roleId: A.lyd, userId: A.admin }]);
+    await usersRepo.settDesignTilgang(A.tenantId, A.admin, { kanBestille: true, erDesigner: false });
+    await besokRepo.opprettKategori(A.tenantId, 'Rekkefølge');
+    const plasser = (html, merker) => merker.map((m) => html.indexOf(m));
+    const stigende = (tall) => tall.every((n, i) => n >= 0 && (i === 0 || n > tall[i - 1]));
+    const visningRekke = (await admin.hent(M(rekkeMote))).tekst;
+    const visningMerker = plasser(visningRekke, ['ovelse.tittel', 'mote.kjoreplan', 'mote.bemanning', 'chat.tittel', 'mote.mineNotater', 'design.motekort.tittel', 'besok.tittel'].map((k) => `<h2>${nbTekst[k]}`).concat(`<h2>🍽 ${nbTekst['mat.tittel']}`));
+    sjekk('møtesiden: øvelse, kjøreplan, bemanning, chat, notater, design, besøkende, mat', [visningMerker, stigende(visningMerker)].slice(1), [true]);
+    sjekk('...med din egen vakt øverst, siden den er noe du må svare på', visningRekke.indexOf(`<h2>${nbTekst['svar.dinOppgave']}`) < visningMerker[0] && visningRekke.indexOf(`<h2>${nbTekst['svar.dinOppgave']}`) > 0, true);
+    const redigerRekke = (await admin.hent(`${M(rekkeMote)}/rediger`)).tekst;
+    const redigerMerker = plasser(redigerRekke, ['id="ovelse"', `<h2>${nbTekst['mote.kjoreplan']}`, `<h2>${nbTekst['mote.bemanning']}`, 'id="planbilder"']);
+    sjekk('redigeringen: øvelse, kjøreplan, bemanning, toppbilde og logo', stigende(redigerMerker), true);
+    await usersRepo.settDesignTilgang(A.tenantId, A.admin, { kanBestille: false, erDesigner: false });
 
     // ---------------------------------------------------------------
     overskrift('Sceneklokka');

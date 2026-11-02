@@ -51,22 +51,6 @@
     <%# Kjøreplanen hører til modulen Kjøreplan, bemanningen til Bemanning (v1.63). Detaljene
         over hører til selve møtet og vises alltid. %>
     <% if (harModul(tenant, 'kjoreplan')) { %>
-    <%# Bildene skrives til disk, og er stengt i en demo (demoSperre stopper alle opplastinger). %>
-    <% if (!tenant.demo) { %>
-    <div class="kort" id="planbilder">
-        <details class="kjoreplan-verktoy"<% if (bildeFeil || mote.planToppbilde || mote.planLogo) { %> open<% } %>>
-            <summary><%= t('planbilde.tittelMote') %></summary>
-            <div class="kjoreplan-verktoy-innhold">
-                <p class="forklaring"><%= t('planbilde.forklaringMote') %></p>
-                <%- include('partials/planbilderSkjema', {
-                    rot: tenant.basePath + '/mote/' + mote.id + '/planbilde',
-                    egne: { toppbilde: mote.planToppbilde, logo: mote.planLogo },
-                }) %>
-            </div>
-        </details>
-    </div>
-    <% } %>
-
     <%# Øvelsen før møtet (v1.67): egen starttid og egne punkter. Vises ikke i live-visningen. %>
     <div class="kort" id="ovelse">
         <% if (!mote.ovelse) { %>
@@ -262,6 +246,22 @@
                         <button type="submit" class="knapp liten"><%= t('bemanningstype.leggTil') %></button>
                     </div>
                 </form>
+            </div>
+        </details>
+    </div>
+    <% } %>
+
+    <%# Bildene skrives til disk, og er stengt i en demo (demoSperre stopper alle opplastinger). %>
+    <% if (harModul(tenant, 'kjoreplan') && !tenant.demo) { %>
+    <div class="kort" id="planbilder">
+        <details class="kjoreplan-verktoy"<% if (bildeFeil || mote.planToppbilde || mote.planLogo) { %> open<% } %>>
+            <summary><%= t('planbilde.tittelMote') %></summary>
+            <div class="kjoreplan-verktoy-innhold">
+                <p class="forklaring"><%= t('planbilde.forklaringMote') %></p>
+                <%- include('partials/planbilderSkjema', {
+                    rot: tenant.basePath + '/mote/' + mote.id + '/planbilde',
+                    egne: { toppbilde: mote.planToppbilde, logo: mote.planLogo },
+                }) %>
             </div>
         </details>
     </div>
