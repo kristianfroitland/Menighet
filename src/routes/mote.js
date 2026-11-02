@@ -707,9 +707,15 @@ router.get('/:id/program', async (req, res) => {
     res.send(html);
 });
 
+// Filnavnene når øvelsen og møtet lastes ned hver for seg (v1.68). Uten `del` er begge i samme fil.
+const PDF_DELER = { ovelse: 'ovelse', mote: 'moteplan' };
+
 router.get('/:id/program.pdf', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
+
+    const del = Object.keys(PDF_DELER).includes(req.query.del) ? req.query.del : null;
+    if (del === 'ovelse' && !mote.ovelse) return visFeil(res, 404);
 
     const [roller, personer] = await Promise.all([
         staffingRolesRepo.hentAlle(req.tenant.id),
@@ -728,10 +734,12 @@ router.get('/:id/program.pdf', async (req, res) => {
             tider: punktTider(mote.tid, mote.kjoreplan),
             ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
             bilder: planbilder.stier(req.tenant.id, planbilder.hvilke(req.tenant, mote)),
+            del,
             t: res.locals.t,
         });
         res.set('Content-Type', 'application/pdf');
-        res.set('Content-Disposition', `attachment; filename="program-${mote.dato}.pdf"`);
+        const filnavn = del ? `${PDF_DELER[del]}-${del === 'ovelse' ? mote.ovelse.dato : mote.dato}` : `program-${mote.dato}`;
+        res.set('Content-Disposition', `attachment; filename="${filnavn}.pdf"`);
         res.send(pdf);
     } catch (feil) {
         console.error('PDF-generering feilet:', feil.message);

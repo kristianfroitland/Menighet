@@ -46,7 +46,11 @@
     <p class="undertekst"><a href="<%= tenant.basePath %>/mote/<%= mote.id %>/rediger"><%= t('prog.tilRedigering') %></a></p>
     <% const harSanger = mote.kjoreplan.some((p) => p.type === 'sang' || p.chordproTekst); %>
     <div class="program-knapper">
-        <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf" class="knapp lampe"><%= t('prog.lastNedPdf') %></a>
+        <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf" class="knapp lampe"><%= mote.ovelse ? t('prog.lastNedAlt') : t('prog.lastNedPdf') %></a>
+        <% if (mote.ovelse) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf?del=ovelse" class="knapp sekundar"><%= t('prog.bareOvelsen') %></a>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf?del=mote" class="knapp sekundar"><%= t('prog.bareMotet') %></a>
+        <% } %>
         <button type="button" class="knapp sekundar" onclick="window.print()"><%= t('konto.skrivUt') %></button>
         <% if (harSanger) { %>
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/easyworship.ewsx" class="knapp sekundar" download><%= t('prog.lastNedEasyWorship') %></a>

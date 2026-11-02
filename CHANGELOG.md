@@ -2,6 +2,14 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.68.0 – 2. november 2026
+
+**Øvelsen og møteplanen kan lastes ned hver for seg.** Har møtet en øvelse, viser programsiden tre knapper: alt i én PDF, bare øvelsen og bare møteplanen.
+
+- **Bare øvelsen** (`ovelse-<dato>.pdf`) har øvelsens dato og klokkeslett øverst, og ikke «Medvirkende», som er hele møtets bemanning.
+- **Bare møteplanen** (`moteplan-<dato>.pdf`) er som før, uten øvelsen.
+- Toppbilde og logo er med i alle tre.
+
 ## 1.67.0 – 1. november 2026
 
 **Øvelse før møtet, klokkeslett i redigeringen, eget toppbilde og logo på planene, og flere tilganger på samme person.**

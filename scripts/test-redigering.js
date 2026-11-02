@@ -625,6 +625,38 @@ async function kjor(basis, A, Bo) {
             || ['Lydsjekk', 'Gjennomgang', 'Kaffe', 'Salme', 'Preken', 'Velsignelse'].includes(l)),
         [tittelLinje, '09:30', '20 min', 'Lydsjekk', '09:50', '30 min', 'Gjennomgang', '10:20', 'Kaffe', '10:20', nbTekst['live.ferdigCa'],
             nbTekst['motenav.program'], '11:00', '10 min', 'Salme', '11:10', '20 min', 'Preken', '11:30', '2 min', 'Velsignelse', '11:32', nbTekst['live.ferdigCa']]);
+    // Hver for seg (v1.68)
+    const pdfDel = async (id, del) => {
+        const svar = await admin.hent(`${M(id)}/program.pdf${del ? `?del=${del}` : ''}`, { binaer: true });
+        return { status: svar.status, fil: svar.headers.get('content-disposition'), linjer: svar.status === 200 ? pdfLinjer(svar.data) : [] };
+    };
+    const harDisse = (linjer) => ['Lydsjekk', 'Salme', nbTekst['motenav.program'], nbTekst['ovelse.tittel'], tittelLinje].map((tekst) => linjer.includes(tekst));
+    await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?)', [festId, A.lyd, A.medlem]);
+    const delOvelse = await pdfDel(festId, 'ovelse');
+    sjekk('bare øvelsen: eget filnavn, øvelsens punkter, ingen av møtets',
+        [delOvelse.status, delOvelse.fil, harDisse(delOvelse.linjer)], [200, 'attachment; filename="ovelse-2099-06-07.pdf"', [true, false, false, true, false]]);
+    sjekk('...med øvelsens tid øverst og «Ferdig ca.», uten møtets tid og «Medvirkende»',
+        [delOvelse.linjer.includes('Søndag 7. juni 2099 · 09:30'), delOvelse.linjer.includes('Søndag 7. juni 2099 · 11:00'), delOvelse.linjer.includes(nbTekst['live.ferdigCa']), delOvelse.linjer.includes(nbTekst['program.medvirkende']), delOvelse.linjer.includes('Festgudstjeneste')],
+        [true, false, true, false, true]);
+    const delMote = await pdfDel(festId, 'mote');
+    sjekk('bare møteplanen: eget filnavn, møtets punkter og «Medvirkende», ingenting fra øvelsen',
+        [delMote.status, delMote.fil, harDisse(delMote.linjer), delMote.linjer.includes(nbTekst['program.medvirkende']), delMote.linjer.includes('Søndag 7. juni 2099 · 11:00')],
+        [200, 'attachment; filename="moteplan-2099-06-07.pdf"', [false, true, true, false, false], true, true]);
+    const delBegge = await pdfDel(festId);
+    sjekk('uten valg: begge i samme fil, som før', [delBegge.fil, harDisse(delBegge.linjer)], ['attachment; filename="program-2099-06-07.pdf"', [true, true, true, false, true]]);
+    const ukjentValg = await pdfDel(festId, 'hemmelig');
+    sjekk('et ukjent valg gir begge, også i en liste, med det vanlige filnavnet',
+        [harDisse(ukjentValg.linjer), ukjentValg.fil, harDisse((await pdfDel(festId, 'ovelse&del=mote')).linjer)],
+        [[true, true, true, false, true], 'attachment; filename="program-2099-06-07.pdf"', [true, true, true, false, true]]);
+    const utenOvelse = [await pdfDel(blandet, 'ovelse'), await pdfDel(blandet, 'mote')];
+    sjekk('et møte uten øvelse: bare øvelsen gir 404, bare møteplanen virker', [utenOvelse[0].status, utenOvelse[1].status, utenOvelse[1].linjer.includes('Talen')], [404, 200, true]);
+    vist = (await admin.hent(OM + '/program')).tekst;
+    sjekk('programsiden har de tre knappene når møtet har øvelse',
+        [vist.includes(nbTekst['prog.lastNedAlt']), vist.includes(`${OM}/program.pdf?del=ovelse`), vist.includes(`${OM}/program.pdf?del=mote`)], [true, true, true]);
+    vist = (await admin.hent(M(blandet) + '/program')).tekst;
+    sjekk('...og bare den ene når det ikke har det', [vist.includes(nbTekst['prog.lastNedPdf']), vist.includes('program.pdf?del='), vist.includes(nbTekst['prog.lastNedAlt'])], [true, false, false]);
+    sjekk('...og et medlem får ikke filene', (await okter.medlem.hent(`${OM}/program.pdf?del=ovelse`)).status, 403);
+
     const merket = nbTekst['ovelse.kort'].replace('{tid}', '09:30');
     await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?)', [festId, A.lyd, A.fri]);
     const friOkt = await loggInn(basis, A, 'fri');
@@ -640,6 +672,8 @@ async function kjor(basis, A, Bo) {
     vist = (await admin.hent(OM + '/program')).tekst;
     sjekk('dagen før: ingen overlapp, og datoen står på utskriften', [ovelseOverlapp(await fest()), vist.includes('Lørdag 6. juni 2099 · 18:00')], [0, true]);
     sjekk('...og i PDF-en', pdfLinjer((await admin.hent(OM + '/program.pdf', { binaer: true })).data).includes(`${nbTekst['ovelse.tittel']} · Lørdag 6. juni 2099 · 18:00`), true);
+    const dagenFor = await pdfDel(festId, 'ovelse');
+    sjekk('...filen med bare øvelsen har dagen før, både øverst og i navnet', [dagenFor.linjer.includes('Lørdag 6. juni 2099 · 18:00'), dagenFor.fil], [true, 'attachment; filename="ovelse-2099-06-06.pdf"']);
     await admin.post(OM + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-14', tid: '12:00', tittel: 'Festgudstjeneste', notat: '' });
     moteNa = await fest();
     sjekk('flyttes møtet en uke, følger øvelsen med, og klokkeslettet står', [moteNa.dato, moteNa.tid, moteNa.ovelse.dato, moteNa.ovelse.tid], ['2099-06-14', '12:00', '2099-06-13', '18:00']);
@@ -960,6 +994,11 @@ async function kjor(basis, A, Bo) {
         [enTekst['program.medvirkende'], enTekst['motenav.program'], 'Sunday, 7 June 2099 · 11:00', 'OTHER', 'SONG', 'Velkommen', '5 min', 'Lovsang', '10 min', enTekst['live.ferdigCa']]
             .map((tekst) => iEngelsk.includes(tekst)),
         [true, true, true, true, true, true, true, true, true, true]);
+    await meetingsRepo.settOvelse(A.tenantId, bemannet, { dato: '2099-06-06', tid: '18:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, bemannet, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
+    const engelskOvelse = pdfLinjer((await engelsk.hent(`${M(bemannet)}/program.pdf?del=ovelse`, { binaer: true })).data);
+    sjekk('bare øvelsen på engelsk: overskrift og dato', [engelskOvelse.includes(enTekst['ovelse.tittel']), engelskOvelse.includes('Saturday, 6 June 2099 · 18:00')], [true, true]);
+    await meetingsRepo.fjernOvelse(A.tenantId, bemannet);
     const norskeOrd = [nbTekst['program.medvirkende'], nbTekst['live.ferdigCa'], 'Søndag', 'juni', nbTekst['type.annet'].toUpperCase(), nbTekst['type.sang'].toUpperCase(), nbTekst['mote.ingenPunkter']];
     sjekk('...og ingen norske ord står igjen', iEngelsk.filter((l) => norskeOrd.some((o) => l.includes(o))), []);
     sjekk('...det brukerne selv har skrevet, står urørt', ['Pinsemøte', 'Husk gitar', 'LYD', 'Frida Fri'].map((tekst) => iEngelsk.includes(tekst)), [true, true, true, true]);

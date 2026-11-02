@@ -49,12 +49,15 @@ function hentFonter() {
 }
 
 /**
+ * `del` = 'ovelse' eller 'mote' lager en fil med bare den delen (v1.68). Øvelsens fil har øvelsens dato og
+ * klokkeslett øverst, og ikke «Medvirkende»: det er hele møtets bemanning, også dem øvelsen ikke gjelder.
+ *
  * Bygger PDF-en og returnerer den som én Buffer. Vi samler opp i minnet i
  * stedet for å strømme rett til responsen, slik at en feil underveis kan
  * håndteres med en skikkelig feilmelding — strømmer vi, er statuskoden
  * allerede sendt når feilen oppstår.
  */
-function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, ovelseTider, bilder, t }) {
+function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, ovelseTider, bilder, del, t }) {
     return new Promise((resolve, reject) => {
         const primaer = farge(tenant.settings.fargePrimaer, STANDARD_PRIMAER);
         const aksent = farge(tenant.settings.fargeAksent, STANDARD_AKSENT);
@@ -83,7 +86,10 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         const undertekst = mote.tittel
             ? `${formaterDato(mote.dato, t)} · ${mote.tid}`
             : mote.tid;
-        doc.text(undertekst + (mote.notat ? ' · ' + mote.notat : ''), { align: 'center' });
+        const toppLinje = del === 'ovelse'
+            ? `${formaterDato(mote.ovelse.dato, t)} · ${mote.ovelse.tid}`
+            : undertekst + (mote.notat ? ' · ' + mote.notat : '');
+        doc.text(toppLinje, { align: 'center' });
 
         doc.moveDown(0.9);
         doc.strokeColor(primaer).lineWidth(1.5)
@@ -95,7 +101,7 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         mote.tildelinger.forEach((tildeling) => {
             (perRolle[tildeling.roleId] = perRolle[tildeling.roleId] || []).push(tildeling.userId);
         });
-        const bemannede = roller.filter((r) => perRolle[r.id] && perRolle[r.id].length > 0);
+        const bemannede = del === 'ovelse' ? [] : roller.filter((r) => perRolle[r.id] && perRolle[r.id].length > 0);
 
         if (bemannede.length > 0) {
             seksjonstittel(doc, t('program.medvirkende'), primaer, bredde);
@@ -128,17 +134,19 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         const felles = { primaer, aksent, bredde, kjoreplanTypeNavn, t };
 
         // ---------- Øvelse før møtet ----------
-        if (mote.ovelse) {
+        if (mote.ovelse && del !== 'mote') {
             const dag = mote.ovelse.dato !== mote.dato ? `${formaterDato(mote.ovelse.dato, t)} · ` : '';
-            seksjonstittel(doc, `${t('ovelse.tittel')} · ${dag}${mote.ovelse.tid}`, primaer, bredde);
+            seksjonstittel(doc, del === 'ovelse' ? t('ovelse.tittel') : `${t('ovelse.tittel')} · ${dag}${mote.ovelse.tid}`, primaer, bredde);
             tegnPunkter(doc, mote.ovelse.punkter, ovelseTider, felles);
             doc.moveDown(1.4);
         }
 
         // ---------- Program ----------
-        if (mote.ovelse && doc.y > doc.page.height - 140) doc.addPage();
-        seksjonstittel(doc, t('motenav.program'), primaer, bredde);
-        tegnPunkter(doc, mote.kjoreplan, tider, felles);
+        if (del !== 'ovelse') {
+            if (mote.ovelse && doc.y > doc.page.height - 140) doc.addPage();
+            seksjonstittel(doc, t('motenav.program'), primaer, bredde);
+            tegnPunkter(doc, mote.kjoreplan, tider, felles);
+        }
 
         doc.end();
     });
