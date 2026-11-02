@@ -168,7 +168,9 @@ function pdfLinjer(pdf) {
     }
     const linjer = [];
     for (const m of kilde.matchAll(/stream\n([\s\S]*?)\nendstream/g)) {
-        const innhold = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1');
+        let innhold;
+        // Et JPEG-bilde er ikke pakket med zlib, og har ingen tekst.
+        try { innhold = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { continue; }
         let koder = null;
         for (const biten of innhold.matchAll(/\/(F\d+) [\d.]+ Tf|\[([^\]]*)\]\s*TJ/g)) {
             if (biten[1]) { koder = tabeller.get(biten[1]) || null; continue; }
@@ -180,4 +182,47 @@ function pdfLinjer(pdf) {
     return linjer;
 }
 
-module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer, pdfLinjer };
+/**
+ * En PNG bygd for hånd, med riktige kontrollsummer, så nettlesere også viser den. Standard er 4×2 piksler
+ * med gjennomsiktighet (fargetype 6), den typen pdfkit må pakke ut selv. `filter` og `idat` lager ødelagte
+ * filer med riktig filhode, `flettet` en flettet en.
+ */
+function lagPng({ bredde = 4, hoyde = 2, farge = 6, filter = 0, idat = null, flettet = 0 } = {}) {
+    const kanaler = { 0: 1, 2: 3, 4: 2, 6: 4 }[farge];
+    const crc = (buf) => {
+        let c = 0xffffffff;
+        for (const b of buf) {
+            c ^= b;
+            for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+        }
+        return (c ^ 0xffffffff) >>> 0;
+    };
+    const blokk = (navn, data) => {
+        const lengde = Buffer.alloc(4);
+        lengde.writeUInt32BE(data.length);
+        const innhold = Buffer.concat([Buffer.from(navn, 'latin1'), data]);
+        const sum = Buffer.alloc(4);
+        sum.writeUInt32BE(crc(innhold));
+        return Buffer.concat([lengde, innhold, sum]);
+    };
+    const hode = Buffer.alloc(13);
+    hode.writeUInt32BE(bredde, 0);
+    hode.writeUInt32BE(hoyde, 4);
+    hode[8] = 8;
+    hode[9] = farge;
+    hode[12] = flettet;
+    const linje = Buffer.alloc(1 + bredde * kanaler, 0x60);
+    linje[0] = filter;
+    const piksler = Buffer.concat(Array.from({ length: hoyde }, () => linje));
+    return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        blokk('IHDR', hode), blokk('IDAT', idat || zlib.deflateSync(piksler)), blokk('IEND', Buffer.alloc(0)),
+    ]);
+}
+
+// Minste gyldige JPEG (1×1), nok til at pdfkit kan bygge den inn.
+const JPEG = Buffer.from('FFD8FFDB00430003020202020203020202030303030406040404040408060605060908' +
+    '0A0A090809090A0C0F0C0A0B0E0B09090D110D0E0F101011100A0C12131210130F101010' +
+    'FFC9000B080001000101011100FFCC000600101005FFDA0008010100003F00D2CF20FFD9', 'hex');
+
+module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer, pdfLinjer, lagPng, JPEG };

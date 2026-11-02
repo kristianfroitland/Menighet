@@ -1,4 +1,17 @@
-const { kjoreplanTypeNavn } = require('./helpers');
+const { kjoreplanTypeNavn, punktTider } = require('./helpers');
+
+// En øvelse uten varigheter må likevel ha en slutt i kalenderen.
+const OVELSE_UTEN_VARIGHET_MIN = 60;
+
+/**
+ * Gjelder øvelsen denne personen? Punktene kan merkes med roller, som i møteplanen, og et punkt
+ * uten merking gjelder alle. Slik får ikke kjøkkenet en øvelse i kalenderen bandet skal på.
+ */
+function ovelsenGjelder(m, personId) {
+    if (!personId || m.ovelse.punkter.length === 0) return true;
+    const mine = m.tildelinger.filter((t) => t.userId === personId).map((t) => t.roleId);
+    return m.ovelse.punkter.some((p) => p.rolleIder.length === 0 || p.rolleIder.some((r) => mine.includes(r)));
+}
 
 /** Konverterer en lokal Europe/Oslo-dato+tid til et UTC Date-objekt (håndterer sommer-/vintertid korrekt). */
 function tilUtcDato(dato, tid) {
@@ -73,8 +86,10 @@ function icsLinje(tekst) {
  * Live-visningen krever nå innlogging (ikke lenger en nøkkel i URL-en), så
  * lenken peker rett dit — den som klikker og ikke er logget inn ennå blir
  * bedt om å logge inn først, helt som forventet.
+ * ovelseTittel: gir navnet på øvelsens egen oppføring, på personens språk (v1.67). Utelatt =
+ * ingen øvelser i kalenderen, som når organisasjonen ikke har Kjøreplan.
  */
-function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDomene, moteVarighetMin, baseUrl, tenantBasePath, personId }) {
+function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDomene, moteVarighetMin, baseUrl, ovelseTittel, tenantBasePath, personId }) {
     const linjer = [];
     const push = (t) => linjer.push(icsLinje(t));
 
@@ -137,6 +152,21 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
         push('DESCRIPTION:' + beskrivelse);
         push('URL:' + liveUrl);
         push('END:VEVENT');
+
+        if (m.ovelse && ovelseTittel && ovelsenGjelder(m, personId)) {
+            const tider = punktTider(m.ovelse.tid, m.ovelse.punkter);
+            const minutter = m.ovelse.punkter.reduce((sum, p) => sum + (p.varighetMin > 0 ? p.varighetMin : 0), 0);
+            const ovelseStart = tilUtcDato(m.ovelse.dato, m.ovelse.tid);
+            const ovelseSlutt = new Date(ovelseStart.getTime() + (minutter || OVELSE_UTEN_VARIGHET_MIN) * 60000);
+            push('BEGIN:VEVENT');
+            push(`UID:meeting-${m.id}-ovelse@${tenantSlug}.${kalenderDomene}`);
+            push('DTSTAMP:' + naa);
+            push('DTSTART:' + icsTidsstempel(ovelseStart));
+            push('DTEND:' + icsTidsstempel(ovelseSlutt));
+            push('SUMMARY:' + ovelseTittel(moteNavn));
+            push('DESCRIPTION:' + m.ovelse.punkter.map((p, i) => (tider ? `${tider.starter[i]} ` : '- ') + p.tittel).join('\n'));
+            push('END:VEVENT');
+        }
     }
 
     push('END:VCALENDAR');

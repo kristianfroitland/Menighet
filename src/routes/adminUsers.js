@@ -26,6 +26,8 @@ const MIN_PASSORDLENGDE = 8;
 // vilje: et <select> uten «selected» velger første valg, så med 'admin'
 // øverst ble en invitert person full admin hvis den som inviterte ikke
 // rørte nedtrekket. Malen setter i tillegg 'member' eksplisitt selected.
+const { lesTilganger, alleTilganger } = require('../tilganger');
+
 const GYLDIGE_ROLLER = ['member', 'moteleder', 'sondagsskoleleder', 'ansatt', 'admin'];
 
 // Hvor mye makt hver rolle har. Brukes til å hindre at man tildeler — eller
@@ -110,13 +112,14 @@ router.post('/inviter', async (req, res) => {
     const epost = (req.body.epost || '').trim();
     const telefon = (req.body.telefon || '').trim();
     const notat = (req.body.notat || '').trim();
-    const rolle = GYLDIGE_ROLLER.includes(req.body.rolle) ? req.body.rolle : 'member';
+    const { rolle, ekstra } = lesTilganger(req.body.rolle);
     if (!navn || !epost) return res.redirect(tilbake);
     if (!kanTildeleRolle(res, rolle)) return res.redirect(`${tilbake}?feil=rolle`);
     // Samme person to ganger i samme organisasjon ville gitt to rader for samme konto.
     if (await usersRepo.finnVedEpost(req.tenant.id, epost)) return res.redirect(`${tilbake}?feil=finnes`);
 
     const settRollerOgDesign = async (id) => {
+        await usersRepo.settEkstraTilganger(req.tenant.id, id, ekstra);
         const vanlige = lesValgteRoller(req);
         if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
         const designTilgang = lesDesignTilgang(req);
@@ -187,7 +190,7 @@ router.post('/lagre', async (req, res) => {
     const epost = (req.body.epost || '').trim();
     const telefon = (req.body.telefon || '').trim();
     const notat = (req.body.notat || '').trim();
-    const rolle = GYLDIGE_ROLLER.includes(req.body.rolle) ? req.body.rolle : 'member';
+    const { rolle, ekstra } = lesTilganger(req.body.rolle);
     if (!id || !navn || !epost) return res.redirect(tilbake);
 
     const mal = await usersRepo.finn(req.tenant.id, id);
@@ -204,9 +207,12 @@ router.post('/lagre', async (req, res) => {
     // endre adressen på en konto som er i bruk et annet sted (v1.64).
     const utfall = await usersRepo.oppdater(req.tenant.id, id, { navn, epost, telefon, notat, rolle });
     if (utfall.feil) return res.redirect(`${tilbake}?rediger=${id}&feil=${utfall.feil}`);
+    await usersRepo.settEkstraTilganger(req.tenant.id, id, ekstra);
     // Tilgangsnivå er det som oftest trenger en forklaring senere; resten samles i «endret».
-    if (mal.rolle !== rolle) {
-        await aktivitet.logg(req, res, 'person.rolle', { navn, fra: mal.rolle, til: rolle });
+    const tilgangerFor = alleTilganger(mal).join(',');
+    const tilgangerEtter = [rolle, ...ekstra].join(',');
+    if (tilgangerFor !== tilgangerEtter) {
+        await aktivitet.logg(req, res, 'person.rolle', { navn, fra: tilgangerFor, til: tilgangerEtter });
     } else if (mal.navn !== navn || mal.epost !== epost || (mal.telefon || '') !== telefon) {
         await aktivitet.logg(req, res, 'person.endret', { navn });
     }
@@ -378,6 +384,7 @@ router.get('/', async (req, res) => {
         // Skjemaet skal ikke tilby roller brukeren uansett ikke får lov å
         // tildele — serveren avviser dem, men det er dårlig UI å vise dem.
         tildelbareRoller: GYLDIGE_ROLLER.filter((r) => kanTildeleRolle(res, r)),
+        alleTilganger,
         csrf: sikreCsrf(req),
         aktivFane: 'personer',
     });

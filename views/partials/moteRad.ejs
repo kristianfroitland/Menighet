@@ -29,6 +29,7 @@ m.tildelinger.forEach(function (til) {
         <% } %>
         <div class="<%= m.tittel ? 'mote-dato-liten' : 'mote-dato' %>"><% if (!m.tittel) { %><a href="<%= tenant.basePath %>/mote/<%= m.id %>/rediger" class="rad-tittel-lenke"><%= formaterDato(m.dato, t) %></a><% } else { %><%= formaterDato(m.dato, t) %><% } %>
             <span class="mote-tid"><%= m.tid %></span>
+            <%- include('ovelseMerke', { m: m }) %>
             <% if (m.serieId) { %><span class="serie-merke" role="img" title="<%= t('serie.ikonTittel') %>" aria-label="<%= t('serie.ikonTittel') %>">🔁</span><% } %>
             <% /* Hendelsen er fjernet fra den eksterne kalenderen. Møtet beholdes
                   med bemanning og kjøreplan — admin avgjør selv om det skal slettes. */ %>

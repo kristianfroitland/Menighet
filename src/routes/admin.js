@@ -30,8 +30,12 @@ const GYLDIG_TID = /^([01]\d|2[0-3]):[0-5]\d$/;
  * igjen på disk for alltid, uten at noe i appen lenger vet de finnes.
  */
 async function slettVedleggsfilerForMote(tenantId, mote) {
-    if (!mote || mote.kjoreplan.length === 0) return;
-    const punktIder = mote.kjoreplan.map((p) => p.id);
+    if (!mote) return;
+    for (const fil of [mote.planToppbilde, mote.planLogo]) {
+        if (fil) await vedlegg.slettPlanbilde(tenantId, fil);
+    }
+    const punktIder = meetingsRepo.allePunkter(mote).map((p) => p.id);
+    if (punktIder.length === 0) return;
     const vedleggPerPunkt = await vedleggRepo.hentForPunkter(tenantId, punktIder);
     for (const punktId of punktIder) {
         for (const fil of vedleggPerPunkt[punktId] || []) {

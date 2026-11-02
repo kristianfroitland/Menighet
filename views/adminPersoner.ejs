@@ -73,13 +73,7 @@
                 <label for="telefon"><%= t('felles.telefonValgfritt') %></label>
                 <input type="text" id="telefon" name="telefon" value="<%= redigerPerson.telefon || '' %>">
 
-                <label for="rolle"><%= t('pers.tilgangsniva') %></label>
-                <select id="rolle" name="rolle">
-                    <% tildelbareRoller.forEach(function(r) { %>
-                        <option value="<%= r %>" <%= redigerPerson.rolle === r ? 'selected' : '' %>><%= rolleEtikett(r, t) %></option>
-                    <% }); %>
-                </select>
-                <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
+                <%- include('partials/tilgangValg', { valgte: alleTilganger(redigerPerson), prefiks: 'rediger-' }) %>
 
                 <% if (roller.length > 0 && harModul(tenant, 'bemanning')) { %>
                     <%# Markøren (v1.63): bare et skjema som viste rollene, endrer dem. %>
@@ -142,13 +136,7 @@
                 <label for="telefon"><%= t('felles.telefonValgfritt') %></label>
                 <input type="text" id="telefon" name="telefon" placeholder="<%= t('persadm.fEks40000000') %>">
 
-                <label for="rolle"><%= t('pers.tilgangsniva') %></label>
-                <select id="rolle" name="rolle">
-                    <% tildelbareRoller.forEach(function(r) { %>
-                        <option value="<%= r %>" <%= r === 'member' ? 'selected' : '' %>><%= rolleEtikett(r, t) %></option>
-                    <% }); %>
-                </select>
-                <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
+                <%- include('partials/tilgangValg', { valgte: [], prefiks: 'ny-' }) %>
 
                 <% if (roller.length > 0 && harModul(tenant, 'bemanning')) { %>
                     <%# Markøren (v1.63): bare et skjema som viste rollene, endrer dem. %>
@@ -200,7 +188,7 @@
                     <li class="mote-rad">
                         <div>
                             <div class="mote-dato"><a href="<%= tenant.basePath %>/admin-personer?rediger=<%= p.id %>" class="rad-tittel-lenke"><%= p.navn %></a>
-                                <span class="tag"><%= rolleEtikett(p.rolle, t) %></span>
+                                <% alleTilganger(p).forEach(function (r) { %><span class="tag"><%= rolleEtikett(r, t) %></span><% }); %>
                                 <% if (p.status !== 'active') { %><span class="tag"><%= p.status === 'invited' ? 'Invitert' : 'Deaktivert' %></span><% } %>
                                 <% /* Skille mellom "admin slo den av" og "gjettingssperren låste den" — de krever ulik oppfølging.
                                       Sperren ligger på kontoen fra v1.64 (konto_sperret), felles for alle organisasjonene. */ %>

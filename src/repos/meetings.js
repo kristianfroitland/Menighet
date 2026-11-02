@@ -52,12 +52,14 @@ function tilPunktObjekt(p) {
         egenTaktart: p.taktart || '',
         notat: p.notat || '',
         varighetMin: p.varighet_min,
+        erOvelse: !!p.er_ovelse,
         // Hvilke bemanningsroller punktet angår. Tom liste = angår alle.
         rolleIder: p.rolleIder || [],
     };
 }
 
 function tilMoteObjekt(m, punkter, tildelinger) {
+    const egne = punkter.filter((p) => p.meeting_id === m.id).map(tilPunktObjekt);
     return {
         id: m.id,
         dato: m.dato,
@@ -68,11 +70,24 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         aktivtPunktStartetAt: m.aktivt_punkt_startet_at,
         kalenderAvlyst: !!m.kalender_avlyst,
         serieId: m.serie_id || null,
-        kjoreplan: punkter.filter((p) => p.meeting_id === m.id).map(tilPunktObjekt),
+        planToppbilde: m.plan_toppbilde || null,
+        planLogo: m.plan_logo || null,
+        // Øvelsen før møtet (v1.67) er en egen liste. Alt som leser `kjoreplan` — live, styringen,
+        // notestativet, EasyWorship, kalenderen — ser dermed bare selve møtet uten å vite om den.
+        // Skal noe redigere et punkt uansett hvor det står, bruk `allePunkter`.
+        kjoreplan: egne.filter((p) => !p.erOvelse),
+        ovelse: m.ovelse_tid
+            ? { dato: m.ovelse_dato, tid: m.ovelse_tid.slice(0, 5), punkter: egne.filter((p) => p.erOvelse) }
+            : null,
         tildelinger: tildelinger
             .filter((t) => t.meeting_id === m.id)
             .map((t) => ({ id: t.id, roleId: t.role_id, userId: t.user_id, svar: t.svar || 'venter', svarNotat: t.svar_notat || '' })),
     };
+}
+
+/** Møtets punkter og øvelsens. */
+function allePunkter(mote) {
+    return mote.ovelse ? [...mote.ovelse.punkter, ...mote.kjoreplan] : mote.kjoreplan;
 }
 
 async function hentPunkterOgTildelinger(moteIder) {
@@ -151,11 +166,45 @@ async function opprett(tenantId, { dato, tid, tittel, notat }) {
     return resultat.insertId;
 }
 
+/**
+ * Flyttes møtet til en annen dag, følger øvelsen med (lørdagsøvelsen til en søndagsgudstjeneste).
+ * Må stå FØR `dato = ?` i en UPDATE: MariaDB leser kolonnene fra venstre, og DATEDIFF må se den gamle datoen.
+ */
+const FLYTT_OVELSEN = 'ovelse_dato = DATE_ADD(ovelse_dato, INTERVAL DATEDIFF(?, dato) DAY)';
+
 async function oppdaterDetaljer(tenantId, id, { dato, tid, tittel, notat }) {
     await pool.query(
-        'UPDATE meetings SET dato = ?, tid = ?, tittel = ?, notat = ? WHERE tenant_id = ? AND id = ?',
-        [dato, tid, tittel || null, notat || null, tenantId, id]
+        `UPDATE meetings SET ${FLYTT_OVELSEN}, dato = ?, tid = ?, tittel = ?, notat = ? WHERE tenant_id = ? AND id = ?`,
+        [dato, dato, tid, tittel || null, notat || null, tenantId, id]
     );
+}
+
+async function settOvelse(tenantId, id, { dato, tid }) {
+    await pool.query('UPDATE meetings SET ovelse_dato = ?, ovelse_tid = ? WHERE tenant_id = ? AND id = ?', [dato, tid, tenantId, id]);
+}
+
+/** Fjerner øvelsen med punktene. Filene på disk rydder kallstedet, som for et slettet punkt. */
+async function fjernOvelse(tenantId, id) {
+    const mote = await finn(tenantId, id);
+    if (!mote) return;
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+        await tilkobling.query('DELETE FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = TRUE', [mote.id]);
+        await tilkobling.query('UPDATE meetings SET ovelse_dato = NULL, ovelse_tid = NULL WHERE id = ?', [mote.id]);
+        await tilkobling.commit();
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+}
+
+const PLANBILDE_KOLONNE = { toppbilde: 'plan_toppbilde', logo: 'plan_logo' };
+
+async function settPlanbilde(tenantId, id, type, fil) {
+    await pool.query(`UPDATE meetings SET ${PLANBILDE_KOLONNE[type]} = ? WHERE tenant_id = ? AND id = ?`, [fil, tenantId, id]);
 }
 
 /**
@@ -257,7 +306,7 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
     }
 }
 
-async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin }) {
+async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin, erOvelse }) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
     // MAX(rekkefolge) leses og brukes i SAMME transaksjon, med FOR UPDATE som
@@ -277,11 +326,11 @@ async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrange
             [meetingId]
         );
         await tilkobling.query(
-            'INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge, er_ovelse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 meetingId, tittel, punktType(type), sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
                 tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
-                notat || null, varighetMin || null, storste + 1,
+                notat || null, varighetMin || null, storste + 1, !!erOvelse,
             ]
         );
         await tilkobling.commit();
@@ -319,12 +368,12 @@ async function leggTilPunkter(tenantId, meetingId, punkter) {
         for (const p of punkter) {
             neste++;
             const [radRes] = await tilkobling.query(
-                `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge, er_ovelse)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     meetingId, p.tittel, punktType(p.type), p.sangId || null, p.toneart || null,
                     p.tempoBpm || null, p.taktart || null,
-                    p.notat || null, p.varighetMin || null, neste,
+                    p.notat || null, p.varighetMin || null, neste, !!p.erOvelse,
                 ]
             );
             nyeIder.push(radRes.insertId);
@@ -345,14 +394,27 @@ async function leggTilPunkter(tenantId, meetingId, punkter) {
  * mangler i lista beholder plassen sin bakerst — da kan en utdatert fane
  * ikke slette eller stokke om noe den ikke visste om.
  */
+/** Lista (møtet eller øvelsen) som det første kjente punktet står i. */
+function listeMed(mote, ider) {
+    const lister = [mote.kjoreplan, mote.ovelse ? mote.ovelse.punkter : []];
+    for (const id of ider) {
+        const liste = lister.find((l) => l.some((p) => p.id === id));
+        if (liste) return liste;
+    }
+    return null;
+}
+
 async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
-    const gyldige = new Set(mote.kjoreplan.map((p) => p.id));
-    const sortert = ordnedeIder.map(Number).filter((id) => gyldige.has(id));
-    if (sortert.length === 0) return;
+    // Én liste om gangen, møtet eller øvelsen: et punkt kan ikke dras over i den andre.
+    const ider = ordnedeIder.map(Number);
+    const liste = listeMed(mote, ider);
+    if (!liste) return;
+    const gyldige = new Set(liste.map((p) => p.id));
+    const sortert = ider.filter((id) => gyldige.has(id));
 
-    const resten = mote.kjoreplan.map((p) => p.id).filter((id) => !sortert.includes(id));
+    const resten = liste.map((p) => p.id).filter((id) => !sortert.includes(id));
 
     const tilkobling = await pool.getConnection();
     try {
@@ -382,7 +444,7 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
     // Punktet må tilhøre DETTE møtet — kjoreplan_items har ingen tenant_id
     // selv, så uten denne sjekken kunne en id fra et annet møte (også en
     // annen kundes) endres herfra.
-    const eksisterende = mote.kjoreplan.find((p) => p.id === Number(punktId));
+    const eksisterende = allePunkter(mote).find((p) => p.id === Number(punktId));
     if (!eksisterende) return null;
 
     await pool.query(
@@ -407,14 +469,15 @@ async function slettPunkt(tenantId, meetingId, punktId) {
 async function flyttPunkt(tenantId, meetingId, punktId, retning) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
-    const indeks = mote.kjoreplan.findIndex((p) => p.id === Number(punktId));
-    if (indeks === -1) return;
+    const liste = listeMed(mote, [Number(punktId)]);
+    if (!liste) return;
+    const indeks = liste.findIndex((p) => p.id === Number(punktId));
     const bytte = retning === 'opp' ? indeks - 1 : indeks + 1;
-    if (bytte < 0 || bytte >= mote.kjoreplan.length) return;
+    if (bytte < 0 || bytte >= liste.length) return;
 
     const [punkter] = await pool.query(
-        'SELECT id, rekkefolge FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge',
-        [meetingId]
+        'SELECT id, rekkefolge FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge',
+        [meetingId, liste[indeks].erOvelse]
     );
     const a = punkter[indeks];
     const b = punkter[bytte];
@@ -449,7 +512,7 @@ async function hentForWs(meetingId) {
     if (rader.length === 0) return null;
     const rad = rader[0];
     const [punkter] = await pool.query(
-        'SELECT id, tittel, type, notat, varighet_min FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge',
+        'SELECT id, tittel, type, notat, varighet_min FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge',
         [meetingId]
     );
     const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
@@ -504,4 +567,10 @@ module.exports = {
     flyttPunkt,
     settAktivtPunkt,
     hentForWs,
+    allePunkter,
+    listeMed,
+    settOvelse,
+    fjernOvelse,
+    settPlanbilde,
+    FLYTT_OVELSEN,
 };

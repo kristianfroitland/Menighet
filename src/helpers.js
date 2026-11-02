@@ -304,8 +304,16 @@ function punktTider(tid, punkter) {
     return { starter, slutt: klokka(naa) };
 }
 
+/** Hvor mange minutter øvelsen går inn i møtet (0 = ferdig i tide). Med dato: øvelsen kan være dagen før. */
+function ovelseOverlapp(mote) {
+    if (!mote.ovelse) return 0;
+    const ms = (dato, tid) => Date.parse(`${dato}T${tid}:00Z`);
+    const varighet = mote.ovelse.punkter.reduce((sum, p) => sum + (p.varighetMin > 0 ? p.varighetMin : 0), 0);
+    return Math.max(0, Math.round((ms(mote.ovelse.dato, mote.ovelse.tid) + varighet * 60000 - ms(mote.dato, mote.tid)) / 60000));
+}
+
 module.exports = {
-    gyldigDato, gyldigTid, punktTider,
+    gyldigDato, gyldigTid, punktTider, ovelseOverlapp,
     iDag, lagKortDato, lagTidspunkt, lagStorrelse,
     formaterVarselTid,
     trygLokalSti,

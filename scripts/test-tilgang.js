@@ -952,6 +952,10 @@ async function kjor() {
         sjekk('et møte godtatt fra kalenderimport får også mal-oppgavene kopiert inn',
             (await matRepo.hentOppgaver(T, importertMoteId)).map((o) => o.tekst),
             ['Handle inn kaffe og kjeks', 'Kaffe til det importerte møtet']);
+        await meetingsRepo.settOvelse(T, importertMoteId, { dato: '2099-05-31', tid: '18:00' });
+        await kalenderRepo.registrerForekomst(T, { nokkel: 'test-import-1', tittel: 'Importert møte', dato: '2099-06-08', tid: '11:00' });
+        const flyttet = await meetingsRepo.finn(T, importertMoteId);
+        sjekk('flyttes et importert møte i kalenderen, følger øvelsen med (v1.67)', [flyttet.dato, flyttet.ovelse.dato, flyttet.ovelse.tid], ['2099-06-08', '2099-06-07', '18:00']);
     }
 
     // ---------------------------------------------------------------
@@ -1740,6 +1744,16 @@ async function kjor() {
         await meetingsRepo.settTildelinger(T, holdt.id, [{ roleId: S.rolleId, userId: S.brukere.b }]);
         const medChat = r3.find((r) => r.dato === '2030-02-17');
         await pool.query('INSERT INTO mote_meldinger (tenant_id, meeting_id, user_id, tekst) VALUES (?, ?, ?, ?)', [T, medChat.id, S.brukere.b, 'hei']);
+        // Øvelse eller eget bilde (v1.67): noen har gjort noe med møtet, så det er ikke urørt.
+        const sOvelse = await lagSerie(T, 'uke1', IDAG);
+        await serierRepo.fyllFram(T, sOvelse, { idag: IDAG });
+        const [, medOvelse, medToppbilde, medLogo] = await moterI(sOvelse);
+        await meetingsRepo.settOvelse(T, medOvelse.id, { dato: medOvelse.dato, tid: '09:00' });
+        await meetingsRepo.settPlanbilde(T, medToppbilde.id, 'toppbilde', 'zz-test.png');
+        await meetingsRepo.settPlanbilde(T, medLogo.id, 'logo', 'zz-test.png');
+        await serierRepo.stopp(T, sOvelse, { idag: IDAG });
+        const [igjenOvelse] = await pool.query('SELECT id FROM meetings WHERE id IN (?) ORDER BY dato', [[medOvelse.id, medToppbilde.id, medLogo.id]]);
+        sjekk('stopp: et møte med øvelse, toppbilde eller logo er ikke urørt, og blir', igjenOvelse.map((r) => r.id), [medOvelse.id, medToppbilde.id, medLogo.id]);
         const stopp = await serierRepo.stopp(T, s3, { idag: IDAG });
         const [igjen] = await pool.query('SELECT id, dato, serie_id FROM meetings WHERE id IN (?)', [r3.map((r) => r.id)]);
         sjekk('stopp: bemannet og chattet kommende møte blir, resten av de kommende slettes',
@@ -2081,6 +2095,13 @@ async function kjor() {
         fs.mkdirSync(path.dirname(fremmed), { recursive: true });
         fs.writeFileSync(fremmed, `${merke} FREMMED FIL`);
         const utAvMappa = await vedleggRad('Lur.pdf', `../../${Annen.tenantId}/sang/1/hemmelig.pdf`);
+        // Toppbilde på møtet (v1.67): fila skal med, og navnet stå i moter.json.
+        const planbildeFil = 'c'.repeat(32) + '.png';
+        fs.mkdirSync(path.dirname(vedleggMod.stiTilPlanbilde(U.tenantId, planbildeFil)), { recursive: true });
+        fs.writeFileSync(vedleggMod.stiTilPlanbilde(U.tenantId, planbildeFil), `${merke} PLANBILDE`);
+        await meetingsRepo.settPlanbilde(U.tenantId, U.moteId, 'toppbilde', planbildeFil);
+        await meetingsRepo.settOvelse(U.tenantId, U.moteId, { dato: '2099-01-31', tid: '18:00' });
+        await meetingsRepo.leggTilPunkter(U.tenantId, U.moteId, [{ tittel: `${merke} øvelsespunkt`, type: 'annet', erOvelse: true }]);
 
         const zipSti = path.join(os.tmpdir(), `${merke}.zip`);
         try {
@@ -2106,7 +2127,11 @@ async function kjor() {
             const alleData = navn.filter((n) => n.startsWith('data/')).map((n) => unzip('-p', zipSti, n)).join('\n');
             sjekk('zip-fila er hel (unzip -t) og har LESMEG, data, csv og fila',
                 [hel, ['LESMEG.txt', 'data/personer.json', 'data/moter.json', 'data/aktivitetslogg.json', 'csv/personer.csv', 'csv/bemanning.csv'].every((n) => navn.includes(n)),
-                    navn.filter((n) => n.startsWith('filer/')).length], [true, true, 1]);
+                    navn.filter((n) => n.startsWith('filer/')).length], [true, true, 2]);
+            const moteUt = json('moter').find((m) => m.id === U.moteId);
+            sjekk('...med toppbildet, øvelsen og hvilke punkter som hører til den (v1.67)',
+                [navn.includes(`filer/planbilder/${planbildeFil}`), moteUt.plan_toppbilde, moteUt.ovelse_tid, json('moteplan').find((p) => String(p.tittel).includes('øvelsespunkt')).er_ovelse],
+                [true, planbildeFil, '18:00:00', 1]);
             sjekk('ingen hemmeligheter: passord, tofaktor, reservekoder, kalender-, invitasjons-, feed- og live-nøkler',
                 [hemmelig.hash, hemmelig.totp, hemmelig.reserve, hemmelig.kal, hemmelig.inv, settings.feed_nokkel, settings.live_nokkel,
                     'passord_hash', 'totp', 'kalender_nokkel', 'invite_token'].filter((h) => alleData.includes(h)), []);

@@ -410,7 +410,7 @@ async function sjekkPdfPaaAlleSprak() {
         const [fullt, tomt] = [await programPaa(sprak, punkter), await programPaa(sprak, [])];
         const dato = `${formaterDato('2099-06-07', t)} · 11:00`;
         const venter = [t('program.medvirkende'), t('motenav.program'), t('motevisning.ikkeSatt'), t('live.ferdigCa'), dato,
-            `P  (${t('felles.antallMinutter', { n: 5 })})`, ...TYPER.map((type) => t('type.' + type).toUpperCase())];
+            'P', t('felles.antallMinutter', { n: 5 }), ...TYPER.map((type) => t('type.' + type).toUpperCase())];
         sjekk(`${sprak}: hver tekst står i PDF-en`, venter.filter((tekst) => !fullt.includes(tekst)), []);
         sjekk(`${sprak}: «ingen punkter» når møtet er tomt`, tomt.includes(t('mote.ingenPunkter')), true);
         sjekk(`${sprak}: fonten har hvert tegn`, [...fullt, ...tomt].filter((l) => l.includes('\0')), []);

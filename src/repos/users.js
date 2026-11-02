@@ -262,6 +262,11 @@ async function aktiverViaSso(userId) {
  * til en annens konto), og en konto som brukes i flere organisasjoner, beholder adressen sin.
  * Svarer { ok } eller { feil: 'epostOpptatt' | 'epostDelt' }.
  */
+/** De svakere tilgangene personen også er krysset av for (se src/tilganger.js). */
+async function settEkstraTilganger(tenantId, id, ekstra) {
+    await pool.query('UPDATE users SET ekstra_tilganger = ? WHERE tenant_id = ? AND id = ?', [ekstra.join(','), tenantId, id]);
+}
+
 async function oppdater(tenantId, id, { navn, epost, telefon, notat, rolle }) {
     const rad = await finn(tenantId, id);
     if (!rad) return { feil: 'finnes' };
@@ -618,6 +623,7 @@ module.exports = {
     lasOpp,
     aktiverViaSso,
     oppdater,
+    settEkstraTilganger,
     settStatus,
     slett,
     hentVanligeRoller,

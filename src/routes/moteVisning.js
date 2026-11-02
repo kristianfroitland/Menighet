@@ -8,7 +8,8 @@ const punktNotaterRepo = require('../repos/punktNotater');
 const moteNotaterRepo = require('../repos/moteNotater');
 const { kreverInnlogget, kreverModul } = require('../middleware/tenant');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
-const { formaterDato, kjoreplanTypeNavn, iDag, lagKortDato } = require('../helpers');
+const { punktTider, formaterDato, kjoreplanTypeNavn, iDag, lagKortDato } = require('../helpers');
+const planbilder = require('../planbilder');
 const staffing = require('../repos/staffingRoles');
 const varsling = require('../varsling');
 const vedleggRepo = require('../repos/kjoreplanVedlegg');
@@ -40,6 +41,7 @@ for (const [sti, modul] of [
     ['/:id/svar', 'bemanning'],
     ['/:id/notat', 'kjoreplan'],
     ['/:id/punkt', 'kjoreplan'],
+    ['/:id/bilde', 'kjoreplan'],
     ['/:id/stand', 'sanger'],
     ['/:id/stand-presentasjon', 'sanger'],
     ['/:id/punkt/:punktId/min-toneart', 'sanger'],
@@ -139,6 +141,11 @@ router.get('/:id', async (req, res) => {
         besokTall,
         kanRegistrere,
         besokLagret: req.query.besok === '1',
+        tider: punktTider(mote.tid, mote.kjoreplan),
+        ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
+        visteBilder: harModul(req.tenant, 'kjoreplan')
+            ? planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote))
+            : {},
         mote,
         roller,
         personer,
@@ -609,12 +616,22 @@ router.post('/:id/punkt/:punktId/vedlegg/:vedleggId/merknad', async (req, res) =
  * noe i URL-en utover den numeriske id-en — derfor er dette trygt mot
  * filbane-manipulasjon uansett hva klienten sender.
  */
+// Toppbilde og logo: for alle som kan se møtet. Sjekken av typen må komme først: `hvilke` gir et
+// vanlig objekt, og en adresse som /bilde/constructor ville ellers funnet noe på det.
+router.get('/:id/bilde/:type', async (req, res) => {
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) return visFeil(res, 404, 'feilside.mote');
+    const fil = planbilder.gyldigType(req.params.type) ? planbilder.hvilke(req.tenant, mote)[req.params.type] : null;
+    if (!fil) return visFeil(res, 404, 'feilside.vedlegg');
+    planbilder.sendBilde(res, req.tenant.id, fil);
+});
+
 router.get('/:id/punkt/:punktId/vedlegg/:vedleggId', async (req, res) => {
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
 
     const punktId = Number(req.params.punktId);
-    const punkt = mote.kjoreplan.find((p) => p.id === punktId);
+    const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
     if (!punkt) {
         return visFeil(res, 404, 'feilside.punkt');
     }

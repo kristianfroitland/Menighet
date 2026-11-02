@@ -2,6 +2,31 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.67.0 – 1. november 2026
+
+**Øvelse før møtet, klokkeslett i redigeringen, eget toppbilde og logo på planene, og flere tilganger på samme person.**
+**Migrering 063** (kjøres av Nodedash).
+
+- **Tid i kjøreplanen:** redigeringen og møtesiden viser nå klokkeslett og varighet på hvert punkt, og «Ferdig ca.» nederst.
+  Dra et punkt, og klokkeslettene følger med. PDF-en og utskriften har fått egne kolonner for klokkeslett og varighet.
+- **Øvelse før møtet:** et møte kan ha en øvelse med egen dato, eget klokkeslett og egne punkter (også sanger, filer og roller).
+  Den står øverst i redigeringen, på møtesiden, i PDF-en og på utskriften, og møtelista merker møtet. Flyttes møtet til en
+  annen dag, følger øvelsen med. Går øvelsen inn i møtet, sier redigeringen fra. Kopierer du planen fra et annet møte, blir
+  øvelsen med.
+  - **I kalenderen** blir øvelsen en egen oppføring. Er punktene merket med roller, får bare de med en av rollene den, så
+    kjøkkenet slipper bandets øvelse. Uten merking gjelder den alle på møtet.
+  - **Ikke med:** live-visningen, styringen, notestativet og EasyWorship viser bare selve møtet. Maler, faste møter og
+    påminnelsene på e-post tar ikke med øvelsen ennå.
+  - En sang på øvelsen teller ikke i statistikken eller CCLI-rapporten: rapporten gjelder framføring.
+- **Toppbilde og logo:** last dem opp under Merkevare for alle planer, eller på ett møte for spesielle anledninger (det går
+  foran). De vises på møtesiden, utskriften og i PDF-en. Bare PNG og JPEG, maks 5 MB. Logoen som allerede ligger under Merkevare, er en
+  lenke og kommer ikke med i PDF-en, så den må lastes opp her for å komme med.
+  - **Vern:** en PNG med riktig filhode og ødelagt innhold veltet HELE serveren første gang noen lagde PDF-en (pdfkit kaster
+    fra et tilbakekall). Bildene pakkes derfor ut og sjekkes ved opplasting, se `src/planbilder.js`.
+- **Flere tilganger på samme person:** Tilgangsnivå under Personer er nå avkrysning, så en person kan være både møteleder og
+  søndagsskoleleder. Rettighetene er det den sterkeste gir (møteleder har allerede søndagsskolen), og alle tilgangene vises
+  på personen. Ingen tilgangssjekk er endret, se `src/tilganger.js`.
+
 ## 1.66.1 – 1. november 2026
 
 **Program-PDF-en var norsk for alle, og polske og ukrainske tegn ble til søppel.** PDF-en følger nå språket til den som laster

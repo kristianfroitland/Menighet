@@ -54,7 +54,7 @@ function hentFonter() {
  * håndteres med en skikkelig feilmelding — strømmer vi, er statuskoden
  * allerede sendt når feilen oppstår.
  */
-function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, t }) {
+function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, ovelseTider, bilder, t }) {
     return new Promise((resolve, reject) => {
         const primaer = farge(tenant.settings.fargePrimaer, STANDARD_PRIMAER);
         const aksent = farge(tenant.settings.fargeAksent, STANDARD_AKSENT);
@@ -69,6 +69,8 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         const bredde = doc.page.width - doc.options.margin * 2;
 
         // ---------- Topp ----------
+        if (bilder && bilder.toppbilde) tegnBilde(doc, bilder.toppbilde, { bredde, hoyde: 130, forstorr: true });
+        if (bilder && bilder.logo) tegnBilde(doc, bilder.logo, { bredde, hoyde: 48, forstorr: false });
         doc.fillColor(GRA).font('vanlig').fontSize(9);
         doc.text((tenant.settings.siteNavn || '').toUpperCase(), { align: 'center', characterSpacing: 1 });
         doc.moveDown(0.35);
@@ -123,71 +125,112 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
             doc.moveDown(1.4);
         }
 
-        // ---------- Program ----------
-        seksjonstittel(doc, t('motenav.program'), primaer, bredde);
+        const felles = { primaer, aksent, bredde, kjoreplanTypeNavn, t };
 
-        if (mote.kjoreplan.length === 0) {
-            doc.fillColor(GRA).font('kursiv').fontSize(10).text(t('mote.ingenPunkter'));
-        } else {
-            mote.kjoreplan.forEach((punkt, i) => {
-                // Nytt ark hvis punktet ikke får plass — unngår at et punkt
-                // deles på midten mellom to sider.
-                if (doc.y > doc.page.height - 110) doc.addPage();
-
-                const topp = doc.y;
-                const nrBredde = 26;
-                const tidBredde = tider ? 42 : 0;
-                const tekstX = doc.options.margin + nrBredde + tidBredde;
-                const tekstBredde = bredde - nrBredde - tidBredde;
-
-                doc.fillColor(aksent).font('fet').fontSize(12);
-                doc.text(String(i + 1), doc.options.margin, topp + 7, { width: nrBredde });
-
-                if (tider) {
-                    doc.fillColor(primaer).font('fet').fontSize(12);
-                    doc.text(tider.starter[i], doc.options.margin + nrBredde, topp + 7, { width: tidBredde, lineBreak: false });
-                }
-
-                doc.fillColor(GRA).font('vanlig').fontSize(7.5);
-                doc.text(kjoreplanTypeNavn(punkt.type, t).toUpperCase(), tekstX, topp + 6, {
-                    width: tekstBredde,
-                    characterSpacing: 0.5,
-                });
-
-                doc.fillColor('#24221d').font('fet').fontSize(11.5);
-                doc.text(punkt.tittel + (punkt.varighetMin ? `  (${t('felles.antallMinutter', { n: punkt.varighetMin })})` : ''), tekstX, doc.y + 1, {
-                    width: tekstBredde,
-                });
-
-                if (punkt.notat) {
-                    doc.fillColor(GRA).font('kursiv').fontSize(9.5);
-                    doc.text(punkt.notat, tekstX, doc.y + 1, { width: tekstBredde });
-                }
-
-                doc.moveDown(0.5);
-                if (i < mote.kjoreplan.length - 1) {
-                    doc.strokeColor(LYSGRA).lineWidth(0.5)
-                        .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
-                    doc.moveDown(0.5);
-                }
-            });
-
-            // Samme tid som «Ferdig ca.» i live-visningen før møtet har begynt.
-            if (tider) {
-                if (doc.y > doc.page.height - 60) doc.addPage();
-                doc.moveDown(0.5);
-                doc.strokeColor(LYSGRA).lineWidth(0.5)
-                    .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
-                const topp = doc.y + 7;
-                doc.fillColor(primaer).font('fet').fontSize(12);
-                doc.text(tider.slutt, doc.options.margin + 26, topp, { width: 42, lineBreak: false });
-                doc.fillColor(GRA).font('vanlig').fontSize(11.5);
-                doc.text(t('live.ferdigCa'), doc.options.margin + 68, topp, { width: bredde - 68 });
-            }
+        // ---------- Øvelse før møtet ----------
+        if (mote.ovelse) {
+            const dag = mote.ovelse.dato !== mote.dato ? `${formaterDato(mote.ovelse.dato, t)} · ` : '';
+            seksjonstittel(doc, `${t('ovelse.tittel')} · ${dag}${mote.ovelse.tid}`, primaer, bredde);
+            tegnPunkter(doc, mote.ovelse.punkter, ovelseTider, felles);
+            doc.moveDown(1.4);
         }
+
+        // ---------- Program ----------
+        if (mote.ovelse && doc.y > doc.page.height - 140) doc.addPage();
+        seksjonstittel(doc, t('motenav.program'), primaer, bredde);
+        tegnPunkter(doc, mote.kjoreplan, tider, felles);
 
         doc.end();
     });
+}
+
+/**
+ * Et bilde øverst på siden, midtstilt. En feil her skal ikke koste hele PDF-en: filen kan være borte
+ * fra disken. (Ødelagte PNG-er kaster utenfor denne try-en, og slipper derfor aldri inn: se planbilder.js.)
+ */
+function tegnBilde(doc, sti, { bredde, hoyde, forstorr }) {
+    try {
+        const bilde = doc.openImage(sti);
+        const skala = Math.min(bredde / bilde.width, hoyde / bilde.height, forstorr ? Infinity : 1);
+        const b = bilde.width * skala;
+        const h = bilde.height * skala;
+        const y = doc.y;
+        doc.image(bilde, doc.options.margin + (bredde - b) / 2, y, { width: b, height: h });
+        doc.x = doc.options.margin;
+        doc.y = y + h + 10;
+    } catch (feil) {
+        console.error('Planbilde kunne ikke bygges inn i PDF-en:', feil.message);
+    }
+}
+
+// Kolonnene i en plan: nummer, klokkeslett, varighet og teksten.
+const NR_BREDDE = 26;
+const TID_BREDDE = 42;
+const VARIGHET_BREDDE = 46;
+
+function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTypeNavn, t }) {
+    if (punkter.length === 0) {
+        doc.fillColor(GRA).font('kursiv').fontSize(10).text(t('mote.ingenPunkter'), doc.options.margin, doc.y);
+        return;
+    }
+    const tidX = doc.options.margin + NR_BREDDE;
+    const varighetX = tidX + TID_BREDDE;
+    const tekstX = tider ? varighetX + VARIGHET_BREDDE : tidX;
+    const tekstBredde = doc.options.margin + bredde - tekstX;
+
+    punkter.forEach((punkt, i) => {
+        // Nytt ark hvis punktet ikke får plass — unngår at et punkt
+        // deles på midten mellom to sider.
+        if (doc.y > doc.page.height - 110) doc.addPage();
+
+        const topp = doc.y;
+
+        doc.fillColor(aksent).font('fet').fontSize(12);
+        doc.text(String(i + 1), doc.options.margin, topp + 7, { width: NR_BREDDE });
+
+        if (tider) {
+            doc.fillColor(primaer).font('fet').fontSize(12);
+            doc.text(tider.starter[i], tidX, topp + 7, { width: TID_BREDDE, lineBreak: false });
+            if (punkt.varighetMin) {
+                doc.fillColor(GRA).font('vanlig').fontSize(10);
+                doc.text(t('felles.antallMinutter', { n: punkt.varighetMin }), varighetX, topp + 8, { width: VARIGHET_BREDDE, lineBreak: false });
+            }
+        }
+
+        doc.fillColor(GRA).font('vanlig').fontSize(7.5);
+        doc.text(kjoreplanTypeNavn(punkt.type, t).toUpperCase(), tekstX, topp + 6, {
+            width: tekstBredde,
+            characterSpacing: 0.5,
+        });
+
+        doc.fillColor('#24221d').font('fet').fontSize(11.5);
+        doc.text(punkt.tittel, tekstX, doc.y + 1, { width: tekstBredde });
+
+        if (punkt.notat) {
+            doc.fillColor(GRA).font('kursiv').fontSize(9.5);
+            doc.text(punkt.notat, tekstX, doc.y + 1, { width: tekstBredde });
+        }
+
+        doc.moveDown(0.5);
+        if (i < punkter.length - 1) {
+            doc.strokeColor(LYSGRA).lineWidth(0.5)
+                .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
+            doc.moveDown(0.5);
+        }
+    });
+
+    // Samme tid som «Ferdig ca.» i live-visningen før møtet har begynt.
+    if (tider) {
+        if (doc.y > doc.page.height - 60) doc.addPage();
+        doc.moveDown(0.5);
+        doc.strokeColor(LYSGRA).lineWidth(0.5)
+            .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
+        const topp = doc.y + 7;
+        doc.fillColor(primaer).font('fet').fontSize(12);
+        doc.text(tider.slutt, tidX, topp, { width: TID_BREDDE, lineBreak: false });
+        doc.fillColor(GRA).font('vanlig').fontSize(11.5);
+        doc.text(t('live.ferdigCa'), tekstX, topp, { width: tekstBredde });
+    }
 }
 
 function seksjonstittel(doc, tekst, primaer, bredde) {
@@ -199,4 +242,14 @@ function seksjonstittel(doc, tekst, primaer, bredde) {
     doc.moveDown(0.6);
 }
 
-module.exports = { lagProgramPdf };
+/** Kan pdfkit lese bildet? Sjekkes ved opplasting, se src/planbilder.js. */
+function kanApneBilde(data) {
+    try {
+        new PDFDocument({ autoFirstPage: false }).openImage(data);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+module.exports = { lagProgramPdf, kanApneBilde };

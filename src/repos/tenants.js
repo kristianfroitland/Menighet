@@ -11,7 +11,7 @@ const TENANT_SELECT = `
     SELECT t.id, t.slug, t.navn, t.status, t.custom_domain,
            t.demo_utloper, TIMESTAMPDIFF(MINUTE, NOW(), t.demo_utloper) AS demo_minutter_igjen,
            ts.site_navn, ts.site_undertekst, ts.mote_varighet_min, ts.kalender_domene,
-           ts.feed_nokkel, ts.live_nokkel, ts.logo_url, ts.logo_url_negativ, ts.farge_primaer, ts.farge_aksent, ts.paaminnelse_dager,
+           ts.feed_nokkel, ts.live_nokkel, ts.logo_url, ts.logo_url_negativ, ts.plan_toppbilde, ts.plan_logo, ts.farge_primaer, ts.farge_aksent, ts.paaminnelse_dager,
            ts.vis_merknader, ts.vis_autoscroll, ts.vis_programpanel, ts.vis_presentasjon,
            ts.vis_live_sluttanslag, ts.vis_live_nedtelling, ts.vis_live_notater, ts.vis_live_fremdrift,
            ts.ss_etikett_eldre, ts.ss_etikett_yngre, ts.ss_etikett_mat, ts.ss_etikett_notat,
@@ -59,6 +59,8 @@ function tilTenantObjekt(rad, { viaCustomDomain } = {}) {
             krevSvar: !!rad.krev_svar,
             logoUrl: rad.logo_url,
             logoUrlNegativ: rad.logo_url_negativ,
+            planToppbilde: rad.plan_toppbilde || null,
+            planLogo: rad.plan_logo || null,
             fargePrimaer: rad.farge_primaer,
             fargeAksent: rad.farge_aksent,
             // Hva menigheten faktisk bruker. Se migrering 036 for hvorfor kun
@@ -407,6 +409,12 @@ async function settPaaminnelseDager(tenantId, dager) {
     await pool.query('UPDATE tenant_settings SET paaminnelse_dager = ? WHERE tenant_id = ?', [dager, tenantId]);
 }
 
+const PLANBILDE_KOLONNE = { toppbilde: 'plan_toppbilde', logo: 'plan_logo' };
+
+async function settPlanbilde(tenantId, type, fil) {
+    await pool.query(`UPDATE tenant_settings SET ${PLANBILDE_KOLONNE[type]} = ? WHERE tenant_id = ?`, [fil, tenantId]);
+}
+
 async function lagreMerkevare(tenantId, { logoUrl, logoUrlNegativ, fargePrimaer, fargeAksent }) {
     const gyldigPrimaer = HEX_FARGE_REGEX.test(fargePrimaer || '') ? fargePrimaer : null;
     const gyldigAksent = HEX_FARGE_REGEX.test(fargeAksent || '') ? fargeAksent : null;
@@ -661,5 +669,6 @@ module.exports = {
     fjernSsoDomene,
     lagreSsoConfig,
     lagreMerkevare,
+    settPlanbilde,
     settPaaminnelseDager,
 };

@@ -99,8 +99,10 @@ function lagAktivitetTekst(rad, t) {
     if (v.mote) vars.mote = moteNavn(v.mote, t);
     if (rad.handling === 'mote.flyttet' && v.fra) vars.fra = formaterDato(String(v.fra).slice(0, 10), t);
     if (rad.handling === 'person.rolle') {
-        vars.fra = t(NIVA[v.fra] || 'niva.member');
-        vars.til = t(NIVA[v.til] || 'niva.member');
+        // Flere tilganger (v1.67) står kommaskilt: «moteleder,sondagsskoleleder».
+        const niva = (verdi) => String(verdi || '').split(',').map((n) => t(NIVA[n] || 'niva.member')).join(' + ');
+        vars.fra = niva(v.fra);
+        vars.til = niva(v.til);
     }
     if (rad.handling === 'eksport.lastetNed') vars.hva = EKSPORTNAVN[v.hva] ? t(EKSPORTNAVN[v.hva]) : String(v.hva || '');
     let tekst = t(def.nokkel, vars);

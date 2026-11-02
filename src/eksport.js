@@ -38,22 +38,23 @@ function tilCsv(rader, kolonner) {
 
 async function personer(tenantId) {
     const [rader] = await pool.query(
-        `SELECT navn, epost, telefon, rolle, status, notat, opprettet
+        `SELECT navn, epost, telefon, rolle, ekstra_tilganger, status, notat, opprettet
          FROM users WHERE tenant_id = ? AND skjult = FALSE ORDER BY navn`,
         [tenantId]
     );
-    return tilCsv(rader, ['navn', 'epost', 'telefon', 'rolle', 'status', 'notat', 'opprettet']);
+    return tilCsv(rader, ['navn', 'epost', 'telefon', 'rolle', 'ekstra_tilganger', 'status', 'notat', 'opprettet']);
 }
 
 async function moter(tenantId) {
     const [rader] = await pool.query(
         `SELECT m.dato, m.tid, m.tittel, m.notat,
                 CASE WHEN m.kalender_avlyst THEN 'ja' ELSE 'nei' END AS avlyst,
-                (SELECT COUNT(*) FROM kjoreplan_items k WHERE k.meeting_id = m.id) AS antall_punkter
+                (SELECT COUNT(*) FROM kjoreplan_items k WHERE k.meeting_id = m.id AND k.er_ovelse = FALSE) AS antall_punkter,
+                m.ovelse_dato, m.ovelse_tid
          FROM meetings m WHERE m.tenant_id = ? ORDER BY m.dato, m.tid`,
         [tenantId]
     );
-    return tilCsv(rader, ['dato', 'tid', 'tittel', 'notat', 'avlyst', 'antall_punkter']);
+    return tilCsv(rader, ['dato', 'tid', 'tittel', 'notat', 'avlyst', 'antall_punkter', 'ovelse_dato', 'ovelse_tid']);
 }
 
 async function bemanning(tenantId) {
@@ -73,13 +74,13 @@ async function bemanning(tenantId) {
 async function kjoreplaner(tenantId) {
     const [rader] = await pool.query(
         `SELECT m.dato, m.tittel AS mote, k.rekkefolge, k.tittel AS punkt, k.type,
-                k.varighet_min, k.notat
+                k.varighet_min, k.notat, CASE WHEN k.er_ovelse THEN 'ja' ELSE 'nei' END AS ovelse
          FROM kjoreplan_items k
          JOIN meetings m ON m.id = k.meeting_id
          WHERE m.tenant_id = ? ORDER BY m.dato, k.rekkefolge`,
         [tenantId]
     );
-    return tilCsv(rader, ['dato', 'mote', 'rekkefolge', 'punkt', 'type', 'varighet_min', 'notat']);
+    return tilCsv(rader, ['dato', 'mote', 'rekkefolge', 'punkt', 'type', 'varighet_min', 'notat', 'ovelse']);
 }
 
 /**

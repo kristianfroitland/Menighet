@@ -7,6 +7,8 @@ const staffingRolesRepo = require('../repos/staffingRoles');
 const usersRepo = require('../repos/users');
 const { bygIcs } = require('../ics');
 const { grunnUrlFraForesporsel } = require('../helpers');
+const { harModul } = require('../moduler');
+const { lagOversetter } = require('../i18n');
 
 function nokkelOk(gitt, forventet) {
     const a = Buffer.from(gitt || '');
@@ -52,8 +54,10 @@ router.get('/', async (req, res) => {
     ]);
     moter = moter.filter((m) => m.tildelinger.some((t) => t.userId === person.id));
 
+    const t = lagOversetter(person.sprak);
     const ics = bygIcs({
         moter,
+        ovelseTittel: harModul(req.tenant, 'kjoreplan') ? (mote) => t('ovelse.iKalender', { mote }) : null,
         roller,
         personer,
         kalendernavn: req.tenant.settings.siteNavn + ' – ' + person.navn,

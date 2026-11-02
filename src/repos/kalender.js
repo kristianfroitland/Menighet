@@ -1,4 +1,5 @@
 const { pool } = require('../db');
+const { FLYTT_OVELSEN } = require('./meetings');
 const matRepo = require('./mat');
 
 async function hentFeed(tenantId) {
@@ -59,7 +60,8 @@ async function registrerForekomst(tenantId, { nokkel, tittel, dato, tid }) {
         if (uendret) return 'uendret';
         // Tittelen synkes også — endrer noen «Gudstjeneste» til «Familiegudstjeneste»
         // i Google, skal det slå gjennom her uten at møtet må røres manuelt.
-        await pool.query('UPDATE meetings SET dato = ?, tid = ?, tittel = ?, kalender_avlyst = FALSE WHERE id = ?', [
+        await pool.query(`UPDATE meetings SET ${FLYTT_OVELSEN}, dato = ?, tid = ?, tittel = ?, kalender_avlyst = FALSE WHERE id = ?`, [
+            dato,
             dato,
             tid,
             tittel || null,

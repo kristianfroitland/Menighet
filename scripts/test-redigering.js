@@ -34,7 +34,13 @@ const { tilCsv } = require('../src/eksport');
 const { punktTider } = require('../src/helpers');
 const nbTekst = require('../locales/nb.json');
 const enTekst = require('../locales/en.json');
-const { lagTeller, lagOkt, csrfFra, startServer, pdfLinjer } = require('./testhjelp');
+const { lagTeller, lagOkt, csrfFra, startServer, pdfLinjer, lagPng, JPEG } = require('./testhjelp');
+const planbilder = require('../src/planbilder');
+const sokRepo = require('../src/repos/sok');
+const { TYPER: EKSPORT } = require('../src/eksport');
+const { lesTilganger, alleTilganger } = require('../src/tilganger');
+const { ovelseOverlapp } = require('../src/helpers');
+const zlib = require('zlib');
 
 const PREFIKS = 'zz-red-';
 const PASSORD = 'Testpassord123!';
@@ -145,9 +151,9 @@ async function kjor(basis, A, Bo) {
 
     /** Alt i organisasjon A som et skjema i møteredigeringen kan endre, som én tekst. */
     async function tilstandMoter() {
-        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
+        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
         const [p] = await pool.query(
-            `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge
+            `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse
                FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ? ORDER BY k.id`, [A.tenantId]);
         const [t] = await pool.query('SELECT t.meeting_id, t.role_id, t.user_id FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id WHERE m.tenant_id = ? ORDER BY t.id', [A.tenantId]);
         const [v] = await pool.query('SELECT id, kjoreplan_item_id, sang_id, rekkefolge FROM kjoreplan_vedlegg WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
@@ -176,7 +182,15 @@ async function kjor(basis, A, Bo) {
         ['/slett-punkt', { punktId: p1 }],
         ['/flytt-punkt', { punktId: p2, retning: 'opp' }],
         ['/styring/handling', { handling: 'neste' }],
+        ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
+        ['/ovelse/fjern', {}],
+        ['/planbilde/logo', {}],
+        ['/planbilde/logo/fjern', {}],
     ];
+    // Øvelse og bilde på møtet under løkka: uten dem kunne ikke «fjern» endret noe, og testen ikke feilet.
+    await meetingsRepo.settOvelse(A.tenantId, A.m1, { dato: '2099-03-01', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, A.m1, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
+    await meetingsRepo.settPlanbilde(A.tenantId, A.m1, 'logo', 'finnes-ikke.png');
     const for0 = await tilstandMoter();
     const medlemSlapp = [];
     const utenInnloggingSlapp = [];
@@ -197,6 +211,8 @@ async function kjor(basis, A, Bo) {
     sjekk('uten innlogging: til innloggingen, og ingenting endres', utenInnloggingSlapp, []);
     sjekk('admin uten CSRF-token: ingenting endres', utenCsrfSlapp, []);
     sjekk('admin med feil CSRF-token: ingenting endres', feilCsrfSlapp, []);
+    await meetingsRepo.fjernOvelse(A.tenantId, A.m1);
+    await meetingsRepo.settPlanbilde(A.tenantId, A.m1, 'logo', null);
 
     // ---------------------------------------------------------------
     overskrift('Detaljer: dato, tid, tittel');
@@ -304,7 +320,7 @@ async function kjor(basis, A, Bo) {
     const omvendt = (await rekkefolge()).reverse();
     r = await admin.post(M(A.m1) + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: [A.m2Punkter[1], ...omvendt].join(',') });
     sjekk('ny rekkefølge lagres (JSON), og et punkt fra et annet møte blandes ikke inn',
-        [r.status, r.tekst, await rekkefolge(), JSON.stringify(await punkterI(A.m2))], [200, '{"ok":true}', omvendt, m2For]);
+        [r.status, JSON.parse(r.tekst).ok, await rekkefolge(), JSON.stringify(await punkterI(A.m2))], [200, true, omvendt, m2For]);
     r = await admin.post(M(A.m1) + '/sorter-punkter', { rekkefolge: omvendt.join(',') });
     sjekk('...uten CSRF: 403 som JSON', [r.status, r.tekst], [403, '{"ok":false}']);
     const [forste, andre] = await rekkefolge();
@@ -460,7 +476,7 @@ async function kjor(basis, A, Bo) {
     };
     const pdfTider = async (id, titler) => {
         const svar = await admin.hent(M(id) + '/program.pdf', { binaer: true });
-        return pdfLinjer(svar.data).filter((l) => /^\d\d:\d\d$/.test(l) || [...titler, nbTekst['live.ferdigCa']].some((t) => l.startsWith(t)));
+        return pdfLinjer(svar.data).filter((l) => /^\d\d:\d\d$/.test(l) || /^\d+ min$/.test(l) || [...titler, nbTekst['live.ferdigCa']].some((t) => l.startsWith(t)));
     };
 
     const blandet = await lagTidsmote('Blandet', [['Velkommen æøå', 5], ['Bønn uten varighet', null], ['Talen', 30], ['Avslutning', 10]]);
@@ -470,9 +486,9 @@ async function kjor(basis, A, Bo) {
     sjekk('...og sier fra at punkter uten varighet kan gjøre tiden for tidlig', [tidsside.includes(nbTekst['prog.nullVarighet']), tidsside.includes(nbTekst['prog.ingenVarighet'])], [true, false]);
     const pdfSvar = await admin.hent(M(blandet) + '/program.pdf', { binaer: true });
     sjekk('PDF-en er en ekte PDF', [pdfSvar.status, pdfSvar.headers.get('content-type'), pdfSvar.data.subarray(0, 5).toString()], [200, 'application/pdf', '%PDF-']);
-    sjekk('PDF-en har klokkeslettet foran riktig punkt, med varigheten etter tittelen',
+    sjekk('PDF-en har klokkeslett og varighet foran riktig punkt',
         await pdfTider(blandet, ['Velkommen', 'Bønn', 'Talen', 'Avslutning']),
-        ['11:00', 'Velkommen æøå  (5 min)', '11:05', 'Bønn uten varighet', '11:05', 'Talen  (30 min)', '11:35', 'Avslutning  (10 min)', '11:45', nbTekst['live.ferdigCa']]);
+        ['11:00', '5 min', 'Velkommen æøå', '11:05', 'Bønn uten varighet', '11:05', '30 min', 'Talen', '11:35', '10 min', 'Avslutning', '11:45', nbTekst['live.ferdigCa']]);
     sjekk('...og programsiden har den samme sluttiden', programSlutt(tidsside), ['11:45', true]);
 
     const komplett = await lagTidsmote('Komplett', [['Første', 15], ['Andre', 20]]);
@@ -491,6 +507,435 @@ async function kjor(basis, A, Bo) {
     const tomtMote = await lagTidsmote('Tomt møte', []);
     tidsside = (await admin.hent(M(tomtMote) + '/program')).tekst;
     sjekk('et møte uten punkter har ingen merknad om varighet', [tidsside.includes(nbTekst['prog.ingenVarighet']), tidsside.includes(nbTekst['prog.nullVarighet'])], [false, false]);
+
+    // ---------------------------------------------------------------
+    overskrift('Klokkeslett og varighet i redigeringen, på møtesiden og på utskriften');
+    // ---------------------------------------------------------------
+    const planRader = (html, listeId) => {
+        const fra = html.indexOf(`id="${listeId}"`);
+        if (fra === -1) return null;
+        const til = html.indexOf('kjoreplan-slutt', fra);
+        return html.slice(fra, til === -1 ? html.length : til).split('mote-rad kjoreplan-rad').slice(1).map((rad) => [
+            (rad.match(/punkt-klokke">([^<]*)</) || [])[1] || null,
+            (rad.match(/<span class="tag">(\d+ min)</) || [])[1] || null,
+            (rad.match(/class="mote-dato"[^>]*>([^<]*)</) || [])[1],
+        ]);
+    };
+    const sluttTid = (html, fraAnker) => (html.slice(html.indexOf(fraAnker)).match(/kjoreplan-slutt"><span class="punkt-klokke">([^<]*)</) || [])[1] || null;
+    let vist = (await admin.hent(M(blandet) + '/rediger')).tekst;
+    sjekk('redigeringen viser klokkeslett og varighet på hvert punkt', planRader(vist, 'kjoreplan-liste'),
+        [['11:00', '5 min', 'Velkommen æøå'], ['11:05', null, 'Bønn uten varighet'], ['11:05', '30 min', 'Talen'], ['11:35', '10 min', 'Avslutning']]);
+    sjekk('...med «Ferdig ca.» under, og merknaden om punkter uten varighet',
+        [sluttTid(vist, 'id="kjoreplan-liste"'), vist.includes(nbTekst['prog.nullVarighet']), vist.includes(nbTekst['red.ingenVarighet'])], ['11:45', true, false]);
+    vist = (await admin.hent(M(utenTid) + '/rediger')).tekst;
+    sjekk('uten varigheter: ingen klokkeslett, men beskjed om hva som gir dem',
+        [planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), vist.includes(nbTekst['red.ingenVarighet']), vist.includes('kjoreplan-slutt"')], [[null, null], true, false]);
+    vist = (await admin.hent(M(tomtMote) + '/rediger')).tekst;
+    sjekk('uten punkter: ingen beskjed', vist.includes(nbTekst['red.ingenVarighet']), false);
+
+    const blandetIder = (await meetingsRepo.finn(A.tenantId, blandet)).kjoreplan.map((p) => p.id);
+    const sortert = await admin.post(M(blandet) + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: [...blandetIder].reverse().join(',') });
+    sjekk('dras et punkt, svarer serveren med de nye klokkeslettene', JSON.parse(sortert.tekst).tider, { starter: ['11:00', '11:10', '11:40', '11:40'], slutt: '11:45' });
+    vist = (await admin.hent(M(blandet) + '/rediger')).tekst;
+    sjekk('...og siden viser dem', planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), ['11:00', '11:10', '11:40', '11:40']);
+    await admin.post(M(blandet) + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: blandetIder.join(',') });
+
+    vist = (await okter.medlem.hent(M(blandet))).tekst;
+    sjekk('møtesiden viser klokkeslettene og sluttiden', [...vist.matchAll(/punkt-klokke">([^<]*)</g)].map((m) => m[1]), ['11:00', '11:05', '11:05', '11:35', '11:45']);
+    vist = (await admin.hent(M(blandet) + '/program')).tekst;
+    sjekk('utskriften viser varigheten ved siden av klokkeslettet', [...vist.matchAll(/program-punkt-varighet">([^<]*)</g)].map((m) => m[1]), ['5 min', '', '30 min', '10 min', '']);
+
+    // ---------------------------------------------------------------
+    overskrift('Øvelse før møtet');
+    // ---------------------------------------------------------------
+    const festId = await lagTidsmote('Festgudstjeneste', [['Salme', 10], ['Preken', 20]]);
+    const OM = M(festId);
+    const fest = () => meetingsRepo.finn(A.tenantId, festId);
+    await admin.post(OM + '/legg-til-punkt', { csrf: csrf.admin, del: 'ovelse', tittel: 'Uten øvelse', type: 'annet' });
+    sjekk('uten øvelse: et punkt til øvelsen havner ikke i selve møtet', [(await fest()).ovelse, (await fest()).kjoreplan.length], [null, 2]);
+    for (const [dato, tid] of [['2099-02-30', '09:00'], ['99-06-07', '09:00'], ['2099-06-07', '25:00'], ['', ''], ['2099-06-07', "09:00' OR 1=1"]]) {
+        const svar = await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: dato, ovelseTid: tid });
+        if (!(svar.sted || '').includes('ovelseFeil=1') || (await fest()).ovelse) feil(`ugyldig øvelsestid godtatt: ${dato} ${tid}`);
+    }
+    vist = (await admin.hent(OM + '/rediger?ovelseFeil=1')).tekst;
+    sjekk('ugyldig dato eller klokkeslett: ingen øvelse, og beskjed om hvorfor', [(await fest()).ovelse, vist.includes(nbTekst['ovelse.feil'])], [null, true]);
+    await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-07', ovelseTid: '09:30' });
+    sjekk('øvelsen får dato og klokkeslett', await fest().then((m) => m.ovelse), { dato: '2099-06-07', tid: '09:30', punkter: [] });
+    for (const [tittel, type, varighetMin] of [['Lydsjekk', 'annet', 20], ['Gjennomgang', 'sang', 30], ['Kaffe', 'pause', '']]) {
+        await admin.post(OM + '/legg-til-punkt', { csrf: csrf.admin, del: 'ovelse', tittel, type, varighetMin });
+    }
+    await admin.post(OM + '/legg-til-punkt', { csrf: csrf.admin, tittel: 'Velsignelse', type: 'annet', varighetMin: 2 });
+    vist = (await admin.hent(OM + '/rediger')).tekst;
+    const skjemaFor = (html, fra) => { const i = html.indexOf('legg-til-punkt', html.indexOf(fra)); return html.slice(i, html.indexOf('</form>', i)); };
+    sjekk('skjemaet i øvelsen legger punktet i øvelsen, det i møteplanen legger det i møtet',
+        [skjemaFor(vist, 'id="ovelse"').includes('name="del" value="ovelse"'), skjemaFor(vist, 'id="ovelse-liste"').includes('name="del" value="ovelse"'),
+            skjemaFor(vist, 'id="kjoreplan-liste"').includes('name="del"')], [true, true, false]);
+    let moteNa = await fest();
+    sjekk('punktene havner i riktig del, hver med sin rekkefølge',
+        [moteNa.ovelse.punkter.map((p) => p.tittel), moteNa.kjoreplan.map((p) => p.tittel)], [['Lydsjekk', 'Gjennomgang', 'Kaffe'], ['Salme', 'Preken', 'Velsignelse']]);
+    vist = (await admin.hent(OM + '/rediger')).tekst;
+    sjekk('redigeringen viser begge, hver med sine tider',
+        [planRader(vist, 'ovelse-liste'), sluttTid(vist, 'id="ovelse-liste"'), planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), sluttTid(vist, 'id="kjoreplan-liste"')],
+        [[['09:30', '20 min', 'Lydsjekk'], ['09:50', '30 min', 'Gjennomgang'], ['10:20', null, 'Kaffe']], '10:20', ['11:00', '11:10', '11:30'], '11:32']);
+
+    const ov = moteNa.ovelse.punkter.map((p) => p.id);
+    const mp = moteNa.kjoreplan.map((p) => p.id);
+    const rekkefolgene = async () => { const m = await fest(); return [m.ovelse.punkter.map((p) => p.id), m.kjoreplan.map((p) => p.id)]; };
+    await admin.post(OM + '/flytt-punkt', { csrf: csrf.admin, punktId: ov[1], retning: 'opp' });
+    sjekk('pilene flytter innenfor øvelsen, og møtet står', await rekkefolgene(), [[ov[1], ov[0], ov[2]], mp]);
+    await admin.post(OM + '/flytt-punkt', { csrf: csrf.admin, punktId: ov[1], retning: 'opp' });
+    sjekk('...det øverste i øvelsen går ikke opp i noe annet', await rekkefolgene(), [[ov[1], ov[0], ov[2]], mp]);
+    await admin.post(OM + '/flytt-punkt', { csrf: csrf.admin, punktId: mp[0], retning: 'ned' });
+    sjekk('...og i møtet, og øvelsen står', await rekkefolgene(), [[ov[1], ov[0], ov[2]], [mp[1], mp[0], mp[2]]]);
+    const svarSortert = await admin.post(OM + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: [ov[2], ov[1], ov[0], mp[0]].join(',') });
+    sjekk('dra-og-slipp: bare den ene lista endres, og et punkt kan ikke dras over i den andre',
+        [await rekkefolgene(), JSON.parse(svarSortert.tekst).tider.starter], [[[ov[2], ov[1], ov[0]], [mp[1], mp[0], mp[2]]], ['09:30', '09:30', '10:00']]);
+    await admin.post(OM + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: mp.join(',') });
+    await admin.post(OM + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: ov.join(',') });
+    sjekk('...og etter å ha sortert møtet er øvelsen fortsatt i sin rekkefølge', await rekkefolgene(), [ov, mp]);
+
+    await admin.post(OM + '/oppdater-punkt', { csrf: csrf.admin, punktId: ov[0], tittel: 'Lydprøve', type: 'annet', varighetMin: 25, punktRoller: A.lyd });
+    moteNa = await fest();
+    sjekk('et punkt i øvelsen kan endres, også varighet og roller',
+        [moteNa.ovelse.punkter[0].tittel, moteNa.ovelse.punkter[0].varighetMin, moteNa.ovelse.punkter[0].rolleIder, moteNa.ovelse.punkter[0].erOvelse], ['Lydprøve', 25, [A.lyd], true]);
+    await admin.post(OM + '/oppdater-punkt', { csrf: csrf.admin, punktId: ov[0], tittel: 'Lydsjekk', type: 'annet', varighetMin: 20 });
+
+    // Live, styringen, notestativet og kalenderens møteplan skal bare se selve møtet.
+    sjekk('live-visningen får bare møtets punkter', (await meetingsRepo.hentForWs(festId)).kjoreplan.map((p) => p.tittel), ['Salme', 'Preken', 'Velsignelse']);
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: ov[0] });
+    sjekk('...et punkt i øvelsen kan ikke settes aktivt', (await fest()).aktivtPunktId, null);
+    vist = (await admin.hent(OM + '/styring')).tekst;
+    sjekk('...styringen viser det ikke', [vist.includes('Salme'), vist.includes('Lydsjekk')], [true, false]);
+    vist = (await okter.medlem.hent(OM + '/stand')).tekst;
+    sjekk('...og notestativet heller ikke', vist.includes('Gjennomgang'), false);
+
+    // Sider, PDF og lister
+    vist = (await okter.medlem.hent(OM)).tekst;
+    sjekk('møtesiden viser øvelsen for alle, med tider, foran møteplanen',
+        [vist.includes('id="ovelse"'), vist.indexOf('Lydsjekk') < vist.indexOf('Salme'), [...vist.matchAll(/punkt-klokke">([^<]*)</g)].map((m) => m[1])],
+        [true, true, ['09:30', '09:50', '10:20', '10:20', '11:00', '11:10', '11:30', '11:32']]);
+    vist = (await admin.hent(OM + '/program')).tekst;
+    sjekk('utskriften har øvelsen først, med egne tider',
+        [programRader(vist).map((rad) => rad[1]), programRader(vist).map((rad) => rad[0])],
+        [['Lydsjekk', 'Gjennomgang', 'Kaffe', 'Salme', 'Preken', 'Velsignelse'], ['09:30', '09:50', '10:20', '11:00', '11:10', '11:30']]);
+    const pdfFest = pdfLinjer((await admin.hent(OM + '/program.pdf', { binaer: true })).data);
+    const tittelLinje = `${nbTekst['ovelse.tittel']} · 09:30`;
+    sjekk('PDF-en har øvelsen først, med overskrift, klokkeslett, varighet og «Ferdig ca.» i begge',
+        pdfFest.filter((l) => l === tittelLinje || l === nbTekst['motenav.program'] || l === nbTekst['live.ferdigCa'] || /^\d\d:\d\d$/.test(l) || /^\d+ min$/.test(l)
+            || ['Lydsjekk', 'Gjennomgang', 'Kaffe', 'Salme', 'Preken', 'Velsignelse'].includes(l)),
+        [tittelLinje, '09:30', '20 min', 'Lydsjekk', '09:50', '30 min', 'Gjennomgang', '10:20', 'Kaffe', '10:20', nbTekst['live.ferdigCa'],
+            nbTekst['motenav.program'], '11:00', '10 min', 'Salme', '11:10', '20 min', 'Preken', '11:30', '2 min', 'Velsignelse', '11:32', nbTekst['live.ferdigCa']]);
+    const merket = nbTekst['ovelse.kort'].replace('{tid}', '09:30');
+    await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?)', [festId, A.lyd, A.fri]);
+    const friOkt = await loggInn(basis, A, 'fri');
+    sjekk('møtelista og forsiden merker møtet med øvelsen', [(await admin.hent(A.B + '/admin')).tekst.includes(merket), (await friOkt.hent(A.B + '/')).tekst.includes(merket)], [true, true]);
+
+    // Tid og overlapp
+    vist = (await admin.hent(OM + '/rediger')).tekst;
+    sjekk('øvelsen er ferdig før møtet: ingen advarsel', [ovelseOverlapp(await fest()), vist.includes('melding feil">' + nbTekst['ovelse.overlapp'].split('{n}')[0])], [0, false]);
+    await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-07', ovelseTid: '10:45' });
+    vist = (await admin.hent(OM + '/rediger')).tekst;
+    sjekk('...går den inn i møtet, sier siden fra', [ovelseOverlapp(await fest()), vist.includes(nbTekst['ovelse.overlapp'].replace('{n}', 35))], [35, true]);
+    await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-06', ovelseTid: '18:00' });
+    vist = (await admin.hent(OM + '/program')).tekst;
+    sjekk('dagen før: ingen overlapp, og datoen står på utskriften', [ovelseOverlapp(await fest()), vist.includes('Lørdag 6. juni 2099 · 18:00')], [0, true]);
+    sjekk('...og i PDF-en', pdfLinjer((await admin.hent(OM + '/program.pdf', { binaer: true })).data).includes(`${nbTekst['ovelse.tittel']} · Lørdag 6. juni 2099 · 18:00`), true);
+    await admin.post(OM + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-14', tid: '12:00', tittel: 'Festgudstjeneste', notat: '' });
+    moteNa = await fest();
+    sjekk('flyttes møtet en uke, følger øvelsen med, og klokkeslettet står', [moteNa.dato, moteNa.tid, moteNa.ovelse.dato, moteNa.ovelse.tid], ['2099-06-14', '12:00', '2099-06-13', '18:00']);
+    await admin.post(M(blandet) + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-08', tid: '11:00', tittel: 'Blandet', notat: '' });
+    sjekk('...et møte uten øvelse får ingen av å bli flyttet', (await meetingsRepo.finn(A.tenantId, blandet)).ovelse, null);
+    await admin.post(M(blandet) + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-07', tid: '11:00', tittel: 'Blandet', notat: '' });
+
+    // Kalenderen
+    const nokkel = await usersRepo.hentEllerLagKalenderNokkel(A.tenantId, A.fri);
+    const hendelser = async () => {
+        const tekst = (await lagOkt(basis).hent(`${A.B}/feed.ics?k=${nokkel}`)).tekst.replace(/\r\n[ \t]/g, '');
+        return tekst.split('BEGIN:VEVENT').slice(1);
+    };
+    const felt = (hendelse, navn) => (hendelse.match(new RegExp(`^${navn}:(.*)\\r?$`, 'm')) || [])[1];
+    const ovelseI = async () => (await hendelser()).find((h) => h.includes(`UID:meeting-${festId}-ovelse@`));
+    let ovelseOppforing = await ovelseI();
+    sjekk('kalenderen får øvelsen som egen oppføring, med riktig tid (Oslo → UTC) og lengde',
+        [felt(ovelseOppforing, 'SUMMARY'), felt(ovelseOppforing, 'DTSTART'), felt(ovelseOppforing, 'DTEND')],
+        [nbTekst['ovelse.iKalender'].replace('{mote}', 'Festgudstjeneste'), '20990613T160000Z', '20990613T165000Z']);
+    sjekk('...med punktene og klokkeslettene i beskrivelsen', felt(ovelseOppforing, 'DESCRIPTION'), '18:00 Lydsjekk\\n18:20 Gjennomgang\\n18:50 Kaffe');
+    const mote0 = (await hendelser()).find((h) => h.includes(`UID:meeting-${festId}@`));
+    sjekk('...og møtets egen oppføring er uendret, uten øvelsens punkter', [felt(mote0, 'DTSTART'), mote0.includes('Lydsjekk'), mote0.includes('Salme')], ['20990614T100000Z', false, true]);
+    await admin.post(OM + '/oppdater-punkt', { csrf: csrf.admin, punktId: ov[0], tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, punktRoller: A.lys });
+    for (const id of [ov[1], ov[2]]) await admin.post(OM + '/oppdater-punkt', { csrf: csrf.admin, punktId: id, tittel: id === ov[1] ? 'Gjennomgang' : 'Kaffe', type: 'annet', varighetMin: id === ov[1] ? 30 : '', punktRoller: A.lys });
+    sjekk('alle punktene merket for en annen rolle: øvelsen er ikke i denne personens kalender', await ovelseI(), undefined);
+    await admin.post(OM + '/oppdater-punkt', { csrf: csrf.admin, punktId: ov[0], tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, punktRoller: A.lyd });
+    sjekkSant('...ett punkt merket for personens egen rolle: den er der', !!(await ovelseI()));
+    await usersRepo.settSprak(A.tenantId, A.fri, 'en');
+    sjekk('...på personens språk', felt(await ovelseI(), 'SUMMARY'), enTekst['ovelse.iKalender'].replace('{mote}', 'Festgudstjeneste'));
+    await usersRepo.settSprak(A.tenantId, A.fri, null);
+    const tomOvelse = await lagTidsmote('Tom øvelse', []);
+    await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?)', [tomOvelse, A.lyd, A.fri]);
+    await meetingsRepo.settOvelse(A.tenantId, tomOvelse, { dato: '2099-01-10', tid: '18:00' });
+    const tom = (await hendelser()).find((h) => h.includes(`UID:meeting-${tomOvelse}-ovelse@`));
+    sjekk('en øvelse uten punkter står også i kalenderen, en time lang, med vintertid', [felt(tom, 'DTSTART'), felt(tom, 'DTEND')], ['20990110T170000Z', '20990110T180000Z']);
+    await tenantsRepo.settModulerAv(A.tenantId, 'master', ['kjoreplan']);
+    const merkeNa = `<span class="tag">${nbTekst['ovelse.kort'].split('{tid}')[0]}`;
+    const utenKjoreplan = [await ovelseI(), (await friOkt.hent(OM)).tekst.includes('id="ovelse"'), (await friOkt.hent(A.B + '/')).tekst.includes(merkeNa)];
+    await tenantsRepo.settModulerAv(A.tenantId, 'master', []);
+    sjekk('uten modulen Kjøreplan: ingen øvelse i kalenderen, på møtesiden eller på forsiden', utenKjoreplan, [undefined, false, false]);
+    sjekkSant('...og merket er der med modulen på', (await friOkt.hent(A.B + '/')).tekst.includes(merkeNa));
+
+    // Filer på øvelsens punkter
+    r = await lastOpp(ov[0], 'Øvelsesnoter æøå.pdf', PDF, 'node', 'application/pdf', festId);
+    const [ovelseFil] = await vedleggRepo.hentForPunkt(A.tenantId, ov[0]);
+    sjekk('en fil kan lastes opp på et punkt i øvelsen, og medlemmer kan åpne den',
+        [ovelseFil && ovelseFil.opprinnelig_navn, (await okter.medlem.hent(`${OM}/punkt/${ov[0]}/vedlegg/${ovelseFil.id}`)).status], ['Øvelsesnoter æøå.pdf', 200]);
+
+    // Kopiering
+    const kopi = await meetingsRepo.opprett(A.tenantId, { dato: '2099-07-05', tid: '11:00', tittel: 'Kopi', notat: '' });
+    await admin.post(M(kopi) + '/kopier-fra-mote', { csrf: csrf.admin, kildeMoteId: festId });
+    let kopiNa = await meetingsRepo.finn(A.tenantId, kopi);
+    sjekk('kopiering tar med øvelsen: samme klokkeslett og avstand til møtet, og hver sin del',
+        [kopiNa.ovelse.dato, kopiNa.ovelse.tid, kopiNa.ovelse.punkter.map((p) => p.tittel), kopiNa.kjoreplan.map((p) => p.tittel), kopiNa.ovelse.punkter[0].rolleIder],
+        ['2099-07-04', '18:00', ['Lydsjekk', 'Gjennomgang', 'Kaffe'], ['Salme', 'Preken', 'Velsignelse'], [A.lyd]]);
+    await admin.post(M(kopi) + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-07-05', ovelseTid: '08:00' });
+    await admin.post(M(kopi) + '/kopier-fra-mote', { csrf: csrf.admin, kildeMoteId: festId });
+    kopiNa = await meetingsRepo.finn(A.tenantId, kopi);
+    sjekk('...har møtet en øvelse fra før, beholder den tiden, og punktene legges nederst',
+        [kopiNa.ovelse.tid, kopiNa.ovelse.punkter.length, kopiNa.kjoreplan.length], ['08:00', 6, 6]);
+
+    // Sangene: en øvelse er ikke bruk av sangen
+    const bruk = async () => {
+        const [sang] = (await sangerRepo.hentAlle(A.tenantId)).filter((s) => s.id === A.s2);
+        const rapport = await sangerRepo.hentBruksrapport(A.tenantId, '2099-01-01', '2099-12-31');
+        return [Number(sang.antallGanger), sang.sistBrukt, (await sangerRepo.hentHistorikk(A.tenantId, A.s2)).length, (rapport.linjer.find((l) => l.tittel === 'Blest Be the Tie') || {}).antall || 0, rapport.ukoblede];
+    };
+    const brukFor = await bruk();
+    await meetingsRepo.leggTilPunkt(A.tenantId, festId, { tittel: 'Blest Be the Tie', type: 'sang', sangId: A.s2, erOvelse: true });
+    await meetingsRepo.leggTilPunkt(A.tenantId, festId, { tittel: 'Sang uten kobling', type: 'sang', erOvelse: true });
+    sjekk('en sang i øvelsen teller ikke i statistikken, historikken eller CCLI-rapporten', await bruk(), brukFor);
+    await meetingsRepo.leggTilPunkt(A.tenantId, festId, { tittel: 'Blest Be the Tie', type: 'sang', sangId: A.s2 });
+    const brukEtter = await bruk();
+    sjekk('...den samme sangen i møtet gjør det', [brukEtter[0] - brukFor[0], brukEtter[2] - brukFor[2], brukEtter[3] - brukFor[3]], [1, 1, 1]);
+    const sokSang = await sangerRepo.opprett(A.tenantId, { tittel: 'Bare øvd på' }, null);
+    const iGar = await meetingsRepo.opprett(A.tenantId, { dato: '2020-02-02', tid: '11:00', tittel: 'Gammelt', notat: '' });
+    await meetingsRepo.settOvelse(A.tenantId, iGar, { dato: '2020-02-02', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, iGar, { tittel: 'Bare øvd på', type: 'sang', sangId: sokSang, erOvelse: true });
+    const sistBrukt = (await sokRepo.sanger(A.tenantId, ['Bare øvd'], { idag: '2099-12-31' })).find((s) => s.id === sokSang);
+    sjekk('...og søket sier ikke at sangen er brukt', [sistBrukt.sist_brukt, sistBrukt.sist_mote_id], [null, null]);
+
+    // Eksporten
+    const csvPlan = await EKSPORT.kjoreplaner.lag(A.tenantId);
+    const csvMoter = await EKSPORT.moter.lag(A.tenantId);
+    sjekk('eksporten sier hva som er øvelse, og når den er', [/Lydsjekk.*;?ja/.test(csvPlan.split('\n').find((l) => l.includes('Lydsjekk'))), /Salme.*nei/.test(csvPlan.split('\n').find((l) => l.includes('Salme'))), csvMoter.split('\n').find((l) => l.includes('Festgudstjeneste')).includes('18:00')], [true, true, true]);
+
+    // Fjerne øvelsen
+    const ovelseFilSti = vedlegg.stiTil(A.tenantId, ov[0], ovelseFil.lagret_filnavn);
+    sjekk('fila ligger på disken før øvelsen fjernes', fs.existsSync(ovelseFilSti), true);
+    await admin.post(OM + '/ovelse/fjern', { csrf: csrf.admin });
+    moteNa = await fest();
+    sjekk('fjernes øvelsen, forsvinner punktene og fila, og møtet står',
+        [moteNa.ovelse, (await punkterI(festId)).filter((p) => ['Lydsjekk', 'Gjennomgang', 'Kaffe'].includes(p.tittel)).length, fs.existsSync(ovelseFilSti), moteNa.kjoreplan.map((p) => p.tittel)],
+        [null, 0, false, ['Salme', 'Preken', 'Velsignelse', 'Blest Be the Tie']]);
+    await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-13', ovelseTid: '18:00' });
+    sjekk('en ny øvelse begynner tom', (await fest()).ovelse.punkter, []);
+
+    // Et slettet møte tar med seg filene på øvelsens punkter
+    const slettes = await lagTidsmote('Slettes', []);
+    await meetingsRepo.settOvelse(A.tenantId, slettes, { dato: '2099-06-07', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, slettes, { tittel: 'Øvelsespunkt', type: 'annet', erOvelse: true });
+    const slettesPunkt = (await meetingsRepo.finn(A.tenantId, slettes)).ovelse.punkter[0].id;
+    const slettesFil = await leggFil(A.tenantId, { punktId: slettesPunkt });
+
+    // ---------------------------------------------------------------
+    overskrift('Toppbilde og logo: bilder som ville veltet serveren, slipper ikke inn');
+    // ---------------------------------------------------------------
+    const bildefil = (buffer, navn = 'x.png', mimetype = 'image/png') => ({ originalname: navn, mimetype, buffer, size: buffer.length });
+    sjekk('gyldige bilder godtas: med og uten gjennomsiktighet, grått, og JPEG',
+        [planbilder.sjekk(bildefil(lagPng())), planbilder.sjekk(bildefil(lagPng({ farge: 2 }))), planbilder.sjekk(bildefil(lagPng({ farge: 0 }))), planbilder.sjekk(bildefil(lagPng({ farge: 4 }))),
+            planbilder.sjekk(bildefil(JPEG, 'x.jpg', 'image/jpeg')), planbilder.sjekk(bildefil(JPEG, 'X.JPEG', 'image/jpeg'))],
+        [null, null, null, null, null, null]);
+    const hel = lagPng();
+    const odelagte = {
+        'ikke zlib': lagPng({ idat: Buffer.from('ikke zlib i det hele tatt') }),
+        'ugyldig linjefilter': lagPng({ filter: 9 }),
+        'avkuttet': hel.subarray(0, hel.length - 30),
+        'for lite data': lagPng({ bredde: 4, hoyde: 50, idat: zlib.deflateSync(Buffer.alloc(10)) }),
+        'pakkes ut til 10 MB': lagPng({ idat: zlib.deflateSync(Buffer.alloc(10 * 1024 * 1024)) }),
+        'null piksler': lagPng({ bredde: 0 }),
+        'for mange piksler': lagPng({ bredde: 10000, hoyde: 10000, idat: zlib.deflateSync(Buffer.alloc(10)) }),
+        'flettet': lagPng({ flettet: 1 }),
+        'bare filhodet': hel.subarray(0, 8),
+    };
+    const forLang = Buffer.from(hel);
+    forLang.writeUInt32BE(forLang.readUInt32BE(33) + 5000, 33); // lengden på IDAT, rett etter filhode og IHDR
+    odelagte['en blokk som sier den er lengre enn fila'] = forLang;
+    sjekk('ødelagte PNG-er med riktig filhode avvises, alle sammen',
+        Object.entries(odelagte).filter(([, buffer]) => planbilder.sjekk(bildefil(buffer)) !== 'bilde').map(([navn]) => navn), []);
+    sjekk('en JPEG som bare har riktig begynnelse, avvises', planbilder.sjekk(bildefil(Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]), 'x.jpg', 'image/jpeg')), 'bilde');
+    sjekk('filtype, oppgitt type og innhold sjekkes også',
+        [planbilder.sjekk(bildefil(lagPng(), 'x.svg', 'image/svg+xml')), planbilder.sjekk(bildefil(PDF, 'x.pdf', 'application/pdf')), planbilder.sjekk(bildefil(lagPng(), 'x.png', 'text/html')), planbilder.sjekk(bildefil(Buffer.from('<svg></svg>'))), planbilder.sjekk(undefined)],
+        ['filtype', 'filtype', 'mimetype', 'signatur', 'ingen']);
+    sjekk('for stort bilde (5 MB; serveren i testen har 100 KB, se under)', planbilder.sjekk(bildefil(Buffer.concat([lagPng(), Buffer.alloc(6 * 1024 * 1024)]))), 'stor');
+
+    overskrift('Toppbilde og logo: for ett møte og for alle planene');
+    const bildeskjema = (innhold, navn, mime, csrfVerdi) => {
+        const fd = new FormData();
+        fd.append('csrf', csrfVerdi);
+        fd.append('fil', new Blob([innhold], { type: mime }), navn);
+        return fd;
+    };
+    const lastOppBilde = (okt, sti, innhold, navn = 'Bilde æøå.png', mime = 'image/png', csrfVerdi = csrf.admin) => okt.post(sti, bildeskjema(innhold, navn, mime, csrfVerdi));
+    const bildeMote = await lagTidsmote('Julekonsert', [['Sang', 5]]);
+    const BM = M(bildeMote);
+    const bm = () => meetingsRepo.finn(A.tenantId, bildeMote);
+    const bildesti = (fil) => vedlegg.stiTilPlanbilde(A.tenantId, fil);
+    const png = lagPng({ bredde: 40, hoyde: 10 });
+
+    r = await lastOppBilde(okter.medlem, `${BM}/planbilde/toppbilde`, png, undefined, undefined, csrf.medlem);
+    sjekk('et medlem får ikke laste opp', [r.status, (await bm()).planToppbilde], [403, null]);
+    r = await lastOppBilde(admin, `${BM}/planbilde/toppbilde`, png, undefined, undefined, 'a'.repeat(64));
+    sjekk('uten riktig CSRF-token: ingenting lagres', (await bm()).planToppbilde, null);
+    r = await lastOppBilde(admin, `${BM}/planbilde/hemmelig`, png);
+    sjekk('en ukjent bildetype: ingenting lagres', [r.status, (await bm()).planToppbilde, (await bm()).planLogo], [302, null, null]);
+    for (const [navn, innhold, kode] of [['Ødelagt.png', odelagte['ikke zlib'], 'bilde'], ['script.svg', Buffer.from('<svg onload="alert(1)"/>'), 'filtype'], ['forkledd.png', Buffer.from('<html>'), 'signatur'], ['stor.png', Buffer.concat([png, Buffer.alloc(101 * 1024)]), 'stor']]) {
+        const svar = await lastOppBilde(admin, `${BM}/planbilde/logo`, innhold, navn);
+        if (!(svar.sted || '').includes(`bildeFeil=${kode}`) || (await bm()).planLogo) feil(`${navn}: fikk ${svar.sted}, forventet ${kode}`);
+    }
+    vist = (await admin.hent(`${BM}/rediger?bildeFeil=bilde&vedleggFeil=<script>`)).tekst;
+    sjekk('avviste bilder: ingenting lagres, og siden forklarer hvorfor', [(await bm()).planLogo, vist.includes(nbTekst['vedlegg.feil.bilde']), vist.includes('<script>&')], [null, true, false]);
+    const forPdf = (await admin.hent(`${BM}/program.pdf`, { binaer: true })).data.toString('latin1');
+    sjekk('uten bilder har PDF-en ingen bilder', (forPdf.match(/\/Subtype \/Image/g) || []).length, 0);
+
+    r = await lastOppBilde(admin, `${BM}/planbilde/toppbilde`, png);
+    await lastOppBilde(admin, `${BM}/planbilde/logo`, JPEG, 'logo.JPG', 'image/jpeg');
+    let bilderNa = await bm();
+    sjekk('en møteleder og admin kan laste opp: PNG og JPEG, lagret med tilfeldig navn',
+        [/^[0-9a-f]{32}\.png$/.test(bilderNa.planToppbilde), /^[0-9a-f]{32}\.jpg$/.test(bilderNa.planLogo), fs.existsSync(bildesti(bilderNa.planToppbilde)), fs.existsSync(bildesti(bilderNa.planLogo))],
+        [true, true, true, true]);
+    const hentBilde = (okt, id, type) => okt.hent(`${M(id)}/bilde/${type}`, { binaer: true });
+    const servert = await hentBilde(okter.medlem, bildeMote, 'toppbilde');
+    sjekk('alle innloggede får bildet, med riktig type, nosniff og privat hurtigbuffer',
+        [servert.status, servert.headers.get('content-type'), servert.headers.get('x-content-type-options'), servert.headers.get('cache-control'), servert.data.equals(png)],
+        [200, 'image/png', 'nosniff', 'private, max-age=86400', true]);
+    sjekk('...JPEG-en som JPEG', (await hentBilde(okter.medlem, bildeMote, 'logo')).headers.get('content-type'), 'image/jpeg');
+    const anonymBilde = await lagOkt(basis).hent(`${BM}/bilde/toppbilde`);
+    sjekk('ikke innlogget: til innloggingen', [anonymBilde.status, (anonymBilde.sted || '').endsWith('/logg-inn')], [302, true]);
+    sjekk('ukjent type og et møte i en annen organisasjon: 404',
+        [(await hentBilde(admin, bildeMote, 'constructor')).status, (await hentBilde(admin, bildeMote, '__proto__')).status, (await hentBilde(admin, Bo.m1, 'toppbilde')).status], [404, 404, 404]);
+    await lastOppBilde(admin, `${M(Bo.m1)}/planbilde/toppbilde`, png);
+    sjekk('et møte i en annen organisasjon kan ikke få bilde', (await meetingsRepo.finn(Bo.tenantId, Bo.m1)).planToppbilde, null);
+
+    const iSiden = (html) => [html.includes(`class="plan-toppbilde" src="${BM}/bilde/toppbilde?v=${bilderNa.planToppbilde.slice(0, 8)}"`), html.includes(`class="plan-logo" src="${BM}/bilde/logo?v=${bilderNa.planLogo.slice(0, 8)}"`)];
+    sjekk('møtesiden og utskriften viser begge', [iSiden((await okter.medlem.hent(BM)).tekst), iSiden((await admin.hent(BM + '/program')).tekst)], [[true, true], [true, true]]);
+    let pdfBilder = await admin.hent(`${BM}/program.pdf`, { binaer: true });
+    sjekk('PDF-en bygger inn begge: PNG med gjennomsiktighet gir to objekter, JPEG ett', [pdfBilder.status, (pdfBilder.data.toString('latin1').match(/\/Subtype \/Image/g) || []).length], [200, 3]);
+    sjekk('...og teksten står under bildene', pdfLinjer(pdfBilder.data).includes('Julekonsert'), true);
+
+    const forrigeFil = bilderNa.planToppbilde;
+    await lastOppBilde(admin, `${BM}/planbilde/toppbilde`, lagPng({ bredde: 80, hoyde: 10, farge: 2 }));
+    bilderNa = await bm();
+    sjekk('et nytt bilde erstatter det gamle, også på disken', [bilderNa.planToppbilde !== forrigeFil, fs.existsSync(bildesti(forrigeFil)), fs.existsSync(bildesti(bilderNa.planToppbilde))], [true, false, true]);
+
+    // Filen borte fra disken: PDF-en må fortsatt lages, og bildet gir 404.
+    fs.unlinkSync(bildesti(bilderNa.planToppbilde));
+    pdfBilder = await admin.hent(`${BM}/program.pdf`, { binaer: true });
+    const borteBilde = await hentBilde(admin, bildeMote, 'toppbilde');
+    sjekk('fila er borte fra disken: PDF-en lages likevel, og bildet gir 404 som ikke huskes',
+        [pdfBilder.status, (pdfBilder.data.toString('latin1').match(/\/Subtype \/Image/g) || []).length, borteBilde.status, borteBilde.headers.get('cache-control')], [200, 1, 404, 'no-store']);
+
+    // Organisasjonens egne, under Merkevare
+    const MV = `${A.B}/admin-merkevare`;
+    const orgBilder = async () => (await pool.query('SELECT plan_toppbilde, plan_logo FROM tenant_settings WHERE tenant_id = ?', [A.tenantId]))[0][0];
+    r = await lastOppBilde(okter.ansatt, `${MV}/bilde/logo`, png, undefined, undefined, csrf.ansatt);
+    sjekk('bare admin kan legge dem inn for hele organisasjonen', [r.status, (await orgBilder()).plan_logo], [403, null]);
+    await lastOppBilde(admin, `${MV}/bilde/logo`, png, undefined, undefined, 'a'.repeat(64));
+    sjekk('...med riktig CSRF-token', (await orgBilder()).plan_logo, null);
+    r = await lastOppBilde(admin, `${MV}/bilde/logo`, odelagte['ugyldig linjefilter']);
+    sjekk('...og et ødelagt bilde avvises her også', [(r.sted || '').includes('bildeFeil=bilde'), (await orgBilder()).plan_logo], [true, null]);
+    await lastOppBilde(admin, `${MV}/bilde/logo`, png);
+    await lastOppBilde(admin, `${MV}/bilde/toppbilde`, lagPng({ bredde: 80, hoyde: 10 }));
+    const org = await orgBilder();
+    const utenEgne = await lagTidsmote('Vanlig søndag', [['Sang', 5]]);
+    vist = (await okter.medlem.hent(M(utenEgne))).tekst;
+    sjekk('alle planer uten egne bilder bruker organisasjonens',
+        [vist.includes(`${M(utenEgne)}/bilde/logo?v=${org.plan_logo.slice(0, 8)}`), vist.includes(`${M(utenEgne)}/bilde/toppbilde?v=${org.plan_toppbilde.slice(0, 8)}`),
+            (await hentBilde(okter.medlem, utenEgne, 'logo')).data.equals(png), ((await admin.hent(`${M(utenEgne)}/program.pdf`, { binaer: true })).data.toString('latin1').match(/\/Subtype \/Image/g) || []).length],
+        [true, true, true, 4]);
+    vist = (await admin.hent(`${M(utenEgne)}/rediger`)).tekst;
+    sjekk('...og redigeringen viser dem, med beskjed om hvor de kommer fra', [vist.includes(nbTekst['planbilde.fraMerkevare']), vist.includes(`${M(utenEgne)}/planbilde/logo/fjern`)], [true, false]);
+    await lastOppBilde(admin, `${M(utenEgne)}/planbilde/logo`, JPEG, 'spesiell.jpg', 'image/jpeg');
+    sjekk('et spesielt møte kan ha sin egen, som går foran', (await hentBilde(okter.medlem, utenEgne, 'logo')).headers.get('content-type'), 'image/jpeg');
+    const egenFil = (await meetingsRepo.finn(A.tenantId, utenEgne)).planLogo;
+    await admin.post(`${M(utenEgne)}/planbilde/logo/fjern`, { csrf: csrf.admin });
+    sjekk('...fjernes den, er fila borte og organisasjonens tilbake', [fs.existsSync(bildesti(egenFil)), (await hentBilde(okter.medlem, utenEgne, 'logo')).data.equals(png), fs.existsSync(bildesti(org.plan_logo))], [false, true, true]);
+    vist = (await admin.hent(MV)).tekst;
+    sjekk('Merkevare viser bildene med forhåndsvisning', vist.includes(`${MV}/bilde/logo?v=${org.plan_logo.slice(0, 8)}`), true);
+    sjekk('...og forhåndsvisningen er bare for admin', [(await admin.hent(`${MV}/bilde/logo`)).status, (await okter.ansatt.hent(`${MV}/bilde/logo`)).status, (await hentBilde(okter.ansatt, utenEgne, 'logo')).status], [200, 403, 200]);
+    await tenantsRepo.settModulerAv(A.tenantId, 'master', ['kjoreplan']);
+    const skjultBilde = [(await hentBilde(okter.medlem, utenEgne, 'logo')).status, (await okter.medlem.hent(M(utenEgne))).tekst.includes('plan-logo'), (await admin.hent(`${MV}/bilde/logo`)).status, (await admin.hent(MV)).tekst.includes('id="planbilder"')];
+    await tenantsRepo.settModulerAv(A.tenantId, 'master', []);
+    sjekk('uten modulen Kjøreplan: bildene er stengt og skjult', skjultBilde, [404, false, 404, false]);
+    await admin.post(`${MV}/bilde/logo/fjern`, { csrf: csrf.admin });
+    sjekk('fjernes organisasjonens logo, er fila borte', [(await orgBilder()).plan_logo, fs.existsSync(bildesti(org.plan_logo))], [null, false]);
+    await admin.post(`${MV}/bilde/toppbilde/fjern`, { csrf: csrf.admin });
+
+    // Et slettet møte rydder etter seg: øvelsens filer og bildene.
+    await lastOppBilde(admin, `${M(slettes)}/planbilde/toppbilde`, png);
+    const slettesBilde = (await meetingsRepo.finn(A.tenantId, slettes)).planToppbilde;
+    await admin.post(`${A.B}/admin/slett-mote`, { csrf: csrf.admin, id: slettes });
+    sjekk('et slettet møte tar med seg filene på øvelsens punkter og bildene', [await meetingsRepo.finn(A.tenantId, slettes), fs.existsSync(slettesFil.sti), fs.existsSync(bildesti(slettesBilde))], [null, false, false]);
+
+    // ---------------------------------------------------------------
+    overskrift('Flere tilganger på samme person');
+    // ---------------------------------------------------------------
+    sjekk('den sterkeste blir tilgangen, uansett rekkefølge, resten står som ekstra',
+        [lesTilganger(['sondagsskoleleder', 'moteleder']), lesTilganger(['moteleder', 'sondagsskoleleder']), lesTilganger(['admin', 'sondagsskoleleder', 'ansatt'])],
+        [{ rolle: 'moteleder', ekstra: ['sondagsskoleleder'] }, { rolle: 'moteleder', ekstra: ['sondagsskoleleder'] }, { rolle: 'admin', ekstra: ['ansatt', 'sondagsskoleleder'] }]);
+    sjekk('ingenting krysset av, «member» og ukjente verdier er vanlig bruker, og én alene virker som før',
+        [lesTilganger(undefined), lesTilganger('member'), lesTilganger(['hacker', 'superadmin']), lesTilganger('ansatt'), lesTilganger(['member', 'moteleder'])],
+        [{ rolle: 'member', ekstra: [] }, { rolle: 'member', ekstra: [] }, { rolle: 'member', ekstra: [] }, { rolle: 'ansatt', ekstra: [] }, { rolle: 'moteleder', ekstra: [] }]);
+    sjekk('alleTilganger leser det MariaDB gir tilbake', [alleTilganger({ rolle: 'moteleder', ekstra_tilganger: 'sondagsskoleleder' }), alleTilganger({ rolle: 'member', ekstra_tilganger: '' })], [['moteleder', 'sondagsskoleleder'], ['member']]);
+
+    const P = `${A.B}/admin-personer`;
+    const friSkjema = (okt, csrfVerdi, tilganger) => okt.post(`${P}/lagre`, new URLSearchParams([
+        ['csrf', csrfVerdi], ['id', String(A.fri)], ['navn', 'Frida Fri'], ['epost', `fri@${A.slug}.local`], ...tilganger.map((x) => ['rolle', x]),
+    ]));
+    const friRad = async () => { const [[rad]] = await pool.query('SELECT rolle, ekstra_tilganger FROM users WHERE id = ?', [A.fri]); return [rad.rolle, rad.ekstra_tilganger]; };
+    const friFar = async () => [(await friOkt.hent(A.B + '/sondagsskole')).status, (await friOkt.hent(`${M(festId)}/rediger`)).status, (await friOkt.hent(P)).status];
+    await staffingRepo.opprett(A.tenantId, 'Barnekor', 'sondagsskole');
+
+    sjekk('vanlig bruker: verken søndagsskolen eller møteredigeringen', [await friRad(), await friFar()], [['member', ''], [403, 403, 403]]);
+    await friSkjema(admin, csrf.admin, ['sondagsskoleleder']);
+    sjekk('bare søndagsskoleleder: søndagsskolen, ikke redigeringen', [await friRad(), await friFar()], [['sondagsskoleleder', ''], [200, 403, 403]]);
+    r = await friSkjema(admin, csrf.admin, ['sondagsskoleleder', 'moteleder']);
+    sjekk('begge krysset av: møteleder + søndagsskoleleder, og begge sidene åpner seg med én gang', [r.status, await friRad(), await friFar()], [302, ['moteleder', 'sondagsskoleleder'], [200, 200, 403]]);
+    vist = (await admin.hent(P)).tekst;
+    const friRadHtml = vist.slice(vist.indexOf('Frida Fri'), vist.indexOf('Frida Fri') + 500);
+    sjekk('personlista viser begge', [friRadHtml.includes(`>${nbTekst['niva.moteleder']}<`), friRadHtml.includes(`>${nbTekst['niva.sondagsskoleleder']}<`)], [true, true]);
+    vist = (await admin.hent(`${P}?rediger=${A.fri}`)).tekst;
+    sjekk('skjemaet har begge krysset av, og ingen andre',
+        [/rediger-tilgang-moteleder"[^>]*\bchecked/.test(vist), /rediger-tilgang-sondagsskoleleder"[^>]*\bchecked/.test(vist), /rediger-tilgang-ansatt"[^>]*\bchecked/.test(vist), /rediger-tilgang-admin"[^>]*\bchecked/.test(vist)], [true, true, false, false]);
+    vist = (await admin.hent(A.B + '/admin-aktivitet')).tekst;
+    sjekk('aktivitetsloggen viser hva tilgangen ble', vist.includes(`${nbTekst['niva.moteleder']} + ${nbTekst['niva.sondagsskoleleder']}`), true);
+    const tilgangslogg = async () => Number((await pool.query("SELECT COUNT(*) AS n FROM aktivitetslogg WHERE tenant_id = ? AND handling = 'person.rolle'", [A.tenantId]))[0][0].n);
+    const loggFor = await tilgangslogg();
+    await friSkjema(admin, csrf.admin, ['moteleder', 'sondagsskoleleder']);
+    const loggUendret = await tilgangslogg();
+    await friSkjema(admin, csrf.admin, ['moteleder']);
+    const loggEndret = await tilgangslogg();
+    await friSkjema(admin, csrf.admin, ['moteleder', 'sondagsskoleleder']);
+    sjekk('ingen endring logges ikke, men en endring i bare den ekstra gjør det', [loggUendret - loggFor, loggEndret - loggFor], [0, 1]);
+    r = await friSkjema(okter.ansatt, csrf.ansatt, ['moteleder', 'sondagsskoleleder', 'admin']);
+    sjekk('en ansatt kan ikke krysse av for admin, heller ikke sammen med noe annet', [(r.sted || '').includes('feil=rolle'), await friRad()], [true, ['moteleder', 'sondagsskoleleder']]);
+    vist = (await okter.ansatt.hent(`${P}?rediger=${A.fri}`)).tekst;
+    sjekk('...får ikke valget på siden', [vist.includes('rediger-tilgang-ansatt'), vist.includes('rediger-tilgang-admin')], [true, false]);
+    await friSkjema(okter.ansatt, csrf.ansatt, ['ansatt', 'sondagsskoleleder']);
+    sjekk('...men kan gi det de selv har', await friRad(), ['ansatt', 'sondagsskoleleder']);
+    await admin.post(`${P}/lagre`, { csrf: csrf.admin, id: String(A.fri), navn: 'Frida Fri', epost: `fri@${A.slug}.local`, rolle: 'moteleder' });
+    sjekk('ett valg alene (som før): de andre fjernes', await friRad(), ['moteleder', '']);
+    await friSkjema(admin, csrf.admin, []);
+    sjekk('alt fjernet: vanlig bruker, og tilgangen er borte med én gang', [await friRad(), await friFar()], [['member', ''], [403, 403, 403]]);
+    await admin.post(`${P}/inviter`, new URLSearchParams([['csrf', csrf.admin], ['navn', 'Emilie Test'], ['epost', `emilie@${A.slug}.local`], ['rolle', 'sondagsskoleleder'], ['rolle', 'moteleder']]));
+    const [[invitert]] = await pool.query('SELECT rolle, ekstra_tilganger FROM users WHERE tenant_id = ? AND epost = ?', [A.tenantId, `emilie@${A.slug}.local`]);
+    sjekk('en ny person kan inviteres med flere tilganger', [invitert.rolle, invitert.ekstra_tilganger], ['moteleder', 'sondagsskoleleder']);
 
     // ---------------------------------------------------------------
     overskrift('Program-PDF-en: på brukerens språk, og med tegnene brukerne skriver');
@@ -512,9 +957,9 @@ async function kjor(basis, A, Bo) {
     const iEngelsk = (await pdfTekst(engelsk, bemannet)).linjer;
     // Fasiten er skrevet ut her, ikke hentet fra formaterDato: testen skal feile om den kalles uten språk.
     sjekk('engelsk bruker: overskriftene, datoen, typene, «min» og «Ferdig ca.» er engelske',
-        [enTekst['program.medvirkende'], enTekst['motenav.program'], 'Sunday, 7 June 2099 · 11:00', 'OTHER', 'SONG', 'Velkommen  (5 min)', 'Lovsang  (10 min)', enTekst['live.ferdigCa']]
+        [enTekst['program.medvirkende'], enTekst['motenav.program'], 'Sunday, 7 June 2099 · 11:00', 'OTHER', 'SONG', 'Velkommen', '5 min', 'Lovsang', '10 min', enTekst['live.ferdigCa']]
             .map((tekst) => iEngelsk.includes(tekst)),
-        [true, true, true, true, true, true, true, true]);
+        [true, true, true, true, true, true, true, true, true, true]);
     const norskeOrd = [nbTekst['program.medvirkende'], nbTekst['live.ferdigCa'], 'Søndag', 'juni', nbTekst['type.annet'].toUpperCase(), nbTekst['type.sang'].toUpperCase(), nbTekst['mote.ingenPunkter']];
     sjekk('...og ingen norske ord står igjen', iEngelsk.filter((l) => norskeOrd.some((o) => l.includes(o))), []);
     sjekk('...det brukerne selv har skrevet, står urørt', ['Pinsemøte', 'Husk gitar', 'LYD', 'Frida Fri'].map((tekst) => iEngelsk.includes(tekst)), [true, true, true, true]);
@@ -536,8 +981,8 @@ async function kjor(basis, A, Bo) {
     await pool.query('INSERT INTO tildelinger (meeting_id, role_id, user_id) VALUES (?, ?, ?), (?, ?, ?)', [flerspraklig, A.lyd, polskPerson, flerspraklig, lysUk, ukrainskPerson]);
     const fler = await pdfTekst(admin, flerspraklig);
     sjekk('polsk og ukrainsk i titler, navn og roller kommer ut som det ble skrevet',
-        ['KOŚCIÓŁ ŁÓDŹ', 'Nabożeństwo świąteczne', 'Paweł Łukasz', 'Ґалина Їжак', 'СВІТЛО', 'Пісня: Отче наш  (4 min)', 'Żółć gęślą jaźń'].map((tekst) => fler.linjer.includes(tekst)),
-        [true, true, true, true, true, true, true]);
+        ['KOŚCIÓŁ ŁÓDŹ', 'Nabożeństwo świąteczne', 'Paweł Łukasz', 'Ґалина Їжак', 'СВІТЛО', 'Пісня: Отче наш', '4 min', 'Żółć gęślą jaźń'].map((tekst) => fler.linjer.includes(tekst)),
+        [true, true, true, true, true, true, true, true]);
     sjekk('...og notatet, etter datoen', fler.linjer.some((l) => l.endsWith('· 11:00 · Святкове богослужіння')), true);
     sjekk('...uten et eneste tegn fonten mangler', fler.linjer.filter((l) => l.includes('\0')), []);
     const kilde = fler.data.toString('latin1');
@@ -549,7 +994,7 @@ async function kjor(basis, A, Bo) {
     const ukjentSkrift = await lagTidsmote('中文 🎵 Lovsang', [['日本語 Sang', 5]]);
     const ukjent = await pdfTekst(admin, ukjentSkrift);
     sjekk('tegn fonten ikke har: PDF-en lages likevel, og resten av teksten står der',
-        [ukjent.status, ukjent.linjer.some((l) => l.endsWith(' Lovsang')), ukjent.linjer.some((l) => l.includes('\0') && l.endsWith(' Sang  (5 min)'))], [200, true, true]);
+        [ukjent.status, ukjent.linjer.some((l) => l.endsWith(' Lovsang')), ukjent.linjer.some((l) => l.includes('\0') && l.endsWith(' Sang'))], [200, true, true]);
 
     // ---------------------------------------------------------------
     overskrift('Sangbiblioteket: hvem som får, og CSRF');
@@ -702,7 +1147,7 @@ async function kjor(basis, A, Bo) {
         if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
         const A = await lagOrganisasjon('a');
         const Bo = await lagOrganisasjon('b');
-        server = await startServer({ UPLOADS_MAKS_MB: '1' });
+        server = await startServer({ UPLOADS_MAKS_MB: '1', PLANBILDE_MAKS_KB: '100' });
         console.log(`(starter egen server på ${server.basis})`);
         await kjor(server.basis, A, Bo);
     } catch (e) {

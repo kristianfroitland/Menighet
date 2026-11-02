@@ -1,0 +1,26 @@
+<%# Laste opp og fjerne toppbilde og logo. `rot` er adressen skjemaene sendes til, `egne` er filene
+    på dette nivået (møtet eller organisasjonen), og `visteBilder` er det som faktisk vises, så et
+    møte uten egne bilder viser organisasjonens. Se src/planbilder.js. %>
+<%- include('vedleggFeil', { vedleggFeil: bildeFeil, tillatteEndelser: planbilder.ENDELSER, maksMb: planbilder.MAKS_MB }) %>
+<p class="hjelpetekst"><%= t('planbilde.hjelp', { endelser: planbilder.ENDELSER, mb: planbilder.MAKS_MB }) %></p>
+<% [['toppbilde', t('planbilde.toppbilde')], ['logo', t('planbilde.logo')]].forEach(function (rad) { %>
+    <% var type = rad[0]; var navn = rad[1]; %>
+    <div class="planbilde-rad">
+        <h3><%= navn %></h3>
+        <% if (visteBilder[type]) { %>
+            <img class="planbilde-forhand" src="<%= visteBilder[type] %>" alt="<%= navn %>">
+            <% if (!egne[type]) { %><p class="hjelpetekst"><%= t('planbilde.fraMerkevare') %></p><% } %>
+        <% } %>
+        <form method="post" action="<%= rot %>/<%= type %>" enctype="multipart/form-data" class="vedlegg-opplasting">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="file" name="fil" required aria-label="<%= navn %>" accept=".png,.jpg,.jpeg">
+            <button type="submit" class="knapp liten"><%= t('sangeradm.lastOpp') %></button>
+        </form>
+        <% if (egne[type]) { %>
+            <form method="post" action="<%= rot %>/<%= type %>/fjern" style="margin:0.4rem 0 0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten faresone"><%= t('planbilde.fjern') %></button>
+            </form>
+        <% } %>
+    </div>
+<% }); %>

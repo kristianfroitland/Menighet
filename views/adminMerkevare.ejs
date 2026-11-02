@@ -53,6 +53,18 @@
         </form>
     </div>
 
+    <%# Bildene skrives til disk, og er stengt i en demo (demoSperre stopper alle opplastinger). %>
+    <% if (harModul(tenant, 'kjoreplan') && !tenant.demo) { %>
+    <div class="kort" id="planbilder">
+        <h2><%= t('planbilde.tittelOrg') %></h2>
+        <p class="forklaring"><%= t('planbilde.forklaringOrg') %></p>
+        <%- include('partials/planbilderSkjema', {
+            rot: tenant.basePath + '/admin-merkevare/bilde',
+            egne: { toppbilde: tenant.settings.planToppbilde, logo: tenant.settings.planLogo },
+        }) %>
+    </div>
+    <% } %>
+
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 </main>
     <%- include('partials/footer') %>

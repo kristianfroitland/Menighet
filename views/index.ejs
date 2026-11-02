@@ -80,6 +80,7 @@
                                     <span class="mote-tid"><%= m.tid %></span>
                                 </div>
                             <% } %>
+                            <%- include('partials/ovelseMerke', { m: m }) %>
                         </div>
                         <% /* Livestyringen er bare synlig for dem som faktisk får bruke den —
                               samme rollekrav som selve styringssiden håndhever (kreverMoteRedigering). */ %>

@@ -19,6 +19,8 @@
     <%- include('partials/moteNav', { mote: mote, aktiv: 'visning' }) %>
 
     <div class="kort">
+        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
+        <% if (visteBilder.logo) { %><img class="plan-logo" src="<%= visteBilder.logo %>" alt="<%= tenant.settings.siteNavn %>"><% } %>
         <h2><%= mote.tittel || formaterDato(mote.dato, t) %> <span class="mote-tid"><%= mote.tid %></span></h2>
         <% if (mote.tittel) { %><p class="undertekst" style="margin:0 0 0.75rem;"><%= formaterDato(mote.dato, t) %></p><% } %>
         <% if (mote.notat) { %><p class="forklaring"><%= mote.notat %></p><% } %>
@@ -208,17 +210,41 @@
     <% } %>
 
     <% if (harModul(tenant, 'kjoreplan')) { %>
+    <% if (mote.ovelse) { %>
+    <div class="kort" id="ovelse">
+        <h2><%= t('ovelse.tittel') %> <span class="mote-tid"><%= mote.ovelse.dato !== mote.dato ? formaterDato(mote.ovelse.dato, t) + ' · ' : '' %><%= mote.ovelse.tid %></span></h2>
+        <% if (mote.ovelse.punkter.length === 0) { %>
+            <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% mote.ovelse.punkter.forEach(function (punkt, i) { %>
+                    <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
+                        <div>
+                            <% if (ovelseTider) { %><span class="punkt-klokke"><%= ovelseTider.starter[i] %></span><% } %>
+                            <% if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
+                            <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                            <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
+                            <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+            <%- include('partials/planSlutt', { listeTider: ovelseTider }) %>
+        <% } %>
+    </div>
+    <% } %>
     <div class="kort">
         <h2><%= t('mote.kjoreplan') %></h2>
         <% if (mote.kjoreplan.length === 0) { %>
             <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
         <% } else { %>
             <ul class="mote-liste">
-                <% mote.kjoreplan.forEach(function(punkt) { %>
+                <% mote.kjoreplan.forEach(function(punkt, i) { %>
                     <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
                         <div>
-                            <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                            <% if (tider) { %><span class="punkt-klokke"><%= tider.starter[i] %></span><% } %>
                             <% if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
+                            <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
                         </div>
@@ -233,6 +259,7 @@
                     </li>
                 <% }); %>
             </ul>
+            <%- include('partials/planSlutt', { listeTider: tider }) %>
         <% } %>
     </div>
     <% } %>

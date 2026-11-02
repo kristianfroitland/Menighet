@@ -63,10 +63,10 @@ async function hentAlle(tenantId, { inkluderArkiverte = false, sok = '' } = {}) 
     const [rader] = await pool.query(
         `SELECT s.*,
                 (SELECT COUNT(*) FROM kjoreplan_vedlegg v WHERE v.sang_id = s.id) AS antallVedlegg,
-                (SELECT COUNT(*) FROM kjoreplan_items k WHERE k.sang_id = s.id) AS antallGanger,
+                (SELECT COUNT(*) FROM kjoreplan_items k WHERE k.sang_id = s.id AND k.er_ovelse = FALSE) AS antallGanger,
                 (SELECT MAX(m.dato) FROM kjoreplan_items k
                    JOIN meetings m ON m.id = k.meeting_id
-                  WHERE k.sang_id = s.id) AS sistBrukt
+                  WHERE k.sang_id = s.id AND k.er_ovelse = FALSE) AS sistBrukt
            FROM sanger s
           WHERE ${betingelser.join(' AND ')}
           ORDER BY s.tittel`,
@@ -130,7 +130,7 @@ async function hentHistorikk(tenantId, id, grense = 25) {
         `SELECT m.id, m.dato, m.tittel, k.toneart
            FROM kjoreplan_items k
            JOIN meetings m ON m.id = k.meeting_id
-          WHERE k.sang_id = ? AND m.tenant_id = ?
+          WHERE k.sang_id = ? AND m.tenant_id = ? AND k.er_ovelse = FALSE
           ORDER BY m.dato DESC
           LIMIT ?`,
         [id, tenantId, grense]
@@ -152,7 +152,7 @@ async function hentBruksrapport(tenantId, fraDato, tilDato) {
            FROM kjoreplan_items k
            JOIN meetings m ON m.id = k.meeting_id
            JOIN sanger s ON s.id = k.sang_id
-          WHERE m.tenant_id = ? AND m.dato >= ? AND m.dato <= ?
+          WHERE m.tenant_id = ? AND m.dato >= ? AND m.dato <= ? AND k.er_ovelse = FALSE
           ORDER BY s.tittel, m.dato`,
         [tenantId, fraDato, tilDato]
     );
@@ -179,7 +179,7 @@ async function hentBruksrapport(tenantId, fraDato, tilDato) {
            FROM kjoreplan_items k
            JOIN meetings m ON m.id = k.meeting_id
           WHERE m.tenant_id = ? AND m.dato >= ? AND m.dato <= ?
-            AND k.type = 'sang' AND k.sang_id IS NULL`,
+            AND k.type = 'sang' AND k.sang_id IS NULL AND k.er_ovelse = FALSE`,
         [tenantId, fraDato, tilDato]
     );
 

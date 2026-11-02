@@ -1,0 +1,4 @@
+<%# Merket på en møterad: det er øvelse før dette møtet. Datoen bare når den er en annen dag. %>
+<% if (harModul(tenant, 'kjoreplan') && m.ovelse) { %>
+    <span class="tag"><%= t('ovelse.kort', { tid: (m.ovelse.dato !== m.dato ? formaterDato(m.ovelse.dato, t) + ' ' : '') + m.ovelse.tid }) %></span>
+<% } %>

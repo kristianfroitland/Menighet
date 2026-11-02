@@ -92,10 +92,10 @@ async function sanger(tenantId, ord, { idag, grense = 20 }) {
     const [rader] = await pool.query(
         `SELECT s.id, s.tittel, s.artist, s.ccli_nummer,
                 (SELECT m.id FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
-                  WHERE k.sang_id = s.id AND m.tenant_id = s.tenant_id AND m.dato <= ?
+                  WHERE k.sang_id = s.id AND k.er_ovelse = FALSE AND m.tenant_id = s.tenant_id AND m.dato <= ?
                   ORDER BY m.dato DESC LIMIT 1) AS sist_mote_id,
                 (SELECT MAX(m.dato) FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
-                  WHERE k.sang_id = s.id AND m.tenant_id = s.tenant_id AND m.dato <= ?) AS sist_brukt
+                  WHERE k.sang_id = s.id AND k.er_ovelse = FALSE AND m.tenant_id = s.tenant_id AND m.dato <= ?) AS sist_brukt
            FROM sanger s WHERE ${vilkar.join(' AND ')} ORDER BY s.tittel LIMIT ?`,
         [idag, idag, ...verdier, grense + 1]
     );

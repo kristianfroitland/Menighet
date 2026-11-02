@@ -1,0 +1,27 @@
+<%# Punktene på utskriftssiden: klokkeslett, varighet og tittel. Brukes for møtet og for øvelsen. %>
+<ul class="program-liste">
+    <% punkter.forEach(function (punkt, i) { %>
+        <li class="program-punkt">
+            <span class="program-punkt-nr"></span>
+            <% if (listeTider) { %>
+                <span class="program-punkt-tid"><%= listeTider.starter[i] %></span>
+                <span class="program-punkt-varighet"><%= punkt.varighetMin ? t('felles.antallMinutter', { n: punkt.varighetMin }) : '' %></span>
+            <% } %>
+            <div>
+                <span class="program-punkt-type"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                <div class="program-punkt-tittel"><%= punkt.tittel %></div>
+                <% if (punkt.notat) { %>
+                    <div class="program-punkt-notat"><%= punkt.notat %></div>
+                <% } %>
+            </div>
+        </li>
+    <% }); %>
+    <% if (listeTider) { %>
+        <li class="program-punkt program-slutt">
+            <span class="program-slutt-plass"></span>
+            <span class="program-punkt-tid"><%= listeTider.slutt %></span>
+            <span class="program-punkt-varighet"></span>
+            <div><%= t('live.ferdigCa') %></div>
+        </li>
+    <% } %>
+</ul>

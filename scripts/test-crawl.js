@@ -301,6 +301,14 @@ async function lagOrganisasjon() {
         { tittel: 'Blåbærsang', type: 'sang', sangId: sang },
         { tittel: 'Tale om håp', type: 'tale', varighetMin: 20 },
     ]);
+    // Øvelse og bilder: ellers tegnes aldri feltene og bildene, og ingen sjekk kunne feilet på dem.
+    await meetingsRepo.settOvelse(T, kommende, { dato: leggTilDager(idag, 6), tid: '18:00' });
+    await meetingsRepo.leggTilPunkter(T, kommende, [
+        { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true },
+        { tittel: 'Blåbærsang på øvelse', type: 'sang', sangId: sang, erOvelse: true },
+    ]);
+    await meetingsRepo.settPlanbilde(T, kommende, 'toppbilde', 'a.png');
+    await tenantsRepo.settPlanbilde(T, 'logo', 'b.png');
     await meetingsRepo.settTildelinger(T, kommende, [
         { roleId: lyd, userId: brukere.medlem }, { roleId: kjokken, userId: brukere.kokk }, { roleId: hobby, userId: brukere.sondagsskoleleder },
     ]);
@@ -545,6 +553,9 @@ async function kjor(basis, org, serverlogg) {
     const demoSlug = (/^\/t\/(demo-[0-9a-f]+)\/$/.exec(laget.sted || '') || [])[1];
     sjekk('demoen lages', !!demoSlug, true);
     if (demoSlug) {
+        const demoMote = (await demoOkt.hent(`/t/${demoSlug}/admin`)).tekst.match(new RegExp(`/t/${demoSlug}/mote/(\\d+)`));
+        sjekk('demoen viser ikke skjemaet for bilder: den kan ikke laste opp',
+            [(await demoOkt.hent(`/t/${demoSlug}/mote/${demoMote[1]}/rediger`)).tekst.includes('/planbilde/'), (await demoOkt.hent(`/t/${demoSlug}/admin-merkevare`)).tekst.includes('/admin-merkevare/bilde/')], [false, false]);
         try {
             const DB = `/t/${demoSlug}`;
             const iDemo = (s) => s === DB || s.startsWith(DB + '/') || s.startsWith(DB + '?');

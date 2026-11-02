@@ -32,23 +32,23 @@ const { lagZip, trygtFilnavn } = require('./zip');
 // Hver spørring har nøyaktig én «?» — organisasjonens id — og henter bare egne rader.
 const DATASETT = [
     ['organisasjon', `SELECT t.id, t.slug, t.navn, t.opprettet, t.custom_domain, s.site_navn, s.site_undertekst,
-        s.mote_varighet_min, s.kalender_domene, s.logo_url, s.logo_url_negativ, s.farge_primaer, s.farge_aksent,
+        s.mote_varighet_min, s.kalender_domene, s.logo_url, s.logo_url_negativ, s.plan_toppbilde, s.plan_logo, s.farge_primaer, s.farge_aksent,
         s.paaminnelse_dager, s.krev_svar, s.ss_etikett_eldre, s.ss_etikett_yngre, s.ss_etikett_mat, s.ss_etikett_notat
         FROM tenants t JOIN tenant_settings s ON s.tenant_id = t.id WHERE t.id = ?`],
     // skjult = master-admins systembruker i organisasjonen, ikke en person hos kunden.
-    ['personer', `SELECT id, navn, epost, telefon, notat, rolle, status, sprak, kan_bestille_design, er_designer, opprettet
+    ['personer', `SELECT id, navn, epost, telefon, notat, rolle, ekstra_tilganger, status, sprak, kan_bestille_design, er_designer, opprettet
         FROM users WHERE tenant_id = ? AND skjult = FALSE ORDER BY id`],
     ['vanlige_roller', `SELECT v.user_id, v.role_id FROM user_vanlige_roller v JOIN users u ON u.id = v.user_id
         WHERE u.tenant_id = ? AND u.skjult = FALSE`],
     ['utilgjengelighet', `SELECT u.id, u.user_id, u.dato_fra, u.dato_til, u.notat, u.opprettet FROM utilgjengelighet u
         JOIN users p ON p.id = u.user_id WHERE u.tenant_id = ? AND p.skjult = FALSE ORDER BY u.id`],
     ['roller', 'SELECT id, navn, gruppe, rekkefolge, er_matrolle FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge, id'],
-    ['moter', `SELECT id, dato, tid, tittel, notat, serie_id, kalender_avlyst, opprettet FROM meetings
+    ['moter', `SELECT id, dato, tid, tittel, notat, serie_id, kalender_avlyst, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo, opprettet FROM meetings
         WHERE tenant_id = ? ORDER BY dato, tid, id`],
     ['moteserier', `SELECT id, tittel, tid, notat, monster, intervall, uke_i_maaned, ukedag, start_dato, slutt_dato,
         kjoreplan_mal_id, opprettet FROM moteserier WHERE tenant_id = ? ORDER BY id`],
     ['moteplan', `SELECT k.id, k.meeting_id, k.rekkefolge, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart,
-        k.tempo_bpm, k.taktart, k.varighet_min, k.notat FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
+        k.tempo_bpm, k.taktart, k.varighet_min, k.notat, k.er_ovelse FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
         WHERE m.tenant_id = ? ORDER BY k.meeting_id, k.rekkefolge, k.id`],
     ['moteplan_roller', `SELECT r.kjoreplan_item_id, r.role_id FROM kjoreplan_item_roller r
         JOIN kjoreplan_items k ON k.id = r.kjoreplan_item_id JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ?`],
@@ -139,6 +139,15 @@ async function skrivUtlevering(tenantId, ut, t) {
         }
         v.fil = `filer/${v.id}-${trygtFilnavn(v.opprinnelig_navn)}`;
         await zip.leggTil(v.fil, innhold);
+    }
+    // Toppbilder og logoer (v1.67): filnavnene står i moter.json og organisasjon.json.
+    const planbilder = [...data.moter, ...data.organisasjon].flatMap((r) => [r.plan_toppbilde, r.plan_logo]).filter(Boolean);
+    for (const fil of new Set(planbilder)) {
+        try {
+            await zip.leggTil(`filer/planbilder/${fil}`, await fsp.readFile(vedlegg.stiTilPlanbilde(tenantId, fil)));
+        } catch {
+            manglerFiler++;
+        }
     }
     for (const [navn, rader] of Object.entries(data)) {
         await zip.leggTil(`data/${navn}.json`, JSON.stringify(rader, null, 2) + '\n', { komprimer: true });

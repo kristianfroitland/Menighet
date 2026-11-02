@@ -1,0 +1,16 @@
+<%# Hvilke tilganger personen har. Flere kan krysses av, uten kryss er personen vanlig bruker.
+    `valgte` er personens tilganger, `prefiks` skiller skjemaene på samme side. Se src/tilganger.js. %>
+<fieldset class="punkt-roller">
+    <legend><%= t('pers.tilgangsniva') %></legend>
+    <div class="punkt-roller-valg">
+        <% tildelbareRoller.filter(function (r) { return r !== 'member'; }).forEach(function (r) { %>
+            <label class="punkt-rolle-valg">
+                <input type="checkbox" id="<%= prefiks %>tilgang-<%= r %>" name="rolle" value="<%= r %>"
+                       <% if (valgte.includes(r)) { %>checked<% } %>>
+                <%= rolleEtikett(r, t) %>
+            </label>
+        <% }); %>
+    </div>
+    <p class="hjelpetekst"><%= t('pers.flereTilganger') %></p>
+    <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
+</fieldset>

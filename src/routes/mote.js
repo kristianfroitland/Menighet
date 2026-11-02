@@ -8,7 +8,9 @@ const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverMoteRedigering, kreverModul } = require('../middleware/tenant');
-const { punktTider, formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
+const { punktTider, ovelseOverlapp, formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
+const planbilder = require('../planbilder');
+const { leggTilDager } = require('../moteserie');
 const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
 const easyworship = require('../easyworship');
@@ -45,6 +47,8 @@ for (const [sti, modul] of [
     ['/:id/slett-punkt', 'kjoreplan'],
     ['/:id/flytt-punkt', 'kjoreplan'],
     ['/:id/styring', 'kjoreplan'],
+    ['/:id/ovelse', 'kjoreplan'],
+    ['/:id/planbilde', 'kjoreplan'],
     ['/:id/program', 'kjoreplan'],
     ['/:id/program.pdf', 'kjoreplan'],
     ['/:id/easyworship.ewsx', 'sanger'],
@@ -127,9 +131,9 @@ router.get('/:id/rediger', async (req, res) => {
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
         malerRepo.hentAlle(req.tenant.id),
         meetingsRepo.hentAlle(req.tenant.id),
-        vedleggRepo.hentForPunkter(req.tenant.id, mote.kjoreplan.map((p) => p.id)),
+        vedleggRepo.hentForPunkter(req.tenant.id, meetingsRepo.allePunkter(mote).map((p) => p.id)),
     ]);
-    const arrPerSang = await arrRepo.hentForSanger(req.tenant.id, mote.kjoreplan.map((p) => p.sangId));
+    const arrPerSang = await arrRepo.hentForSanger(req.tenant.id, meetingsRepo.allePunkter(mote).map((p) => p.sangId));
 
     // Del av en fast serie: si fra at endringer her bare gjelder dette møtet.
     const serie = mote.serieId ? await serierRepo.finn(req.tenant.id, mote.serieId) : null;
@@ -155,6 +159,13 @@ router.get('/:id/rediger', async (req, res) => {
         arrPerSang,
         serie,
         kanStyreSerier: ['admin', 'ansatt'].includes(rolle) || !!res.locals.session.masterAdmin,
+        tider: punktTider(mote.tid, mote.kjoreplan),
+        ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
+        ovelseOverlapp: ovelseOverlapp(mote),
+        ovelseFeil: req.query.ovelseFeil === '1',
+        bildeFeil: vedlegg.feilkode(req.query.bildeFeil),
+        planbilder,
+        visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)),
         vedleggFeil: vedlegg.feilkode(req.query.vedleggFeil),
         tillatteEndelser: vedlegg.TILLATT.annet.ext.join(', '),
         maksMb: vedlegg.MAKS_MB,
@@ -287,12 +298,15 @@ router.post('/:id/legg-til-punkt', async (req, res) => {
     const notat = (req.body.punktNotat || '').trim();
     const varighetRaw = parseInt(req.body.varighetMin, 10);
     const varighetMin = Number.isInteger(varighetRaw) && varighetRaw > 0 ? varighetRaw : null;
+    // Øvelsen fjernet i en annen fane: punktet skal ikke havne i selve møtet i stedet.
+    const erOvelse = req.body.del === 'ovelse';
+    if (erOvelse && !mote.ovelse) return res.redirect(tilbake);
     if (tittel) {
         const sangId = await lesSangId(req);
         await meetingsRepo.leggTilPunkt(req.tenant.id, mote.id, {
             tittel, type, sangId,
             arrangementId: await lesArrangementId(req, sangId),
-            toneart, tempoBpm, taktart, notat, varighetMin,
+            toneart, tempoBpm, taktart, notat, varighetMin, erOvelse,
         });
         await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
             nyTekst: notat,
@@ -301,7 +315,71 @@ router.post('/:id/legg-til-punkt', async (req, res) => {
             hvor: { punkt: tittel },
         });
     }
+    res.redirect(erOvelse ? `${tilbake}#ovelse` : tilbake);
+});
+
+// ---------- Øvelse før møtet ----------
+
+router.post('/:id/ovelse', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+
+    const dato = (req.body.ovelseDato || '').trim();
+    const tid = (req.body.ovelseTid || '').trim();
+    if (!gyldigDato(dato) || !gyldigTid(tid)) return res.redirect(`${tilbake}?ovelseFeil=1#ovelse`);
+    await meetingsRepo.settOvelse(req.tenant.id, mote.id, { dato, tid });
+    res.redirect(`${tilbake}#ovelse`);
+});
+
+router.post('/:id/ovelse/fjern', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+
+    for (const punkt of mote.ovelse ? mote.ovelse.punkter : []) {
+        for (const fil of await vedleggRepo.hentForPunkt(req.tenant.id, punkt.id)) {
+            await vedlegg.slettFraDisk(req.tenant.id, punkt.id, fil.lagret_filnavn);
+        }
+    }
+    await meetingsRepo.fjernOvelse(req.tenant.id, mote.id);
     res.redirect(tilbake);
+});
+
+// ---------- Toppbilde og logo for dette møtet ----------
+
+router.post('/:id/planbilde/:type', (req, res, next) => {
+    vedlegg.upload(req, res, (feil) => {
+        if (!feil) return next();
+        res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger?bildeFeil=${vedlegg.opplastingsfeil(feil)}#planbilder`);
+    });
+}, async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req) || !planbilder.gyldigType(req.params.type)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+
+    const feilkode = planbilder.sjekk(req.file);
+    if (feilkode) return res.redirect(`${tilbake}?bildeFeil=${feilkode}#planbilder`);
+
+    const gammel = req.params.type === 'toppbilde' ? mote.planToppbilde : mote.planLogo;
+    await meetingsRepo.settPlanbilde(req.tenant.id, mote.id, req.params.type, await vedlegg.lagrePlanbilde(req.tenant.id, req.file));
+    if (gammel) await vedlegg.slettPlanbilde(req.tenant.id, gammel);
+    res.redirect(`${tilbake}#planbilder`);
+});
+
+router.post('/:id/planbilde/:type/fjern', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req) || !planbilder.gyldigType(req.params.type)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+
+    const gammel = req.params.type === 'toppbilde' ? mote.planToppbilde : mote.planLogo;
+    await meetingsRepo.settPlanbilde(req.tenant.id, mote.id, req.params.type, null);
+    if (gammel) await vedlegg.slettPlanbilde(req.tenant.id, gammel);
+    res.redirect(`${tilbake}#planbilder`);
 });
 
 // ---------- Maler, kopiering og sortering ----------
@@ -343,11 +421,17 @@ router.post('/:id/kopier-fra-mote', async (req, res) => {
     // `egen*` og ikke den oppløste verdien — ellers ville en kopiert sang få
     // kildemøtets arvede toneart låst inn som en fast overstyring. Se
     // tilPunktObjekt i src/repos/meetings.js.
-    const kildePunkter = kilde.kjoreplan.map((p) => ({
+    const kildePunkter = meetingsRepo.allePunkter(kilde).map((p) => ({
         tittel: p.tittel, type: p.type, sangId: p.sangId,
         toneart: p.egenToneart, tempoBpm: p.egenTempoBpm, taktart: p.egenTaktart,
-        notat: p.notat, varighetMin: p.varighetMin, rolleIder: p.rolleIder || [],
+        notat: p.notat, varighetMin: p.varighetMin, rolleIder: p.rolleIder || [], erOvelse: p.erOvelse,
     }));
+    // Øvelsen følger med. Har dette møtet ingen ennå, får den samme klokkeslett og samme avstand til
+    // møtet som i kilden (lørdagen før); har det en, legges punktene nederst i den, som for møteplanen.
+    if (kilde.ovelse && !mote.ovelse) {
+        const dager = Math.round((Date.parse(kilde.ovelse.dato) - Date.parse(kilde.dato)) / 86400000);
+        await meetingsRepo.settOvelse(req.tenant.id, mote.id, { dato: leggTilDager(mote.dato, dager), tid: kilde.ovelse.tid });
+    }
     const nyeIder = await meetingsRepo.leggTilPunkter(req.tenant.id, mote.id, kildePunkter);
     await knyttRollerTilNye(req, nyeIder, kildePunkter);
     const antall = nyeIder.length;
@@ -383,7 +467,10 @@ router.post('/:id/sorter-punkter', async (req, res) => {
     if (!Array.isArray(ider)) ider = String(ider).split(',');
     await meetingsRepo.settRekkefolge(req.tenant.id, mote.id, ider);
     await kringkastOppdatering(mote.id);
-    res.json({ ok: true });
+    // De nye klokkeslettene, så siden slipper å regne ut det samme en gang til.
+    const etter = await meetingsRepo.finn(req.tenant.id, mote.id);
+    const liste = meetingsRepo.listeMed(etter, ider.map(Number));
+    res.json({ ok: true, tider: liste && punktTider(liste[0].erOvelse ? etter.ovelse.tid : etter.tid, liste) });
 });
 
 /**
@@ -459,7 +546,7 @@ router.post('/:id/punkt/:punktId/vedlegg', (req, res, next) => {
     // uten sjekken kunne en id fra et annet møte (også en annen kundes)
     // brukes til å henge en fil på et punkt man ikke har tilgang til.
     const punktId = Number(req.params.punktId);
-    const punkt = mote.kjoreplan.find((p) => p.id === punktId);
+    const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
     if (!punkt) return res.redirect(tilbake);
 
     const type = ['node', 'lydspor', 'annet'].includes(req.body.vedleggType) ? req.body.vedleggType : 'annet';
@@ -489,7 +576,7 @@ router.post('/:id/punkt/:punktId/vedlegg/:vedleggId/slett', async (req, res) => 
     if (!mote) return;
 
     const punktId = Number(req.params.punktId);
-    if (!mote.kjoreplan.some((p) => p.id === punktId)) return res.redirect(tilbake);
+    if (!meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) return res.redirect(tilbake);
 
     const fil = await vedleggRepo.finn(req.tenant.id, req.params.vedleggId);
     // Både tenant- og punkt-tilhørighet sjekkes — en vedlegg-id fra et annet
@@ -512,7 +599,7 @@ router.post('/:id/punkt/:punktId/vedlegg/sorter', async (req, res) => {
     if (!mote) return;
 
     const punktId = Number(req.params.punktId);
-    if (!mote.kjoreplan.some((p) => p.id === punktId)) return res.status(404).json({ ok: false });
+    if (!meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) return res.status(404).json({ ok: false });
 
     let ider = req.body.rekkefolge || [];
     if (!Array.isArray(ider)) ider = String(ider).split(',');
@@ -533,7 +620,7 @@ router.post('/:id/slett-punkt', async (req, res) => {
     // Punktet MÅ høre til dette møtet FØR filene slettes: før v1.62 slettet en id fra et
     // annet møte filene der, mens punktet (og radene) ble stående — «Fant ikke filen».
     const punktId = Number(req.body.punktId);
-    if (!mote.kjoreplan.some((p) => p.id === punktId)) return res.redirect(tilbake);
+    if (!meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) return res.redirect(tilbake);
     for (const fil of await vedleggRepo.hentForPunkt(req.tenant.id, punktId)) {
         await vedlegg.slettFraDisk(req.tenant.id, punktId, fil.lagret_filnavn);
     }
@@ -639,6 +726,8 @@ router.get('/:id/program.pdf', async (req, res) => {
             kjoreplanTypeNavn,
             finnPerson,
             tider: punktTider(mote.tid, mote.kjoreplan),
+            ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
+            bilder: planbilder.stier(req.tenant.id, planbilder.hvilke(req.tenant, mote)),
             t: res.locals.t,
         });
         res.set('Content-Type', 'application/pdf');
@@ -681,7 +770,7 @@ async function renderProgramHtml(req, mote, app, valg = {}) {
     return new Promise((resolve, reject) => {
         app.render(
             'moteProgram',
-            { mote, roller, personer, finnPerson, formaterDato, kjoreplanTypeNavn, tider: punktTider(mote.tid, mote.kjoreplan), t, forUtskrift: !!valg.forUtskrift, tenant: req.tenant },
+            { mote, roller, personer, finnPerson, formaterDato, kjoreplanTypeNavn, tider: punktTider(mote.tid, mote.kjoreplan), ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null, visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)), t, forUtskrift: !!valg.forUtskrift, tenant: req.tenant },
             (feil, html) => (feil ? reject(feil) : resolve(html))
         );
     });

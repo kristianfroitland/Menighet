@@ -34,6 +34,8 @@ const TILLATT = {
         ],
     },
 };
+// Bare det PDF-generatoren kan bygge inn (src/planbilder.js).
+TILLATT.bilde = { ext: ['.png', '.jpg', '.jpeg'], mime: ['image/png', 'image/jpeg'] };
 TILLATT.annet = {
     ext: [...new Set([...TILLATT.node.ext, ...TILLATT.lydspor.ext])],
     mime: [...new Set([...TILLATT.node.mime, ...TILLATT.lydspor.mime])],
@@ -118,7 +120,7 @@ function valider(type, fil) {
 }
 
 /** Kodene over, pluss feilene fra selve opplastingen (`stor`, `opplasting`). Alt annet vises ikke. */
-const FEILKODER = ['ingen', 'filtype', 'mimetype', 'signatur', 'stor', 'opplasting'];
+const FEILKODER = ['ingen', 'filtype', 'mimetype', 'signatur', 'stor', 'opplasting', 'bilde'];
 const feilkode = (verdi) => (FEILKODER.includes(verdi) ? verdi : '');
 /** Koden for en feil fra multer (for stor fil, avbrutt opplasting). */
 const opplastingsfeil = (feil) => (feil && feil.code === 'LIMIT_FILE_SIZE' ? 'stor' : 'opplasting');
@@ -203,6 +205,23 @@ function stiTilSamtale(tenantId, samtaleId, lagretFilnavn) {
     return path.join(mappeForSamtale(tenantId, samtaleId), lagretFilnavn);
 }
 
+/** Toppbilder og logoer på planene (v1.67). Den literale mappen kan ikke kollidere med et punkt-id. */
+function mappeForPlanbilder(tenantId) {
+    return path.join(LAGRINGSROT, String(tenantId), 'planbilder');
+}
+
+async function lagrePlanbilde(tenantId, fil) {
+    return lagreIMappe(mappeForPlanbilder(tenantId), fil);
+}
+
+async function slettPlanbilde(tenantId, lagretFilnavn) {
+    return slettIMappe(mappeForPlanbilder(tenantId), lagretFilnavn);
+}
+
+function stiTilPlanbilde(tenantId, lagretFilnavn) {
+    return path.join(mappeForPlanbilder(tenantId), lagretFilnavn);
+}
+
 /**
  * Sletter hele mappa til en organisasjon som slettes (v1.53): vedlegg, sangfiler,
  * designfiler og chatvedlegg ligger alle under uploads/<id>/.
@@ -222,4 +241,5 @@ module.exports = {
     lagre, slettFraDisk, stiTil,
     lagreForSang, slettFraDiskForSang, stiTilSang,
     lagreForSamtale, slettFraDiskForSamtale, stiTilSamtale,
+    lagrePlanbilde, slettPlanbilde, stiTilPlanbilde,
 };
