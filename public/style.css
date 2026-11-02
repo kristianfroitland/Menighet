@@ -456,7 +456,8 @@ h1 {
 .styring-klokke {
     font-family: var(--skrift-display);
     font-weight: 700;
-    font-size: 1.15rem;
+    font-size: 1.6rem;
+    font-variant-numeric: tabular-nums;
     color: var(--live-tekst-90);
 }
 .styring-lukk {
@@ -474,6 +475,42 @@ h1 {
     text-decoration: none;
 }
 .styring-lukk:hover { background: var(--varsel); border-color: var(--varsel); color: #fff; }
+
+.styring-kontroll { border: 0; padding: 0; margin: 0; min-width: 0; }
+.styring-kontroll:disabled .styring-stor,
+.styring-kontroll:disabled .styring-punkt,
+.styring-kontroll:disabled .styring-juster-knapp { opacity: 0.55; cursor: not-allowed; }
+
+/* Klokka, tiden igjen og når det er ferdig (v1.69). */
+.styring-tider { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin-bottom: 1rem; }
+.styring-tid-boks { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--live-flate); min-width: 0; }
+.styring-tid-etikett { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--live-tekst-55); }
+.styring-igjen { font-family: var(--skrift-display); font-weight: 700; font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--live-aksent); }
+.styring-igjen.over-tid { color: #e57a63; }
+
+/* Hvem som styrer (v1.69). */
+.styring-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.7rem 0.9rem; margin-bottom: 1rem; border-radius: 10px; background: var(--live-flate); border: 1px solid var(--live-kant); color: var(--live-tekst); }
+.styring-status[hidden], .styring-varsel[hidden] { display: none; }
+.styring-be, .styring-varsel-knapper button, .styring-lagre, .styring-juster-knapp { font: inherit; font-weight: 700; cursor: pointer; border-radius: 8px; padding: 0.5rem 0.9rem; background: var(--live-flate); color: var(--live-tekst); border: 1px solid var(--live-kant); }
+.styring-varsel { position: sticky; top: 0.5rem; z-index: 20; padding: 0.9rem 1rem; margin-bottom: 1rem; border-radius: 10px; background: var(--lampe); color: #2b1c04; font-weight: 600; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
+.styring-varsel p { margin: 0 0 0.6rem; }
+.styring-varsel-knapper { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.styring-varsel-knapper button { background: #2b1c04; color: #fff; border-color: #2b1c04; }
+
+/* Kjapp endring (v1.69). */
+.styring-juster { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
+.styring-juster form { margin: 0; }
+.styring-juster-etikett { font-size: 0.8rem; color: var(--live-tekst-55); margin-right: 0.2rem; }
+.styring-juster-knapp { padding: 0.35rem 0.7rem; font-variant-numeric: tabular-nums; }
+.styring-punkt-klokke { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--live-tekst-75); }
+.styring-endre { margin: 0.15rem 0 0.5rem 0.4rem; font-size: 0.85rem; color: var(--live-tekst-55); }
+.styring-endre > summary { cursor: pointer; }
+.styring-endre form { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.6rem 0.2rem; }
+.styring-endre label { color: var(--live-tekst-75); font-size: 0.82rem; }
+.styring-endre input { font: inherit; padding: 0.45rem 0.6rem; border-radius: 6px; background: var(--live-flate-svak); color: var(--live-tekst); border: 1px solid var(--live-kant-svak); }
+.styring-lagre { align-self: flex-start; margin-top: 0.4rem; }
+.styring-hjelp { margin: 0.2rem 0 0; font-size: 0.8rem; color: var(--live-tekst-55); }
+.styring-nytt { margin: 0.6rem 0 1rem; }
 
 .styring-naa {
     display: flex;
@@ -1096,12 +1133,21 @@ textarea {
     gap: 0.75rem;
     margin-bottom: 1.5rem;
 }
+/* Organisasjonens logo står ytterst til høyre på alle sider (v1.69). `contents` gjør logo, tittel og
+   knappene til søsken i samme rad, for logoen ligger inni .topp, og knappene utenfor. Uten logo står
+   det lille lyset til venstre som før: det er ingen logo. */
 .topplinje > .topp {
-    flex: 1 1 auto;
-    min-width: 0;
-    margin-bottom: 0;
+    display: contents;
 }
+.topp > .tenant-logo,
+.topp > picture {
+    order: 3;
+    margin-left: auto;
+    flex: none;
+}
+.topplinje > .topp-hoyre { order: 2; }
 .topplinje > .topp h1 {
+    flex: 1 1 auto;
     min-width: 0;
     /* break-word, ikke anywhere: lange ord brytes bare når de faktisk ikke
        får plass, i stedet for midt i «Møteplanlegger» så snart det er trangt. */
@@ -1471,9 +1517,39 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .punkt-klokke { font-weight: 700; color: var(--overskrift); font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
 .kjoreplan-slutt { margin: 0.6rem 0 0; color: var(--tekst-lys); }
 
+/* Sceneklokka (v1.69): leses på avstand i et mørkt rom, derfor faste farger, uansett valgt utseende. */
+.scene-side { margin: 0; background: #000; color: #fff; overflow: hidden; }
+.scene-side.scene-stille { cursor: none; }
+.scene { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding: 2vh 3vw; text-align: center; font-family: var(--skrift-body); }
+.scene-topp { position: absolute; top: 2vh; left: 3vw; right: 3vw; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-size: clamp(1rem, 3vw, 2.6rem); color: rgba(255, 255, 255, 0.7); text-align: left; }
+.scene-klokke { font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.scene-etikett { margin: 0; font-size: clamp(1rem, 3vw, 2.4rem); text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.65); }
+.scene-tid { font-weight: 800; font-size: min(34vw, 60vh); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.scene-tid.lang { font-size: min(20vw, 45vh); }
+.scene-tid.snart { color: #f5c451; }
+.scene-tid.over { color: #ff5a4a; }
+.scene-punkt { margin: 1vh 0 0; font-size: clamp(1.6rem, 6vw, 5.5rem); font-weight: 700; line-height: 1.1; }
+.scene-neste { position: absolute; bottom: 2vh; left: 3vw; right: 3vw; margin: 0; font-size: clamp(1rem, 3vw, 2.6rem); color: rgba(255, 255, 255, 0.75); }
+.scene-kontakt { position: absolute; top: 10vh; left: 3vw; right: 3vw; margin: 0; font-size: clamp(0.9rem, 2vw, 1.5rem); color: #ffb3a8; }
+.scene-kontakt[hidden] { display: none; }
+.scene-verktoy { position: absolute; bottom: 9vh; right: 3vw; display: flex; gap: 0.5rem; transition: opacity 0.3s; }
+.scene-verktoy.skjult { opacity: 0; pointer-events: none; }
+.scene-verktoy button, .scene-verktoy a { font: inherit; font-size: 0.9rem; padding: 0.5rem 0.9rem; border-radius: 8px; background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); text-decoration: none; cursor: pointer; }
+
+/* Informasjon til alle som er med (v1.69). Linjeskiftene fra tekstfeltet skal vises. */
+.plan-info { background: var(--info-bg); color: var(--info-tekst); border-left: 3px solid var(--info-tekst); border-radius: 6px; padding: 0.6rem 0.9rem; margin: 0.5rem 0 1rem; }
+.plan-info-tittel { display: block; font-size: 0.82rem; }
+.plan-info p { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-info { background: var(--live-flate); color: var(--live-tekst); border: 1px solid var(--live-kant-svak); border-left: 3px solid var(--live-aksent); border-radius: 8px; padding: 0.6rem 0.9rem; margin: 0.75rem 0 0; }
+.live-info > summary { cursor: pointer; font-weight: 700; }
+.live-info p { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Toppbilde og logo på planene (v1.67). */
-.plan-toppbilde { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; margin-bottom: 1rem; }
-.plan-logo { display: block; max-width: 220px; max-height: 64px; object-fit: contain; margin: 0 auto 0.75rem; }
+/* contain, aldri cover: hele bildet skal vises, uansett format. */
+.plan-toppbilde { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 8px; margin-bottom: 1rem; }
+.plan-logo { display: block; max-width: 160px; max-height: 56px; object-fit: contain; margin: 0 0 0.75rem auto; }
+/* Fast plassering gjentas på hver utskrevne side. */
+@media print { .plan-logo { position: fixed; top: 0; right: 0; margin: 0; } }
 .planbilde-rad { margin-top: 1rem; }
 .planbilde-forhand { display: block; max-width: 100%; max-height: 120px; object-fit: contain; border: 1px solid var(--stein); border-radius: 6px; margin: 0.4rem 0; }
 
@@ -1489,6 +1565,18 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     flex-direction: column;
     gap: 0.6rem;
 }
+/* Innboksen og feilmeldingene (v1.70). */
+.samtale { max-height: 30rem; min-height: 8rem; }
+.samtale-ikke-sendt { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0 0; font-size: 0.8rem; }
+/* Står i egen boble, med samme farge som en vanlig knapp. */
+.samtale-ikke-sendt .knapp { background: var(--flate); color: var(--tekst); border: 1px solid var(--stein); }
+.innboks-ulest { font-weight: 700; }
+.innboks-utdrag { overflow-wrap: anywhere; }
+.innboks-fakta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.9rem; margin: 0; font-size: 0.9rem; }
+.innboks-fakta dt { color: var(--tekst-lys); }
+.innboks-fakta dd { margin: 0; overflow-wrap: anywhere; }
+.innboks-claude { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+.innboks-handlinger { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .chat-tom { margin: 0; padding: 1.5rem 0; text-align: center; color: var(--tekst-lys); font-size: 0.9rem; }
 .chat-melding {
     max-width: 85%;
@@ -1929,6 +2017,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 }
 .matrise-celle:hover { background: var(--papir-mork); }
 .matrise-celle:focus-visible { outline: 2px solid var(--grantre); outline-offset: -2px; }
+.matrise-fjernet { text-align: center; color: var(--tekst-lys); background: var(--papir-mork); }
 .matrise-hull { background: rgba(179, 69, 47, 0.07); }
 .matrise-tom { color: var(--varsel-tekst); font-size: 0.8rem; }
 
@@ -2423,6 +2512,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
         padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
     }
     .topplinje { margin-bottom: 1rem; }
+    .tenant-logo { max-width: 88px; height: 28px; }
 
     .bunnmeny {
         display: flex;

@@ -9,6 +9,36 @@ const { lagLiveToken } = require('../liveAuth');
 const { sikreCsrf } = require('../auth');
 const { visFeil } = require('../feilside');
 
+const wsAdresse = (brukerId, moteId) => `/ws/live?id=${encodeURIComponent(moteId)}&token=${encodeURIComponent(lagLiveToken(brukerId, moteId))}`;
+
+/**
+ * Sceneklokka (v1.69): store tall for dem på scenen, fra samme sanntidskanal som live-visningen. Krever
+ * innlogging, som live: skjermen logges inn én gang, og økten varer i 30 dager.
+ */
+router.get('/:id/scene', kreverInnlogget, async (req, res) => {
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) return visFeil(res, 404, 'feilside.mote');
+    const brukerId = res.locals.session.user ? res.locals.session.user.id : null;
+    if (!brukerId) return visFeil(res, 403);
+    res.render('moteScene', {
+        mote,
+        formaterDato,
+        wsUrl: wsAdresse(brukerId, mote.id),
+        tokenUrl: `${req.tenant.basePath}/live/${mote.id}/scene/token`,
+        moteUrl: `${req.tenant.basePath}/mote/${mote.id}`,
+        moteStart: `${mote.dato}T${mote.tid}`,
+        serverNaa: Date.now(),
+    });
+});
+
+// Tokenet varer i seks timer. En sceneskjerm kan stå på lenger, og henter nytt før den kobler til på nytt.
+router.get('/:id/scene/token', kreverInnlogget, async (req, res) => {
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    const brukerId = res.locals.session.user ? res.locals.session.user.id : null;
+    if (!mote || !brukerId) return res.status(404).json({ ok: false });
+    res.json({ ok: true, wsUrl: wsAdresse(brukerId, mote.id) });
+});
+
 // Live-visningen er brukerbasert, ikke lenger en offentlig nøkkel-lenke —
 // den viser blant annet den innloggede brukerens EGNE private notater, så
 // den kan ikke være tilgjengelig uten innlogging (f.eks. på en delt

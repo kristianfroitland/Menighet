@@ -61,7 +61,7 @@ router.get('/:id', async (req, res) => {
 
     const bruker = res.locals.session.user;
     const [roller, personer, mineNotater, mittMoteNotat, apneBytter] = await Promise.all([
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         bruker ? punktNotaterRepo.hentForBrukerOgMote(req.tenant.id, bruker.id, mote.id) : {},
         bruker ? moteNotaterRepo.hent(bruker.id, mote.id) : '',
@@ -458,7 +458,7 @@ router.post('/:id/bytte', async (req, res) => {
 
     try {
         const [roller, godkjennere] = await Promise.all([
-            staffing.hentAlle(req.tenant.id),
+            staffing.hentForMote(req.tenant.id, mote.id),
             usersRepo.hentGodkjennere(req.tenant.id),
         ]);
         const rolle = roller.find((r) => r.id === roleId);
@@ -510,7 +510,7 @@ router.post('/:id/bytte/:bytteId/ta-over', async (req, res) => {
 
     try {
         const [roller, godkjennere] = await Promise.all([
-            staffing.hentAlle(req.tenant.id),
+            staffing.hentForMote(req.tenant.id, mote.id),
             usersRepo.hentGodkjennere(req.tenant.id),
         ]);
         const rolle = roller.find((r) => r.id === forespørsel.role_id);
@@ -744,7 +744,7 @@ router.post('/:id/svar', async (req, res) => {
     if (svar === 'avslatt') {
         try {
             const [roller, godkjennere] = await Promise.all([
-                staffing.hentAlle(req.tenant.id),
+                staffing.hentForMote(req.tenant.id, mote.id),
                 usersRepo.hentGodkjennere(req.tenant.id),
             ]);
             const rolle = roller.find((r) => r.id === roleId);

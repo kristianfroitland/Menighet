@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak || 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('innboks.kundeTittel') }) %>
+</head>
+<body>
+<div class="side">
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><h1><%= t('innboks.kundeTittel') %></h1></div>
+    </div>
+    <p class="forklaring"><%= t('innboks.kundeForklaring') %></p>
+
+    <div class="kort" id="svar">
+        <% if (feil) { %><div class="melding feil"><%= t('innboks.forMange') %></div><% } %>
+        <%- include('partials/samtale', {
+            samtale, tid, egen: 'kunde', etikett: t('innboks.kundeTittel'), tom: t('innboks.ingenTekst'),
+            oppdater: `${adresse}/meldinger`, navnKunde: h.navn, navnMsp: 'Showflow',
+        }) %>
+        <form method="post" action="<%= adresse %>" style="margin-top:0.75rem;">
+            <label for="svar-tekst"><%= t('innboks.kundeSvarLabel') %></label>
+            <textarea id="svar-tekst" name="tekst" rows="4" required maxlength="<%= maksTekst %>"><%= tekst %></textarea>
+            <button type="submit" class="knapp" style="margin-top:0.5rem;"><%= t('innboks.send') %></button>
+        </form>
+    </div>
+    </main>
+</div>
+</body>
+</html>

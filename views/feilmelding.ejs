@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('feilmelding.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('feilmelding.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/feilmelding"><%= t('feilmelding.tilbake') %></a></p>
+    <%- include('partials/nav', { aktivFane: '' }) %>
+
+    <main id="innhold">
+    <div class="kort" id="svar">
+        <% if (feil) { %><div class="melding feil"><%= t('innboks.forMange') %></div><% } %>
+        <%- include('partials/samtale', {
+            samtale, tid, egen: 'kunde', etikett: t('feilmelding.tittel'), tom: t('innboks.ingenTekst'),
+            oppdater: `${tenant.basePath}/feilmelding/${h.id}/meldinger`, navnKunde: t('innboks.du'), navnMsp: t('feilmelding.support'),
+        }) %>
+        <form method="post" action="<%= tenant.basePath %>/feilmelding/<%= h.id %>" style="margin-top:0.75rem;">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="svar-tekst"><%= t('feilmelding.skrivMer') %></label>
+            <textarea id="svar-tekst" name="tekst" rows="3" required maxlength="<%= maksTekst %>"></textarea>
+            <button type="submit" class="knapp" style="margin-top:0.5rem;"><%= t('innboks.send') %></button>
+        </form>
+    </div>
+    </main>
+</div>
+</body>
+</html>

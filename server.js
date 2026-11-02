@@ -283,6 +283,7 @@ tenantRouter.use('/invite', require('./src/routes/invite'));
 tenantRouter.use('/mine-datoer', kreverModul('bemanning'), require('./src/routes/mineDatoer'));
 tenantRouter.use('/sok', require('./src/routes/sok'));
 tenantRouter.use('/min-konto', require('./src/routes/minKonto'));
+tenantRouter.use('/feilmelding', require('./src/routes/feilmelding'));
 tenantRouter.use('/varsler', require('./src/routes/varsler'));
 tenantRouter.use('/endringslogg', require('./src/routes/endringslogg'));
 
@@ -321,6 +322,7 @@ app.use(async (req, res, next) => {
 // demoskjemaet (v1.57). Etter egendomene-mellomvaren over: på en menighets eget domene skal ingen av
 // disse vises.
 app.use(require('./src/routes/konto'));
+app.use('/henvendelse', require('./src/routes/henvendelse'));
 app.use(require('./src/routes/salg'));
 
 app.use('/master', require('./src/routes/masterAdmin'));

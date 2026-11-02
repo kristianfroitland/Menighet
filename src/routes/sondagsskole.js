@@ -34,8 +34,9 @@ router.get('/', async (req, res) => {
     const idag = new Date().toISOString().slice(0, 10);
     const moter = alleMoter.filter((m) => String(m.dato).slice(0, 10) >= idag).slice(0, 30);
 
-    const [tekster, ...utilgjengeligheter] = await Promise.all([
+    const [tekster, fjernet, ...utilgjengeligheter] = await Promise.all([
         ssRepo.hentForMoter(moter.map((m) => m.id)),
+        staffingRepo.hentFjernetForMoter(req.tenant.id, moter.map((m) => m.id)),
         ...moter.map((m) => utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, m.dato)),
     ]);
     const utilgjengelighet = {};
@@ -58,6 +59,7 @@ router.get('/', async (req, res) => {
             tekst: tekster[mote.id] || {},
             celler: roller.map((rolle) => ({
                 rolleId: rolle.id,
+                fjernet: !!(fjernet[mote.id] && fjernet[mote.id].has(rolle.id)),
                 folk: mote.tildelinger
                     .filter((t) => t.roleId === rolle.id)
                     .map((t) => ({
@@ -107,7 +109,7 @@ router.post('/bemanning', async (req, res) => {
     const roleId = Number(req.body.roleId);
 
     const [roller, personer, utilgjengelige] = await Promise.all([
-        staffingRepo.hentAlle(req.tenant.id),
+        staffingRepo.hentForMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
     ]);

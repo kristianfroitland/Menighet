@@ -2163,30 +2163,29 @@ async function kjor(basis, org, annen, epostStub) {
             [200, false, true, 303, '/logg-inn']);
 
         // ---- skjemaet ----
-        const gyldig = { name: 'Kari Test', church: 'Testmenigheten', email: 'kari@eksempel.no', size: 'Under 25',
+        const gyldig = { name: 'Kari Test', church: 'Testmenigheten', email: 'kari@zz-sec.test', size: 'Under 25',
             message: 'Vi vil se live-visningen.', elapsed: '9000', token: 'abc.def123.xyz' };
         const send = (felter) => lagOkt(basis).post('/api/contact', felter);
         const for0 = epostStub.meldinger.length;
+        const kontaktRader = async () => (await pool.query("SELECT navn, kirke, epost, sprak, storrelse, type FROM henvendelser WHERE epost = 'kari@zz-sec.test' ORDER BY id"))[0];
         const krukke = await send({ ...gyldig, website: 'http://spam.example' });
         const utenToken = await send({ ...gyldig, token: '' });
         const forFort = await send({ ...gyldig, elapsed: '1500' });
         const feilEpost = await send({ ...gyldig, email: 'ikke-en-adresse' });
         const lenker = await send({ ...gyldig, message: 'http://a.x http://b.x http://c.x http://d.x' });
-        sjekk('honningkrukke og lenkespam: «ok» til roboten, men ingenting sendt; uten token, for fort og ugyldig e-post: 400',
-            [krukke.status, lenker.status, JSON.parse(lenker.tekst).ok, utenToken.status, forFort.status, feilEpost.status, epostStub.meldinger.length - for0],
+        sjekk('honningkrukke og lenkespam: «ok» til roboten, men ingenting lagret; uten token, for fort og ugyldig e-post: 400',
+            [krukke.status, lenker.status, JSON.parse(lenker.tekst).ok, utenToken.status, forFort.status, feilEpost.status, (await kontaktRader()).length],
             [200, 200, true, 400, 400, 400, 0]);
-        const ok = await send(gyldig);
-        const mld = epostStub.meldinger[epostStub.meldinger.length - 1] || { to: [] };
-        sjekk('en ekte forespørsel sendes: til mottakeren, svar til den som spurte, menigheten i emnet, feltene i teksten',
-            [ok.status, mld.to, mld.custom_headers, (mld.subject || '').includes('Testmenigheten'), (mld.text_body || '').includes('Kari Test')],
-            [200, ['mottak@zz-sec.test'], [{ header: 'Reply-To', value: 'kari@eksempel.no' }], true, true]);
+        const ok = await send({ ...gyldig, lang: 'nb' });
+        sjekk('en ekte forespørsel går til innboksen med feltene og språket, og det sendes INGEN e-post, heller ikke til den som spurte',
+            [ok.status, (await kontaktRader())[0], epostStub.meldinger.length - for0],
+            [200, { navn: 'Kari Test', kirke: 'Testmenigheten', epost: 'kari@zz-sec.test', sprak: 'nb', storrelse: 'Under 25', type: 'kontakt' }, 0]);
         const injeksjon = await send({ ...gyldig, name: 'Ola\r\nBcc: ond@angriper.example', church: 'Kirke\r\nBcc: ond@angriper.example' });
-        const mld2 = epostStub.meldinger[epostStub.meldinger.length - 1] || { to: [] };
-        sjekk('linjeskift i navn og menighet gir ingen ekstra mottakere eller hoder',
-            [injeksjon.status, mld2.to, /[\r\n]/.test(mld2.subject || ''), (mld2.custom_headers || []).length], [200, ['mottak@zz-sec.test'], false, 1]);
+        sjekk('linjeskift i navn og menighet blir borte', [injeksjon.status, /[\r\n]/.test((await kontaktRader())[1].navn), /[\r\n]/.test((await kontaktRader())[1].kirke)], [200, false, false]);
         await send(gyldig);
         const fjerde = await send(gyldig);
-        sjekk('fjerde forespørsel i timen fra samme sted: 429, og ikke sendt', [fjerde.status, epostStub.meldinger.length - for0], [429, 3]);
+        sjekk('fjerde forespørsel i timen fra samme sted: 429, og ikke lagret', [fjerde.status, (await kontaktRader()).length], [429, 3]);
+        await pool.query("DELETE FROM henvendelser WHERE epost = 'kari@zz-sec.test'");
     }
 
     // ---------------------------------------------------------------

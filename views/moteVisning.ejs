@@ -19,11 +19,11 @@
     <%- include('partials/moteNav', { mote: mote, aktiv: 'visning' }) %>
 
     <div class="kort">
-        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
         <% if (visteBilder.logo) { %><img class="plan-logo" src="<%= visteBilder.logo %>" alt="<%= tenant.settings.siteNavn %>"><% } %>
+        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
         <h2><%= mote.tittel || formaterDato(mote.dato, t) %> <span class="mote-tid"><%= mote.tid %></span></h2>
         <% if (mote.tittel) { %><p class="undertekst" style="margin:0 0 0.75rem;"><%= formaterDato(mote.dato, t) %></p><% } %>
-        <% if (mote.notat) { %><p class="forklaring"><%= mote.notat %></p><% } %>
+        <%- include('partials/planInfo', { tekst: mote.notat }) %>
         <%
             /* Notestativet får fortsatt en egen tydelig knapp her, i tillegg
                til menyen over: det er inngangen musikerne skal finne, og de

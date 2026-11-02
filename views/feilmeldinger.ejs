@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('feilmelding.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('feilmelding.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav', { aktivFane: '' }) %>
+
+    <main id="innhold">
+    <div class="kort">
+        <p class="forklaring"><%= t('feilmelding.forklaring') %></p>
+        <% if (feil) { %><div class="melding feil"><%= t('innboks.forMange') %></div><% } %>
+        <form method="post" action="<%= tenant.basePath %>/feilmelding">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="hidden" name="side" value="<%= side %>">
+            <label for="feil-tekst"><%= t('feilmelding.hvaSkjedde') %></label>
+            <textarea id="feil-tekst" name="tekst" rows="5" required maxlength="<%= maksTekst %>"><%= tekst %></textarea>
+            <button type="submit" class="knapp" style="margin-top:0.5rem;"><%= t('innboks.send') %></button>
+        </form>
+    </div>
+
+    <% if (saker.length > 0) { %>
+        <div class="kort">
+            <h2><%= t('feilmelding.dine') %></h2>
+            <ul class="mote-liste">
+                <% saker.forEach(function (h) { %>
+                    <li class="mote-rad">
+                        <div style="min-width:0;">
+                            <a href="<%= tenant.basePath %>/feilmelding/<%= h.id %>"><%= String(h.siste_tekst || t('innboks.ingenTekst')).slice(0, 80) %></a>
+                            <div class="hjelpetekst"><%= tid(h.sist_unix) %></div>
+                        </div>
+                        <span class="tag"><%= h.status === 'lukket' ? t('feilmelding.lukket') : t('feilmelding.apen') %></span>
+                    </li>
+                <% }); %>
+            </ul>
+        </div>
+    <% } %>
+    </main>
+</div>
+</body>
+</html>

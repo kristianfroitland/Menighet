@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('innboks.tittel') + ' – ' + t('mst.tittel') }) %>
+</head>
+<body>
+<div class="side">
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('innboks.tittel') %></h1></div>
+    </div>
+
+    <p><a href="/master">← <%= t('innboks.tilbake') %></a></p>
+    <p class="forklaring"><%= t('innboks.forklaring') %></p>
+    <p>
+        <% if (visLukkede) { %>
+            <a href="/master/innboks" class="knapp liten"><%= t('innboks.visApne') %></a>
+        <% } else { %>
+            <a href="/master/innboks?vis=lukket" class="knapp liten"><%= t('innboks.visLukkede') %></a>
+        <% } %>
+    </p>
+
+    <div class="kort">
+        <% if (saker.length === 0) { %>
+            <div class="tom-tilstand"><%= t('innboks.ingen') %></div>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% saker.forEach(function (h) { %>
+                    <li class="mote-rad">
+                        <div style="min-width:0;">
+                            <div>
+                                <span class="tag"><%= h.type === 'feil' ? t('innboks.typeFeil') : t('innboks.typeKontakt') %></span>
+                                <% if (h.ulest) { %><span class="tag innboks-ulest"><%= t('innboks.ulest') %></span><% } %>
+                                <a href="/master/innboks/<%= h.id %>"><strong><%= h.navn || t('innboks.ukjentNavn') %></strong></a>
+                                <% if (h.tenant_navn || h.kirke) { %> · <%= h.tenant_navn || h.kirke %><% } %>
+                            </div>
+                            <div class="hjelpetekst innboks-utdrag"><%= String(h.siste_tekst || t('innboks.ingenTekst')).slice(0, 140) %></div>
+                            <div class="hjelpetekst"><%= tid(h.sist_unix) %></div>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </div>
+    </main>
+</div>
+</body>
+</html>

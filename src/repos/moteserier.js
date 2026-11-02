@@ -170,6 +170,8 @@ async function urorteEtter(tilkobling, tenantId, serieId, etter) {
         `SELECT m.id FROM meetings m
           WHERE m.tenant_id = ? AND m.serie_id = ? AND m.dato > ?
             AND m.ovelse_tid IS NULL AND m.plan_toppbilde IS NULL AND m.plan_logo IS NULL
+            AND NOT EXISTS (SELECT 1 FROM staffing_roles r WHERE r.meeting_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM mote_roller_av a WHERE a.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM tildelinger t WHERE t.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM mote_meldinger c WHERE c.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM mote_notater n WHERE n.meeting_id = m.id)

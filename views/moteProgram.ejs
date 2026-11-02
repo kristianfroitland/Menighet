@@ -72,12 +72,13 @@
 
 <main class="program-side" id="innhold">
     <div class="program-header">
-        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
         <% if (visteBilder.logo) { %><img class="plan-logo" src="<%= visteBilder.logo %>" alt="<%= tenant.settings.siteNavn %>"><% } %>
+        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
         <div class="eyebrow"><%= tenant.settings.siteNavn %></div>
         <h1><%= mote.tittel || formaterDato(mote.dato, t) %></h1>
-        <div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %><%= mote.notat ? ' · ' + mote.notat : '' %></div>
+        <div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %></div>
     </div>
+    <%- include('partials/planInfo', { tekst: mote.notat }) %>
 
     <% const perRolle = {}; mote.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.userId); }); %>
     <% if (Object.keys(perRolle).length > 0) { %>

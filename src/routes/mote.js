@@ -8,8 +8,10 @@ const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverMoteRedigering, kreverModul } = require('../middleware/tenant');
-const { punktTider, ovelseOverlapp, formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid } = require('../helpers');
+const { punktTider, ovelseOverlapp, formaterDato, kjoreplanTypeNavn, gyldigDato, gyldigTid, jsonForScript } = require('../helpers');
+const crypto = require('crypto');
 const planbilder = require('../planbilder');
+const styringRepo = require('../repos/styring');
 const { leggTilDager } = require('../moteserie');
 const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
@@ -46,6 +48,7 @@ for (const [sti, modul] of [
     ['/:id/punkt', 'kjoreplan'],
     ['/:id/slett-punkt', 'kjoreplan'],
     ['/:id/flytt-punkt', 'kjoreplan'],
+    ['/:id/bemanningstype', 'bemanning'],
     ['/:id/styring', 'kjoreplan'],
     ['/:id/ovelse', 'kjoreplan'],
     ['/:id/planbilde', 'kjoreplan'],
@@ -92,10 +95,11 @@ function lesPunktRoller(req) {
  * Fester rollemerking på nyopprettede punkter (mal-import og møtekopiering).
  * `nyeIder` kommer i samme rekkefølge som kildepunktene.
  */
-async function knyttRollerTilNye(req, nyeIder, kildePunkter) {
+async function knyttRollerTilNye(req, mote, nyeIder, kildePunkter) {
     const merkede = kildePunkter.some((p) => (p.rolleIder || []).length > 0);
     if (!merkede) return;
-    const gyldige = (await staffingRolesRepo.hentAlle(req.tenant.id)).map((r) => r.id);
+    // Rollene som gjelder DETTE møtet: en annen møtes egen type, eller en rolle fjernet herfra, følger ikke med.
+    const gyldige = (await staffingRolesRepo.hentForMote(req.tenant.id, mote.id)).map((r) => r.id);
     for (let i = 0; i < nyeIder.length; i++) {
         const roller = kildePunkter[i] && kildePunkter[i].rolleIder;
         if (roller && roller.length > 0) await punktRollerRepo.sett(nyeIder[i], roller, gyldige);
@@ -124,8 +128,9 @@ function finnPerson(personer, id) {
 router.get('/:id/rediger', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
-    const [roller, personer, vanligeRoller, utilgjengeligeUserIder, maler, alleMoter, vedleggPerPunkt] = await Promise.all([
-        staffingRolesRepo.hentAlle(req.tenant.id),
+    const [roller, fjernedeRoller, personer, vanligeRoller, utilgjengeligeUserIder, maler, alleMoter, vedleggPerPunkt] = await Promise.all([
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
+        staffingRolesRepo.hentFjernetFraMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         usersRepo.hentVanligeRoller(req.tenant.id),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
@@ -152,6 +157,7 @@ router.get('/:id/rediger', async (req, res) => {
         roller,
         personer,
         vanligeRoller,
+        fjernedeRoller,
         utilgjengeligeUserIder,
         maler,
         andreMoter,
@@ -163,6 +169,7 @@ router.get('/:id/rediger', async (req, res) => {
         ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
         ovelseOverlapp: ovelseOverlapp(mote),
         ovelseFeil: req.query.ovelseFeil === '1',
+        typeFeil: req.query.typeFeil === '1',
         bildeFeil: vedlegg.feilkode(req.query.bildeFeil),
         planbilder,
         visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)),
@@ -224,7 +231,7 @@ router.post('/:id/oppdater-bemanning', async (req, res) => {
     if (!mote) return;
 
     const [roller, personer, utilgjengeligeUserIder] = await Promise.all([
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
     ]);
@@ -266,6 +273,54 @@ router.post('/:id/oppdater-bemanning', async (req, res) => {
     if (antallOversett > 0) spm.push(`varselOversett=${antallOversett}`);
     if (dobbeltbookede.length > 0) spm.push(`varselDobbel=${dobbeltbookede.length}`);
     res.redirect(spm.length ? `${tilbake}?${spm.join('&')}` : tilbake);
+});
+
+// ---------- Egne bemanningstyper på dette møtet (v1.69) ----------
+
+const MAKS_TYPENAVN = 100;
+
+router.post('/:id/bemanningstype', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+
+    const navn = (req.body.navn || '').trim().slice(0, MAKS_TYPENAVN);
+    const id = navn ? await staffingRolesRepo.opprettForMote(req.tenant.id, mote.id, navn) : null;
+    res.redirect(id ? `${tilbake}#bemanningstyper` : `${tilbake}?typeFeil=1#bemanningstyper`);
+});
+
+// Virker på begge slags: en type som er møtets egen, slettes; en av organisasjonens tas bare bort herfra.
+router.post('/:id/bemanningstype/:rolleId/fjern', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+
+    const roller = await staffingRolesRepo.hentForMote(req.tenant.id, mote.id);
+    const rolle = roller.find((r) => r.id === Number(req.params.rolleId));
+    if (!rolle) return res.redirect(tilbake);
+
+    // Først av vakten, som ellers på møtet: da får de som sto der, beskjed, og det står i loggen.
+    const igjen = mote.tildelinger.filter((td) => td.roleId !== rolle.id);
+    if (igjen.length !== mote.tildelinger.length) {
+        await meetingsRepo.settTildelinger(req.tenant.id, mote.id, igjen);
+        await aktivitet.loggBemanning(req, res, mote, mote.tildelinger, igjen, roller, await usersRepo.hentAlle(req.tenant.id));
+        await varsling.varsleOmBemanning(req.tenant, mote, res.locals.session.user.id, mote.tildelinger, igjen, roller);
+    }
+    if (rolle.meeting_id === mote.id) await staffingRolesRepo.slettForMote(req.tenant.id, mote.id, rolle.id);
+    else await staffingRolesRepo.fjernFraMote(req.tenant.id, mote.id, rolle.id);
+    await kringkastOppdatering(mote.id);
+    res.redirect(`${tilbake}#bemanningstyper`);
+});
+
+router.post('/:id/bemanningstype/:rolleId/tilbake', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    await staffingRolesRepo.leggTilbakePaMote(req.tenant.id, mote.id, Number(req.params.rolleId));
+    res.redirect(`${tilbake}#bemanningstyper`);
 });
 
 /**
@@ -400,7 +455,7 @@ router.post('/:id/importer-mal', async (req, res) => {
         varighetMin: p.varighet_min, rolleIder: p.rolleIder || [],
     }));
     const nyeIder = await meetingsRepo.leggTilPunkter(req.tenant.id, mote.id, kilde);
-    await knyttRollerTilNye(req, nyeIder, kilde);
+    await knyttRollerTilNye(req, mote, nyeIder, kilde);
     const antall = nyeIder.length;
     await kringkastOppdatering(mote.id);
     res.redirect(`${tilbake}?lagtTil=${antall}`);
@@ -433,7 +488,7 @@ router.post('/:id/kopier-fra-mote', async (req, res) => {
         await meetingsRepo.settOvelse(req.tenant.id, mote.id, { dato: leggTilDager(mote.dato, dager), tid: kilde.ovelse.tid });
     }
     const nyeIder = await meetingsRepo.leggTilPunkter(req.tenant.id, mote.id, kildePunkter);
-    await knyttRollerTilNye(req, nyeIder, kildePunkter);
+    await knyttRollerTilNye(req, mote, nyeIder, kildePunkter);
     const antall = nyeIder.length;
     await kringkastOppdatering(mote.id);
     res.redirect(`${tilbake}?lagtTil=${antall}`);
@@ -508,7 +563,7 @@ router.post('/:id/oppdater-punkt', async (req, res) => {
     if (!for_) return res.redirect(tilbake);
 
     // Rollene silles mot organisasjonens egne — se punktRoller.sett().
-    const alleRoller = await staffingRolesRepo.hentAlle(req.tenant.id);
+    const alleRoller = await staffingRolesRepo.hentForMote(req.tenant.id, mote.id);
     await punktRollerRepo.sett(for_.id, lesPunktRoller(req), alleRoller.map((r) => r.id));
 
     // Kun omtaler som er NYE siden forrige lagring varsles — retter man en
@@ -648,6 +703,10 @@ router.get('/:id/styring', async (req, res) => {
 
     res.render('moteStyring', {
         mote,
+        styring: await styringRepo.les(req.tenant.id, mote.id, res.locals.session.user.id),
+        signatur: styringSignatur(mote),
+        tider: punktTider(mote.tid, mote.kjoreplan),
+        omtalePersoner: jsonForScript((await usersRepo.hentAlle(req.tenant.id)).map((p) => ({ navn: p.navn }))),
         csrf: sikreCsrf(req),
         formaterDato,
         kjoreplanTypeNavn,
@@ -657,10 +716,105 @@ router.get('/:id/styring', async (req, res) => {
     });
 });
 
+// Hva siden viser. Endrer det seg, tegnes siden på nytt hos dem som ikke selv trykket.
+function styringSignatur(mote) {
+    return crypto.createHash('sha1').update(JSON.stringify([mote.aktivtPunktId, mote.aktivtPunktStartetAt,
+        mote.kjoreplan.map((p) => [p.id, p.tittel, p.varighetMin, p.notat])])).digest('hex');
+}
+
+// Hvert andre sekund eller så fra siden: «jeg er her», og hvem som styrer. Se src/repos/styring.js.
+router.post('/:id/styring/puls', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false });
+    const be = ['auto', 'ja'].includes(req.body.be) ? req.body.be : null;
+    const status = await styringRepo.puls(req.tenant.id, req.params.id, res.locals.session.user.id, { be });
+    if (!status) return res.status(404).json({ ok: false });
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    res.json({ ok: true, ...status, signatur: styringSignatur(mote) });
+});
+
+router.post('/:id/styring/svar', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false });
+    const bruker = res.locals.session.user.id;
+    if (!(await styringRepo.svar(req.tenant.id, req.params.id, bruker, req.body.svar === 'ja'))) return res.status(404).json({ ok: false });
+    res.json({ ok: true, ...(await styringRepo.puls(req.tenant.id, req.params.id, bruker)) });
+});
+
+// Fra X-knappen, og når den som venter forlater siden (sendBeacon: ingen venter på svaret).
+router.post('/:id/styring/slipp', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false });
+    await styringRepo.slipp(req.tenant.id, req.params.id, res.locals.session.user.id);
+    res.json({ ok: true });
+});
+
+/** Alt som endrer noe fra styringen, går gjennom denne: bare den som styrer, kommer videre. */
+async function hentMoteForStyrer(req, res) {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/styring`;
+    if (!sjekkCsrf(req)) {
+        res.redirect(tilbake);
+        return null;
+    }
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return null;
+    const status = await styringRepo.puls(req.tenant.id, mote.id, res.locals.session.user.id);
+    if (!status.min) {
+        res.redirect(tilbake);
+        return null;
+    }
+    return mote;
+}
+
+// Kjapp justering av tiden på punktet som går nå.
+const TIDSJUSTERINGER = [-5, -1, 1, 5];
+
+router.post('/:id/styring/tid', async (req, res) => {
+    const mote = await hentMoteForStyrer(req, res);
+    if (!mote) return;
+    const endring = Number(req.body.endring);
+    if (TIDSJUSTERINGER.includes(endring)) {
+        await meetingsRepo.justerAktivtPunkt(req.tenant.id, mote.id, endring);
+        await kringkastOppdatering(mote.id);
+    }
+    res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
+});
+
+function lesVarighet(verdi) {
+    const tall = parseInt(verdi, 10);
+    return Number.isInteger(tall) && tall > 0 && tall <= 1440 ? tall : null;
+}
+
+router.post('/:id/styring/punkt', async (req, res) => {
+    const mote = await hentMoteForStyrer(req, res);
+    if (!mote) return;
+    const tilbake = `${req.tenant.basePath}/mote/${mote.id}/styring`;
+    const tittel = (req.body.tittel || '').trim();
+    const notat = (req.body.punktNotat || '').trim();
+    const punkt = mote.kjoreplan.find((p) => p.id === Number(req.body.punktId));
+    if (!punkt || (!tittel && !punkt.sangId)) return res.redirect(tilbake);
+    await meetingsRepo.oppdaterPunktKjapt(req.tenant.id, mote.id, punkt.id, { tittel, varighetMin: lesVarighet(req.body.varighetMin), notat });
+    await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
+        nyTekst: notat,
+        gammelTekst: punkt.notat || '',
+        personer: await usersRepo.hentAlle(req.tenant.id),
+        hvor: { punkt: punkt.sangId ? punkt.tittel : tittel },
+    });
+    await kringkastOppdatering(mote.id);
+    res.redirect(tilbake);
+});
+
+router.post('/:id/styring/nytt-punkt', async (req, res) => {
+    const mote = await hentMoteForStyrer(req, res);
+    if (!mote) return;
+    const tittel = (req.body.tittel || '').trim();
+    if (tittel) {
+        await meetingsRepo.leggTilEtterAktivt(req.tenant.id, mote.id, { tittel, type: 'annet', varighetMin: lesVarighet(req.body.varighetMin) });
+        await kringkastOppdatering(mote.id);
+    }
+    res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
+});
+
 router.post('/:id/styring/handling', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/styring`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
-    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    const mote = await hentMoteForStyrer(req, res);
     if (!mote) return;
 
     const handling = req.body.handling || '';
@@ -718,7 +872,7 @@ router.get('/:id/program.pdf', async (req, res) => {
     if (del === 'ovelse' && !mote.ovelse) return visFeil(res, 404);
 
     const [roller, personer] = await Promise.all([
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
     ]);
 
@@ -769,7 +923,7 @@ router.get('/:id/easyworship.ewsx', async (req, res) => {
 
 async function renderProgramHtml(req, mote, app, valg = {}) {
     const [roller, personer] = await Promise.all([
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
     ]);
     // Denne malen rendres via app.render(), ikke res.render() — da følger

@@ -28,6 +28,7 @@ const _punkter = [
        Redigeringen hører til selve møtet (dato, tittel og ev. bemanning). */
     { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: harModul(tenant, 'sanger') },
     { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: harModul(tenant, 'kjoreplan') },
+    { key: 'scene', url: `${tenant.basePath}/live/${mote.id}/scene`, tekst: t('motenav.scene'), vis: harModul(tenant, 'kjoreplan') },
     { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
     { key: 'rediger', url: `${tenant.basePath}/mote/${mote.id}/rediger`, tekst: t('motenav.rediger'), vis: _kanRedigere },
     { key: 'program', url: `${tenant.basePath}/mote/${mote.id}/program`, tekst: t('motenav.program'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },

@@ -49,7 +49,7 @@ router.get('/', async (req, res) => {
 
     let [moter, roller, personer] = await Promise.all([
         meetingsRepo.hentAlle(req.tenant.id),
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentMedMoteRoller(req.tenant.id),
         usersRepo.hentAlle(req.tenant.id),
     ]);
     moter = moter.filter((m) => m.tildelinger.some((t) => t.userId === person.id));

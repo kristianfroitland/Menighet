@@ -956,6 +956,36 @@ async function kjor() {
         await kalenderRepo.registrerForekomst(T, { nokkel: 'test-import-1', tittel: 'Importert møte', dato: '2099-06-08', tid: '11:00' });
         const flyttet = await meetingsRepo.finn(T, importertMoteId);
         sjekk('flyttes et importert møte i kalenderen, følger øvelsen med (v1.67)', [flyttet.dato, flyttet.ovelse.dato, flyttet.ovelse.tid], ['2099-06-08', '2099-06-07', '18:00']);
+
+        // ---------- Det noen har endret her, skal stå (v1.69) ----------
+        // Feilen: hver synk la kalenderens klokkeslett og tittel tilbake.
+        const K = { nokkel: 'test-import-2', tittel: 'Fra kalenderen', dato: '2099-07-05', tid: '11:00' };
+        await kalenderRepo.registrerForekomst(T, K);
+        const kalMote = await kalenderRepo.godta(T, (await kalenderRepo.hentForslag(T)).find((f) => f.ekstern_nokkel === K.nokkel));
+        const kal = () => meetingsRepo.finn(T, kalMote);
+        const synk = (endring = {}) => kalenderRepo.registrerForekomst(T, { ...K, ...endring });
+        sjekk('et godtatt møte har kalenderens verdier, og samme kalender gir ingen endring', [(await kal()).tid, (await kal()).tittel, await synk()], ['11:00', 'Fra kalenderen', 'uendret']);
+        await meetingsRepo.oppdaterDetaljer(T, kalMote, { dato: K.dato, tid: '12:30', tittel: 'Endret her', notat: 'Vår tekst' });
+        const etterEgen = [await synk(), await synk(), await synk()];
+        sjekk('endret her: klokkeslett og tittel står, synk etter synk', [etterEgen, (await kal()).tid, (await kal()).tittel, (await kal()).notat], [['uendret', 'uendret', 'uendret'], '12:30', 'Endret her', 'Vår tekst']);
+        await meetingsRepo.oppdaterDetaljer(T, kalMote, { dato: '2099-07-06', tid: '12:30', tittel: 'Endret her', notat: 'Vår tekst' });
+        sjekk('...også datoen', [await synk(), (await kal()).dato], ['uendret', '2099-07-06']);
+        await meetingsRepo.oppdaterDetaljer(T, kalMote, { dato: K.dato, tid: '12:30', tittel: 'Endret her', notat: 'Vår tekst' });
+        K.tittel = 'Ny tittel i kalenderen';
+        sjekk('tittelen endres i kalenderen: den kommer inn, klokkeslettet vi satte står', [await synk(), (await kal()).tittel, (await kal()).tid], ['oppdatert-mote', 'Ny tittel i kalenderen', '12:30']);
+        K.tid = '14:00';
+        sjekk('klokkeslettet endres i kalenderen: det kommer inn, og tittelen står', [await synk(), (await kal()).tid, (await kal()).tittel], ['oppdatert-mote', '14:00', 'Ny tittel i kalenderen']);
+        await meetingsRepo.oppdaterDetaljer(T, kalMote, { dato: K.dato, tid: '15:00', tittel: 'Ny tittel i kalenderen', notat: '' });
+        await pool.query('UPDATE meetings SET kalender_avlyst = TRUE WHERE id = ?', [kalMote]);
+        sjekk('tilbake i kalenderen etter å ha vært borte: ikke lenger avlyst, og vår tid står', [await synk(), (await kal()).kalenderAvlyst, (await kal()).tid], ['oppdatert-mote', false, '15:00']);
+        sjekk('en hendelse som ikke finnes her fra før, påvirker ikke andre møter', [await kalenderRepo.registrerForekomst(T, { ...K, nokkel: 'test-import-3' }), (await kal()).tid], ['nytt-forslag', '15:00']);
+        // Møter fra før migrering 064: ingen vet hva kalenderen sa sist.
+        await pool.query('UPDATE meetings SET kalender_dato = NULL, kalender_tid = NULL, kalender_tittel = NULL WHERE id = ?', [kalMote]);
+        sjekk('møte uten «sist sett»: den første synken rører det ikke, selv om det er ulikt kalenderen', [await synk(), (await kal()).tid], ['uendret', '15:00']);
+        const [[husket]] = await pool.query('SELECT kalender_dato, kalender_tid, kalender_tittel FROM meetings WHERE id = ?', [kalMote]);
+        sjekk('...men husker hva kalenderen sa', [husket.kalender_dato, husket.kalender_tid, husket.kalender_tittel], ['2099-07-05', '14:00:00', 'Ny tittel i kalenderen']);
+        K.tid = '16:00';
+        sjekk('...og en endring i kalenderen etterpå kommer inn', [await synk(), (await kal()).tid], ['oppdatert-mote', '16:00']);
     }
 
     // ---------------------------------------------------------------
@@ -1543,6 +1573,7 @@ async function kjor() {
                 await mailer.sendPassordLenke(org('zz-c', { demo: { minutterIgjen: 5 } }), felt),
                 await mailer.sendLagtTil(org('zz-c', { demo: { minutterIgjen: 5 } }), felt),
                 await mailer.sendPaaminnelse(org('zz-c', { demo: { minutterIgjen: 5 } }), { ...felt, moteNavn: 'M', tidspunkt: 'T', roller: [] }),
+                await mailer.sendHenvendelseSvar(org('zz-c', { demo: { minutterIgjen: 5 } }), { ...felt, svar: 'Hei' }),
             ];
             sjekk('en demo sender aldri, uansett type', [fraDemo.every((r) => r.grunn === 'demo' && !r.sendt), kall.length, mailer.kanSende(org('zz-c', { demo: {} })), mailer.kanSende(org('zz-a'))], [true, 0, false, true]);
             appConfig.epost.perTime = 2;
@@ -1554,19 +1585,6 @@ async function kjor() {
             kall = [];
             await mailer.sendTest('master@x.no', null);
             sjekk('testen fra master-panelet', [kall[0].kropp.sender, kall[0].kropp.to, !!kall[0].kropp.subject], ['"Showflow" <post@showflow.test>', ['master@x.no'], true]);
-
-            // Demoskjemaet.
-            appConfig.kontakt.til = 'mottak@x.no';
-            sjekk('demoskjemaet er satt opp når e-post er det', kontaktskjema.erSattOpp(), true);
-            kall = []; svar = OK;
-            await kontaktskjema.send({ navn: 'Kari', kirke: 'Salem', epost: 'kari@y.no', telefon: '', storrelse: 'Under 25', melding: 'Hei' });
-            sjekk('demoskjemaet: til oss, svar til den som spurte',
-                [kall[0].kropp.to, kall[0].kropp.custom_headers, kall[0].kropp.subject, kall[0].kropp.sender],
-                [['mottak@x.no'], [{ header: 'Reply-To', value: 'kari@y.no' }], 'Demoforespørsel — Salem', '"Showflow" <post@showflow.test>']);
-            svar = { status: 200, json: { data: { succeeded: 0, failed: 1 } } };
-            let kastet = false;
-            try { await kontaktskjema.send({ navn: 'K', kirke: 'S', epost: 'k@y.no', telefon: '', storrelse: 'U', melding: '' }); } catch { kastet = true; }
-            sjekk('...og den som spurte, får vite det hvis det ikke gikk', kastet, true);
 
             // Påminnelsene merkes som sendt FØR utsending, så uten e-post skal jobben stå stille.
             svar = OK;
@@ -1747,13 +1765,16 @@ async function kjor() {
         // Øvelse eller eget bilde (v1.67): noen har gjort noe med møtet, så det er ikke urørt.
         const sOvelse = await lagSerie(T, 'uke1', IDAG);
         await serierRepo.fyllFram(T, sOvelse, { idag: IDAG });
-        const [, medOvelse, medToppbilde, medLogo] = await moterI(sOvelse);
+        const [, medOvelse, medToppbilde, medLogo, medEgenType] = await moterI(sOvelse);
+        await staffingRepo.opprettForMote(T, medEgenType.id, 'Kamera');
+        const medFjernetRolle = (await moterI(sOvelse))[5];
+        await staffingRepo.fjernFraMote(T, medFjernetRolle.id, S.rolleId);
         await meetingsRepo.settOvelse(T, medOvelse.id, { dato: medOvelse.dato, tid: '09:00' });
         await meetingsRepo.settPlanbilde(T, medToppbilde.id, 'toppbilde', 'zz-test.png');
         await meetingsRepo.settPlanbilde(T, medLogo.id, 'logo', 'zz-test.png');
         await serierRepo.stopp(T, sOvelse, { idag: IDAG });
-        const [igjenOvelse] = await pool.query('SELECT id FROM meetings WHERE id IN (?) ORDER BY dato', [[medOvelse.id, medToppbilde.id, medLogo.id]]);
-        sjekk('stopp: et møte med øvelse, toppbilde eller logo er ikke urørt, og blir', igjenOvelse.map((r) => r.id), [medOvelse.id, medToppbilde.id, medLogo.id]);
+        const [igjenOvelse] = await pool.query('SELECT id FROM meetings WHERE id IN (?) ORDER BY dato', [[medOvelse.id, medToppbilde.id, medLogo.id, medEgenType.id, medFjernetRolle.id]]);
+        sjekk('stopp: et møte med øvelse, toppbilde, logo, egen rolle eller fjernet rolle er ikke urørt, og blir', igjenOvelse.map((r) => r.id), [medOvelse.id, medToppbilde.id, medLogo.id, medEgenType.id, medFjernetRolle.id]);
         const stopp = await serierRepo.stopp(T, s3, { idag: IDAG });
         const [igjen] = await pool.query('SELECT id, dato, serie_id FROM meetings WHERE id IN (?)', [r3.map((r) => r.id)]);
         sjekk('stopp: bemannet og chattet kommende møte blir, resten av de kommende slettes',

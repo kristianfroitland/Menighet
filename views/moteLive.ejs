@@ -43,6 +43,7 @@
                 const _kanStyre = ['admin', 'ansatt', 'moteleder'].includes(_rolleLive) || session.masterAdmin;
             %>
                 <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" class="knapp-live"><%= t('motenav.notestativ') %></a>
+                <a href="<%= tenant.basePath %>/live/<%= mote.id %>/scene" class="knapp-live"><%= t('motenav.scene') %></a>
             <% if (_kanStyre) { %>
                 <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/styring" class="knapp-live"><%= t('motenav.styring') %></a>
             <% } %>
@@ -54,6 +55,14 @@
 
     <% if (tenant.settings.visLiveFremdrift) { %>
         <div class="live-fremdrift"><div class="live-fremdrift-bar" id="live-fremdrift-bar"></div></div>
+    <% } %>
+
+    <%# Det alle som er med skal vite. Kan lukkes: live-visningen er det folk skal se på under møtet. %>
+    <% if (mote.notat) { %>
+        <details class="live-info" open>
+            <summary><%= t('plan.informasjon') %></summary>
+            <p><%= mote.notat %></p>
+        </details>
     <% } %>
 
     <div id="live-innhold">

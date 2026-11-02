@@ -17,6 +17,7 @@ const { config } = require('../config');
 const { grunnUrlFraForesporsel } = require('../helpers');
 const tenantsRepo = require('../repos/tenants');
 const kontaktskjema = require('../kontaktskjema');
+const henvendelserRepo = require('../repos/henvendelser');
 const { innenfor } = require('../ratelimit');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { tilgjengeligeSprak } = require('../i18n');
@@ -27,7 +28,7 @@ const router = lagRouter();
 
 // robots.txt: en menighets egendomene skal ikke i søkemotorene i det hele tatt.
 const ROBOTS_EGENDOMENE = ['User-agent: *', 'Disallow: /', ''].join('\n');
-const robotsHoveddomene = (base) => ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /t/', 'Disallow: /master',
+const robotsHoveddomene = (base) => ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /t/', 'Disallow: /henvendelse/', 'Disallow: /master',
     '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n');
 
 function grunnUrl(req) {
@@ -213,15 +214,14 @@ router.post('/api/contact', async (req, res, next) => {
         console.log('Demoskjema: avvist (takstgrense)');
         return res.status(429).json({ ok: false, kode: 'takstgrense' });
     }
-    // Ikke satt opp: siden åpner besøkerens e-postprogram i stedet.
-    if (!kontaktskjema.erSattOpp()) return res.status(503).json({ ok: false, kode: 'ikke-satt-opp' });
+    // Går rett i innboksen (v1.70). Feiler det, åpner siden besøkerens e-postprogram i stedet.
     try {
-        await kontaktskjema.send(vurdering.data);
-        console.log('Demoskjema: sendt');
+        await henvendelserRepo.opprettKontakt(vurdering.data, req.body.lang === 'nb' ? 'nb' : 'en');
+        console.log('Demoskjema: lagret i innboksen');
         res.json({ ok: true });
     } catch (feil) {
-        console.error('Demoskjema: e-posten ble ikke sendt:', feil.message);
-        res.status(502).json({ ok: false, kode: 'smtp' });
+        console.error('Demoskjema: ble ikke lagret:', feil.message);
+        res.status(500).json({ ok: false, kode: 'lagring' });
     }
 });
 

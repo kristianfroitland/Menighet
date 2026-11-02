@@ -150,6 +150,7 @@
 
     d.set('elapsed', String(elapsed));
     d.set('token', token());
+    d.set('lang', document.documentElement.lang);
 
     var L = T.linjer || {};
     var lines = [

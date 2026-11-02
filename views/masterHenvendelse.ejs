@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: (h.navn || t('innboks.ukjentNavn')) + ' – ' + t('innboks.tittel') }) %>
+</head>
+<body>
+<div class="side">
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= h.navn || t('innboks.ukjentNavn') %></h1></div>
+    </div>
+
+    <p><a href="/master/innboks">← <%= t('innboks.tittel') %></a></p>
+
+    <div class="kort">
+        <p>
+            <span class="tag"><%= h.type === 'feil' ? t('innboks.typeFeil') : t('innboks.typeKontakt') %></span>
+            <% if (h.status === 'lukket') { %><span class="tag"><%= t('feilmelding.lukket') %></span><% } %>
+        </p>
+        <dl class="innboks-fakta">
+            <dt><%= t('innboks.epost') %></dt><dd><%= h.epost %></dd>
+            <% if (h.type === 'kontakt') { %>
+                <dt><%= t('innboks.menighet') %></dt><dd><%= h.kirke %></dd>
+                <% if (h.telefon) { %><dt><%= t('innboks.telefon') %></dt><dd><%= h.telefon %></dd><% } %>
+                <dt><%= t('innboks.storrelse') %></dt><dd><%= h.storrelse %></dd>
+            <% } else { %>
+                <dt><%= t('innboks.organisasjon') %></dt><dd><%= h.tenant_navn %></dd>
+                <dt><%= t('innboks.rolle') %></dt><dd><%= h.rolle %></dd>
+                <% if (h.side) { %><dt><%= t('innboks.side') %></dt><dd><code><%= h.side %></code></dd><% } %>
+                <dt><%= t('innboks.versjon') %></dt><dd><%= h.versjon %></dd>
+                <dt><%= t('innboks.nettleser') %></dt><dd><%= h.nettleser %></dd>
+            <% } %>
+            <dt><%= t('innboks.mottatt') %></dt><dd><%= tid(h.opprettet_unix) %></dd>
+        </dl>
+    </div>
+
+    <% if (tilClaude) { %>
+        <div class="kort">
+            <h2><%= t('innboks.tilClaudeTittel') %></h2>
+            <p class="hjelpetekst"><%= t('innboks.tilClaudeHjelp') %></p>
+            <button type="button" class="knapp" style="margin-top:0.5rem;" data-kopier="til-claude" data-kopiert="<%= t('innboks.kopiert') %>"><%= t('innboks.kopier') %></button>
+            <details class="kjoreplan-verktoy" style="margin-top:0.75rem;">
+                <summary><%= t('innboks.visTekst') %></summary>
+                <div class="kjoreplan-verktoy-innhold">
+                    <label for="til-claude"><%= t('innboks.tilClaudeTittel') %></label>
+                    <textarea id="til-claude" rows="14" readonly class="innboks-claude"><%= tilClaude %></textarea>
+                </div>
+            </details>
+        </div>
+    <% } %>
+
+    <div class="kort" id="svar">
+        <h2><%= t('innboks.samtalen') %></h2>
+        <%- include('partials/samtale', {
+            samtale, tid, egen: 'msp', csrf, etikett: t('innboks.samtalen'), tom: t('innboks.ingenTekst'),
+            oppdater: `/master/innboks/${h.id}/meldinger`, sendIgjen: `/master/innboks/${h.id}`,
+            navnKunde: h.navn || t('innboks.ukjentNavn'), navnMsp: t('innboks.du'),
+        }) %>
+        <form method="post" action="/master/innboks/<%= h.id %>/svar" style="margin-top:0.75rem;">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="svar-tekst"><%= t('innboks.svarLabel') %></label>
+            <textarea id="svar-tekst" name="tekst" rows="4" required maxlength="<%= maksTekst %>"></textarea>
+            <p class="hjelpetekst"><%= h.type === 'kontakt' ? t('innboks.svarHjelpKontakt', { epost: h.epost }) : t('innboks.svarHjelpFeil') %></p>
+            <button type="submit" class="knapp" style="margin-top:0.5rem;"><%= t('innboks.sendSvar') %></button>
+        </form>
+    </div>
+
+    <div class="kort innboks-handlinger">
+        <form method="post" action="/master/innboks/<%= h.id %>/status" style="margin:0;">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <input type="hidden" name="status" value="<%= h.status === 'apen' ? 'lukket' : 'apen' %>">
+            <button type="submit" class="knapp liten"><%= h.status === 'apen' ? t('innboks.lukk') : t('innboks.apne') %></button>
+        </form>
+        <form method="post" action="/master/innboks/<%= h.id %>/slett" style="margin:0;" data-bekreft="<%= t('innboks.slettBekreft') %>" onsubmit="return confirm(this.dataset.bekreft);">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+        </form>
+    </div>
+    </main>
+</div>
+</body>
+</html>

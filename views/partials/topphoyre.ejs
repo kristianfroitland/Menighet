@@ -73,6 +73,10 @@
                 </div>
                 <% if (!session.user.erMasterAdmin || session.user.egenRad) { %>
                     <a href="<%= tenant.basePath %>/min-konto"><%= t('profil.minKonto') %></a>
+                    <%# Stengt i demoene (DEMO_SPERRET). %>
+                    <% if (!tenant.demo) { %>
+                        <a href="<%= tenant.basePath %>/feilmelding?fra=<%= encodeURIComponent(typeof naavaerendeSti !== 'undefined' ? naavaerendeSti : '') %>"><%= t('feilmelding.lenke') %></a>
+                    <% } %>
                     <%# Kontoen er med i flere organisasjoner (v1.64, src/routes/konto.js). %>
                     <% if (typeof kanByttOrganisasjon !== 'undefined' && kanByttOrganisasjon) { %>
                         <a href="/logg-inn/velg"><%= t('kontoinn.bytt') %></a>

@@ -25,6 +25,7 @@ const { sendTest } = require('../mailer');
 const { config } = require('../config');
 
 const feilloggRepo = require('../repos/feillogg');
+const henvendelserRepo = require('../repos/henvendelser');
 const { visFeil } = require('../feilside');
 const { skrivUtlevering } = require('../utlevering');
 const vedlegg = require('../vedlegg');
@@ -51,10 +52,13 @@ router.use(async (req, res, next) => {
     if (req.session.masterAdmin) {
         try {
             res.locals.antallFeil = await feilloggRepo.antallAapne();
+            res.locals.antallInnboks = await henvendelserRepo.antallUleste();
         } catch { /* uten tall */ }
     }
     next();
 });
+
+router.use('/innboks', kreverMasterAdmin, require('./masterInnboks'));
 
 router.post('/logg-inn', async (req, res) => {
     const epost = (req.body.epost || '').trim().toLowerCase();

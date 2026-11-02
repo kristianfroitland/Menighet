@@ -155,7 +155,7 @@ router.get('/', async (req, res) => {
     const visTidligere = antallFra(req.query.tidligere, STEG_TIDLIGERE);
     const [liste, roller, personer, serier, maler] = await Promise.all([
         meetingsRepo.hentForListe(req.tenant.id, iDagStreng, { kommende: visKommende, tidligere: visTidligere }),
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentMedMoteRoller(req.tenant.id),
         usersRepo.hentAlle(req.tenant.id),
         serierRepo.hentAlle(req.tenant.id),
         malerRepo.hentAlle(req.tenant.id),
@@ -297,6 +297,7 @@ router.get('/matrise', async (req, res) => {
         .slice(0, 20);
 
     const navnFor = new Map(personer.map((p) => [p.id, p.navn]));
+    const fjernet = await staffingRolesRepo.hentFjernetForMoter(req.tenant.id, moter.map((m) => m.id));
 
     // Hvem som har meldt fravær, slått opp for alle datoene i ett jafs i
     // stedet for én spørring per møte.
@@ -314,6 +315,7 @@ router.get('/matrise', async (req, res) => {
         mote,
         celler: roller.map((rolle) => ({
             rolleId: rolle.id,
+            fjernet: !!(fjernet[mote.id] && fjernet[mote.id].has(rolle.id)),
             folk: mote.tildelinger
                 .filter((t) => t.roleId === rolle.id)
                 .map((t) => ({ userId: t.userId, navn: navnFor.get(t.userId) || '?', svar: t.svar })),
@@ -321,7 +323,7 @@ router.get('/matrise', async (req, res) => {
     }));
 
     const antallHull = rader.reduce(
-        (sum, r) => sum + r.celler.filter((c) => c.folk.length === 0).length, 0
+        (sum, r) => sum + r.celler.filter((c) => c.folk.length === 0 && !c.fjernet).length, 0
     );
 
     // Hvor mange ganger hver person står oppført i perioden — gjør skjev
@@ -370,11 +372,12 @@ router.post('/matrise/bemanning', async (req, res) => {
     if (!mote) return res.status(404).json({ feil: 'ukjent_mote' });
 
     const [roller, personer, utilgjengelige] = await Promise.all([
-        staffingRolesRepo.hentAlle(req.tenant.id),
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
     ]);
-    if (!roller.some((r) => r.id === roleId)) return res.status(404).json({ feil: 'ukjent_rolle' });
+    // Bare det matrisen viser: ikke en rolle fjernet fra møtet, og ikke en type som bare gjelder møtet.
+    if (!roller.some((r) => r.id === roleId && r.meeting_id === null)) return res.status(404).json({ feil: 'ukjent_rolle' });
 
     let onskedeIder = req.body.userIder || [];
     if (!Array.isArray(onskedeIder)) onskedeIder = [onskedeIder];

@@ -75,6 +75,7 @@ function byggEpostHtml(tenant, { t, mottakerNavn, lenke, innledning, knappetekst
  *   passord      { mottakerNavn, lenke, selv } — selv: brukeren ba om det selv
  *                («Glemt passord»), ikke en administrator
  *   paaminnelse  { mottakerNavn, lenke, moteNavn, emneNavn, tidspunkt, roller }
+ *   henvendelseSvar { mottakerNavn, svar, lenke } — svar fra innboksen hos MSP-admin (v1.70)
  *   test         {}
  */
 function lagEpost(type, tenant, data = {}) {
@@ -131,6 +132,17 @@ function lagEpost(type, tenant, data = {}) {
                 ...felles, utloper: false,
                 innledning: `${htmlMedFet(t, 'epost.paTekst', verdier)}<br><br>${escapeHtml(t('epost.paBe'))}`,
                 knappetekst: t('epost.paKnapp'),
+            }),
+        };
+    }
+    if (type === 'henvendelseSvar') {
+        return {
+            subject: t('epost.svarEmne', { site }),
+            text: `${hei}\n\n${data.svar}\n\n${t('epost.svarBe')}\n\n${data.lenke}\n`,
+            html: byggEpostHtml(tenant, {
+                ...felles, utloper: false,
+                innledning: `${escapeHtml(data.svar).replace(/\n/g, '<br>')}<br><br>${escapeHtml(t('epost.svarBe'))}`,
+                knappetekst: t('epost.svarKnapp'),
             }),
         };
     }
@@ -194,10 +206,21 @@ function sendPaaminnelse(tenant, { til, mottakerNavn, moteNavn, emneNavn, tidspu
     return sendFor(tenant, til, 'paaminnelse', { mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t });
 }
 
+/**
+ * Svar fra innboksen (v1.70). Fra Showflow, ikke organisasjonen: det er vi som svarer, også på en feilmelding fra en
+ * av deres folk. `tenant` er null for kontaktskjemaet. Bare MSP-admin kan utløse dette, så grensen per organisasjon
+ * trengs ikke, men en demo sender likevel aldri.
+ */
+async function sendHenvendelseSvar(tenant, { til, mottakerNavn, svar, lenke, svarTil, t }) {
+    if (!kanSende(tenant)) return { sendt: false, grunn: tenant && tenant.demo ? 'demo' : 'av' };
+    const innhold = lagEpost('henvendelseSvar', { settings: { siteNavn: STANDARD_VISNINGSNAVN } }, { t, mottakerNavn, svar, lenke });
+    return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text, html: innhold.html, svarTil });
+}
+
 /** Test-e-post fra master-panelet, for å se at nøkkelen og avsenderen virker. Går ikke via noen organisasjon. */
 function sendTest(til, t) {
     const innhold = lagEpost('test', { settings: { siteNavn: STANDARD_VISNINGSNAVN } }, { t });
     return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text });
 }
 
-module.exports = { kanSende, sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendTest, lagEpost };
+module.exports = { kanSende, sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendHenvendelseSvar, sendTest, lagEpost };

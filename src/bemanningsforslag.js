@@ -52,7 +52,7 @@ function tilDatotekst(dato) {
  */
 async function foreslaa(tenantId, mote) {
     const [roller, personer, vanligeRoller, utilgjengelige] = await Promise.all([
-        staffingRolesRepo.hentAlle(tenantId),
+        staffingRolesRepo.hentForMote(tenantId, mote.id),
         usersRepo.hentAlle(tenantId),
         usersRepo.hentVanligeRoller(tenantId),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(tenantId, mote.dato),

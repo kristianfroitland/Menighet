@@ -1,6 +1,6 @@
 /**
  * All e-post fra appen går gjennom API-et til smtp2go (v1.65): invitasjoner, passordlenker, påminnelser
- * og demoskjemaet. Nøkkelen og avsenderadressen er installasjonens (SMTP2GO_API_KEY og EPOST_FRA i miljøet),
+ * og svar fra innboksen. Nøkkelen og avsenderadressen er installasjonens (SMTP2GO_API_KEY og EPOST_FRA i miljøet),
  * ikke en organisasjons. Organisasjonens navn står som avsendernavn (se mailer.js).
  *
  * `send` kaster aldri: den svarer { sendt: true } eller { sendt: false, grunn }. Kallstedene har sin egen

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>">
+<head>
+<%- include('partials/head', { tittel: t('motenav.scene') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<%# Sceneklokka (v1.69): store tall for dem på scenen, på en skjerm eller et nettbrett. Alltid svart
+    bakgrunn, uansett valgt utseende: den skal leses på avstand i et mørkt rom. Bare det alle i møtet
+    kan se, ingen personlige notater, for skjermen står der alle ser den. %>
+<body class="scene-side">
+<main class="scene" id="innhold">
+    <div class="scene-topp">
+        <span class="scene-mote"><%= mote.tittel || formaterDato(mote.dato, t) %></span>
+        <span class="scene-klokke" id="scene-klokke"></span>
+    </div>
+
+    <p class="scene-kontakt" id="scene-kontakt" role="status" hidden><%= t('scene.utenKontakt') %></p>
+
+    <div class="scene-midt">
+        <p class="scene-etikett" id="scene-etikett"><%= t('live.kobler') %></p>
+        <div class="scene-tid" id="scene-tid" role="timer"></div>
+        <p class="scene-punkt" id="scene-punkt"></p>
+    </div>
+
+    <p class="scene-neste" id="scene-neste"></p>
+
+    <div class="scene-verktoy" id="scene-verktoy">
+        <button type="button" id="scene-fullskjerm" hidden><%= t('scene.fullskjerm') %></button>
+        <a href="<%= moteUrl %>"><%= t('felles.lukk') %></a>
+    </div>
+</main>
+
+<script>
+const SCENE = {
+    wsUrl: <%- jsonForScript(wsUrl) %>,
+    tokenUrl: <%- jsonForScript(tokenUrl) %>,
+    moteStart: <%- jsonForScript(moteStart) %>,
+    // Nedtellingen regnes mot serverens klokke: punktets starttid kommer derfra, og en skjerm med
+    // feil klokke skulle ellers vist feil tid igjen.
+    avvik: <%- jsonForScript(serverNaa) %> - Date.now(),
+};
+const TEKST = {
+    tidIgjen: <%- jsonForScript(t('live.tidIgjen')) %>,
+    brukt: <%- jsonForScript(t('styring.brukt')) %>,
+    klokka: <%- jsonForScript(t('styring.klokka')) %>,
+    starterOm: <%- jsonForScript(t('scene.starterOm')) %>,
+    neste: <%- jsonForScript(t('styring.neste')) %>,
+};
+
+const elKlokke = document.getElementById('scene-klokke');
+const elEtikett = document.getElementById('scene-etikett');
+const elTid = document.getElementById('scene-tid');
+const elPunkt = document.getElementById('scene-punkt');
+const elNeste = document.getElementById('scene-neste');
+const elKontakt = document.getElementById('scene-kontakt');
+
+let aktivt = null;
+let fikkStatus = false;
+
+const naa = () => Date.now() + SCENE.avvik;
+const toSiffer = (n) => String(n).padStart(2, '0');
+const hhmm = (d) => toSiffer(d.getHours()) + ':' + toSiffer(d.getMinutes());
+
+function minSek(sekunder) {
+    const hele = Math.ceil(Math.abs(sekunder));
+    const timer = Math.floor(hele / 3600);
+    const min = Math.floor((hele % 3600) / 60);
+    return (timer > 0 ? timer + ':' + toSiffer(min) : min) + ':' + toSiffer(hele % 60);
+}
+
+function visTid(tekst, klasse) {
+    elTid.textContent = tekst;
+    elTid.className = 'scene-tid' + (klasse ? ' ' + klasse : '') + (tekst.length > 5 ? ' lang' : '');
+}
+
+const SNART_SEK = 60;
+
+function tegn() {
+    const tid = naa();
+    elKlokke.textContent = hhmm(new Date(tid)) + ':' + toSiffer(new Date(tid).getSeconds());
+    if (!fikkStatus) return;
+
+    const startet = aktivt && aktivt.startetAt ? new Date(aktivt.startetAt.replace(' ', 'T') + 'Z').getTime() : null;
+    if (startet && aktivt.varighetMin) {
+        const igjen = (startet + aktivt.varighetMin * 60000 - tid) / 1000;
+        const over = Math.ceil(igjen) < 0;
+        elEtikett.textContent = TEKST.tidIgjen;
+        visTid((over ? '−' : '') + minSek(igjen), over ? 'over' : (igjen <= SNART_SEK ? 'snart' : ''));
+    } else if (startet) {
+        elEtikett.textContent = TEKST.brukt;
+        visTid(minSek((tid - startet) / 1000));
+    } else {
+        // Ingenting i gang: ned mot møtets start de siste timene før, ellers bare klokka.
+        const tilStart = (new Date(SCENE.moteStart).getTime() - tid) / 1000;
+        if (tilStart > 0 && tilStart < 6 * 3600) {
+            elEtikett.textContent = TEKST.starterOm;
+            visTid(minSek(tilStart));
+        } else {
+            elEtikett.textContent = TEKST.klokka;
+            visTid(hhmm(new Date(tid)));
+        }
+    }
+}
+setInterval(tegn, 250);
+tegn();
+
+function visStatus(data) {
+    // Samme kanal som notestativets posisjonsmeldinger, se moteLive.ejs.
+    if (data.type && data.type !== 'status') return;
+    if (data.feil) return;
+    fikkStatus = true;
+    aktivt = data.aktivt || null;
+    elPunkt.textContent = aktivt ? aktivt.tittel : '';
+    elNeste.textContent = data.neste ? TEKST.neste.replace('{tittel}', data.neste.tittel) : '';
+    tegn();
+}
+
+// ---------- Tilkoblingen ----------
+// En sceneskjerm kan stå på i mange timer, lenger enn tokenet varer, og et mistet nett skal ikke kreve at noen
+// går bort til den. Derfor nytt token før hvert nytt forsøk. Går det ikke, prøves det gamle: klokka går uansett.
+let forsok = 0;
+
+function koble() {
+    const protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(protokoll + '//' + location.host + SCENE.wsUrl);
+    socket.addEventListener('open', () => {
+        forsok = 0;
+        elKontakt.hidden = true;
+    });
+    socket.addEventListener('message', (event) => {
+        try { visStatus(JSON.parse(event.data)); } catch (e) { /* ignorer korrupt melding */ }
+    });
+    socket.addEventListener('close', () => {
+        elKontakt.hidden = false;
+        forsok++;
+        setTimeout(() => {
+            fetch(SCENE.tokenUrl, { credentials: 'same-origin' })
+                .then((svar) => (svar.ok ? svar.json() : null))
+                .then((d) => { if (d && d.wsUrl) SCENE.wsUrl = d.wsUrl; })
+                .catch(() => {})
+                .then(koble);
+        }, Math.min(1000 * Math.pow(1.5, forsok), 15000));
+    });
+    socket.addEventListener('error', () => socket.close());
+}
+koble();
+
+// ---------- Skjermen ----------
+// Holder skjermen våken så lenge siden er framme. Nettlesere uten dette lar den sovne som vanlig.
+function holdVaken() {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {});
+}
+document.addEventListener('visibilitychange', holdVaken);
+holdVaken();
+
+const fullskjerm = document.getElementById('scene-fullskjerm');
+if (document.documentElement.requestFullscreen) {
+    fullskjerm.hidden = false;
+    fullskjerm.addEventListener('click', () => document.documentElement.requestFullscreen().catch(() => {}));
+    document.addEventListener('fullscreenchange', () => { fullskjerm.hidden = !!document.fullscreenElement; });
+}
+
+// Knappene forsvinner når ingen rører skjermen, og kommer tilbake ved et trykk.
+const verktoy = document.getElementById('scene-verktoy');
+let skjulTimer = null;
+function visVerktoy() {
+    verktoy.classList.remove('skjult');
+    document.body.classList.remove('scene-stille');
+    clearTimeout(skjulTimer);
+    skjulTimer = setTimeout(() => {
+        verktoy.classList.add('skjult');
+        document.body.classList.add('scene-stille');
+    }, 4000);
+}
+document.addEventListener('pointermove', visVerktoy);
+document.addEventListener('pointerdown', visVerktoy);
+visVerktoy();
+</script>
+</body>
+</html>

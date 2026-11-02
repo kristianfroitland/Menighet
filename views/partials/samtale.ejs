@@ -1,0 +1,18 @@
+<%# Selve samtalen (v1.70). public/samtale.js henter nye meldinger: må ha samme oppbygning som `tegn` der. %>
+<div class="chat-vindu samtale" role="log" aria-live="polite" tabindex="0" aria-label="<%= etikett %>" data-samtale data-oppdater="<%= oppdater %>" data-egen="<%= egen %>" data-navn-kunde="<%= navnKunde %>" data-navn-msp="<%= navnMsp %>">
+    <% if (samtale.length === 0) { %><p class="chat-tom" data-tom><%= tom %></p><% } %>
+    <% samtale.forEach(function (m) { %>
+        <div class="chat-melding<% if (m.fra === egen) { %> egen<% } %>" data-melding="<%= m.id %>">
+            <div class="chat-meta"><%= m.fra === 'msp' ? navnMsp : navnKunde %> · <%= tid(m.unix) %></div>
+            <div class="chat-tekst"><%= m.tekst %></div>
+            <% if (typeof sendIgjen === 'string' && m.fra === 'msp' && m.epost_status === 'feilet') { %>
+                <form method="post" action="<%= sendIgjen %>/melding/<%= m.id %>/send-igjen" class="samtale-ikke-sendt">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <span><%= t('innboks.ikkeSendt') %></span>
+                    <button type="submit" class="knapp liten"><%= t('innboks.sendIgjen') %></button>
+                </form>
+            <% } %>
+        </div>
+    <% }); %>
+</div>
+<script src="<%= eiendel('/samtale.js') %>" defer></script>

@@ -38,8 +38,9 @@ async function tenantsMedAktivFeed() {
 
 /**
  * Tar imot én forekomst fra kalenderen og plasserer den riktig:
- *  - Finnes den allerede som godkjent møte → oppdater dato/tid, fjern
- *    eventuell avlyst-markering (hendelsen er tilbake i kalenderen).
+ *  - Finnes den allerede som godkjent møte → oppdater det som er endret I
+ *    KALENDEREN siden sist, og fjern eventuell avlyst-markering (hendelsen er
+ *    tilbake i kalenderen). Se `kalender_*`-kolonnene (migrering 064).
  *  - Finnes den som forslag → hold forslaget oppdatert.
  *  - Ellers → nytt forslag til godkjenning.
  * Avviste forslag røres ikke; admin har sagt nei, og da skal den ikke
@@ -47,27 +48,27 @@ async function tenantsMedAktivFeed() {
  */
 async function registrerForekomst(tenantId, { nokkel, tittel, dato, tid }) {
     const [moter] = await pool.query(
-        'SELECT id, dato, tid, tittel, kalender_avlyst FROM meetings WHERE tenant_id = ? AND ekstern_nokkel = ?',
+        `SELECT id, dato, tid, tittel, kalender_avlyst, kalender_dato, kalender_tid, kalender_tittel
+           FROM meetings WHERE tenant_id = ? AND ekstern_nokkel = ?`,
         [tenantId, nokkel]
     );
     if (moter[0]) {
         const m = moter[0];
-        const uendret =
-            String(m.dato) === dato &&
-            String(m.tid).slice(0, 5) === tid.slice(0, 5) &&
-            (m.tittel || '') === (tittel || '') &&
-            !m.kalender_avlyst;
-        if (uendret) return 'uendret';
-        // Tittelen synkes også — endrer noen «Gudstjeneste» til «Familiegudstjeneste»
-        // i Google, skal det slå gjennom her uten at møtet må røres manuelt.
-        await pool.query(`UPDATE meetings SET ${FLYTT_OVELSEN}, dato = ?, tid = ?, tittel = ?, kalender_avlyst = FALSE WHERE id = ?`, [
-            dato,
-            dato,
-            tid,
-            tittel || null,
-            m.id,
-        ]);
-        return 'oppdatert-mote';
+        // Et felt endres bare når KALENDERENS verdi er endret siden sist. Sammenlignet synken med møtets
+        // verdi, ble det noen hadde endret her skrevet over ved hver eneste synk. Ingen «sist sett» (møter
+        // fra før migrering 064): bare husk verdiene, for en forskjell nå kan være en endring gjort for hånd.
+        const sett = m.kalender_tid !== null;
+        const nyDato = sett && String(m.kalender_dato) !== dato;
+        const nyTid = sett && String(m.kalender_tid).slice(0, 5) !== tid.slice(0, 5);
+        const nyTittel = sett && (m.kalender_tittel || '') !== (tittel || '');
+        const endretMote = nyDato || nyTid || nyTittel || !!m.kalender_avlyst;
+
+        await pool.query(
+            `UPDATE meetings SET ${nyDato ? `${FLYTT_OVELSEN}, dato = ?,` : ''} ${nyTid ? 'tid = ?,' : ''} ${nyTittel ? 'tittel = ?,' : ''}
+                    kalender_avlyst = FALSE, kalender_dato = ?, kalender_tid = ?, kalender_tittel = ? WHERE id = ?`,
+            [...(nyDato ? [dato, dato] : []), ...(nyTid ? [tid] : []), ...(nyTittel ? [tittel || null] : []), dato, tid, tittel || null, m.id]
+        );
+        return endretMote ? 'oppdatert-mote' : 'uendret';
     }
 
     const [forslag] = await pool.query(
@@ -151,8 +152,9 @@ async function godta(tenantId, forslag) {
     try {
         await tilkobling.beginTransaction();
         const [resultat] = await tilkobling.query(
-            'INSERT INTO meetings (tenant_id, dato, tid, tittel, ekstern_nokkel) VALUES (?, ?, ?, ?, ?)',
-            [tenantId, forslag.dato, forslag.tid, forslag.tittel || null, forslag.ekstern_nokkel]
+            `INSERT INTO meetings (tenant_id, dato, tid, tittel, ekstern_nokkel, kalender_dato, kalender_tid, kalender_tittel)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [tenantId, forslag.dato, forslag.tid, forslag.tittel || null, forslag.ekstern_nokkel, forslag.dato, forslag.tid, forslag.tittel || null]
         );
         nyMoteId = resultat.insertId;
         await tilkobling.query('DELETE FROM kalender_forslag WHERE id = ?', [forslag.id]);

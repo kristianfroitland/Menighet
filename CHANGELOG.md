@@ -2,6 +2,61 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.70.0 – 2. november 2026
+
+**Innboks hos MSP-admin: kontaktskjemaet og feilmeldinger som samtaler.** **Migrering 068** (kjøres av Nodedash).
+
+- **Kontaktskjemaet går til innboksen** i `/master`, ikke lenger på e-post. Du ser antallet uleste på knappen. Du svarer der som i en chat, og svaret går på
+  e-post til adressen kunden skrev, med en personlig lenke der de kan lese samtalen og svare, så svaret havner i samme samtale. Svarer de rett på e-posten, går det til
+  `KONTAKT_TIL`. Skjemaet sender ingen e-post av seg selv, heller ikke en bekreftelse: da kunne hvem som helst fått oss til å sende e-post til hvem som helst.
+- **Kundene kan rapportere en feil** fra profilmenyen, som en samtale. Siden de var på, versjonen, nettleseren og rollen følger med. Svaret kommer som varsel i appen og
+  på e-post. Bare personen og MSP-admin ser den, ikke organisasjonens admin. Stengt i demoene.
+- **MSP-admin kan gi en feilmelding videre** med én knapp: en ferdig tekst med versjon, side, samtalen og feil fra feilloggen for organisasjonen, uten navn og e-post.
+- Går et svar ikke ut, står det i samtalen med «Send på nytt». En sak kan lukkes og slettes, og åpnes igjen av seg selv når kunden skriver.
+
+## 1.69.0 – 2. november 2026
+
+**Livestyringen: klokke, tid igjen, kjapp endring, og bare én om gangen. Informasjon til alle som er med. Og kalendersynken skriver
+ikke lenger over det du har endret.** **Migrering 064, 065, 066 og 067** (kjøres av Nodedash).
+
+**Livestyringen**
+
+- **Klokka og tiden:** øverst står klokka nå, tid igjen på punktet (rødt med minus når det går over tiden, «Brukt så langt» på punkter uten
+  varighet) og «Ferdig ca.», som følger med mens møtet går. Hvert punkt viser også planlagt klokkeslett.
+- **Kjapp endring:** −5, −1, +1 og +5 minutter på punktet som går. «Endre» på hvert punkt for tittel, varighet og notat, og «Nytt punkt»,
+  som legges rett etter det som går. Live-visningen følger med med én gang.
+- **Bare én kan styre:** kommer en annen med tilgang inn, får den som styrer et varsel med navn og nedtelling. **Ja** gir fra seg styringen,
+  **Nei** beholder den, og uten svar innen ett minutt tar den nye over. Den som venter, ser hvem som styrer, og den som fikk nei, kan be igjen med
+  en knapp. Serveren håndhever dette: den som ikke styrer, kan ikke endre noe.
+- **Noen har gått:** lukker du styringen med X, er den ledig med én gang. Forsvinner du uten det, er den ledig etter halvannet minutt, og en
+  som venter, får den senest etter ett minutt. Styringen gis ikke til noen som har gått fra siden.
+
+**Roller på ett møte:** i møteredigeringen kan du legge til en rolle som bare gjelder det møtet, for eksempel en kameraoperatør på en konsert. Folk settes opp
+på den som ellers, og den står på møtesiden, i PDF-en og kalenderen, og gir varsler, svar og bytte som alle andre. Du kan også fjerne en av organisasjonens
+roller fra ett møte, for eksempel Lys på et møte uten lys: den forsvinner fra skjemaet og bemanningsforslaget, står som en strek i matrisen og teller ikke som
+et hull, og de som sto på den, får beskjed. Den kan legges tilbake. Andre møter og Roller røres ikke. **Migrering 066 og 067.**
+
+**Sceneklokke:** en egen fullskjermvisning for dem på scenen, med store tall: tid igjen på punktet (gult det siste minuttet, rødt med minus over
+tiden), punktet som går og det neste, og klokka i hjørnet. Før møtet teller den ned til start, de siste seks timene. Den følger styringen i sanntid og
+holder skjermen våken. Lenke på møtesiden, i styringen og i live-visningen. Krever innlogging, som live.
+
+**Logoen** står nå i høyre hjørne: på hver side av PDF-en og utskriften, og på sidene i appen, ytterst til høyre i toppen. Live-visningen og styringen er som før.
+
+**Toppbildet beskjæres ikke lenger.** Hele bildet vises, uansett format, på møtesiden, utskriften og i PDF-en. Det står bare på første side.
+
+**Informasjon til alle som er med.** Feltet «Generell beskrivelse» på møtet heter nå «Informasjon til alle som er med», og teksten har
+fått en egen boks der folk faktisk ser den.
+
+- **PDF-en og utskriften:** egen boks under overskriften. Før sto teksten bare etter datoen, på én linje, uansett hvor lang den var.
+  Boksen er også med i filen med bare øvelsen.
+- **Live-visningen:** boksen står øverst og kan lukkes. Før viste ikke live-visningen teksten i det hele tatt.
+- **Møtesiden:** samme boks. Linjeskift vises nå som linjeskift.
+- Ingenting sendes ut, og ingen må bekrefte at de har lest.
+
+**Rettet: kalendersynken skrev over det du hadde endret.** Endret du klokkeslettet eller tittelen på et importert møte, la hver
+synkronisering kalenderens verdi tilbake. Nå endres et felt bare når det faktisk er endret i kalenderen siden sist. **Migrering 064.**
+Gjør du noe om på et møte som allerede er satt tilbake, må du endre det én gang til, så står det.
+
 ## 1.68.0 – 2. november 2026
 
 **Øvelsen og møteplanen kan lastes ned hver for seg.** Har møtet en øvelse, viser programsiden tre knapper: alt i én PDF, bare øvelsen og bare møteplanen.

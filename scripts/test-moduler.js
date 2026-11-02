@@ -90,12 +90,13 @@ async function kjor(basis, o) {
     overskrift('Hver modul av: sidene og skjemaene dens gir 404, også med gyldig CSRF');
     // ---------------------------------------------------------------
     const RUTER = {
-        bemanning: [['GET', '/admin/matrise'], ['GET', '/mine-datoer'], ['GET', '/feed.ics?k=x'], ['POST', '/bekreft-alle'],
+        bemanning: [['POST', `/mote/${o.M}/bemanningstype`], ['GET', '/admin/matrise'], ['GET', '/mine-datoer'], ['GET', '/feed.ics?k=x'], ['POST', '/bekreft-alle'],
             ['POST', '/kalender-lenke/ny'], ['POST', `/mote/${o.M}/oppdater-bemanning`], ['POST', `/mote/${o.M}/foresla-bemanning`],
             ['POST', `/mote/${o.M}/svar`], ['POST', `/mote/${o.M}/bytte`], ['POST', '/admin-oppsett/bytt-feed-nokkel'], ['POST', '/admin-oppsett/paaminnelse']],
-        kjoreplan: [['GET', `/mote/${o.M}/styring`], ['GET', `/mote/${o.M}/program`], ['GET', `/mote/${o.M}/program.pdf`],
+        kjoreplan: [['GET', `/live/${o.M}/scene`], ['GET', `/live/${o.M}/scene/token`], ['GET', `/mote/${o.M}/styring`], ['GET', `/mote/${o.M}/program`], ['GET', `/mote/${o.M}/program.pdf`],
             ['GET', `/live/${o.M}`], ['GET', '/admin-maler'], ['POST', `/mote/${o.M}/legg-til-punkt`], ['POST', `/mote/${o.M}/notat`],
-            ['POST', `/mote/${o.M}/styring/handling`], ['POST', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/ovelse/fjern`],
+            ['POST', `/mote/${o.M}/styring/handling`], ['POST', `/mote/${o.M}/styring/puls`], ['POST', `/mote/${o.M}/styring/svar`], ['POST', `/mote/${o.M}/styring/slipp`],
+            ['POST', `/mote/${o.M}/styring/tid`], ['POST', `/mote/${o.M}/styring/punkt`], ['POST', `/mote/${o.M}/styring/nytt-punkt`], ['POST', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/ovelse/fjern`],
             ['POST', `/mote/${o.M}/planbilde/logo`], ['POST', `/mote/${o.M}/planbilde/logo/fjern`],
             ['POST', '/admin-merkevare/bilde/logo'], ['POST', '/admin-merkevare/bilde/logo/fjern']],
         sanger: [['GET', '/admin-sanger'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],

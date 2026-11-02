@@ -24,6 +24,7 @@ const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
 const meetingsRepo = require('../src/repos/meetings');
 const staffingRepo = require('../src/repos/staffingRoles');
+const forslagRepo = require('../src/bemanningsforslag');
 const sangerRepo = require('../src/repos/sanger');
 const arrRepo = require('../src/repos/arrangementer');
 const malerRepo = require('../src/repos/kjoreplanMaler');
@@ -36,6 +37,9 @@ const nbTekst = require('../locales/nb.json');
 const enTekst = require('../locales/en.json');
 const { lagTeller, lagOkt, csrfFra, startServer, pdfLinjer, lagPng, JPEG } = require('./testhjelp');
 const planbilder = require('../src/planbilder');
+const WebSocket = require('ws');
+const { verifiserLiveToken } = require('../src/liveAuth');
+const styringRepo = require('../src/repos/styring');
 const sokRepo = require('../src/repos/sok');
 const { TYPER: EKSPORT } = require('../src/eksport');
 const { lesTilganger, alleTilganger } = require('../src/tilganger');
@@ -159,7 +163,8 @@ async function kjor(basis, A, Bo) {
         const [v] = await pool.query('SELECT id, kjoreplan_item_id, sang_id, rekkefolge FROM kjoreplan_vedlegg WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
         const [r] = await pool.query('SELECT k.kjoreplan_item_id, k.role_id FROM kjoreplan_item_roller k JOIN staffing_roles s ON s.id = k.role_id WHERE s.tenant_id = ? ORDER BY 1, 2', [A.tenantId]);
         const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_maler WHERE tenant_id = ?', [A.tenantId]);
-        return JSON.stringify({ m, p, t, v, r, maler: Number(n), filM1: fs.existsSync(filM1.sti) });
+        const [s] = await pool.query('SELECT s.meeting_id, s.user_id, s.onsker_user_id FROM mote_styring s JOIN meetings m ON m.id = s.meeting_id WHERE m.tenant_id = ? ORDER BY s.meeting_id', [A.tenantId]);
+        return JSON.stringify({ m, p, t, v, r, s, maler: Number(n), filM1: fs.existsSync(filM1.sti) });
     }
 
     // ---------------------------------------------------------------
@@ -182,6 +187,13 @@ async function kjor(basis, A, Bo) {
         ['/slett-punkt', { punktId: p1 }],
         ['/flytt-punkt', { punktId: p2, retning: 'opp' }],
         ['/styring/handling', { handling: 'neste' }],
+        ['/styring/puls', { be: 'ja' }],
+        ['/styring/svar', { svar: 'ja' }],
+        ['/styring/slipp', {}],
+        ['/styring/tid', { endring: 5 }],
+        ['/styring/punkt', { punktId: p1, tittel: 'Endret i styringen' }],
+        ['/styring/nytt-punkt', { tittel: 'Nytt i styringen' }],
+        ['/bemanningstype', { navn: 'Kamera' }],
         ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
         ['/ovelse/fjern', {}],
         ['/planbilde/logo', {}],
@@ -191,6 +203,7 @@ async function kjor(basis, A, Bo) {
     await meetingsRepo.settOvelse(A.tenantId, A.m1, { dato: '2099-03-01', tid: '09:00' });
     await meetingsRepo.leggTilPunkt(A.tenantId, A.m1, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
     await meetingsRepo.settPlanbilde(A.tenantId, A.m1, 'logo', 'finnes-ikke.png');
+    await styringRepo.puls(A.tenantId, A.m1, A.admin);
     const for0 = await tilstandMoter();
     const medlemSlapp = [];
     const utenInnloggingSlapp = [];
@@ -779,6 +792,469 @@ async function kjor(basis, A, Bo) {
     const slettesFil = await leggFil(A.tenantId, { punktId: slettesPunkt });
 
     // ---------------------------------------------------------------
+    overskrift('Styringen: bare én om gangen');
+    // ---------------------------------------------------------------
+    const styrtMote = await lagTidsmote('Styrt møte', [['Første', 10], ['Andre', 5]]);
+    const ST = `${M(styrtMote)}/styring`;
+    const pulsFor = async (okt, csrfVerdi, be) => JSON.parse((await okt.post(`${ST}/puls`, { csrf: csrfVerdi, ...(be ? { be } : {}) })).tekst);
+    const hosStyring = {
+        admin: (be) => pulsFor(admin, csrf.admin, be),
+        leder: (be) => pulsFor(okter.moteleder, csrf.moteleder, be),
+        ansatt: (be) => pulsFor(okter.ansatt, csrf.ansatt, be),
+    };
+    const svarFra = async (okt, csrfVerdi, svarVerdi) => JSON.parse((await okt.post(`${ST}/svar`, { csrf: csrfVerdi, svar: svarVerdi })).tekst);
+    const styringRaden = async () => (await pool.query('SELECT user_id, onsker_user_id FROM mote_styring WHERE meeting_id = ?', [styrtMote]))[0][0] || null;
+    const flyttStyring = (felt, sek, mote = styrtMote) => pool.query(`UPDATE mote_styring SET ${felt} = ${felt} - INTERVAL ? SECOND WHERE meeting_id = ?`, [sek, mote]);
+    const aktivtI = async () => (await pool.query('SELECT aktivt_punkt_id AS a FROM meetings WHERE id = ?', [styrtMote]))[0][0].a;
+    const nullstill = async () => { await pool.query('DELETE FROM mote_styring WHERE meeting_id = ?', [styrtMote]); };
+    const trykkStyring = (okt, csrfVerdi, handling) => okt.post(`${ST}/handling`, { csrf: csrfVerdi, handling });
+
+    let vistStyring = await okter.moteleder.hent(ST);
+    sjekk('å åpne siden endrer ingenting: uten puls har ingen styringen', [vistStyring.status, await styringRaden()], [200, null]);
+    sjekk('...og den som åpner en ledig styring, kan bruke knappene', /<fieldset class="styring-kontroll"[^>]*disabled/.test(vistStyring.tekst), false);
+
+    let adminPuls = await hosStyring.admin('auto');
+    sjekk('den første tar styringen', [adminPuls.status, adminPuls.min, adminPuls.foresporsel, (await styringRaden()).user_id], ['min', true, null, A.admin]);
+    await okter.moteleder.hent(ST);
+    sjekk('en annen som bare åpner siden, spør ikke om noe', (await styringRaden()).onsker_user_id, null);
+    vistStyring = await okter.moteleder.hent(ST);
+    sjekk('...men ser hvem som styrer, og knappene er døde', [/<fieldset class="styring-kontroll"[^>]*disabled/.test(vistStyring.tekst), vistStyring.tekst.includes(nbTekst['styring.annenStyrer'].replace('{navn}', 'Admin'))], [true, true]);
+    await trykkStyring(admin, csrf.admin, 'neste');
+    const forsteAktiv = await aktivtI();
+    await trykkStyring(okter.moteleder, csrf.moteleder, 'neste');
+    sjekk('den som styrer, får trykke, en annen med tilgang får det ikke', [forsteAktiv !== null, await aktivtI()], [true, forsteAktiv]);
+    for (const [sti, felter] of [['tid', { endring: 5 }], ['punkt', { punktId: forsteAktiv, tittel: 'Kapret' }], ['nytt-punkt', { tittel: 'Kapret' }]]) {
+        await okter.moteleder.post(`${ST}/${sti}`, { csrf: csrf.moteleder, ...felter });
+    }
+    const styringUendret = (await meetingsRepo.finn(A.tenantId, styrtMote)).kjoreplan;
+    sjekk('...heller ikke endre tid, punkt eller legge til', [styringUendret.map((p) => p.tittel), styringUendret[0].varighetMin], [['Første', 'Andre'], 10]);
+
+    // Spørsmålet
+    let lederPuls = await hosStyring.leder('auto');
+    sjekk('kommer en annen inn, ber siden om styringen, og ser hvem og hvor lenge', [lederPuls.status, lederPuls.min, lederPuls.styrer, lederPuls.sekunder >= 58 && lederPuls.sekunder <= 60], ['venter', false, 'Admin', true]);
+    adminPuls = await hosStyring.admin();
+    sjekk('...den som styrer, får spørsmålet med navn og nedtelling, og beholder knappene imens', [adminPuls.status, adminPuls.foresporsel.navn, adminPuls.foresporsel.sekunder >= 58], ['min', 'Møteleder', true]);
+    await trykkStyring(admin, csrf.admin, 'neste');
+    sjekk('...og kan fortsatt trykke mens den venter', (await aktivtI()) !== forsteAktiv, true);
+    let ansattPuls = await hosStyring.ansatt('auto');
+    sjekk('en tredje kommer ikke foran, og ser hvem som venter', [ansattPuls.status, ansattPuls.onsker, (await styringRaden()).onsker_user_id], ['annen', 'Møteleder', A.moteleder]);
+    ansattPuls = await hosStyring.ansatt('ja');
+    sjekk('...heller ikke med knappen', (await styringRaden()).onsker_user_id, A.moteleder);
+
+    // Nei
+    await svarFra(okter.moteleder, csrf.moteleder, 'ja');
+    sjekk('den som venter, kan ikke svare ja selv', [(await styringRaden()).user_id, (await styringRaden()).onsker_user_id], [A.admin, A.moteleder]);
+    await svarFra(admin, csrf.admin, 'nei');
+    sjekk('nei: den som styrer, beholder, og spørsmålet er borte', [await styringRaden(), (await hosStyring.admin()).foresporsel], [{ user_id: A.admin, onsker_user_id: null }, null]);
+    lederPuls = await hosStyring.leder();
+    sjekk('...den andre får vite det', [lederPuls.status, lederPuls.styrer], ['avslatt', 'Admin']);
+    lederPuls = await hosStyring.leder('auto');
+    sjekk('...og siden spør ikke på nytt av seg selv, selv om den lastes på nytt', [lederPuls.status, (await styringRaden()).onsker_user_id], ['avslatt', null]);
+    await flyttStyring('avslatt_tid', styringRepo.AVSLATT_PAUSE_SEK + 1);
+    lederPuls = await hosStyring.leder('auto');
+    sjekk('...først når det har gått en stund', lederPuls.status, 'venter');
+    await svarFra(admin, csrf.admin, 'nei');
+    lederPuls = await hosStyring.leder('ja');
+    sjekk('knappen ber på nytt med én gang', [lederPuls.status, (await styringRaden()).onsker_user_id], ['venter', A.moteleder]);
+
+    // Ett minutt
+    await flyttStyring('onsket_tid', 50);
+    adminPuls = await hosStyring.admin();
+    sjekk('før minuttet er gått: ingenting skjer, og nedtellingen er riktig', [adminPuls.status, adminPuls.foresporsel.sekunder <= 10], ['min', true]);
+    await flyttStyring('onsket_tid', 11);
+    await hosStyring.leder();
+    adminPuls = await hosStyring.admin();
+    sjekk('ingen svar innen ett minutt: den nye tar over, sett fra den som styrte', [adminPuls.status, adminPuls.min, adminPuls.styrer, await styringRaden()], ['annen', false, 'Møteleder', { user_id: A.moteleder, onsker_user_id: null }]);
+    const adminKnapp = await aktivtI();
+    await trykkStyring(admin, csrf.admin, 'forrige');
+    await trykkStyring(okter.moteleder, csrf.moteleder, 'forrige');
+    sjekk('...den gamle kan ikke lenger trykke, den nye kan', (await aktivtI()) !== adminKnapp, true);
+    // Siden til den som mistet styringen, lastes på nytt og pulser «auto». Ba den, ville styringen hoppet hvert minutt.
+    adminPuls = await hosStyring.admin('auto');
+    sjekk('den som mistet styringen, ber ikke om den tilbake av seg selv', [adminPuls.status, (await styringRaden()).onsker_user_id], ['annen', null]);
+    await flyttStyring('mistet_tid', styringRepo.AVSLATT_PAUSE_SEK + 1);
+    sjekk('...først når det har gått en stund', (await hosStyring.admin('auto')).status, 'venter');
+    await flyttStyring('onsket_tid', 61);
+    lederPuls = await hosStyring.admin();
+    sjekk('...det samme når pulsen kommer fra den som venter', [lederPuls.status, (await styringRaden()).user_id], ['min', A.admin]);
+    await hosStyring.leder('ja');
+    sjekk('...knappen virker med én gang etter å ha mistet den', (await styringRaden()).onsker_user_id, A.moteleder);
+    await svarFra(admin, csrf.admin, 'nei');
+
+    // Ja
+    await hosStyring.leder('ja');
+    const svarJa = await svarFra(admin, csrf.admin, 'ja');
+    sjekk('ja: den nye tar over med én gang', [svarJa.status, await styringRaden(), (await hosStyring.leder()).status], ['annen', { user_id: A.moteleder, onsker_user_id: null }, 'min']);
+    await svarFra(admin, csrf.admin, 'ja');
+    sjekk('...og den som ikke styrer, kan ikke gi den videre', (await styringRaden()).user_id, A.moteleder);
+    adminPuls = await hosStyring.admin('auto');
+    sjekk('...den som ga fra seg styringen, ber heller ikke om den tilbake av seg selv', [adminPuls.status, (await styringRaden()).onsker_user_id], ['annen', null]);
+
+    // Noen har gått
+    await hosStyring.admin('ja');
+    await flyttStyring('onsket_tid', 61);
+    await flyttStyring('onsker_sist_sett', styringRepo.ONSKER_BORTE_SEK + 1);
+    sjekk('den som ba, har gått: styringen gis ikke til noen som ikke er der', [(await hosStyring.leder()).status, await styringRaden()], ['min', { user_id: A.moteleder, onsker_user_id: null }]);
+    await hosStyring.admin('ja');
+    await flyttStyring('onsker_sist_sett', 10);
+    await hosStyring.admin();
+    await flyttStyring('onsker_sist_sett', 10);
+    sjekk('...men så lenge pulsen kommer, er den der', [(await hosStyring.leder()).foresporsel.navn], ['Admin']);
+    await okter.moteleder.post(`${ST}/slipp`, { csrf: csrf.moteleder });
+    sjekk('den som styrer, går, med noen som venter: den som venter, tar over med én gang', await styringRaden(), { user_id: A.admin, onsker_user_id: null });
+    await okter.moteleder.hent(ST);
+    await hosStyring.leder('ja');
+    await okter.moteleder.post(`${ST}/slipp`, { csrf: csrf.moteleder });
+    sjekk('den som venter, går: spørsmålet er borte', await styringRaden(), { user_id: A.admin, onsker_user_id: null });
+    await okter.moteleder.post(`${ST}/slipp`, { csrf: csrf.moteleder });
+    sjekk('...og kan ikke slippe for en annen', (await styringRaden()).user_id, A.admin);
+    await admin.post(`${ST}/slipp`, { csrf: csrf.admin });
+    sjekk('den som styrer, går alene: styringen er ledig', await styringRaden(), null);
+    sjekk('...og neste får den uten spørsmål', (await hosStyring.leder('auto')).status, 'min');
+    await flyttStyring('sist_sett', 61);
+    sjekk('borte i et minutt (en fane i bakgrunnen pulser så sjelden): fortsatt den som styrer', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['annen', A.moteleder]);
+    await hosStyring.leder();
+    await flyttStyring('sist_sett', 61);
+    sjekk('...og hver puls teller, så det ikke legges sammen', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['annen', A.moteleder]);
+    await flyttStyring('sist_sett', 91);
+    vistStyring = await admin.hent(ST);
+    sjekk('borte lenge: siden viser styringen som ledig', /<fieldset class="styring-kontroll"[^>]*disabled/.test(vistStyring.tekst), false);
+    sjekk('...og neste tar den uten å spørre', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['min', A.admin]);
+    await flyttStyring('sist_sett', styringRepo.BORTE_SEK + 1);
+    sjekk('kommer den som var borte tilbake uten at noen tok over, styrer den fortsatt', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['min', A.admin]);
+    await hosStyring.leder('ja');
+    await flyttStyring('sist_sett', styringRepo.BORTE_SEK + 1);
+    sjekk('den som styrer, er borte og en venter: den som venter, får den, ikke en tredje', [(await hosStyring.ansatt()).status, (await styringRaden()).user_id], ['annen', A.moteleder]);
+
+    // Samtidig, og grensene
+    await nullstill();
+    const styringSamtidig = await Promise.all([hosStyring.admin('auto'), hosStyring.leder('auto'), hosStyring.ansatt('auto')]);
+    const styringUtfall = styringSamtidig.map((s) => s.status).sort();
+    sjekk('tre styringSamtidig: nøyaktig én styrer, én venter, én ser på', styringUtfall, ['annen', 'min', 'venter']);
+    await nullstill();
+    const styringUtenCsrf = await admin.post(`${ST}/puls`, { be: 'ja' });
+    sjekk('uten CSRF: 403, og ingen styring', [styringUtenCsrf.status, await styringRaden()], [403, null]);
+    const styringIAnnenOrg = await admin.post(`${M(Bo.m1)}/styring/puls`, { csrf: csrf.admin, be: 'ja' });
+    const [[styringIAnnen]] = await pool.query('SELECT COUNT(*) AS n FROM mote_styring WHERE meeting_id = ?', [Bo.m1]);
+    sjekk('et møte i en annen organisasjon: 404, og ingen rad', [styringIAnnenOrg.status, Number(styringIAnnen.n), await styringRepo.puls(Bo.tenantId, styrtMote, A.admin)], [404, 0, null]);
+    sjekk('et medlem får ikke være med', (await okter.medlem.post(`${ST}/puls`, { csrf: csrf.medlem, be: 'ja' })).status, 403);
+    await hosStyring.admin('auto');
+    const { id: forsvinner } = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Forsvinner', epost: `forsvinner@${A.slug}.local`, rolle: 'moteleder' });
+    await pool.query('UPDATE mote_styring SET onsker_user_id = ?, onsket_tid = NOW(), onsker_sist_sett = NOW() WHERE meeting_id = ?', [forsvinner, styrtMote]);
+    await pool.query('DELETE FROM users WHERE id = ?', [forsvinner]);
+    sjekk('en person som slettes mens den venter: spørsmålet er borte', await styringRaden(), { user_id: A.admin, onsker_user_id: null });
+    const kortMote = await lagTidsmote('Slettes igjen', []);
+    await styringRepo.puls(A.tenantId, kortMote, A.admin);
+    await meetingsRepo.slett(A.tenantId, kortMote);
+    const [[styringEtterSlett]] = await pool.query('SELECT COUNT(*) AS n FROM mote_styring WHERE meeting_id = ?', [kortMote]);
+    sjekk('et slettet møte tar styringRaden med seg', Number(styringEtterSlett.n), 0);
+
+    // ---------------------------------------------------------------
+    overskrift('Styringen: klokke, tid igjen og kjapp endring');
+    // ---------------------------------------------------------------
+    await nullstill();
+    await hosStyring.admin('auto');
+    await trykkStyring(admin, csrf.admin, 'stopp');
+    vistStyring = await admin.hent(ST);
+    sjekk('siden har klokka, tid igjen og «Ferdig ca.», også før møtet er i gang',
+        [vistStyring.tekst.includes('id="styring-klokke"'), vistStyring.tekst.includes('id="styring-igjen"'), (vistStyring.tekst.match(/id="styring-ferdig">([^<]*)</) || [])[1]], [true, true, '11:15']);
+    sjekk('...og klokkeslettet på hvert punkt', [...vistStyring.tekst.matchAll(/styring-punkt-klokke">([^<]*)</g)].map((m) => m[1]), ['11:00', '11:10']);
+    sjekk('uten noe i gang er det ingen å telle ned, og ingen knapper for tiden', [/startet: null/.test(vistStyring.tekst), vistStyring.tekst.includes('/styring/tid"')], [true, false]);
+    await trykkStyring(admin, csrf.admin, 'neste');
+    vistStyring = await admin.hent(ST);
+    sjekk('punktet i gang: siden vet når det startet, hvor lenge det varer og hva som gjenstår etterpå',
+        [/startet: "\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"/.test(vistStyring.tekst), /varighet: 10\b/.test(vistStyring.tekst), /etter: 5\b/.test(vistStyring.tekst), vistStyring.tekst.includes('/styring/tid"')], [true, true, true, true]);
+
+    const styringPunktene = async () => (await meetingsRepo.finn(A.tenantId, styrtMote)).kjoreplan;
+    const styringJuster = (endring) => admin.post(`${ST}/tid`, { csrf: csrf.admin, endring });
+    await styringJuster(5);
+    sjekk('+5 på punktet som går', (await styringPunktene())[0].varighetMin, 15);
+    await styringJuster(-1);
+    sjekk('-1', (await styringPunktene())[0].varighetMin, 14);
+    await styringJuster(100);
+    await styringJuster('abc');
+    sjekk('andre verdier gjør ingenting', (await styringPunktene())[0].varighetMin, 14);
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = 3 WHERE id = ?', [(await styringPunktene())[0].id]);
+    await styringJuster(-5);
+    sjekk('aldri under ett minutt', (await styringPunktene())[0].varighetMin, 3);
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = NULL WHERE id = ?', [(await styringPunktene())[0].id]);
+    await styringJuster(-1);
+    const utenVarighet = (await styringPunktene())[0].varighetMin;
+    await styringJuster(1);
+    sjekk('et punkt uten varighet kan få, men ikke miste', [utenVarighet, (await styringPunktene())[0].varighetMin], [null, 1]);
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = 10 WHERE id = ?', [(await styringPunktene())[0].id]);
+    await trykkStyring(admin, csrf.admin, 'stopp');
+    await styringJuster(5);
+    sjekk('ingenting i gang: ingenting å styringJustere', (await styringPunktene()).map((p) => p.varighetMin), [10, 5]);
+
+    const sangPunkt = await lagTidsmote('Med sang', []);
+    await meetingsRepo.leggTilPunkt(A.tenantId, sangPunkt, { tittel: 'Amazing Grace', type: 'sang', sangId: A.s1, toneart: 'A', tempoBpm: 90, varighetMin: 4 });
+    await meetingsRepo.settOvelse(A.tenantId, sangPunkt, { dato: '2099-06-07', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, sangPunkt, { tittel: 'Øvelsespunkt', type: 'annet', erOvelse: true });
+    const sangM = await meetingsRepo.finn(A.tenantId, sangPunkt);
+    await admin.post(`${M(sangPunkt)}/styring/punkt`, { csrf: csrf.admin, punktId: sangM.kjoreplan[0].id, tittel: 'Annen tittel', varighetMin: 6, punktNotat: 'Kort versjon' });
+    let sangEtter = (await meetingsRepo.finn(A.tenantId, sangPunkt)).kjoreplan[0];
+    const [[sangRad]] = await pool.query('SELECT tittel FROM kjoreplan_items WHERE id = ?', [sangEtter.id]);
+    sjekk('kjapp endring: den lagrede tittelen på en sang står også (den brukes hvis sangen slettes)', sangRad.tittel, 'Amazing Grace');
+    sjekk('kjapp endring av en sang: varighet og notat, og tittel, toneart og tempo står',
+        [sangEtter.varighetMin, sangEtter.notat, sangEtter.tittel, sangEtter.egenToneart, sangEtter.egenTempoBpm, sangEtter.sangId], [6, 'Kort versjon', 'Amazing Grace', 'A', 90, A.s1]);
+    vistStyring = await admin.hent(`${M(sangPunkt)}/styring`);
+    sjekk('...og skjemaet har ikke tittelfeltet for en sang', vistStyring.tekst.includes(`id="styring-tittel-${sangEtter.id}"`), false);
+    await admin.post(`${M(sangPunkt)}/styring/punkt`, { csrf: csrf.admin, punktId: sangM.ovelse.punkter[0].id, tittel: 'Kapret' });
+    await admin.post(`${M(sangPunkt)}/styring/punkt`, { csrf: csrf.admin, punktId: A.m2Punkter[0], tittel: 'Kapret' });
+    const [[styringKapret]] = await pool.query("SELECT COUNT(*) AS n FROM kjoreplan_items WHERE tittel = 'Kapret'");
+    sjekk('...et punkt i øvelsen eller et annet møte kan ikke endres herfra', Number(styringKapret.n), 0);
+
+    const forstePunkt = (await styringPunktene())[0];
+    await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: '  ', varighetMin: 99 });
+    sjekk('tom tittel: ingenting lagres', [(await styringPunktene())[0].tittel, (await styringPunktene())[0].varighetMin], ['Første', 10]);
+    await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: 'Første <b>ny</b>', varighetMin: 'mye', punktNotat: '' });
+    vistStyring = await admin.hent(ST);
+    sjekk('ugyldig varighet blir ingen varighet, og tittelen er ren tekst',
+        [(await styringPunktene())[0].varighetMin, vistStyring.tekst.includes('Første &lt;b&gt;ny&lt;/b&gt;'), vistStyring.tekst.includes('Første <b>ny')], [null, true, false]);
+    await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: 'Første', varighetMin: 10 });
+
+    await admin.post(`${ST}/nytt-punkt`, { csrf: csrf.admin, tittel: '   ' });
+    sjekk('nytt punkt uten tittel: ingenting', (await styringPunktene()).length, 2);
+    await admin.post(`${ST}/nytt-punkt`, { csrf: csrf.admin, tittel: 'Nederst', varighetMin: 3 });
+    sjekk('nytt punkt når ingenting går: nederst', (await styringPunktene()).map((p) => [p.tittel, p.varighetMin]), [['Første', 10], ['Andre', 5], ['Nederst', 3]]);
+    await trykkStyring(admin, csrf.admin, 'neste');
+    await admin.post(`${ST}/nytt-punkt`, { csrf: csrf.admin, tittel: 'Ekstra sang', varighetMin: 4 });
+    sjekk('nytt punkt når noe går: rett etter det', (await styringPunktene()).map((p) => p.tittel), ['Første', 'Ekstra sang', 'Andre', 'Nederst']);
+    sjekk('...det aktive punktet er det samme, og live ser det nye', [(await meetingsRepo.finn(A.tenantId, styrtMote)).aktivtPunktId, (await meetingsRepo.hentForWs(styrtMote)).kjoreplan[1].tittel], [forstePunkt.id, 'Ekstra sang']);
+    const foerSig = JSON.parse((await admin.post(`${ST}/puls`, { csrf: csrf.admin })).tekst).signatur;
+    await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: 'Første', varighetMin: 12 });
+    const etterSig = JSON.parse((await admin.post(`${ST}/puls`, { csrf: csrf.admin })).tekst).signatur;
+    sjekk('pulsen sier fra når noe er endret, så de andre ser det', foerSig !== etterSig, true);
+
+    // ---------------------------------------------------------------
+    overskrift('Egne bemanningstyper på ett møte');
+    // ---------------------------------------------------------------
+    const konsert = await lagTidsmote('Konsert', [['Sang', 5]]);
+    const annetMote = await lagTidsmote('Annet møte', [['Sang', 5]]);
+    const KM = M(konsert);
+    const typerI = async (id = konsert) => (await pool.query('SELECT id, navn FROM staffing_roles WHERE meeting_id = ? ORDER BY id', [id]))[0];
+    const nyType = (navn, mote = konsert, okt = admin, c = csrf.admin) => okt.post(`${M(mote)}/bemanningstype`, { csrf: c, navn });
+    let svarType = await nyType('Kamera <b>1</b>');
+    const [kamera] = await typerI();
+    sjekk('en type legges til på møtet', [svarType.status, kamera.navn, (await pool.query('SELECT tenant_id, gruppe, er_matrolle FROM staffing_roles WHERE id = ?', [kamera.id]))[0][0]], [302, 'Kamera <b>1</b>', { tenant_id: A.tenantId, gruppe: null, er_matrolle: 0 }]);
+    sjekk('en møteleder får også', [(await nyType('Bilder', konsert, okter.moteleder, csrf.moteleder)).status, (await typerI()).length], [302, 2]);
+    await pool.query('DELETE FROM staffing_roles WHERE meeting_id = ? AND navn = ?', [konsert, 'Bilder']);
+    sjekk('et medlem får ikke', [(await nyType('Kapret', konsert, okter.medlem, csrf.medlem)).status, (await typerI()).length], [403, 1]);
+    await admin.post(`${KM}/bemanningstype`, { navn: 'Uten CSRF' });
+    sjekk('uten CSRF lages ingen type', (await typerI()).length, 1);
+    svarType = await nyType('  ');
+    const svarDobbel = await nyType('KAMERA <B>1</B>');
+    const svarSammeSomOrg = await nyType('lyd');
+    sjekk('tomt navn, samme navn og navnet på en av organisasjonens roller avvises, med beskjed',
+        [(svarType.sted || '').includes('typeFeil=1'), (svarDobbel.sted || '').includes('typeFeil=1'), (svarSammeSomOrg.sted || '').includes('typeFeil=1'), (await typerI()).length], [true, true, true, 1]);
+    sjekk('...og siden forklarer det', (await admin.hent(`${KM}/rediger?typeFeil=1`)).tekst.includes(nbTekst['bemanningstype.feil']), true);
+    await nyType('Kamera <b>1</b>', annetMote);
+    sjekk('det samme navnet går fint på et annet møte', (await typerI(annetMote)).length, 1);
+    const [annenType] = await typerI(annetMote);
+    await admin.post(`${M(Bo.m1)}/bemanningstype`, { csrf: csrf.admin, navn: 'Kapret' });
+    sjekk('et møte i en annen organisasjon får ingen type, heller ikke rett i datalaget', [await staffingRepo.opprettForMote(A.tenantId, Bo.m1, 'Kapret'), (await typerI(Bo.m1)).length], [null, 0]);
+    await nyType('x'.repeat(300), annetMote);
+    sjekk('et for langt navn kortes av', (await typerI(annetMote))[1].navn.length, 100);
+    await pool.query('DELETE FROM staffing_roles WHERE id = ?', [(await typerI(annetMote))[1].id]);
+
+    let redigerSide = (await admin.hent(`${KM}/rediger`)).tekst;
+    const rollerISkjema = (html) => JSON.parse((html.match(/const BEMANNING_ROLLER = (\[.*?\]);/) || [])[1]).map((r) => r.navn);
+    sjekk('skjemaet på møtet har den, sist, og navnet er ren tekst', [rollerISkjema(redigerSide).slice(-1)[0], redigerSide.includes('Kamera &lt;b&gt;1&lt;/b&gt;'), redigerSide.includes('<div class="mote-dato">Kamera <b>')], ['Kamera <b>1</b>', true, false]);
+    sjekk('...men ikke på et møte uten typer', rollerISkjema((await admin.hent(`${M(A.m2)}/rediger`)).tekst).includes('Kamera <b>1</b>'), false);
+    sjekk('den er ikke under Roller, i matrisen, på personene eller blant organisasjonens roller',
+        [(await admin.hent(`${A.B}/admin-roller`)).tekst.includes('Kamera &lt;b&gt;'), (await admin.hent(`${A.B}/admin/matrise`)).tekst.includes('Kamera &lt;b&gt;'), (await admin.hent(`${A.B}/admin-personer?rediger=${A.fri}`)).tekst.includes('Kamera &lt;b&gt;'), (await staffingRepo.hentAlle(A.tenantId)).some((r) => r.id === kamera.id)],
+        [false, false, false, false]);
+
+    const tildeltI = async (id = konsert) => (await pool.query('SELECT role_id, user_id FROM tildelinger WHERE meeting_id = ? ORDER BY role_id', [id]))[0];
+    await admin.post(`${KM}/oppdater-bemanning`, { csrf: csrf.admin, [`rolle_${kamera.id}_personer`]: A.medlem, [`rolle_${A.lyd}_personer`]: A.fri, [`rolle_${annenType.id}_personer`]: A.ansatt });
+    sjekk('folk settes opp på den, og en type fra et annet møte godtas ikke', await tildeltI(), [{ role_id: A.lyd, user_id: A.fri }, { role_id: kamera.id, user_id: A.medlem }]);
+    const [[varsel]] = await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND verdier LIKE '%Kamera%'", [A.tenantId, A.medlem]);
+    sjekk('...personen får varsel, som ellers', Number(varsel.n) >= 1, true);
+    vist = (await okter.medlem.hent(KM)).tekst;
+    sjekk('...det står på møtesiden, som ren tekst', [vist.includes('rolle-blokk-tittel">Kamera &lt;b&gt;1&lt;/b&gt;<'), vist.includes('rolle-blokk-tittel">Kamera <b>')], [true, false]);
+    sjekk('...i PDF-en', pdfLinjer((await admin.hent(`${KM}/program.pdf`, { binaer: true })).data).includes('KAMERA <B>1</B>'), true);
+    sjekk('...på utskriften og i møtelista', [(await admin.hent(`${KM}/program`)).tekst.includes('Kamera &lt;b&gt;1&lt;/b&gt;'), (await admin.hent(`${A.B}/admin`)).tekst.includes('Kamera &lt;b&gt;1&lt;/b&gt;: ')], [true, true]);
+    const kameraFeed = (await lagOkt(basis).hent(`${A.B}/feed.ics?k=${await usersRepo.hentEllerLagKalenderNokkel(A.tenantId, A.medlem)}`)).tekst.replace(/\r\n[ \t]/g, '');
+    sjekk('...og i personens kalender', kameraFeed.includes('SUMMARY:Konsert – Kamera <b>1</b>'), true);
+
+    await admin.post(`${KM}/oppdater-bemanning`, { csrf: csrf.admin, [`rolle_${kamera.id}_personer`]: A.medlem, [`rolle_${A.lyd}_personer`]: A.borte });
+    sjekk('å lagre bemanningen igjen beholder den', (await tildeltI()).find((x) => x.role_id === kamera.id).user_id, A.medlem);
+    await admin.post(`${A.B}/admin/matrise/bemanning`, { csrf: csrf.admin, moteId: konsert, roleId: A.lyd, userIder: A.fri });
+    sjekk('...matrisen, som bare viser de andre, lar den stå', await tildeltI(), [{ role_id: A.lyd, user_id: A.fri }, { role_id: kamera.id, user_id: A.medlem }]);
+    sjekk('...og matrisen kan ikke bemanne den', (await admin.post(`${A.B}/admin/matrise/bemanning`, { csrf: csrf.admin, moteId: konsert, roleId: kamera.id, userIder: A.fri })).status, 404);
+    await admin.post(`${KM}/oppdater-punkt`, { csrf: csrf.admin, punktId: (await punkterI(konsert))[0].id, tittel: 'Sang', type: 'annet', varighetMin: 5, punktRoller: kamera.id });
+    sjekk('et punkt i møtet kan merkes med den', (await meetingsRepo.finn(A.tenantId, konsert)).kjoreplan[0].rolleIder, [kamera.id]);
+    await okter.medlem.post(`${KM}/svar`, { csrf: csrf.medlem, roleId: kamera.id, svar: 'avslatt', notat: 'Syk' });
+    const [[avbud]] = await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND verdier LIKE '%Kamera%'", [A.tenantId, A.admin]);
+    sjekk('et avbud på den varsler med riktig navn', Number(avbud.n) >= 1, true);
+
+    // Fjerne
+    const [[orgFor]] = await pool.query('SELECT COUNT(*) AS n FROM staffing_roles WHERE id = ?', [A.lyd]);
+    await admin.post(`${KM}/bemanningstype/${annenType.id}/fjern`, { csrf: csrf.admin });
+    await admin.post(`${KM}/bemanningstype/${kamera.id}/fjern`, {});
+    await okter.medlem.post(`${KM}/bemanningstype/${kamera.id}/fjern`, { csrf: csrf.medlem });
+    const [[orgEtter]] = await pool.query('SELECT COUNT(*) AS n FROM staffing_roles WHERE id = ?', [A.lyd]);
+    sjekk('et annet møtes type, uten CSRF eller som medlem: ingenting fjernes',
+        [orgFor.n, orgEtter.n, (await typerI()).length, (await typerI(annetMote)).length], [1, 1, 1, 1]);
+    const varslerFor = Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ?', [A.tenantId, A.medlem]))[0][0].n);
+    await admin.post(`${KM}/bemanningstype/${kamera.id}/fjern`, { csrf: csrf.admin });
+    const varslerEtter = Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ?', [A.tenantId, A.medlem]))[0][0].n);
+    sjekk('fjernes typen, er den og vakten borte, de andre står, og den som sto der, får vite det',
+        [await typerI(), await tildeltI(), varslerEtter > varslerFor, (await meetingsRepo.finn(A.tenantId, konsert)).kjoreplan[0].rolleIder], [[], [{ role_id: A.lyd, user_id: A.fri }], true, []]);
+    await meetingsRepo.slett(A.tenantId, annetMote);
+    sjekk('et slettet møte tar typen med seg', (await pool.query('SELECT COUNT(*) AS n FROM staffing_roles WHERE id = ?', [annenType.id]))[0][0].n, 0);
+
+    // Fjerne en av organisasjonens roller fra ett møte
+    const utenLys = await lagTidsmote('Uten lyd', [['Sang', 5]]);
+    const medLyd = await lagTidsmote('Med lyd', [['Sang', 5]]);
+    const UL = M(utenLys);
+    const rolleIderI = (html) => JSON.parse((html.match(/const BEMANNING_ROLLER = (\[.*?\]);/) || [])[1]).map((r) => r.id);
+    await admin.post(`${UL}/oppdater-bemanning`, { csrf: csrf.admin, [`rolle_${A.lyd}_personer`]: A.medlem });
+    await admin.post(`${UL}/oppdater-punkt`, { csrf: csrf.admin, punktId: (await punkterI(utenLys))[0].id, tittel: 'Sang', type: 'annet', varighetMin: 5, punktRoller: A.lyd });
+    await admin.post(`${M(medLyd)}/oppdater-bemanning`, { csrf: csrf.admin, [`rolle_${A.lyd}_personer`]: A.fri });
+    await admin.post(`${UL}/bemanningstype/${A.lyd}/fjern`, {});
+    await okter.medlem.post(`${UL}/bemanningstype/${A.lyd}/fjern`, { csrf: csrf.medlem });
+    sjekk('uten CSRF eller som medlem fjernes ingen rolle', [(await staffingRepo.hentFjernetFraMote(A.tenantId, utenLys)).length, (await tildeltI(utenLys)).length], [0, 1]);
+    const varslerForFjern = Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ?', [A.tenantId, A.medlem]))[0][0].n);
+    await admin.post(`${UL}/bemanningstype/${A.lyd}/fjern`, { csrf: csrf.admin });
+    sjekk('en av organisasjonens roller kan fjernes: vakten går, personen får vite det, og punktets merking er borte',
+        [await tildeltI(utenLys), Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ?', [A.tenantId, A.medlem]))[0][0].n) > varslerForFjern, (await meetingsRepo.finn(A.tenantId, utenLys)).kjoreplan[0].rolleIder],
+        [[], true, []]);
+    sjekk('...rollen består: i organisasjonen, under Roller og på andre møter, med folkene sine',
+        [(await staffingRepo.hentAlle(A.tenantId)).some((r) => r.id === A.lyd), (await staffingRepo.hentForMote(A.tenantId, medLyd)).some((r) => r.id === A.lyd), (await tildeltI(medLyd)).length], [true, true, 1]);
+    redigerSide = (await admin.hent(`${UL}/rediger`)).tekst;
+    sjekk('...den er ute av skjemaet, og står under «Fjernet» med «Legg tilbake»',
+        [rolleIderI(redigerSide).includes(A.lyd), redigerSide.includes(`/bemanningstype/${A.lyd}/tilbake`), redigerSide.includes(`/bemanningstype/${A.lyd}/fjern`)], [false, true, false]);
+    sjekk('...skjemaet på et annet møte har den', rolleIderI((await admin.hent(`${M(medLyd)}/rediger`)).tekst).includes(A.lyd), true);
+    await admin.post(`${UL}/oppdater-bemanning`, { csrf: csrf.admin, [`rolle_${A.lyd}_personer`]: A.medlem });
+    sjekk('...og den kan ikke bemannes med et skjema som sender den likevel', await tildeltI(utenLys), []);
+    sjekk('...heller ikke gjennom matrisen', (await admin.post(`${A.B}/admin/matrise/bemanning`, { csrf: csrf.admin, moteId: utenLys, roleId: A.lyd, userIder: A.fri })).status, 404);
+    await pool.query('INSERT IGNORE INTO user_vanlige_roller (user_id, role_id) VALUES (?, ?)', [A.fri, A.lyd]);
+    sjekk('...bemanningsforslaget foreslår den ikke, men gjør det på et annet møte',
+        [(await forslagRepo.foreslaa(A.tenantId, await meetingsRepo.finn(A.tenantId, utenLys))).forslag.some((f) => f.roleId === A.lyd),
+            (await forslagRepo.foreslaa(A.tenantId, await meetingsRepo.finn(A.tenantId, await lagTidsmote('Tomt møte', [['Sang', 5]])))).forslag.some((f) => f.roleId === A.lyd)], [false, true]);
+    await pool.query('DELETE FROM user_vanlige_roller WHERE user_id = ? AND role_id = ?', [A.fri, A.lyd]);
+    const matriseSide = (await admin.hent(`${A.B}/admin/matrise`)).tekst;
+    sjekk('...matrisen viser en strek for det møtet, og en vanlig celle for andre',
+        [matriseSide.includes(`data-mote-id="${utenLys}" data-rolle-id="${A.lyd}"`), matriseSide.includes(`data-mote-id="${medLyd}" data-rolle-id="${A.lyd}"`), matriseSide.includes('matrise-fjernet')], [false, true, true]);
+    const hullTall = Number((/(\d+) ubemannede roller/.exec(matriseSide) || [])[1]);
+    sjekk('...og en fjernet rolle teller ikke som et hull', hullTall, (matriseSide.match(/<td class="matrise-hull"/g) || []).length);
+    // Punkter kopiert inn: merkingen følger ikke med for en rolle som er fjernet herfra.
+    await admin.post(`${M(medLyd)}/oppdater-punkt`, { csrf: csrf.admin, punktId: (await punkterI(medLyd))[0].id, tittel: 'Sang', type: 'annet', varighetMin: 5, punktRoller: A.lyd });
+    await admin.post(`${UL}/kopier-fra-mote`, { csrf: csrf.admin, kildeMoteId: medLyd });
+    const kopiertePunkter = (await meetingsRepo.finn(A.tenantId, utenLys)).kjoreplan;
+    sjekk('...punkter kopiert inn tar ikke med merkingen for den', [kopiertePunkter.length, kopiertePunkter[kopiertePunkter.length - 1].rolleIder], [2, []]);
+    // Søndagsskolen viser organisasjonens roller, og må spørre selv.
+    await staffingRepo.opprett(A.tenantId, 'Småbarn', 'sondagsskole');
+    const smabarn = (await staffingRepo.hentAlle(A.tenantId)).find((r) => r.navn === 'Småbarn').id;
+    await staffingRepo.fjernFraMote(A.tenantId, utenLys, smabarn);
+    const ssSide = (await admin.hent(`${A.B}/sondagsskole`)).tekst;
+    sjekk('...søndagsskolen viser en strek for det møtet, og en vanlig celle for andre',
+        [ssSide.includes(`data-mote-id="${utenLys}" data-rolle-id="${smabarn}"`), ssSide.includes(`data-mote-id="${medLyd}" data-rolle-id="${smabarn}"`), ssSide.includes('matrise-fjernet')], [false, true, true]);
+    sjekk('...og den kan ikke bemannes der', (await admin.post(`${A.B}/sondagsskole/bemanning`, { csrf: csrf.admin, moteId: utenLys, roleId: smabarn, userIder: A.fri })).status, 403);
+    await staffingRepo.slett(A.tenantId, smabarn);
+    // Vilkårene i datalaget. Rutene ville stoppet de fleste av disse før de kom hit.
+    const vakt = await staffingRepo.opprettForMote(A.tenantId, medLyd, 'Vakt');
+    await staffingRepo.fjernFraMote(A.tenantId, medLyd, vakt);
+    await staffingRepo.slettForMote(A.tenantId, medLyd, A.lyd);
+    await staffingRepo.slettForMote(Bo.tenantId, medLyd, vakt);
+    await staffingRepo.slettForMote(A.tenantId, utenLys, vakt);
+    await staffingRepo.fjernFraMote(Bo.tenantId, medLyd, A.lyd);
+    sjekk('i datalaget: en egen type kan ikke «fjernes», og bare den selv kan slettes, av riktig organisasjon og møte',
+        [(await staffingRepo.hentFjernetFraMote(A.tenantId, medLyd)).length, (await staffingRepo.hentAlle(A.tenantId)).some((r) => r.id === A.lyd), (await typerI(medLyd)).map((r) => r.id)], [0, true, [vakt]]);
+    sjekk('...og lista over fjernede roller er organisasjonens egen', [(await staffingRepo.hentFjernetFraMote(Bo.tenantId, utenLys)).length, await staffingRepo.hentFjernetForMoter(Bo.tenantId, [utenLys]), [...(await staffingRepo.hentFjernetForMoter(A.tenantId, [utenLys]))[utenLys]]], [0, {}, [A.lyd]]);
+    await staffingRepo.slettForMote(A.tenantId, medLyd, vakt);
+    await admin.post(`${UL}/bemanningstype/${A.lyd}/tilbake`, {});
+    sjekk('uten CSRF legges den ikke tilbake', (await staffingRepo.hentFjernetFraMote(A.tenantId, utenLys)).length, 1);
+    await admin.post(`${M(Bo.m1)}/bemanningstype/${Bo.lyd}/fjern`, { csrf: csrf.admin });
+    await staffingRepo.fjernFraMote(A.tenantId, utenLys, Bo.lyd);
+    await staffingRepo.fjernFraMote(Bo.tenantId, utenLys, A.lyd);
+    await staffingRepo.leggTilbakePaMote(Bo.tenantId, utenLys, A.lyd);
+    sjekk('en annen organisasjon kan ikke fjerne eller legge tilbake', [(await staffingRepo.hentFjernetFraMote(Bo.tenantId, Bo.m1)).length, (await staffingRepo.hentFjernetFraMote(A.tenantId, utenLys)).map((r) => r.id)], [0, [A.lyd]]);
+    await admin.post(`${UL}/bemanningstype/${A.lyd}/tilbake`, { csrf: csrf.admin });
+    sjekk('legges den tilbake, er den i skjemaet igjen, tom', [rolleIderI((await admin.hent(`${UL}/rediger`)).tekst).includes(A.lyd), await tildeltI(utenLys)], [true, []]);
+    await admin.post(`${UL}/bemanningstype/${A.lyd}/fjern`, { csrf: csrf.admin });
+    await meetingsRepo.slett(A.tenantId, utenLys);
+    sjekk('et slettet møte tar merket med seg, og rollen består', [(await pool.query('SELECT COUNT(*) AS n FROM mote_roller_av WHERE meeting_id = ?', [utenLys]))[0][0].n, (await staffingRepo.hentAlle(A.tenantId)).some((r) => r.id === A.lyd)], [0, true]);
+
+    // ---------------------------------------------------------------
+    overskrift('Sceneklokka');
+    // ---------------------------------------------------------------
+    const SC = `${A.B}/live/${styrtMote}/scene`;
+    await meetingsRepo.settAktivtPunkt(A.tenantId, styrtMote, forstePunkt.id);
+    await pool.query("INSERT INTO mote_notater (tenant_id, user_id, meeting_id, notat) VALUES (?, ?, ?, 'Hemmelig scenenotat')", [A.tenantId, A.medlem, styrtMote]);
+    await meetingsRepo.oppdaterPunktKjapt(A.tenantId, styrtMote, forstePunkt.id, { tittel: 'Første', varighetMin: 12, notat: 'Privat punktnotat' });
+    const scene = await okter.medlem.hent(SC);
+    sjekk('alle innloggede får åpne den, med møtets navn og store tall, og styrer ikke noe',
+        [scene.status, scene.tekst.includes('class="scene-mote">Styrt møte<'), scene.tekst.includes('id="scene-tid"'), scene.tekst.includes('name="csrf"')], [200, true, true, false]);
+    sjekk('ingen personlige notater på en skjerm alle ser', [scene.tekst.includes('Hemmelig scenenotat'), scene.tekst.includes('Privat punktnotat')], [false, false]);
+    const serverTid = Number((scene.tekst.match(/const SCENE = \{[\s\S]*?avvik: (\d+) - Date\.now\(\)/) || [])[1]);
+    sjekk('siden får serverens klokke, så en skjerm med feil klokke viser riktig tid igjen', Math.abs(serverTid - Date.now()) < 30000, true);
+    const anonymScene = lagOkt(basis);
+    sjekk('ikke innlogget: til innloggingen', [(await anonymScene.hent(SC)).status, ((await anonymScene.hent(SC)).sted || '').endsWith('/logg-inn'), (await anonymScene.hent(`${SC}/token`)).status], [302, true, 302]);
+    sjekk('et møte i en annen organisasjon eller et som ikke finnes: 404',
+        [(await admin.hent(`${A.B}/live/${Bo.m1}/scene`)).status, (await admin.hent(`${A.B}/live/999999999/scene`)).status, (await admin.hent(`${A.B}/live/${Bo.m1}/scene/token`)).status], [404, 404, 404]);
+    const lenkeTilScene = `href="${SC}"`;
+    sjekk('lenket fra møtesiden, og fra styringen og live i ny visning',
+        [(await okter.medlem.hent(M(styrtMote))).tekst.includes(lenkeTilScene), (await admin.hent(ST)).tekst.includes(`${A.B}/live/${styrtMote}/scene"`), (await okter.medlem.hent(`${A.B}/live/${styrtMote}`)).tekst.includes(lenkeTilScene)],
+        [true, true, true]);
+    const wsAdr = JSON.parse((scene.tekst.match(/wsUrl: ("[^"]+")/) || [])[1]);
+    const nyAdr = JSON.parse((await okter.medlem.hent(`${SC}/token`)).tekst).wsUrl;
+    sjekk('nytt token for den samme personen og det samme møtet, så en skjerm kan stå på i timevis',
+        [verifiserLiveToken(new URL(nyAdr, basis).searchParams.get('token'), styrtMote), verifiserLiveToken(new URL(nyAdr, basis).searchParams.get('token'), Bo.m1)], [{ userId: A.medlem }, null]);
+    // Det siden lever av: den ekte kanalen, med adressen fra siden.
+    const forsteMelding = (adresse) => new Promise((ok, feilet) => {
+        const socket = new WebSocket(basis.replace('http', 'ws') + adresse);
+        const stopp = setTimeout(() => { socket.terminate(); feilet(new Error('ingen melding fra WebSocket')); }, 5000);
+        socket.on('message', (rå) => { clearTimeout(stopp); socket.close(); ok(JSON.parse(rå)); });
+        socket.on('error', (f) => { clearTimeout(stopp); feilet(f); });
+    });
+    const melding = await forsteMelding(wsAdr);
+    sjekk('kanalen gir det klokka trenger: tittel, varighet, når det startet og hva som er neste',
+        [melding.aktivt.tittel, melding.aktivt.varighetMin, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(melding.aktivt.startetAt), melding.neste.tittel], ['Første', 12, true, 'Ekstra sang']);
+
+    // ---------------------------------------------------------------
+    overskrift('Informasjon til alle som er med');
+    // ---------------------------------------------------------------
+    const infoMote = await lagTidsmote('Infomøte', [['Sang', 5]]);
+    await meetingsRepo.settOvelse(A.tenantId, infoMote, { dato: '2099-06-07', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, infoMote, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
+    const IM = M(infoMote);
+    await admin.post(IM + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-07', tid: '11:00', tittel: 'Infomøte', notat: 'Møt opp tidlig.\r\nTa med noter & <b>kaffe</b>' });
+    const iBoks = (html, klasse) => { const i = html.indexOf(`class="${klasse}"`); return i === -1 ? null : html.slice(i, html.indexOf('</p>', i)); };
+    const riktigTekst = (boks) => [!!boks && boks.includes('Møt opp tidlig.\r\nTa med noter &amp; &lt;b&gt;kaffe&lt;/b&gt;'), !!boks && boks.includes('<b>kaffe')];
+    vist = (await okter.medlem.hent(IM)).tekst;
+    sjekk('møtesiden: egen boks for alle, med linjeskift og som ren tekst', riktigTekst(iBoks(vist, 'plan-info')), [true, false]);
+    sjekk('...og overskriften står i boksen', iBoks(vist, 'plan-info').includes(nbTekst['plan.informasjon']), true);
+    vist = (await okter.medlem.hent(`${A.B}/live/${infoMote}`)).tekst;
+    sjekk('live-visningen: øverst, åpen, kan lukkes, og som ren tekst', [riktigTekst(iBoks(vist, 'live-info')), vist.includes('<details class="live-info" open>'), vist.indexOf('live-info') < vist.indexOf('id="live-innhold"')], [[true, false], true, true]);
+    vist = (await admin.hent(IM + '/program')).tekst;
+    sjekk('utskriften: egen boks, og ikke lenger etter datoen', [riktigTekst(iBoks(vist, 'plan-info')), /class="tid">[^<]*Møt opp/.test(vist)], [[true, false], false]);
+    const infoPdf = async (del, okt = admin) => pdfLinjer((await okt.hent(`${IM}/program.pdf${del ? `?del=${del}` : ''}`, { binaer: true })).data);
+    const tekstlinjer = [nbTekst['plan.informasjon'], 'Møt opp tidlig.', 'Ta med noter & <b>kaffe</b>'];
+    let infoLinjer = await infoPdf();
+    sjekk('PDF-en: overskrift og hver linje for seg, som ren tekst, foran planene og uten rare tegn',
+        [infoLinjer.filter((l) => tekstlinjer.includes(l)), infoLinjer.indexOf(nbTekst['plan.informasjon']) < infoLinjer.indexOf('Lydsjekk'), infoLinjer.filter((l) => /[\0\r]/.test(l)), infoLinjer.includes('Søndag 7. juni 2099 · 11:00')],
+        [tekstlinjer, true, [], true]);
+    sjekk('...også i filene med bare øvelsen og bare møteplanen',
+        [(await infoPdf('ovelse')).filter((l) => tekstlinjer.includes(l)), (await infoPdf('mote')).filter((l) => tekstlinjer.includes(l))], [tekstlinjer, tekstlinjer]);
+    sjekk('...og overskriften på brukerens språk', (await infoPdf('', await (async () => {
+        await usersRepo.settSprak(A.tenantId, A.ansatt, 'en');
+        const okt = await loggInn(basis, A, 'ansatt');
+        await usersRepo.settSprak(A.tenantId, A.ansatt, null);
+        return okt;
+    })())).includes(enTekst['plan.informasjon']), true);
+    const langTekst = Array.from({ length: 150 }, (_, i) => `Linje nummer ${i + 1}`).join('\r\n');
+    await admin.post(IM + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-07', tid: '11:00', tittel: 'Infomøte', notat: langTekst });
+    infoLinjer = await infoPdf();
+    sjekk('en tekst lengre enn siden: PDF-en lages, og alt står der, foran planene', [infoLinjer.includes('Linje nummer 1'), infoLinjer.includes('Linje nummer 150'), infoLinjer.indexOf('Linje nummer 150') < infoLinjer.indexOf('Lydsjekk')], [true, true, true]);
+    await admin.post(IM + '/oppdater-detaljer', { csrf: csrf.admin, dato: '2099-06-07', tid: '11:00', tittel: 'Infomøte', notat: '   ' });
+    sjekk('uten tekst: ingen boks noe sted',
+        [(await okter.medlem.hent(IM)).tekst.includes('class="plan-info"'), (await okter.medlem.hent(`${A.B}/live/${infoMote}`)).tekst.includes('live-info"'), (await admin.hent(IM + '/program')).tekst.includes('class="plan-info"'), (await infoPdf()).includes(nbTekst['plan.informasjon'])],
+        [false, false, false, false]);
+
+    // ---------------------------------------------------------------
     overskrift('Toppbilde og logo: bilder som ville veltet serveren, slipper ikke inn');
     // ---------------------------------------------------------------
     const bildefil = (buffer, navn = 'x.png', mimetype = 'image/png') => ({ originalname: navn, mimetype, buffer, size: buffer.length });
@@ -859,6 +1335,9 @@ async function kjor(basis, A, Bo) {
 
     const iSiden = (html) => [html.includes(`class="plan-toppbilde" src="${BM}/bilde/toppbilde?v=${bilderNa.planToppbilde.slice(0, 8)}"`), html.includes(`class="plan-logo" src="${BM}/bilde/logo?v=${bilderNa.planLogo.slice(0, 8)}"`)];
     sjekk('møtesiden og utskriften viser begge', [iSiden((await okter.medlem.hent(BM)).tekst), iSiden((await admin.hent(BM + '/program')).tekst)], [[true, true], [true, true]]);
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+    sjekk('logoen i appen står ytterst til høyre, etter knappene', [/\.topp > \.tenant-logo,\s*\.topp > picture \{\s*order: 3;\s*margin-left: auto;/.test(css), /\.topplinje > \.topp \{\s*display: contents;/.test(css), /\.topplinje > \.topp-hoyre \{ order: 2; \}/.test(css)], [true, true, true]);
+    sjekk('...og logoen står til høyre, og gjentas på hver utskrevne side', [/\.plan-logo \{[^}]*margin: 0 0 0\.75rem auto/.test(css), /@media print \{ \.plan-logo \{ position: fixed; top: 0; right: 0;/.test(css)], [true, true]);
     let pdfBilder = await admin.hent(`${BM}/program.pdf`, { binaer: true });
     sjekk('PDF-en bygger inn begge: PNG med gjennomsiktighet gir to objekter, JPEG ett', [pdfBilder.status, (pdfBilder.data.toString('latin1').match(/\/Subtype \/Image/g) || []).length], [200, 3]);
     sjekk('...og teksten står under bildene', pdfLinjer(pdfBilder.data).includes('Julekonsert'), true);
@@ -867,6 +1346,56 @@ async function kjor(basis, A, Bo) {
     await lastOppBilde(admin, `${BM}/planbilde/toppbilde`, lagPng({ bredde: 80, hoyde: 10, farge: 2 }));
     bilderNa = await bm();
     sjekk('et nytt bilde erstatter det gamle, også på disken', [bilderNa.planToppbilde !== forrigeFil, fs.existsSync(bildesti(forrigeFil)), fs.existsSync(bildesti(bilderNa.planToppbilde))], [true, false, true]);
+
+    // Logoen i høyre hjørne på hver side, og teksten under den. Sidene tegnes bak zlib, så de pakkes ut her.
+    const pdfSider = (pdf) => [...pdf.toString('latin1').matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => {
+        try { return zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { return ''; }
+    }).filter((innhold) => /\bBT\b/.test(innhold));
+    const bilderPa = (side) => [...side.matchAll(/([\d.]+) 0 0 -([\d.]+) ([\d.]+) ([\d.]+) cm\s*\/\w+ Do/g)].map((m) => ({ bredde: Number(m[1]), hoyde: Number(m[2]), x: Number(m[3]), bunn: Number(m[4]) }));
+    const langPlan = await lagTidsmote('Lang plan', Array.from({ length: 30 }, (_, i) => [`Punkt ${i + 1}`, 5]));
+    await lastOppBilde(admin, `${M(langPlan)}/planbilde/logo`, lagPng({ bredde: 100, hoyde: 40 }));
+    const SIDEBREDDE = 595.28;
+    const MARG = 42;
+    let sider = pdfSider((await admin.hent(`${M(langPlan)}/program.pdf`, { binaer: true })).data);
+    const logoer = sider.map((side) => bilderPa(side));
+    sjekk('en plan over flere sider: logoen står på hver av dem', [sider.length >= 2, logoer.every((b) => b.length === 1)], [true, true]);
+    sjekk('...i høyre hjørne, helt ut til margen, øverst på siden', logoer.every(([b]) => Math.abs(b.x + b.bredde - (SIDEBREDDE - MARG)) < 0.01 && b.bunn <= 60), true);
+    // Teksten: y-en i et tekstobjekt regnes fra bunnen av siden, så den høyeste teksten har størst tall.
+    const hoyesteTekst = (side) => Math.max(...[...side.matchAll(/1 0 0 1 [\d.]+ ([\d.]+) Tm/g)].map((m) => Number(m[1])));
+    const SIDEHOYDE = 841.89;
+    sjekk('...og teksten begynner under den, også på de neste sidene', sider.every((side) => hoyesteTekst(side) < SIDEHOYDE - (14 + 40)), true);
+    await admin.post(`${M(langPlan)}/oppdater-detaljer`, { csrf: csrf.admin, dato: '2099-06-07', tid: '11:00', tittel: 'Lang plan', notat: Array.from({ length: 120 }, (_, i) => `Infolinje ${i + 1}`).join('\n') });
+    sider = pdfSider((await admin.hent(`${M(langPlan)}/program.pdf`, { binaer: true })).data);
+    sjekk('...det samme når en lang tekst brytes over på neste side av seg selv', [sider.length >= 3, sider.every((side) => bilderPa(side).length === 1 && hoyesteTekst(side) < SIDEHOYDE - (14 + 40))], [true, true]);
+    await lastOppBilde(admin, `${M(langPlan)}/planbilde/toppbilde`, lagPng({ bredde: 400, hoyde: 100, farge: 2 }));
+    sider = pdfSider((await admin.hent(`${M(langPlan)}/program.pdf`, { binaer: true })).data);
+    sjekk('toppbildet bare på første side, logoen på alle', sider.map((side) => bilderPa(side).length), sider.map((_, i) => (i === 0 ? 2 : 1)));
+    // Aldri beskåret: formatet på det som tegnes, er bildets eget.
+    const firkantMote = await lagTidsmote('Toppbilde i annet format', [['Sang', 5]]);
+    const tegnetToppbilde = async (bredde, hoyde) => {
+        await lastOppBilde(admin, `${M(firkantMote)}/planbilde/toppbilde`, lagPng({ bredde, hoyde, farge: 2 }));
+        return bilderPa(pdfSider((await admin.hent(`${M(firkantMote)}/program.pdf`, { binaer: true })).data)[0])[0];
+    };
+    const bredtBilde = await tegnetToppbilde(800, 100);
+    const firkantBilde = await tegnetToppbilde(400, 300);
+    const hoytBilde = await tegnetToppbilde(100, 400);
+    sjekk('toppbildet beholder formatet sitt i PDF-en, bredt, firkantet og høyt',
+        [bredtBilde, firkantBilde, hoytBilde].map((b) => Math.round((b.bredde / b.hoyde) * 100) / 100), [8, 1.33, 0.25]);
+    sjekk('...et bredt bilde fyller bredden, et firkantet er stort nok til å se, og ingenting går utenfor',
+        [Math.round(bredtBilde.bredde), firkantBilde.hoyde >= 200, [bredtBilde, firkantBilde, hoytBilde].every((b) => b.bredde <= SIDEBREDDE - 2 * MARG + 0.01 && b.hoyde <= 240)], [511, true, true]);
+    const stilark = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+    const toppbildeRegel = (stilark.match(/\.plan-toppbilde \{[^}]*\}/) || [''])[0];
+    sjekk('...og på sidene: hele bildet vises', [toppbildeRegel.includes('object-fit: contain'), toppbildeRegel.includes('cover')], [true, false]);
+    await lastOppBilde(admin, `${M(langPlan)}/planbilde/logo`, lagPng({ bredde: 2000, hoyde: 2000 }));
+    sider = pdfSider((await admin.hent(`${M(langPlan)}/program.pdf`, { binaer: true })).data);
+    const storLogo = bilderPa(sider[1])[0];
+    sjekk('en stor logo skaleres ned til hjørnet', [storLogo.bredde <= 120, storLogo.hoyde <= 40], [true, true]);
+    await lastOppBilde(admin, `${M(langPlan)}/planbilde/logo`, lagPng({ bredde: 16, hoyde: 16 }));
+    const litenLogo = bilderPa(pdfSider((await admin.hent(`${M(langPlan)}/program.pdf`, { binaer: true })).data)[0])[0];
+    sjekk('...og en liten blåses ikke opp', [litenLogo.bredde, litenLogo.hoyde], [16, 16]);
+    fs.unlinkSync(bildesti((await meetingsRepo.finn(A.tenantId, langPlan)).planLogo));
+    const utenLogoFil = await admin.hent(`${M(langPlan)}/program.pdf`, { binaer: true });
+    sjekk('logofila er borte fra disken: PDF-en lages likevel', [utenLogoFil.status, pdfLinjer(utenLogoFil.data).includes('Lang plan')], [200, true]);
 
     // Filen borte fra disken: PDF-en må fortsatt lages, og bildet gir 404.
     fs.unlinkSync(bildesti(bilderNa.planToppbilde));
@@ -1022,7 +1551,7 @@ async function kjor(basis, A, Bo) {
     sjekk('polsk og ukrainsk i titler, navn og roller kommer ut som det ble skrevet',
         ['KOŚCIÓŁ ŁÓDŹ', 'Nabożeństwo świąteczne', 'Paweł Łukasz', 'Ґалина Їжак', 'СВІТЛО', 'Пісня: Отче наш', '4 min', 'Żółć gęślą jaźń'].map((tekst) => fler.linjer.includes(tekst)),
         [true, true, true, true, true, true, true, true]);
-    sjekk('...og notatet, etter datoen', fler.linjer.some((l) => l.endsWith('· 11:00 · Святкове богослужіння')), true);
+    sjekk('...og informasjonen, i boksen under datoen', fler.linjer.includes('Святкове богослужіння'), true);
     sjekk('...uten et eneste tegn fonten mangler', fler.linjer.filter((l) => l.includes('\0')), []);
     const kilde = fler.data.toString('latin1');
     sjekk('fontene er bygget inn, og Helvetica er ikke med', [(kilde.match(/\/FontFile2 /g) || []).length, /\/BaseFont \/Helvetica/.test(kilde)], [3, false]);

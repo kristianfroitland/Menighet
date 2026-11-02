@@ -39,6 +39,16 @@ async function hentAapne() {
     return rader;
 }
 
+/** Feil for én organisasjon, fra døgnet før `tidspunkt` og fram til nå. Til feilmeldingene i innboksen (v1.70). */
+async function hentForOrganisasjon(tenantId, tidspunkt, grense = 10) {
+    const [rader] = await pool.query(
+        `SELECT f.antall, f.melding, f.stack, f.metode, f.sti, UNIX_TIMESTAMP(f.sist_sett) AS sist_unix FROM feillogg f
+            WHERE f.siste_tenant_id = ? AND f.sist_sett >= ? - INTERVAL 1 DAY ORDER BY f.sist_sett DESC LIMIT ?`,
+        [tenantId, tidspunkt, grense]
+    );
+    return rader;
+}
+
 async function hentLoste(grense = 50) {
     const [rader] = await pool.query(`${VELG} WHERE f.lost_tid IS NOT NULL ORDER BY f.lost_tid DESC LIMIT ?`, [grense]);
     return rader;
@@ -74,4 +84,4 @@ async function rydd({ dager = 90, maksRader = 500 } = {}) {
     }
 }
 
-module.exports = { lagre, hentAapne, hentLoste, antallAapne, markerLost, markerAlleLost, slettLoste, rydd };
+module.exports = { lagre, hentAapne, hentForOrganisasjon, hentLoste, antallAapne, markerLost, markerAlleLost, slettLoste, rydd };

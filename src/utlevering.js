@@ -42,7 +42,8 @@ const DATASETT = [
         WHERE u.tenant_id = ? AND u.skjult = FALSE`],
     ['utilgjengelighet', `SELECT u.id, u.user_id, u.dato_fra, u.dato_til, u.notat, u.opprettet FROM utilgjengelighet u
         JOIN users p ON p.id = u.user_id WHERE u.tenant_id = ? AND p.skjult = FALSE ORDER BY u.id`],
-    ['roller', 'SELECT id, navn, gruppe, rekkefolge, er_matrolle FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge, id'],
+    ['roller', 'SELECT id, navn, gruppe, rekkefolge, er_matrolle, meeting_id FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge, id'],
+    ['roller_fjernet_fra_moter', 'SELECT a.meeting_id, a.role_id FROM mote_roller_av a JOIN meetings m ON m.id = a.meeting_id WHERE m.tenant_id = ? ORDER BY a.meeting_id, a.role_id'],
     ['moter', `SELECT id, dato, tid, tittel, notat, serie_id, kalender_avlyst, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo, opprettet FROM meetings
         WHERE tenant_id = ? ORDER BY dato, tid, id`],
     ['moteserier', `SELECT id, tittel, tid, notat, monster, intervall, uke_i_maaned, ukedag, start_dato, slutt_dato,

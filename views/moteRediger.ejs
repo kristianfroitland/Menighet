@@ -218,6 +218,52 @@
                 const BEMANNING_TILDELINGER = <%- jsonForScript(mote.tildelinger.map(function(t) { return { roleId: t.roleId, userId: t.userId }; })) %>;
             </script>
         <% } %>
+
+        <%# Roller på dette møtet (v1.69): egne typer, og organisasjonens roller fjernet herfra. %>
+        <% const egneTyper = roller.filter(function (r) { return r.meeting_id === mote.id; }); %>
+        <details class="kjoreplan-verktoy" id="bemanningstyper" style="margin-top:1.1rem;"<% if (egneTyper.length > 0 || fjernedeRoller.length > 0 || typeFeil) { %> open<% } %>>
+            <summary><%= t('bemanningstype.tittel') %></summary>
+            <div class="kjoreplan-verktoy-innhold">
+                <p class="hjelpetekst"><%= t('bemanningstype.hjelp') %></p>
+                <% if (typeFeil) { %><div class="melding feil"><%= t('bemanningstype.feil') %></div><% } %>
+                <% if (roller.length > 0) { %>
+                    <ul class="mote-liste">
+                        <% roller.forEach(function (r) { %>
+                            <li class="mote-rad">
+                                <div class="mote-dato"><%= r.navn %><% if (r.meeting_id === mote.id) { %> <span class="tag"><%= t('bemanningstype.egen') %></span><% } %></div>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bemanningstype/<%= r.id %>/fjern" style="margin:0;"
+                                      data-bekreft="<%= t('bemanningstype.slettBekreft', { navn: r.navn }) %>" onsubmit="return confirm(this.dataset.bekreft);">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten faresone" aria-label="<%= t('bemanningstype.fjern') %>: <%= r.navn %>"><%= t('bemanningstype.fjern') %></button>
+                                </form>
+                            </li>
+                        <% }); %>
+                    </ul>
+                <% } %>
+                <% if (fjernedeRoller.length > 0) { %>
+                    <p style="margin:0.9rem 0 0.3rem;"><strong><%= t('bemanningstype.fjernet') %></strong></p>
+                    <ul class="mote-liste">
+                        <% fjernedeRoller.forEach(function (r) { %>
+                            <li class="mote-rad">
+                                <div class="mote-dato"><%= r.navn %></div>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bemanningstype/<%= r.id %>/tilbake" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <button type="submit" class="knapp liten" aria-label="<%= t('bemanningstype.tilbake') %>: <%= r.navn %>"><%= t('bemanningstype.tilbake') %></button>
+                                </form>
+                            </li>
+                        <% }); %>
+                    </ul>
+                <% } %>
+                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bemanningstype" class="verktoy-rad">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <label for="ny-bemanningstype"><%= t('bemanningstype.ny') %></label>
+                    <div class="verktoy-linje">
+                        <input type="text" id="ny-bemanningstype" name="navn" required maxlength="100" placeholder="<%= t('bemanningstype.nyHint') %>">
+                        <button type="submit" class="knapp liten"><%= t('bemanningstype.leggTil') %></button>
+                    </div>
+                </form>
+            </div>
+        </details>
     </div>
     <% } %>
 

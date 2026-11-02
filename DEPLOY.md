@@ -46,6 +46,9 @@ at det ikke går, og påminnelsene står stille.
    smtp2go, så det må prøves med ekte e-post.
 3. Svar går til `EPOST_FRA`. Er det `noreply@`, forsvinner de hvis ingen leser den adressen.
 
+**DMARC på showflow.church:** `p=reject` med streng justering (`adkim=s; aspf=s`), og rapportene går til `post@wlg.no`. smtp2go sender fra `em521137.showflow.church`, så SPF står som
+«fail» under `policy_evaluated` i rapportene. Det er forventet: e-posten kommer fram på DKIM alene. **`s521137._domainkey` må aldri slettes i Cloudflare**, for da blir all e-post avvist.
+
 **Påminnelser:** gikk bare fra dem som hadde egen e-post på, og slik er det fortsatt etter 062. De andre står på «ikke send», og
 kan slå det på under Innstillinger → Oppsett → Påminnelser på e-post. Nye organisasjoner starter med 3 dager.
 
@@ -187,7 +190,7 @@ sender videre dit, unntatt kalenderfeeden. Ta det på dagtid, og pause varslene 
    - https://teknikker.wlg.no/master går til showflow.church/master.
    - En kalenderlenke på teknikker.wlg.no (`/t/<navn>/feed.ics?…`) svarer fortsatt.
    - Moteplan.betesdaeiken.no er som før.
-   - En forespørsel fra demoskjemaet kommer fram til `KONTAKT_TIL`.
+   - En forespørsel fra demoskjemaet kommer fram til innboksen i `/master`.
 5. **Si fra til brukerne på teknikker.wlg.no** at de må logge inn én gang til på showflow.church: innloggingen
    (cookien) hører til adressen.
    - Kalenderne fortsetter som før.

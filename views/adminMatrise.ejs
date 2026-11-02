@@ -57,6 +57,10 @@
                                     </a>
                                 </th>
                                 <% rad.celler.forEach(function (celle) { %>
+                                    <% if (celle.fjernet) { %>
+                                        <td class="matrise-fjernet" title="<%= t('matrise.fjernetCelle') %>"><span aria-label="<%= t('matrise.fjernetCelle') %>" role="img">–</span></td>
+                                        <% return; %>
+                                    <% } %>
                                     <td class="<%= celle.folk.length === 0 ? 'matrise-hull' : '' %>"
                                         data-celle data-mote-id="<%= rad.mote.id %>" data-rolle-id="<%= celle.rolleId %>">
                                         <%# Cellen er en KNAPP, ikke en lenke: den åpner personvelgeren

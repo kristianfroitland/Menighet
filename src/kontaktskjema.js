@@ -1,5 +1,5 @@
 /**
- * Demoskjemaet på salgssiden (v1.57): «Bestill en demo» → e-post til WLG Media.
+ * Demoskjemaet på salgssiden (v1.57): «Bestill en demo» → innboksen hos MSP-admin (v1.70, repos/henvendelser.js).
  *
  * Flyttet inn fra salgssidens egen lille tjeneste (salgsside-pakke/server/
  * contact.mjs), med samme vern. En robot poster rett mot adressen og kjører
@@ -14,12 +14,9 @@
  *   - mest lenker eller kjente spamord → «takk», og kastes (ingen tilbakemelding
  *     å finjustere etter)
  *
- * `vurder` er ren og testes uten nettverk. Sendingen går gjennom smtp2go som all annen
- * e-post (src/smtp2go.js), til adressen i KONTAKT_TIL.
+ * `vurder` er ren og testes uten nettverk. Det sendes ingen e-post når skjemaet fylles ut, heller ikke en
+ * bekreftelse til adressen som ble skrevet inn: da kunne hvem som helst fått oss til å sende e-post til hvem som helst.
  */
-const smtp2go = require('./smtp2go');
-const { config } = require('./config');
-
 const MIN_MS = 4000;
 
 const enLinje = (v, maks = 200) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, maks);
@@ -58,37 +55,4 @@ function vurder(felter) {
     return { utfall: 'send', data };
 }
 
-/** E-posten til WLG Media. Svar går rett til den som spurte (replyTo). */
-function lagEpost(data) {
-    const tekst = [
-        'Ny demoforespørsel fra salgssiden (Showflow).',
-        '',
-        'Navn:      ' + data.navn,
-        'Menighet:  ' + data.kirke,
-        'E-post:    ' + data.epost,
-        'Telefon:   ' + (data.telefon || '—'),
-        'Størrelse: ' + data.storrelse,
-        '',
-        data.melding || '(ingen melding)',
-        '',
-        '—',
-        'Svar rett på denne e-posten, så går svaret til ' + data.epost + '.',
-    ].join('\n');
-    return {
-        til: config.kontakt.til,
-        svarTil: data.epost,
-        emne: 'Demoforespørsel — ' + data.kirke,
-        tekst,
-    };
-}
-
-function erSattOpp() {
-    return smtp2go.erPaa() && !!config.kontakt.til;
-}
-
-async function send(data) {
-    const { sendt, grunn } = await smtp2go.send({ fraNavn: 'Showflow', ...lagEpost(data) });
-    if (!sendt) throw new Error(`demoforespørselen ble ikke sendt (${grunn})`);
-}
-
-module.exports = { vurder, lagEpost, send, erSattOpp, MIN_MS };
+module.exports = { vurder, MIN_MS };

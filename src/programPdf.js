@@ -34,6 +34,7 @@ const HEX_FARGE_REGEX = /^#[0-9a-fA-F]{6}$/;
 
 const GRA = '#666054';
 const LYSGRA = '#d8d2c4';
+const BOKS = '#f6f1e4';
 
 function farge(verdi, standard) {
     return HEX_FARGE_REGEX.test(verdi || '') ? verdi : standard;
@@ -72,8 +73,8 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         const bredde = doc.page.width - doc.options.margin * 2;
 
         // ---------- Topp ----------
-        if (bilder && bilder.toppbilde) tegnBilde(doc, bilder.toppbilde, { bredde, hoyde: 130, forstorr: true });
-        if (bilder && bilder.logo) tegnBilde(doc, bilder.logo, { bredde, hoyde: 48, forstorr: false });
+        if (bilder && bilder.logo) logoPaHverSide(doc, bilder.logo);
+        if (bilder && bilder.toppbilde) tegnBilde(doc, bilder.toppbilde, { bredde, hoyde: 240 });
         doc.fillColor(GRA).font('vanlig').fontSize(9);
         doc.text((tenant.settings.siteNavn || '').toUpperCase(), { align: 'center', characterSpacing: 1 });
         doc.moveDown(0.35);
@@ -88,13 +89,16 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
             : mote.tid;
         const toppLinje = del === 'ovelse'
             ? `${formaterDato(mote.ovelse.dato, t)} · ${mote.ovelse.tid}`
-            : undertekst + (mote.notat ? ' · ' + mote.notat : '');
+            : undertekst;
         doc.text(toppLinje, { align: 'center' });
 
         doc.moveDown(0.9);
         doc.strokeColor(primaer).lineWidth(1.5)
             .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
         doc.moveDown(1.2);
+
+        // ---------- Informasjon til alle som er med ----------
+        if (mote.notat) tegnInfo(doc, mote.notat, { primaer, aksent, bredde, t });
 
         // ---------- Medvirkende ----------
         const perRolle = {};
@@ -156,10 +160,10 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
  * Et bilde øverst på siden, midtstilt. En feil her skal ikke koste hele PDF-en: filen kan være borte
  * fra disken. (Ødelagte PNG-er kaster utenfor denne try-en, og slipper derfor aldri inn: se planbilder.js.)
  */
-function tegnBilde(doc, sti, { bredde, hoyde, forstorr }) {
+function tegnBilde(doc, sti, { bredde, hoyde }) {
     try {
         const bilde = doc.openImage(sti);
-        const skala = Math.min(bredde / bilde.width, hoyde / bilde.height, forstorr ? Infinity : 1);
+        const skala = Math.min(bredde / bilde.width, hoyde / bilde.height);
         const b = bilde.width * skala;
         const h = bilde.height * skala;
         const y = doc.y;
@@ -169,6 +173,59 @@ function tegnBilde(doc, sti, { bredde, hoyde, forstorr }) {
     } catch (feil) {
         console.error('Planbilde kunne ikke bygges inn i PDF-en:', feil.message);
     }
+}
+
+/**
+ * Informasjonsboksen. Teksten kommer fra et tekstfelt i nettleseren, med \r\n, og en løs \r ville blitt en
+ * firkant i PDF-en. Er teksten for lang for siden, går den over på neste uten bakgrunn: pdfkit bryter
+ * teksten selv, men bakgrunnen er ett rektangel og kan ikke deles.
+ */
+function tegnInfo(doc, tekst, { primaer, aksent, bredde, t }) {
+    const ren = tekst.replace(/\r\n?/g, '\n').trim();
+    const x = doc.options.margin + 12;
+    const indre = bredde - 24;
+    doc.font('vanlig').fontSize(10.5);
+    const hoyde = doc.heightOfString(ren, { width: indre }) + 33;
+    const y = doc.y;
+    if (y + hoyde < doc.page.height - doc.options.margin) {
+        doc.roundedRect(doc.options.margin, y, bredde, hoyde, 4).fillColor(BOKS).fill();
+        doc.rect(doc.options.margin, y, 3, hoyde).fillColor(aksent).fill();
+    }
+    doc.fillColor(primaer).font('fet').fontSize(9.5).text(t('plan.informasjon'), x, y + 9, { width: indre });
+    doc.fillColor('#24221d').font('vanlig').fontSize(10.5).text(ren, x, doc.y + 2, { width: indre });
+    doc.x = doc.options.margin;
+    doc.y += 10;
+    doc.moveDown(1);
+}
+
+const LOGO_BREDDE = 120;
+const LOGO_HOYDE = 40;
+const LOGO_TOPP = 14;
+
+/**
+ * Logoen i høyre hjørne på hver side. Teksten på siden må begynne under den: toppmargen settes side for side,
+ * for det er den pdfkit bruker når en lang tekst brytes over på neste side av seg selv.
+ */
+function logoPaHverSide(doc, sti) {
+    let bilde;
+    try {
+        bilde = doc.openImage(sti);
+    } catch (feil) {
+        console.error('Planbilde kunne ikke bygges inn i PDF-en:', feil.message);
+        return;
+    }
+    const skala = Math.min(LOGO_BREDDE / bilde.width, LOGO_HOYDE / bilde.height, 1);
+    const b = bilde.width * skala;
+    const h = bilde.height * skala;
+    const tegn = () => {
+        const { x, y } = doc;
+        doc.image(bilde, doc.page.width - doc.options.margin - b, LOGO_TOPP, { width: b, height: h });
+        doc.page.margins.top = Math.max(doc.page.margins.top, LOGO_TOPP + h + 8);
+        doc.x = x;
+        doc.y = Math.max(y, doc.page.margins.top);
+    };
+    doc.on('pageAdded', tegn);
+    tegn();
 }
 
 // Kolonnene i en plan: nummer, klokkeslett, varighet og teksten.

@@ -32,6 +32,7 @@ const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
 const meetingsRepo = require('../src/repos/meetings');
 const staffingRepo = require('../src/repos/staffingRoles');
+const henvendelserRepo = require('../src/repos/henvendelser');
 const designRepo = require('../src/repos/design');
 const matRepo = require('../src/repos/mat');
 const sangerRepo = require('../src/repos/sanger');
@@ -307,6 +308,7 @@ async function lagOrganisasjon() {
         { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true },
         { tittel: 'Blåbærsang på øvelse', type: 'sang', sangId: sang, erOvelse: true },
     ]);
+    await staffingRepo.opprettForMote(T, kommende, 'Kamera');
     await meetingsRepo.settPlanbilde(T, kommende, 'toppbilde', 'a.png');
     await tenantsRepo.settPlanbilde(T, 'logo', 'b.png');
     await meetingsRepo.settTildelinger(T, kommende, [
@@ -332,10 +334,22 @@ async function lagOrganisasjon() {
     const samtale = await samtalerRepo.finnEllerOpprettDirekte(T, brukere.medlem, brukere.admin);
     await samtalerRepo.send(T, samtale, brukere.medlem, 'Hei! Kan jeg bytte søndag?');
 
+    // En rolle fjernet fra ett møte: ellers tegnes aldri streken i matrisen og «Legg tilbake» (v1.69).
+    const [[serieMote]] = await pool.query('SELECT id FROM meetings WHERE serie_id = ? ORDER BY dato LIMIT 1', [serie]);
+    await staffingRepo.fjernFraMote(T, serieMote.id, lyd);
+
+    // Innboksen (v1.70): en feilmelding og et kontaktskjema, så samtalesidene nås. Et svar som ikke gikk ut: «Send på nytt».
+    const feilmelding = await henvendelserRepo.opprettFeil(T, { id: brukere.medlem, navn: 'Medlem', epost: 'medlem@zz-crawl.test', rolle: 'member' },
+        { tekst: 'Knappen virker ikke på mobil æøå', side: `/t/${slug}/`, nettleser: 'Testleser', versjon: '1', sprak: 'nb' });
+    const svarMelding = await henvendelserRepo.fraMsp(feilmelding, 'Takk, vi ser på det.');
+    await henvendelserRepo.settEpostStatus(feilmelding, svarMelding, 'feilet');
+    await henvendelserRepo.opprettKontakt({ navn: 'Kari Kontakt', kirke: 'Testkirken', epost: 'kari@zz-crawl.test', telefon: '12345678', storrelse: 'Under 25', melding: 'Hei, vi vil se en demo.' }, 'nb');
+
     return { T, slug, brukere, kommende };
 }
 
 async function ryddBort() {
+    await pool.query("DELETE FROM henvendelser WHERE epost LIKE '%@zz-crawl.test'");
     const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
     // Feilloggens rader fra testorganisasjonene: på organisasjon (før den slettes og
     // blir NULL), på sti, eller på «(org <id>)» i meldingen — det siste fanger også

@@ -459,6 +459,43 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
     return eksisterende;
 }
 
+/**
+ * Kjapp endring fra styringen (v1.69). Bare disse feltene, så toneart, sang og roller står, og bare
+ * punkter i selve møtet. Tittelen på en biblioteksang kommer fra biblioteket, så den røres ikke.
+ */
+async function oppdaterPunktKjapt(tenantId, meetingId, punktId, { tittel, varighetMin, notat }) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return null;
+    const punkt = mote.kjoreplan.find((p) => p.id === Number(punktId));
+    if (!punkt) return null;
+    await pool.query('UPDATE kjoreplan_items SET tittel = ?, varighet_min = ?, notat = ? WHERE id = ? AND meeting_id = ?', [
+        punkt.sangId ? punkt.tittel : tittel, varighetMin || null, notat || null, punkt.id, mote.id,
+    ]);
+    return punkt;
+}
+
+/** Legger et punkt rett etter det aktive, eller nederst hvis møtet ikke er i gang. */
+async function leggTilEtterAktivt(tenantId, meetingId, felter) {
+    await leggTilPunkt(tenantId, meetingId, felter);
+    const mote = await finn(tenantId, meetingId);
+    const ider = mote.kjoreplan.map((p) => p.id);
+    const aktiv = ider.indexOf(mote.aktivtPunktId);
+    if (aktiv === -1) return;
+    const ny = ider.pop();
+    ider.splice(aktiv + 1, 0, ny);
+    await settRekkefolge(tenantId, meetingId, ider);
+}
+
+/** Endrer varigheten på det aktive punktet. Aldri under ett minutt, og et punkt uten varighet kan bare få mer. */
+async function justerAktivtPunkt(tenantId, meetingId, endring) {
+    const mote = await finn(tenantId, meetingId);
+    const punkt = mote && mote.kjoreplan.find((p) => p.id === mote.aktivtPunktId);
+    if (!punkt) return;
+    const ny = (punkt.varighetMin || 0) + endring;
+    if (ny < 1) return;
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [ny, punkt.id, mote.id]);
+}
+
 async function slettPunkt(tenantId, meetingId, punktId) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
@@ -569,6 +606,9 @@ module.exports = {
     hentForWs,
     allePunkter,
     listeMed,
+    oppdaterPunktKjapt,
+    leggTilEtterAktivt,
+    justerAktivtPunkt,
     settOvelse,
     fjernOvelse,
     settPlanbilde,

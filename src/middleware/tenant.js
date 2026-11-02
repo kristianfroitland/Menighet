@@ -62,7 +62,7 @@ function kreverModul(...moduler) {
  * adresser utenfra), push, og alle filopplastinger (disk). Menyen skjuler sidene
  * (src/innstillinger.js); denne sperren gjelder uansett hvordan man kommer dit.
  */
-const DEMO_SPERRET = ['/admin-sso', '/admin-url', '/admin-kalender', '/push'];
+const DEMO_SPERRET = ['/admin-sso', '/admin-url', '/admin-kalender', '/push', '/feilmelding'];
 
 function demoSperre(req, res, next) {
     if (!req.tenant || !req.tenant.demo) return next();
