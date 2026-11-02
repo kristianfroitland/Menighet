@@ -100,41 +100,6 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         // ---------- Informasjon til alle som er med ----------
         if (mote.notat) tegnInfo(doc, mote.notat, { primaer, aksent, bredde, t });
 
-        // ---------- Medvirkende ----------
-        const perRolle = {};
-        mote.tildelinger.forEach((tildeling) => {
-            (perRolle[tildeling.roleId] = perRolle[tildeling.roleId] || []).push(tildeling.userId);
-        });
-        const bemannede = del === 'ovelse' ? [] : roller.filter((r) => perRolle[r.id] && perRolle[r.id].length > 0);
-
-        if (bemannede.length > 0) {
-            seksjonstittel(doc, t('program.medvirkende'), primaer, bredde);
-            // To kolonner, som i utskriftsvisningen.
-            const kolonneBredde = (bredde - 20) / 2;
-            let startY = doc.y;
-            let maksY = startY;
-            bemannede.forEach((rolle, i) => {
-                const kolonne = i % 2;
-                const x = doc.options.margin + kolonne * (kolonneBredde + 20);
-                if (kolonne === 0 && i > 0) startY = maksY + 8;
-
-                const navn = perRolle[rolle.id]
-                    .map((pid) => {
-                        const p = finnPerson(personer, pid);
-                        return p ? p.navn : t('motevisning.ikkeSatt');
-                    })
-                    .join(', ');
-
-                doc.fillColor(GRA).font('vanlig').fontSize(8);
-                doc.text(rolle.navn.toUpperCase(), x, startY, { width: kolonneBredde, characterSpacing: 0.5 });
-                doc.fillColor('#24221d').font('vanlig').fontSize(10.5);
-                doc.text(navn, x, doc.y + 1, { width: kolonneBredde });
-                maksY = Math.max(maksY, doc.y);
-            });
-            doc.y = maksY;
-            doc.moveDown(1.4);
-        }
-
         const felles = { primaer, aksent, bredde, kjoreplanTypeNavn, t };
 
         // ---------- Øvelse før møtet ----------
@@ -150,6 +115,56 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
             if (mote.ovelse && doc.y > doc.page.height - 140) doc.addPage();
             seksjonstittel(doc, t('motenav.program'), primaer, bredde);
             tegnPunkter(doc, mote.kjoreplan, tider, felles);
+        }
+
+        // ---------- Medvirkende ----------
+        const perRolle = {};
+        mote.tildelinger.forEach((tildeling) => {
+            (perRolle[tildeling.roleId] = perRolle[tildeling.roleId] || []).push(tildeling.userId);
+        });
+        const bemannede = del === 'ovelse' ? [] : roller.filter((r) => perRolle[r.id] && perRolle[r.id].length > 0);
+
+        if (bemannede.length > 0) {
+            doc.moveDown(1.4);
+            if (doc.y > doc.page.height - 140) doc.addPage();
+            seksjonstittel(doc, t('program.medvirkende'), primaer, bredde);
+            // To kolonner, som i utskriftsvisningen.
+            const kolonneBredde = (bredde - 20) / 2;
+            let startY = doc.y;
+            let maksY = startY;
+            const navnFor = (rolle) => perRolle[rolle.id]
+                .map((pid) => {
+                    const p = finnPerson(personer, pid);
+                    return p ? p.navn : t('motevisning.ikkeSatt');
+                })
+                .join(', ');
+            // Høyden på en rad: etiketten og den lengste navnelista av de to kolonnene.
+            const radHoyde = (i) => {
+                doc.font('vanlig').fontSize(10.5);
+                return 14 + Math.max(...bemannede.slice(i, i + 2).map((r) => doc.heightOfString(navnFor(r), { width: kolonneBredde })));
+            };
+            bemannede.forEach((rolle, i) => {
+                const kolonne = i % 2;
+                const x = doc.options.margin + kolonne * (kolonneBredde + 20);
+                if (kolonne === 0) {
+                    if (i > 0) startY = maksY + 8;
+                    // En rad deles ikke over to sider: da havner etiketten og navnene hver for seg, og kolonnene kommer ut av takt.
+                    if (startY + radHoyde(i) > doc.page.height - doc.page.margins.bottom) {
+                        doc.addPage();
+                        startY = doc.y;
+                        maksY = startY;
+                    }
+                }
+
+                const navn = navnFor(rolle);
+
+                doc.fillColor(GRA).font('vanlig').fontSize(8);
+                doc.text(rolle.navn.toUpperCase(), x, startY, { width: kolonneBredde, characterSpacing: 0.5 });
+                doc.fillColor('#24221d').font('vanlig').fontSize(10.5);
+                doc.text(navn, x, doc.y + 1, { width: kolonneBredde });
+                maksY = Math.max(maksY, doc.y);
+            });
+            doc.y = maksY;
         }
 
         doc.end();

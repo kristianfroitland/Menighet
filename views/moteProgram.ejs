@@ -7,10 +7,10 @@
 <title><%= t('motenav.program') %> – <%= formaterDato(mote.dato, t) %></title>
 <link rel="stylesheet" href="<%= eiendel('/style.css') %>">
 <style>
-    .program-verktoylinje { max-width: 640px; margin: 0 auto; padding: 1.25rem 1.25rem 0; }
+    .program-verktoylinje { max-width: 640px; margin: 0 auto; padding: 0 1.25rem 3rem; }
     .program-knapper { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .program-knapper .sekundar { background: transparent; color: var(--overskrift); border: 1px solid var(--stein); }
-    .program-side { max-width: 640px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; font-family: var(--skrift-body); color: var(--tekst); }
+    .program-side { max-width: 640px; margin: 0 auto; padding: 1.5rem 1.25rem 1.5rem; font-family: var(--skrift-body); color: var(--tekst); }
     .program-header { text-align: center; margin-bottom: 2.25rem; padding-bottom: 1.5rem; border-bottom: 2px solid var(--grantre); }
     .program-header .eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tekst-lys); }
     .program-header h1 { font-family: var(--skrift-display); font-size: 2rem; color: var(--overskrift); margin: 0.35rem 0 0.15rem; }
@@ -41,6 +41,54 @@
 </style>
 </head>
 <body>
+<main class="program-side" id="innhold">
+    <div class="program-header">
+        <% if (visteBilder.logo) { %><img class="plan-logo" src="<%= visteBilder.logo %>" alt="<%= tenant.settings.siteNavn %>"><% } %>
+        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
+        <div class="eyebrow"><%= tenant.settings.siteNavn %></div>
+        <h1><%= mote.tittel || formaterDato(mote.dato, t) %></h1>
+        <div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %></div>
+    </div>
+    <%- include('partials/planInfo', { tekst: mote.notat }) %>
+
+    <% const perRolle = {}; mote.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.userId); }); %>
+    <% if (mote.ovelse) { %>
+        <div class="program-seksjon">
+            <h2><%= t('ovelse.tittel') %></h2>
+            <p class="program-ovelse-tid"><%= mote.ovelse.dato !== mote.dato ? formaterDato(mote.ovelse.dato, t) + ' · ' : '' %><%= mote.ovelse.tid %></p>
+            <% if (mote.ovelse.punkter.length === 0) { %>
+                <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
+            <% } else { %>
+                <%- include('partials/programListe', { punkter: mote.ovelse.punkter, listeTider: ovelseTider }) %>
+            <% } %>
+        </div>
+    <% } %>
+
+    <div class="program-seksjon">
+        <h2><%= t('motenav.program') %></h2>
+        <% if (mote.kjoreplan.length === 0) { %>
+            <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
+        <% } else { %>
+            <%- include('partials/programListe', { punkter: mote.kjoreplan, listeTider: tider }) %>
+        <% } %>
+    </div>
+
+    <% if (Object.keys(perRolle).length > 0) { %>
+        <div class="program-seksjon">
+            <h2><%= t('program.medvirkende') %></h2>
+            <ul class="medvirkende-liste">
+                <% roller.forEach(function(rolle) { %>
+                    <% if (!perRolle[rolle.id]) return; %>
+                    <% const navnListe = perRolle[rolle.id].map(pid => { const p = finnPerson(personer, pid); return p ? p.navn : t('motevisning.ikkeSatt'); }); %>
+                    <li>
+                        <span class="rolle-navn"><%= rolle.navn %></span>
+                        <%= navnListe.join(', ') %>
+                    </li>
+                <% }); %>
+            </ul>
+        </div>
+    <% } %>
+</main>
 <% if (!forUtskrift) { %>
 <div class="program-verktoylinje skjul-ved-utskrift">
     <p class="undertekst"><a href="<%= tenant.basePath %>/mote/<%= mote.id %>/rediger"><%= t('prog.tilRedigering') %></a></p>
@@ -69,54 +117,5 @@
     <% } %>
 </div>
 <% } %>
-
-<main class="program-side" id="innhold">
-    <div class="program-header">
-        <% if (visteBilder.logo) { %><img class="plan-logo" src="<%= visteBilder.logo %>" alt="<%= tenant.settings.siteNavn %>"><% } %>
-        <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
-        <div class="eyebrow"><%= tenant.settings.siteNavn %></div>
-        <h1><%= mote.tittel || formaterDato(mote.dato, t) %></h1>
-        <div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %></div>
-    </div>
-    <%- include('partials/planInfo', { tekst: mote.notat }) %>
-
-    <% const perRolle = {}; mote.tildelinger.forEach(t => { (perRolle[t.roleId] = perRolle[t.roleId] || []).push(t.userId); }); %>
-    <% if (Object.keys(perRolle).length > 0) { %>
-        <div class="program-seksjon">
-            <h2><%= t('program.medvirkende') %></h2>
-            <ul class="medvirkende-liste">
-                <% roller.forEach(function(rolle) { %>
-                    <% if (!perRolle[rolle.id]) return; %>
-                    <% const navnListe = perRolle[rolle.id].map(pid => { const p = finnPerson(personer, pid); return p ? p.navn : t('motevisning.ikkeSatt'); }); %>
-                    <li>
-                        <span class="rolle-navn"><%= rolle.navn %></span>
-                        <%= navnListe.join(', ') %>
-                    </li>
-                <% }); %>
-            </ul>
-        </div>
-    <% } %>
-
-    <% if (mote.ovelse) { %>
-        <div class="program-seksjon">
-            <h2><%= t('ovelse.tittel') %></h2>
-            <p class="program-ovelse-tid"><%= mote.ovelse.dato !== mote.dato ? formaterDato(mote.ovelse.dato, t) + ' · ' : '' %><%= mote.ovelse.tid %></p>
-            <% if (mote.ovelse.punkter.length === 0) { %>
-                <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
-            <% } else { %>
-                <%- include('partials/programListe', { punkter: mote.ovelse.punkter, listeTider: ovelseTider }) %>
-            <% } %>
-        </div>
-    <% } %>
-
-    <div class="program-seksjon">
-        <h2><%= t('motenav.program') %></h2>
-        <% if (mote.kjoreplan.length === 0) { %>
-            <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
-        <% } else { %>
-            <%- include('partials/programListe', { punkter: mote.kjoreplan, listeTider: tider }) %>
-        <% } %>
-    </div>
-</main>
 </body>
 </html>

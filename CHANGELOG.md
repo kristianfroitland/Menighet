@@ -2,6 +2,12 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.70.3 – 2. november 2026
+
+**Knappene på programsiden står nå nederst:** PDF, utskrift, EasyWorship, forklaringene og lenken tilbake til redigeringen. Programmet kommer først.
+
+**Medvirkende står nå til slutt** i PDF-en og på programsiden, etter øvelsen og programmet. Mange roller går over på neste side uten at en rad deles.
+
 ## 1.70.2 – 2. november 2026
 
 **Ny rekkefølge på møtesidene.** Møtesiden: øvelse, kjøreplan, bemanning, chat, mine notater, design, antall besøkende og mat. Din egen vakt står fortsatt øverst, siden den er noe du må svare på.

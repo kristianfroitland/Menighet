@@ -1198,6 +1198,31 @@ async function kjor(basis, A, Bo) {
     const redigerMerker = plasser(redigerRekke, ['id="ovelse"', `<h2>${nbTekst['mote.kjoreplan']}`, `<h2>${nbTekst['mote.bemanning']}`, 'id="planbilder"']);
     sjekk('redigeringen: øvelse, kjøreplan, bemanning, toppbilde og logo', stigende(redigerMerker), true);
     await usersRepo.settDesignTilgang(A.tenantId, A.admin, { kanBestille: false, erDesigner: false });
+    const programRekke = (await admin.hent(`${M(rekkeMote)}/program`)).tekst;
+    // Medvirkende står nederst, i PDF-en og på siden. Testdataene har både øvelse og bemanning.
+    const pdfRekke = pdfLinjer((await admin.hent(`${M(rekkeMote)}/program.pdf`, { binaer: true })).data);
+    const medvirkendePlass = pdfRekke.indexOf(nbTekst['program.medvirkende']);
+    sjekk('PDF-en: øvelsen, programmet, og medvirkende til slutt, med rollene under',
+        stigende([pdfRekke.findIndex((l) => l.startsWith(nbTekst['ovelse.tittel'])), pdfRekke.indexOf(nbTekst['motenav.program']), pdfRekke.lastIndexOf('Sang'), medvirkendePlass, pdfRekke.indexOf('LYD')]), true);
+    const pdfMote = pdfLinjer((await admin.hent(`${M(rekkeMote)}/program.pdf?del=mote`, { binaer: true })).data);
+    sjekk('...også i filen med bare møteplanen', stigende([pdfMote.indexOf(nbTekst['motenav.program']), pdfMote.indexOf(nbTekst['program.medvirkende'])]), true);
+    sjekk('...og på programsiden', stigende(plasser(programRekke, [`<h2>${nbTekst['motenav.program']}`, `<h2>${nbTekst['program.medvirkende']}`, '</main>'])), true);
+    // Mange roller: lista begynner langt nede på siden, og går over på neste. En rad skal aldri deles.
+    const mangeRoller = await lagTidsmote('Mange roller', [['Sang', 5]]);
+    const typer = [];
+    for (let i = 0; i < 44; i++) typer.push(await staffingRepo.opprettForMote(A.tenantId, mangeRoller, `Rolle ${i}`));
+    await meetingsRepo.settTildelinger(A.tenantId, mangeRoller, typer.map((roleId) => ({ roleId, userId: A.medlem })));
+    const mangeData = (await admin.hent(`${M(mangeRoller)}/program.pdf`, { binaer: true })).data;
+    const mangeSider = [...mangeData.toString('latin1').matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => {
+        try { return zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { return null; }
+    }).filter((s) => s && /\bTJ\b/.test(s));
+    const radPlasser = mangeSider.map((s) => [...s.matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm\s*\/F\d+ 8 Tf/g)].map((m) => [Number(m[1]), Number(m[2])]));
+    const midten = 297;
+    const delteRader = radPlasser.flatMap((p) => p.filter(([x, y]) => x > midten && !p.some(([x2, y2]) => x2 < midten && y2 === y)));
+    sjekk('...44 roller går over på neste side uten å dele en rad, og uten tomme sider',
+        [mangeSider.length >= 2, mangeSider.length <= 3, delteRader, pdfLinjer(mangeData).filter((l) => /^ROLLE \d+$/.test(l)).length, radPlasser.filter((p) => p.length === 0).length <= 1], [true, true, [], 44, true]);
+    await meetingsRepo.slett(A.tenantId, mangeRoller);
+    sjekk('programmet: knappene og forklaringen står nederst, under selve programmet', programRekke.indexOf('</main>') > 0 && programRekke.indexOf('</main>') < programRekke.indexOf('class="program-verktoylinje') && programRekke.includes('program.pdf?del=ovelse'), true);
 
     // ---------------------------------------------------------------
     overskrift('Sceneklokka');
