@@ -1516,6 +1516,8 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 /* Klokkeslett og sluttid i en plan (v1.67). */
 .punkt-klokke { font-weight: 700; color: var(--overskrift); font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
 .kjoreplan-slutt { margin: 0.6rem 0 0; color: var(--tekst-lys); }
+.kjoreplan-slutt-skjema { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.kjoreplan-slutt-skjema input[type="text"] { flex: 1 1 12rem; min-width: 0; margin: 0; }
 
 /* Sceneklokka (v1.69): leses på avstand i et mørkt rom, derfor faste farger, uansett valgt utseende. */
 .scene-side { margin: 0; background: #000; color: #fff; overflow: hidden; }

@@ -2,6 +2,14 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.71.0 – 2. november 2026
+
+**Egen tekst på siste linje.** Under punktene står fortsatt «Ferdig ca.» med klokkeslettet, men du kan skrive noe annet, for eksempel «Kirkekaffe», for møtet og
+for øvelsen hver for seg. Det står på møtesiden, programsiden og i PDF-en. Live-visningen og styringen viser fortsatt «Ferdig ca.». **Migrering 070.**
+
+**Du velger hva som står under toppbildet.** Der du laster opp bildet, kan du krysse av for å skjule navnet, tittelen på møtet, og dato og klokkeslett, når bildet allerede viser dem. Det gjelder
+PDF-en og programsiden, og bare når det er et toppbilde. Valget gjøres under Merkevare for alle møtene, eller på møtet, der det går foran. I filen med bare øvelsen står øvelsens tid fortsatt. **Migrering 069.**
+
 ## 1.70.3 – 2. november 2026
 
 **Knappene på programsiden står nå nederst:** PDF, utskrift, EasyWorship, forklaringene og lenken tilbake til redigeringen. Programmet kommer først.

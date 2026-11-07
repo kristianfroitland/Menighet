@@ -52,6 +52,8 @@ for (const [sti, modul] of [
     ['/:id/styring', 'kjoreplan'],
     ['/:id/ovelse', 'kjoreplan'],
     ['/:id/planbilde', 'kjoreplan'],
+    ['/:id/planbilde-visning', 'kjoreplan'],
+    ['/:id/slutt-tekst', 'kjoreplan'],
     ['/:id/program', 'kjoreplan'],
     ['/:id/program.pdf', 'kjoreplan'],
     ['/:id/easyworship.ewsx', 'sanger'],
@@ -173,6 +175,7 @@ router.get('/:id/rediger', async (req, res) => {
         bildeFeil: vedlegg.feilkode(req.query.bildeFeil),
         planbilder,
         visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)),
+        skjulValg: planbilder.valgteSkjul(req.tenant, mote),
         vedleggFeil: vedlegg.feilkode(req.query.vedleggFeil),
         tillatteEndelser: vedlegg.TILLATT.annet.ext.join(', '),
         maksMb: vedlegg.MAKS_MB,
@@ -434,6 +437,29 @@ router.post('/:id/planbilde/:type/fjern', async (req, res) => {
     const gammel = req.params.type === 'toppbilde' ? mote.planToppbilde : mote.planLogo;
     await meetingsRepo.settPlanbilde(req.tenant.id, mote.id, req.params.type, null);
     if (gammel) await vedlegg.slettPlanbilde(req.tenant.id, gammel);
+    res.redirect(`${tilbake}#planbilder`);
+});
+
+// Teksten på siste linje under punktene (v1.71), for møtet eller øvelsen. Tomt felt = «Ferdig ca.».
+const MAKS_SLUTT_TEKST = 80;
+router.post('/:id/slutt-tekst', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const del = req.body.del === 'ovelse' ? 'ovelse' : 'mote';
+    const tekst = String(req.body.tekst || '').replace(/\s+/g, ' ').trim().slice(0, MAKS_SLUTT_TEKST);
+    await meetingsRepo.settSluttTekst(req.tenant.id, mote.id, del, tekst);
+    res.redirect(`${tilbake}#${del === 'ovelse' ? 'ovelse-liste' : 'kjoreplan-liste'}`);
+});
+
+// Hva som skjules under toppbildet i PDF-en og på programsiden (v1.71). Går foran valget under Merkevare.
+router.post('/:id/planbilde-visning', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    await meetingsRepo.settPlanSkjul(req.tenant.id, mote.id, planbilder.lesSkjul(req.body.skjul));
     res.redirect(`${tilbake}#planbilder`);
 });
 
@@ -888,6 +914,7 @@ router.get('/:id/program.pdf', async (req, res) => {
             tider: punktTider(mote.tid, mote.kjoreplan),
             ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
             bilder: planbilder.stier(req.tenant.id, planbilder.hvilke(req.tenant, mote)),
+            skjul: planbilder.skjulte(req.tenant, mote),
             del,
             t: res.locals.t,
         });
@@ -932,7 +959,7 @@ async function renderProgramHtml(req, mote, app, valg = {}) {
     return new Promise((resolve, reject) => {
         app.render(
             'moteProgram',
-            { mote, roller, personer, finnPerson, formaterDato, kjoreplanTypeNavn, tider: punktTider(mote.tid, mote.kjoreplan), ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null, visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)), t, forUtskrift: !!valg.forUtskrift, tenant: req.tenant },
+            { mote, roller, personer, finnPerson, formaterDato, kjoreplanTypeNavn, tider: punktTider(mote.tid, mote.kjoreplan), ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null, visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)), skjulte: planbilder.skjulte(req.tenant, mote), t, forUtskrift: !!valg.forUtskrift, tenant: req.tenant },
             (feil, html) => (feil ? reject(feil) : resolve(html))
         );
     });

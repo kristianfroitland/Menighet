@@ -58,7 +58,7 @@ function hentFonter() {
  * håndteres med en skikkelig feilmelding — strømmer vi, er statuskoden
  * allerede sendt når feilen oppstår.
  */
-function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, ovelseTider, bilder, del, t }) {
+function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplanTypeNavn, finnPerson, tider, ovelseTider, bilder, skjul = {}, del, t }) {
     return new Promise((resolve, reject) => {
         const primaer = farge(tenant.settings.fargePrimaer, STANDARD_PRIMAER);
         const aksent = farge(tenant.settings.fargeAksent, STANDARD_AKSENT);
@@ -75,12 +75,17 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         // ---------- Topp ----------
         if (bilder && bilder.logo) logoPaHverSide(doc, bilder.logo);
         if (bilder && bilder.toppbilde) tegnBilde(doc, bilder.toppbilde, { bredde, hoyde: 240 });
-        doc.fillColor(GRA).font('vanlig').fontSize(9);
-        doc.text((tenant.settings.siteNavn || '').toUpperCase(), { align: 'center', characterSpacing: 1 });
-        doc.moveDown(0.35);
-        doc.fillColor(primaer).font('fet').fontSize(22);
-        doc.text(mote.tittel || formaterDato(mote.dato, t), { align: 'center' });
-        doc.moveDown(0.2);
+        // Valgt bort under toppbildet (v1.71, se planbilder.skjulte). Uten tittel er overskriften datoen, og følger den.
+        if (!skjul.navn) {
+            doc.fillColor(GRA).font('vanlig').fontSize(9);
+            doc.text((tenant.settings.siteNavn || '').toUpperCase(), { align: 'center', characterSpacing: 1 });
+            doc.moveDown(0.35);
+        }
+        if (!(mote.tittel ? skjul.tittel : skjul.dato)) {
+            doc.fillColor(primaer).font('fet').fontSize(22);
+            doc.text(mote.tittel || formaterDato(mote.dato, t), { align: 'center' });
+            doc.moveDown(0.2);
+        }
         doc.fillColor(GRA).font('vanlig').fontSize(11);
         // Har møtet en tittel, blir datoen underteksten — ellers stod datoen
         // både som overskrift og undertekst.
@@ -90,7 +95,8 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         const toppLinje = del === 'ovelse'
             ? `${formaterDato(mote.ovelse.dato, t)} · ${mote.ovelse.tid}`
             : undertekst;
-        doc.text(toppLinje, { align: 'center' });
+        // Øvelsens egen tid står alltid: den er en annen enn møtets, som er det toppbildet viser.
+        if (del === 'ovelse' || !skjul.dato) doc.text(toppLinje, { align: 'center' });
 
         doc.moveDown(0.9);
         doc.strokeColor(primaer).lineWidth(1.5)
@@ -106,7 +112,7 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         if (mote.ovelse && del !== 'mote') {
             const dag = mote.ovelse.dato !== mote.dato ? `${formaterDato(mote.ovelse.dato, t)} · ` : '';
             seksjonstittel(doc, del === 'ovelse' ? t('ovelse.tittel') : `${t('ovelse.tittel')} · ${dag}${mote.ovelse.tid}`, primaer, bredde);
-            tegnPunkter(doc, mote.ovelse.punkter, ovelseTider, felles);
+            tegnPunkter(doc, mote.ovelse.punkter, ovelseTider, felles, mote.ovelseSluttTekst);
             doc.moveDown(1.4);
         }
 
@@ -114,7 +120,7 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
         if (del !== 'ovelse') {
             if (mote.ovelse && doc.y > doc.page.height - 140) doc.addPage();
             seksjonstittel(doc, t('motenav.program'), primaer, bredde);
-            tegnPunkter(doc, mote.kjoreplan, tider, felles);
+            tegnPunkter(doc, mote.kjoreplan, tider, felles, mote.sluttTekst);
         }
 
         // ---------- Medvirkende ----------
@@ -248,7 +254,7 @@ const NR_BREDDE = 26;
 const TID_BREDDE = 42;
 const VARIGHET_BREDDE = 46;
 
-function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTypeNavn, t }) {
+function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTypeNavn, t }, sluttTekst = null) {
     if (punkter.length === 0) {
         doc.fillColor(GRA).font('kursiv').fontSize(10).text(t('mote.ingenPunkter'), doc.options.margin, doc.y);
         return;
@@ -309,7 +315,7 @@ function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTy
         doc.fillColor(primaer).font('fet').fontSize(12);
         doc.text(tider.slutt, tidX, topp, { width: TID_BREDDE, lineBreak: false });
         doc.fillColor(GRA).font('vanlig').fontSize(11.5);
-        doc.text(t('live.ferdigCa'), tekstX, topp, { width: tekstBredde });
+        doc.text(sluttTekst || t('live.ferdigCa'), tekstX, topp, { width: tekstBredde });
     }
 }
 

@@ -97,7 +97,7 @@ async function kjor(basis, o) {
             ['GET', `/live/${o.M}`], ['GET', '/admin-maler'], ['POST', `/mote/${o.M}/legg-til-punkt`], ['POST', `/mote/${o.M}/notat`],
             ['POST', `/mote/${o.M}/styring/handling`], ['POST', `/mote/${o.M}/styring/puls`], ['POST', `/mote/${o.M}/styring/svar`], ['POST', `/mote/${o.M}/styring/slipp`],
             ['POST', `/mote/${o.M}/styring/tid`], ['POST', `/mote/${o.M}/styring/punkt`], ['POST', `/mote/${o.M}/styring/nytt-punkt`], ['POST', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/ovelse/fjern`],
-            ['POST', `/mote/${o.M}/planbilde/logo`], ['POST', `/mote/${o.M}/planbilde/logo/fjern`],
+            ['POST', `/mote/${o.M}/planbilde/logo`], ['POST', `/mote/${o.M}/planbilde/logo/fjern`], ['POST', `/mote/${o.M}/planbilde-visning`], ['POST', `/mote/${o.M}/slutt-tekst`], ['POST', '/admin-merkevare/bilde-visning'],
             ['POST', '/admin-merkevare/bilde/logo'], ['POST', '/admin-merkevare/bilde/logo/fjern']],
         sanger: [['GET', '/admin-sanger'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
             ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`]],

@@ -72,6 +72,11 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         serieId: m.serie_id || null,
         planToppbilde: m.plan_toppbilde || null,
         planLogo: m.plan_logo || null,
+        // NULL = følger Merkevare, '' = valgt å vise alt. Se planbilder.valgteSkjul.
+        planSkjul: m.plan_skjul === undefined ? null : m.plan_skjul,
+        // Teksten på siste linje under punktene (v1.71). NULL = «Ferdig ca.».
+        sluttTekst: m.slutt_tekst || null,
+        ovelseSluttTekst: m.ovelse_slutt_tekst || null,
         // Øvelsen før møtet (v1.67) er en egen liste. Alt som leser `kjoreplan` — live, styringen,
         // notestativet, EasyWorship, kalenderen — ser dermed bare selve møtet uten å vite om den.
         // Skal noe redigere et punkt uansett hvor det står, bruk `allePunkter`.
@@ -191,7 +196,7 @@ async function fjernOvelse(tenantId, id) {
     try {
         await tilkobling.beginTransaction();
         await tilkobling.query('DELETE FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = TRUE', [mote.id]);
-        await tilkobling.query('UPDATE meetings SET ovelse_dato = NULL, ovelse_tid = NULL WHERE id = ?', [mote.id]);
+        await tilkobling.query('UPDATE meetings SET ovelse_dato = NULL, ovelse_tid = NULL, ovelse_slutt_tekst = NULL WHERE id = ?', [mote.id]);
         await tilkobling.commit();
     } catch (feil) {
         await tilkobling.rollback();
@@ -205,6 +210,16 @@ const PLANBILDE_KOLONNE = { toppbilde: 'plan_toppbilde', logo: 'plan_logo' };
 
 async function settPlanbilde(tenantId, id, type, fil) {
     await pool.query(`UPDATE meetings SET ${PLANBILDE_KOLONNE[type]} = ? WHERE tenant_id = ? AND id = ?`, [fil, tenantId, id]);
+}
+
+/** Teksten på siste linje: `del` er 'ovelse' eller 'mote'. Tom tekst = standardteksten. */
+async function settSluttTekst(tenantId, id, del, tekst) {
+    const kolonne = del === 'ovelse' ? 'ovelse_slutt_tekst' : 'slutt_tekst';
+    await pool.query(`UPDATE meetings SET ${kolonne} = ? WHERE tenant_id = ? AND id = ?`, [tekst || null, tenantId, id]);
+}
+
+async function settPlanSkjul(tenantId, id, verdier) {
+    await pool.query('UPDATE meetings SET plan_skjul = ? WHERE tenant_id = ? AND id = ?', [verdier.join(','), tenantId, id]);
 }
 
 /**
@@ -612,5 +627,7 @@ module.exports = {
     settOvelse,
     fjernOvelse,
     settPlanbilde,
+    settPlanSkjul,
+    settSluttTekst,
     FLYTT_OVELSEN,
 };

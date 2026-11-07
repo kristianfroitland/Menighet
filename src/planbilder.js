@@ -86,6 +86,29 @@ function hvilke(tenant, mote) {
     };
 }
 
+/**
+ * Hva som kan skjules under toppbildet (v1.71): navnet, møtets tittel og dato med klokkeslett, som ofte står i bildet.
+ * Lagret som SET i `plan_skjul`. Hvitelisten står her, for verdien kommer rett fra skjemaet.
+ */
+const SKJUL = ['navn', 'tittel', 'dato'];
+
+/** Verdiene som er lov, fra en kommaliste (databasen) eller avkryssingene i et skjema. */
+function lesSkjul(verdi) {
+    const liste = Array.isArray(verdi) ? verdi : String(verdi || '').split(',');
+    return SKJUL.filter((s) => liste.includes(s));
+}
+
+/** Valget som gjelder: møtets, ellers organisasjonens. NULL på møtet = ikke valgt der, '' = valgt å vise alt. */
+function valgteSkjul(tenant, mote) {
+    return lesSkjul(mote && mote.planSkjul !== null && mote.planSkjul !== undefined ? mote.planSkjul : tenant.settings.planSkjul);
+}
+
+/** Det som faktisk skjules i PDF-en og på programsiden: ingenting uten et toppbilde, for da står ingenting annet der. */
+function skjulte(tenant, mote) {
+    const valgt = hvilke(tenant, mote).toppbilde ? valgteSkjul(tenant, mote) : [];
+    return { navn: valgt.includes('navn'), tittel: valgt.includes('tittel'), dato: valgt.includes('dato') };
+}
+
 /** Adressene til bildene. `?v=` er en del av filnavnet, så et nytt bilde vises med én gang. */
 function adresser(rot, filer) {
     const adresse = (type) => (filer[type] ? `${rot}/${type}?v=${filer[type].slice(0, 8)}` : null);
@@ -111,4 +134,4 @@ function sendBilde(res, tenantId, fil) {
     });
 }
 
-module.exports = { TYPER, gyldigType, MAKS_MB, ENDELSER, pngOk, sjekk, hvilke, adresser, stier, sendBilde };
+module.exports = { TYPER, gyldigType, MAKS_MB, ENDELSER, pngOk, sjekk, hvilke, adresser, stier, sendBilde, lesSkjul, valgteSkjul, skjulte };

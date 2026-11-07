@@ -21,7 +21,7 @@
             <span class="program-slutt-plass"></span>
             <span class="program-punkt-tid"><%= listeTider.slutt %></span>
             <span class="program-punkt-varighet"></span>
-            <div><%= t('live.ferdigCa') %></div>
+            <div><%= (typeof sluttTekst !== 'undefined' && sluttTekst) || t('live.ferdigCa') %></div>
         </li>
     <% } %>
 </ul>

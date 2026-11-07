@@ -34,6 +34,13 @@ router.post('/lagre', async (req, res) => {
 
 // Toppbilde og logo på alle planene (v1.67). Et møte kan ha egne, som går foran. Se src/planbilder.js.
 router.use('/bilde', kreverModul('kjoreplan'));
+router.use('/bilde-visning', kreverModul('kjoreplan'));
+
+// Hva som skjules under toppbildet (v1.71). Gjelder alle møtene, så sant møtet ikke har valgt selv.
+router.post('/bilde-visning', async (req, res) => {
+    if (sjekkCsrf(req)) await tenantsRepo.settPlanSkjul(req.tenant.id, planbilder.lesSkjul(req.body.skjul));
+    res.redirect(`${req.tenant.basePath}/admin-merkevare#planbilder`);
+});
 
 const BILDE_FELT = { toppbilde: 'planToppbilde', logo: 'planLogo' };
 
@@ -75,6 +82,7 @@ router.get('/', (req, res) => {
     res.render('adminMerkevare', {
         planbilder,
         visteBilder: planbilder.adresser(`${req.tenant.basePath}/admin-merkevare/bilde`, planbilder.hvilke(req.tenant, null)),
+        skjulValg: planbilder.valgteSkjul(req.tenant, null),
         bildeFeil: vedlegg.feilkode(req.query.bildeFeil),
         csrf: sikreCsrf(req),
         aktivFane: 'merkevare',

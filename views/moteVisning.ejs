@@ -186,7 +186,7 @@
                     </li>
                 <% }); %>
             </ul>
-            <%- include('partials/planSlutt', { listeTider: ovelseTider }) %>
+            <%- include('partials/planSlutt', { listeTider: ovelseTider, sluttTekst: mote.ovelseSluttTekst }) %>
         <% } %>
     </div>
     <% } %>
@@ -216,7 +216,7 @@
                     </li>
                 <% }); %>
             </ul>
-            <%- include('partials/planSlutt', { listeTider: tider }) %>
+            <%- include('partials/planSlutt', { listeTider: tider, sluttTekst: mote.sluttTekst }) %>
         <% } %>
     </div>
     <% } %>

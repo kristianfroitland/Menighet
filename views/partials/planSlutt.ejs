@@ -1,4 +1,5 @@
-<%# «Ferdig ca.» under en liste med punkter: samme tid som live-visningen viser før møtet begynner. %>
+<%# «Ferdig ca.» under en liste med punkter: samme tid som live-visningen viser før møtet begynner. `sluttTekst` er
+    møtets egen tekst på linja (v1.71), ellers standardteksten. %>
 <% if (listeTider) { %>
-    <p class="kjoreplan-slutt"><span class="punkt-klokke"><%= listeTider.slutt %></span> <%= t('live.ferdigCa') %></p>
+    <p class="kjoreplan-slutt"><span class="punkt-klokke"><%= listeTider.slutt %></span> <%= (typeof sluttTekst !== 'undefined' && sluttTekst) || t('live.ferdigCa') %></p>
 <% } %>

@@ -15,6 +15,7 @@
     .program-header .eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tekst-lys); }
     .program-header h1 { font-family: var(--skrift-display); font-size: 2rem; color: var(--overskrift); margin: 0.35rem 0 0.15rem; }
     .program-header .tid { color: var(--tekst-lys); font-size: 1rem; }
+    .program-header .program-skjult { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .program-seksjon { margin-bottom: 2rem; }
     .program-seksjon h2 { font-family: var(--skrift-display); font-size: 1.05rem; color: var(--overskrift); border-bottom: 1px solid var(--stein); padding-bottom: 0.4rem; margin: 0 0 0.9rem; }
     .medvirkende-liste { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.5rem; list-style: none; padding: 0; margin: 0; }
@@ -45,9 +46,10 @@
     <div class="program-header">
         <% if (visteBilder.logo) { %><img class="plan-logo" src="<%= visteBilder.logo %>" alt="<%= tenant.settings.siteNavn %>"><% } %>
         <% if (visteBilder.toppbilde) { %><img class="plan-toppbilde" src="<%= visteBilder.toppbilde %>" alt=""><% } %>
-        <div class="eyebrow"><%= tenant.settings.siteNavn %></div>
-        <h1><%= mote.tittel || formaterDato(mote.dato, t) %></h1>
-        <div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %></div>
+        <%# Valgt bort under toppbildet (v1.71, planbilder.skjulte). Overskriften blir stående for skjermlesere. %>
+        <% if (!skjulte.navn) { %><div class="eyebrow"><%= tenant.settings.siteNavn %></div><% } %>
+        <h1<% if (mote.tittel ? skjulte.tittel : skjulte.dato) { %> class="program-skjult"<% } %>><%= mote.tittel || formaterDato(mote.dato, t) %></h1>
+        <% if (!skjulte.dato) { %><div class="tid"><%= mote.tittel ? formaterDato(mote.dato, t) + ' · ' : '' %><%= mote.tid %></div><% } %>
     </div>
     <%- include('partials/planInfo', { tekst: mote.notat }) %>
 
@@ -59,7 +61,7 @@
             <% if (mote.ovelse.punkter.length === 0) { %>
                 <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
             <% } else { %>
-                <%- include('partials/programListe', { punkter: mote.ovelse.punkter, listeTider: ovelseTider }) %>
+                <%- include('partials/programListe', { punkter: mote.ovelse.punkter, listeTider: ovelseTider, sluttTekst: mote.ovelseSluttTekst }) %>
             <% } %>
         </div>
     <% } %>
@@ -69,7 +71,7 @@
         <% if (mote.kjoreplan.length === 0) { %>
             <p class="hjelpetekst"><%= t('mote.ingenPunkter') %></p>
         <% } else { %>
-            <%- include('partials/programListe', { punkter: mote.kjoreplan, listeTider: tider }) %>
+            <%- include('partials/programListe', { punkter: mote.kjoreplan, listeTider: tider, sluttTekst: mote.sluttTekst }) %>
         <% } %>
     </div>
 

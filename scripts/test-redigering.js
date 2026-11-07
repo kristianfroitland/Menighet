@@ -198,6 +198,8 @@ async function kjor(basis, A, Bo) {
         ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
         ['/ovelse/fjern', {}],
         ['/planbilde/logo', {}],
+        ['/planbilde-visning', { skjul: 'tittel' }],
+        ['/slutt-tekst', { del: 'mote', tekst: 'Kirkekaffe' }],
         ['/planbilde/logo/fjern', {}],
     ];
     // Øvelse og bilde på møtet under løkka: uten dem kunne ikke «fjern» endret noe, og testen ikke feilet.
@@ -535,7 +537,8 @@ async function kjor(basis, A, Bo) {
             (rad.match(/class="mote-dato"[^>]*>([^<]*)</) || [])[1],
         ]);
     };
-    const sluttTid = (html, fraAnker) => (html.slice(html.indexOf(fraAnker)).match(/kjoreplan-slutt"><span class="punkt-klokke">([^<]*)</) || [])[1] || null;
+    // Siste linje er en <p> på møtesiden og et skjema i redigeringen (v1.71), med klokkeslettet først i begge.
+    const sluttTid = (html, fraAnker) => (html.slice(html.indexOf(fraAnker)).match(/class="kjoreplan-slutt[^"]*"[^>]*>[\s\S]*?<span class="punkt-klokke">([^<]*)</) || [])[1] || null;
     let vist = (await admin.hent(M(blandet) + '/rediger')).tekst;
     sjekk('redigeringen viser klokkeslett og varighet på hvert punkt', planRader(vist, 'kjoreplan-liste'),
         [['11:00', '5 min', 'Velkommen æøå'], ['11:05', null, 'Bønn uten varighet'], ['11:05', '30 min', 'Talen'], ['11:35', '10 min', 'Avslutning']]);
@@ -543,7 +546,7 @@ async function kjor(basis, A, Bo) {
         [sluttTid(vist, 'id="kjoreplan-liste"'), vist.includes(nbTekst['prog.nullVarighet']), vist.includes(nbTekst['red.ingenVarighet'])], ['11:45', true, false]);
     vist = (await admin.hent(M(utenTid) + '/rediger')).tekst;
     sjekk('uten varigheter: ingen klokkeslett, men beskjed om hva som gir dem',
-        [planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), vist.includes(nbTekst['red.ingenVarighet']), vist.includes('kjoreplan-slutt"')], [[null, null], true, false]);
+        [planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), vist.includes(nbTekst['red.ingenVarighet']), /class="kjoreplan-slutt[ "]/.test(vist)], [[null, null], true, false]);
     vist = (await admin.hent(M(tomtMote) + '/rediger')).tekst;
     sjekk('uten punkter: ingen beskjed', vist.includes(nbTekst['red.ingenVarighet']), false);
 
@@ -1223,6 +1226,127 @@ async function kjor(basis, A, Bo) {
         [mangeSider.length >= 2, mangeSider.length <= 3, delteRader, pdfLinjer(mangeData).filter((l) => /^ROLLE \d+$/.test(l)).length, radPlasser.filter((p) => p.length === 0).length <= 1], [true, true, [], 44, true]);
     await meetingsRepo.slett(A.tenantId, mangeRoller);
     sjekk('programmet: knappene og forklaringen står nederst, under selve programmet', programRekke.indexOf('</main>') > 0 && programRekke.indexOf('</main>') < programRekke.indexOf('class="program-verktoylinje') && programRekke.includes('program.pdf?del=ovelse'), true);
+
+    // ---------------------------------------------------------------
+    overskrift('Hva som står under toppbildet');
+    // ---------------------------------------------------------------
+    const uMote = await lagTidsmote('Julecountry', [['Sang', 5]]);
+    const UM = M(uMote);
+    const U_NAVN = (await tenantsRepo.hentTenantVedId(A.tenantId)).settings.siteNavn;
+    const U_NAVN_PDF = U_NAVN.toUpperCase();
+    const uTid = '11:00';
+    const uPdfTekst = async (sti) => pdfLinjer((await admin.hent(sti, { binaer: true })).data).join('\n');
+    const uVelg = (sti, ...valg) => admin.post(sti, new URLSearchParams([['csrf', csrf.admin], ...valg.map((v) => ['skjul', v])]));
+    const uIPdf = async (sti = `${UM}/program.pdf`) => {
+        const tekst = await uPdfTekst(sti);
+        return [tekst.includes(U_NAVN_PDF), tekst.includes('Julecountry'), /· \d\d:\d\d/.test(tekst.split(nbTekst['motenav.program'])[0])];
+    };
+    const uPaSiden = async (sti = `${UM}/program`) => {
+        const s = (await admin.hent(sti)).tekst;
+        return [s.includes('class="eyebrow"'), s.includes('<h1>Julecountry') , s.includes('class="tid"')];
+    };
+    await uVelg(`${UM}/planbilde-visning`, 'navn', 'tittel', 'dato');
+    sjekk('uten toppbilde skjules ingenting, selv om det er krysset av', [await uIPdf(), await uPaSiden()], [[true, true, true], [true, true, true]]);
+    const uLastOpp = async (sti) => {
+        const skjema = new FormData();
+        skjema.append('csrf', csrf.admin);
+        skjema.append('fil', new Blob([lagPng({ bredde: 40, hoyde: 10, farge: 2 })], { type: 'image/png' }), 'topp.png');
+        return admin.post(sti, skjema);
+    };
+    await uLastOpp(`${UM}/planbilde/toppbilde`);
+    sjekk('med toppbilde: alt tre borte, i PDF-en og på siden', [await uIPdf(), await uPaSiden()], [[false, false, false], [false, false, false]]);
+    sjekk('...tittelen står igjen for skjermlesere', (await admin.hent(`${UM}/program`)).tekst.includes('<h1 class="program-skjult">Julecountry'), true);
+    sjekk('...og møtesiden beholder overskriften', (await admin.hent(UM)).tekst.includes('Julecountry'), true);
+    for (const [uValg, uVentet] of [['navn', [false, true, true]], ['tittel', [true, false, true]], ['dato', [true, true, false]]]) {
+        await uVelg(`${UM}/planbilde-visning`, uValg);
+        sjekk(`bare ${uValg}: resten står`, [await uIPdf(), await uPaSiden()], [uVentet, uVentet]);
+    }
+    await uVelg(`${UM}/planbilde-visning`);
+    sjekk('ingen kryss: alt vises igjen', [await uIPdf(), (await meetingsRepo.finn(A.tenantId, uMote)).planSkjul], [[true, true, true], '']);
+    await admin.post(`${UM}/planbilde-visning`, new URLSearchParams([['csrf', csrf.admin], ['skjul', 'tull'], ['skjul', "dato'; DROP TABLE meetings"], ['skjul', 'navn']]));
+    sjekk('ukjente verdier kastes', (await meetingsRepo.finn(A.tenantId, uMote)).planSkjul, 'navn');
+    await admin.post(`${UM}/planbilde-visning`, new URLSearchParams([['skjul', 'dato']]));
+    await okter.medlem.post(`${UM}/planbilde-visning`, new URLSearchParams([['csrf', csrf.medlem], ['skjul', 'dato']]));
+    sjekk('uten CSRF eller som medlem: ingen endring', (await meetingsRepo.finn(A.tenantId, uMote)).planSkjul, 'navn');
+    await meetingsRepo.settPlanSkjul(Bo.tenantId, uMote, ['dato']);
+    sjekk('en annen organisasjon kan ikke endre det, heller ikke rett i datalaget', (await meetingsRepo.finn(A.tenantId, uMote)).planSkjul, 'navn');
+    const uSkjema = (await admin.hent(`${UM}/rediger`)).tekst;
+    sjekk('skjemaet viser valget, der bildet lastes opp', [/name="skjul" value="navn" checked/.test(uSkjema), /name="skjul" value="tittel" checked/.test(uSkjema), uSkjema.indexOf('name="skjul"') > uSkjema.indexOf('id="planbilder"')], [true, false, true]);
+
+    // Øvelsens egen PDF: tiden er øvelsens, ikke det bildet viser.
+    await meetingsRepo.settOvelse(A.tenantId, uMote, { dato: '2099-03-01', tid: '09:15' });
+    await uVelg(`${UM}/planbilde-visning`, 'dato');
+    sjekk('filen med bare øvelsen beholder øvelsens tid', (await uPdfTekst(`${UM}/program.pdf?del=ovelse`)).includes('09:15'), true);
+    sjekk('...filen med møtet har ikke møtets', (await uPdfTekst(`${UM}/program.pdf?del=mote`)).split(nbTekst['motenav.program'])[0].includes(uTid), false);
+
+    // Uten tittel er overskriften datoen.
+    const uUtenTittel = await meetingsRepo.opprett(A.tenantId, { dato: '2099-05-02', tid: '10:00', tittel: '', notat: '' });
+    await uLastOpp(`${M(uUtenTittel)}/planbilde/toppbilde`);
+    await uVelg(`${M(uUtenTittel)}/planbilde-visning`, 'tittel');
+    sjekk('uten tittel: å skjule tittelen tar ikke datoen', (await uPdfTekst(`${M(uUtenTittel)}/program.pdf`)).includes('2099'), true);
+    await uVelg(`${M(uUtenTittel)}/planbilde-visning`, 'dato');
+    sjekk('...det gjør valget for datoen', (await uPdfTekst(`${M(uUtenTittel)}/program.pdf`)).split(nbTekst['motenav.program'])[0].includes('2099'), false);
+
+    // Merkevare: for alle møtene, så sant møtet ikke har valgt selv.
+    const uArver = await lagTidsmote('Julecountry', [['Sang', 5]]);
+    const UA = M(uArver);
+    await uLastOpp(`${A.B}/admin-merkevare/bilde/toppbilde`);
+    await uVelg(`${A.B}/admin-merkevare/bilde-visning`, 'tittel');
+    sjekk('Merkevare: et møte uten eget uValg følger det, også med organisasjonens bilde', [(await uIPdf(`${UA}/program.pdf`))[1], (await meetingsRepo.finn(A.tenantId, uArver)).planSkjul], [false, null]);
+    sjekk('...og skjemaet på møtet viser det', /name="skjul" value="tittel" checked/.test((await admin.hent(`${UA}/rediger`)).tekst), true);
+    await uVelg(`${UA}/planbilde-visning`);
+    sjekk('...møtets eget uValg går foran, også «vis alt»', (await uIPdf(`${UA}/program.pdf`))[1], true);
+    sjekk('...et møte med eget uValg røres ikke av Merkevare', (await uIPdf())[1], true);
+    await admin.post(`${A.B}/admin-merkevare/bilde-visning`, new URLSearchParams([['skjul', 'dato']]));
+    await okter.medlem.post(`${A.B}/admin-merkevare/bilde-visning`, new URLSearchParams([['csrf', csrf.medlem], ['skjul', 'dato']]));
+    sjekk('Merkevare uten CSRF eller som medlem: ingen endring', (await tenantsRepo.hentTenantVedId(A.tenantId)).settings.planSkjul, 'tittel');
+    await uVelg(`${A.B}/admin-merkevare/bilde-visning`);
+    sjekk('en annen organisasjon påvirkes ikke', (await tenantsRepo.hentTenantVedId(Bo.tenantId)).settings.planSkjul, '');
+    await admin.post(`${A.B}/admin-merkevare/bilde/toppbilde/fjern`, { csrf: csrf.admin });
+
+    // ---------------------------------------------------------------
+    overskrift('Teksten på siste linje');
+    // ---------------------------------------------------------------
+    const sMote = await lagTidsmote('Sluttekst', [['Sang', 5], ['Tale', 20]]);
+    await meetingsRepo.settOvelse(A.tenantId, sMote, { dato: '2099-03-01', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, sMote, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 30, erOvelse: true });
+    const SM = M(sMote);
+    const FERDIG = nbTekst['live.ferdigCa'];
+    const sLinjer = async (sti = `${SM}/program.pdf`) => pdfLinjer((await admin.hent(sti, { binaer: true })).data);
+    const sSider = async () => [(await admin.hent(SM)).tekst, (await admin.hent(`${SM}/program`)).tekst];
+    const sett = (felter) => admin.post(`${SM}/slutt-tekst`, { csrf: csrf.admin, ...felter });
+    let [sVisning, sProgram] = await sSider();
+    sjekk('standard: «Ferdig ca.» på begge listene, på møtesiden, programsiden og i PDF-en',
+        [(sVisning.match(new RegExp(`</span> ${FERDIG}</p>`, 'g')) || []).length, (sProgram.match(new RegExp(`<div>${FERDIG}</div>`, 'g')) || []).length, (await sLinjer()).filter((l) => l === FERDIG).length], [2, 2, 2]);
+    const sRediger = (await admin.hent(`${SM}/rediger`)).tekst;
+    sjekk('redigeringen har et felt for hver liste, tomt med «Ferdig ca.» som plassholder',
+        [(sRediger.match(/action="[^"]*\/slutt-tekst"/g) || []).length, sRediger.includes('name="del" value="ovelse"'), sRediger.includes(`name="tekst" value="" placeholder="${FERDIG}"`)], [2, true, true]);
+
+    await sett({ del: 'mote', tekst: '  Kirke<b>kaffe</b>   i   salen  ' });
+    [sVisning, sProgram] = await sSider();
+    const sPdf = await sLinjer();
+    sjekk('egen tekst på møtet: på møtesiden, programsiden og i PDF-en, som ren tekst og uten ekstra mellomrom',
+        [sVisning.includes('</span> Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen</p>'), sProgram.includes('<div>Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen</div>'), sPdf.includes('Kirke<b>kaffe</b> i salen'), sVisning.includes('Kirke<b>')], [true, true, true, false]);
+    sjekk('...øvelsen har fortsatt «Ferdig ca.»', [sPdf.filter((l) => l === FERDIG).length, (sVisning.match(new RegExp(`</span> ${FERDIG}</p>`, 'g')) || []).length], [1, 1]);
+    sjekk('...og redigeringen viser teksten i feltet', (await admin.hent(`${SM}/rediger`)).tekst.includes('name="tekst" value="Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen"'), true);
+    const sLive = (await admin.hent(`/t/${A.slug}/live/${sMote}`)).tekst;
+    sjekk('...live-visningen viser fortsatt «Ferdig ca.», som en status', [sLive.includes(FERDIG), sLive.includes('Kirke&lt;b&gt;kaffe')], [true, false]);
+
+    await sett({ del: 'ovelse', tekst: 'Middag' });
+    sjekk('øvelsen får sin egen tekst, og møtet beholder sin', [(await sLinjer(`${SM}/program.pdf?del=ovelse`)).includes('Middag'), (await sLinjer(`${SM}/program.pdf?del=mote`)).includes('Kirke<b>kaffe</b> i salen'), (await meetingsRepo.finn(A.tenantId, sMote)).ovelseSluttTekst], [true, true, 'Middag']);
+    await sett({ del: 'mote', tekst: 'x'.repeat(200) });
+    sjekk('en lang tekst kortes av', (await meetingsRepo.finn(A.tenantId, sMote)).sluttTekst.length, 80);
+    await sett({ del: 'tull', tekst: 'Ukjent del' });
+    sjekk('en ukjent del gjelder møtet, aldri noe annet', [(await meetingsRepo.finn(A.tenantId, sMote)).sluttTekst, (await meetingsRepo.finn(A.tenantId, sMote)).ovelseSluttTekst], ['Ukjent del', 'Middag']);
+    await sett({ del: 'mote', tekst: '   ' });
+    // Rett i databasen: '' i stedet for NULL ville sett likt ut, men gjort møtet «rørt» for en serie.
+    sjekk('tomt felt: tilbake til «Ferdig ca.», og lagret som ingenting', [(await pool.query('SELECT slutt_tekst FROM meetings WHERE id = ?', [sMote]))[0][0].slutt_tekst, (await sLinjer(`${SM}/program.pdf?del=mote`)).includes(FERDIG)], [null, true]);
+    await admin.post(`${SM}/slutt-tekst`, { del: 'mote', tekst: 'Uten CSRF' });
+    await okter.medlem.post(`${SM}/slutt-tekst`, { csrf: csrf.medlem, del: 'mote', tekst: 'Medlem' });
+    await meetingsRepo.settSluttTekst(Bo.tenantId, sMote, 'mote', 'Annen organisasjon');
+    sjekk('uten CSRF, som medlem eller fra en annen organisasjon: ingen endring', (await meetingsRepo.finn(A.tenantId, sMote)).sluttTekst, null);
+    await meetingsRepo.fjernOvelse(A.tenantId, sMote);
+    sjekk('fjernes øvelsen, går teksten med', (await pool.query('SELECT ovelse_slutt_tekst FROM meetings WHERE id = ?', [sMote]))[0][0].ovelse_slutt_tekst, null);
 
     // ---------------------------------------------------------------
     overskrift('Sceneklokka');

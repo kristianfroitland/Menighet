@@ -1,6 +1,6 @@
 <%# Laste opp og fjerne toppbilde og logo. `rot` er adressen skjemaene sendes til, `egne` er filene
     på dette nivået (møtet eller organisasjonen), og `visteBilder` er det som faktisk vises, så et
-    møte uten egne bilder viser organisasjonens. Se src/planbilder.js. %>
+    møte uten egne bilder viser organisasjonens. `skjulValg` er hva som skjules under toppbildet. Se src/planbilder.js. %>
 <%- include('vedleggFeil', { vedleggFeil: bildeFeil, tillatteEndelser: planbilder.ENDELSER, maksMb: planbilder.MAKS_MB }) %>
 <p class="hjelpetekst"><%= t('planbilde.hjelp', { endelser: planbilder.ENDELSER, mb: planbilder.MAKS_MB }) %></p>
 <% [['toppbilde', t('planbilde.toppbilde')], ['logo', t('planbilde.logo')]].forEach(function (rad) { %>
@@ -20,6 +20,22 @@
             <form method="post" action="<%= rot %>/<%= type %>/fjern" style="margin:0.4rem 0 0;">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten faresone"><%= t('planbilde.fjern') %></button>
+            </form>
+        <% } %>
+        <% if (type === 'toppbilde') { %>
+            <form method="post" action="<%= rot %>-visning" style="margin-top:0.75rem;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <fieldset class="visning-gruppe">
+                    <legend><%= t('planbilde.skjulTittel') %></legend>
+                    <% [['navn', t('planbilde.skjulNavn', { navn: tenant.settings.siteNavn })], ['tittel', t('planbilde.skjulMotetittel')], ['dato', t('planbilde.skjulDato')]].forEach(function (valg) { %>
+                        <label class="visning-valg">
+                            <input type="checkbox" name="skjul" value="<%= valg[0] %>"<% if (skjulValg.includes(valg[0])) { %> checked<% } %>>
+                            <%= valg[1] %>
+                        </label>
+                    <% }); %>
+                </fieldset>
+                <p class="hjelpetekst"><%= t('planbilde.skjulHjelp') %></p>
+                <button type="submit" class="knapp liten"><%= t('felles.lagre') %></button>
             </form>
         <% } %>
     </div>

@@ -207,7 +207,17 @@
                     </li>
                 <% }); %>
             </ul>
-            <%- include('planSlutt', { listeTider: listeTider }) %>
+            <%# Siste linje kan få egen tekst (v1.71): «Ferdig ca.» står som plassholder, og et tomt felt gir den. %>
+            <% if (listeTider) { %>
+                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/slutt-tekst" class="kjoreplan-slutt kjoreplan-slutt-skjema">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <input type="hidden" name="del" value="<%= sluttDel %>">
+                    <span class="punkt-klokke"><%= listeTider.slutt %></span>
+                    <input type="text" name="tekst" value="<%= sluttTekst || '' %>" placeholder="<%= t('live.ferdigCa') %>" maxlength="80" aria-label="<%= t('red.sluttTekst') %>">
+                    <button type="submit" class="knapp liten"><%= t('felles.lagre') %></button>
+                </form>
+                <p class="hjelpetekst"><%= t('red.sluttTekstHjelp') %></p>
+            <% } %>
             <% if (!listeTider) { %>
                 <p class="hjelpetekst"><%= t('red.ingenVarighet') %></p>
             <% } else if (punkter.some(function (p) { return !p.varighetMin; })) { %>
