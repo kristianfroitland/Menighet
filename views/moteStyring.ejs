@@ -15,7 +15,7 @@
             <span class="styring-mote"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %> <%= mote.tid %></span>
         </div>
         <div class="styring-topp-hoyre">
-            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>" class="styring-lukk"
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>" class="styring-lukk" data-tilbake
                onclick="return bekreftForlat();" aria-label="<%= t('styring.avslutt') %>" title="<%= t('styring.avslutt') %>">&times;</a>
         </div>
     </div>

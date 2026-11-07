@@ -41,7 +41,7 @@
             <input type="month" id="ressurs-maaned" name="maaned" value="<%= maaned %>" required>
             <button type="submit" class="knapp liten"><%= t('ressurs.vis') %></button>
         </form>
-        <a href="/master/ressursbruk.csv?maaned=<%= maaned %>" class="knapp liten"><%= t('ressurs.lastNed') %></a>
+        <a href="/master/ressursbruk.csv?maaned=<%= maaned %>" target="_blank" rel="noopener" class="knapp liten"><%= t('ressurs.lastNed') %></a>
         <form method="post" action="/master/ressursbruk/mal">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <input type="hidden" name="maaned" value="<%= maaned %>">

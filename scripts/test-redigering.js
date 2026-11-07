@@ -1349,6 +1349,25 @@ async function kjor(basis, A, Bo) {
     sjekk('fjernes øvelsen, går teksten med', (await pool.query('SELECT ovelse_slutt_tekst FROM meetings WHERE id = ?', [sMote]))[0][0].ovelse_slutt_tekst, null);
 
     // ---------------------------------------------------------------
+    overskrift('Møtemenyen: «Under møtet»');
+    // ---------------------------------------------------------------
+    const menyen = (html) => {
+        const nav = (html.match(/<nav class="mote-nav"[\s\S]*?<\/nav>/) || [''])[0];
+        const [foran, meny = ''] = nav.split('<details class="mote-nav-meny">');
+        const navn = (del) => [...del.matchAll(/<a href="[^"]*"[^>]*>([^<]*)<\/a>/g)].map((m) => m[1].trim());
+        return { knapper: navn(foran), meny: navn(meny), harMeny: nav.includes('mote-nav-meny') };
+    };
+    const n = (k) => nbTekst[`motenav.${k}`];
+    const adminMeny = menyen((await admin.hent(M(A.m1))).tekst);
+    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, sceneklokke og notestativ under «Under møtet»',
+        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('scene'), n('notestativ')]]);
+    const medlemMeny = menyen((await okter.medlem.hent(M(A.m1))).tekst);
+    sjekk('medlem: bare Oversikt som knapp, og uten Styring i menyen', [medlemMeny.knapper, medlemMeny.meny], [[n('oversikt')], [n('live'), n('scene'), n('notestativ')]]);
+    const redigerMeny = (await admin.hent(`${M(A.m1)}/rediger`)).tekst;
+    sjekk('på redigeringen er Rediger merket, og menyen har navnet sitt', [/class="mote-nav-lenke aktiv"\s*aria-current="page">[^<]*<\/a>/.exec(redigerMeny)[0].includes(n('rediger')), redigerMeny.includes(`${n('underMotet')} <span aria-hidden="true">▾</span>`)], [true, true]);
+    sjekk('...og menyen lukkes av det samme skriptet som de andre menyene', redigerMeny.includes("'.varsel-meny, .nav-nedtrekk, .profil-meny, .mote-nav-meny'"), true);
+
+    // ---------------------------------------------------------------
     overskrift('Sceneklokka');
     // ---------------------------------------------------------------
     const SC = `${A.B}/live/${styrtMote}/scene`;

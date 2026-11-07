@@ -181,6 +181,33 @@ function tilgjengelighetsfunn(html) {
     return funn;
 }
 
+/**
+ * Lagt på hjemskjermen (iPhone) eller installert fra Chrome/Edge har appen verken tilbakeknapp eller adressefelt
+ * (v1.71.1). To ting gjør at man blir stående fast:
+ *  - en side uten meny og uten en lenke tilbake (←)
+ *  - en lenke til en fil på vår egen adresse (PDF, kalender, EasyWorship, vedlegg, eksport) som åpnes i selve
+ *    app-vinduet. Med target="_blank" åpnes den i et eget vindu med «Ferdig»-knapp.
+ */
+const FIL_LENKE = /\.(pdf|ewsx|csv|zip|ics)(\?|$)|\/vedlegg\/\d|\/bilde\/|\/fil\/\d|\/filer\/\d/i;
+function navigasjonsfunn(html, basis, sti) {
+    const ren = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+    const funn = [];
+    const harMeny = /class="[^"]*\b(admin-nav|mote-nav|bunnmeny)\b/.test(ren);
+    // En lenke med ← foran, eller en lukkeknapp merket `data-tilbake` (✕ på live, styring og notestativ).
+    const harTilbake = /<a\b[^>]*>\s*(?:<[^>]+>\s*)*←/.test(ren) || /<a\b[^>]*\sdata-tilbake[\s>=]/.test(ren);
+    // /master er startsiden i master-panelet: der er det ikke noe å gå tilbake til.
+    if (!harMeny && !harTilbake && sti !== '/master') funn.push('ingen meny og ingen lenke tilbake (← eller data-tilbake)');
+    for (const m of ren.matchAll(/<a\b([^>]*)\bhref="([^"]+)"([^>]*)>/gi)) {
+        const raa = m[2].replace(/&amp;/g, '&');
+        if (/^(mailto|tel|webcal|javascript|data):/i.test(raa) || raa.startsWith('#')) continue;
+        let url;
+        try { url = new URL(raa, basis + sti); } catch { continue; }
+        if (url.origin !== basis || !FIL_LENKE.test(url.pathname + url.search)) continue;
+        if (!/\btarget="_blank"/.test(m[1] + m[3])) funn.push(`fil åpnes i app-vinduet: ${url.pathname.replace(/^\/t\/[^/]+/, '').replace(/\d+/g, ':n')}`);
+    }
+    return [...new Set(funn)];
+}
+
 function monster(sti) {
     const u = new URL(sti, 'http://x');
     const nokler = [...u.searchParams.keys()].sort().join('&');
@@ -203,7 +230,7 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
     const sett = new Set(starter);
     const perMonster = new Map();
     const utenfor = new Map();
-    const funn = { feilside: [], dod: [], nektet: [], innlogging: [], lang: [], tilgjengelighet: new Map() };
+    const funn = { feilside: [], dod: [], nektet: [], innlogging: [], lang: [], tilgjengelighet: new Map(), navigasjon: new Map() };
     let besokt = 0;
     while (ko.length > 0 && besokt < MAKS_SIDER) {
         const [sti, fra] = ko.shift();
@@ -230,6 +257,10 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
         for (const f of tilgjengelighetsfunn(r.tekst)) {
             if (!funn.tilgjengelighet.has(f)) funn.tilgjengelighet.set(f, monster(endelig));
         }
+        for (const f of navigasjonsfunn(r.tekst, basis, endelig)) {
+            const nokkel = `${monster(endelig)}: ${f}`;
+            if (!funn.navigasjon.has(nokkel)) funn.navigasjon.set(nokkel, true);
+        }
 
         for (const lenke of lenkerFra(r.tekst, endelig, basis)) {
             if (prov && prov(lenke) && !utenfor.has(lenke)) utenfor.set(lenke, endelig);
@@ -255,6 +286,8 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
     sjekk(`${navn}: ingen lenker rollen ikke får åpne (403)`, funn.nektet, []);
     sjekk(`${navn}: ingen lenker som sender til innlogging`, funn.innlogging, []);
     sjekk(`${navn}: <html lang> er brukerens språk`, funn.lang, []);
+    sjekk(`${navn}: ingen blindvei som installert app (vei tilbake, filer i eget vindu)`,
+        [...funn.navigasjon.keys()].map((k) => k.replace(/^\/t\/[^/]+/, '')).slice(0, 40), []);
     sjekk(`${navn}: landemerker, ledetekster og navn på knapper og lenker`,
         [...funn.tilgjengelighet].slice(0, 25).map(([f, side]) => `${side}: ${f}`), []);
     return besokt;
@@ -601,7 +634,7 @@ async function kjor(basis, org, serverlogg) {
 }
 
 // Tilgjengelighetssjekken brukes også av test-kontoer (v1.64) for sider crawleren ikke når.
-module.exports = { tilgjengelighetsfunn };
+module.exports = { tilgjengelighetsfunn, navigasjonsfunn };
 
 if (require.main === module) (async () => {
     let kode = 0;

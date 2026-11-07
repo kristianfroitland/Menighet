@@ -99,7 +99,7 @@
     <div class="kort" id="avslutt">
         <h2><%= t('mst.avsluttTittel') %></h2>
         <p class="forklaring"><%= t('mst.avsluttForklaring') %></p>
-        <a href="/master/tenants/<%= org.id %>/utlevering.zip" class="knapp"><%= t('mst.lastNedData') %></a>
+        <a href="/master/tenants/<%= org.id %>/utlevering.zip" target="_blank" rel="noopener" class="knapp"><%= t('mst.lastNedData') %></a>
         <p class="hjelpetekst"><%= t('mst.lastNedHjelp') %></p>
 
         <% if (org.status === 'active') { %>

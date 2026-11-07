@@ -2,6 +2,19 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.71.1 – 7. november 2026
+
+**Færre knapper på møtet.** Øverst står nå Oversikt, Rediger og Program, og en meny «Under møtet» med live, styring, sceneklokke og notestativ. På telefon får alle fire plass på én linje.
+Har organisasjonen bare ett av verktøyene, står det som en vanlig knapp.
+
+**Som app på telefonen kommer du alltid tilbake.** Lagt til på hjemskjermen har iPhone ingen tilbakeknapp, og noen sider ble en blindvei:
+
+- **Presentasjonsvisningen** har en «Lukk»-knapp nederst i hjørnet. Den forsvinner etter noen sekunder og kommer igjen når du trykker på skjermen.
+- **Programsiden** har et kryss øverst, siden knappene står nederst.
+- **PDF-er, CSV-filer, EasyWorship og utleveringen** åpnes i et eget vindu i stedet for inni appen, der det ikke var noen vei ut igjen.
+
+Testene går nå gjennom hver side som hver rolle og feiler på en side uten meny, tilbakelenke eller kryss, og på en fil som åpnes inni appen.
+
 ## 1.71.0 – 2. november 2026
 
 **Egen tekst på siste linje.** Under punktene står fortsatt «Ferdig ca.» med klokkeslettet, men du kan skrive noe annet, for eksempel «Kirkekaffe», for møtet og

@@ -1829,6 +1829,20 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .mote-nav-lenke.aktiv {
     background: var(--grantre); border-color: var(--grantre); color: #fff;
 }
+/* «Under møtet» (v1.71.1): live, styring, sceneklokke og notestativ i én meny. */
+.mote-nav { position: relative; }
+.mote-nav-meny { position: relative; }
+.mote-nav-meny > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
+.mote-nav-meny > summary::-webkit-details-marker { display: none; }
+.mote-nav-nedtrekk {
+    position: absolute; z-index: 30; top: calc(100% + 0.35rem); left: 0;
+    min-width: 12rem; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.35rem;
+    background: var(--flate); border: 1px solid var(--stein); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.mote-nav-nedtrekk a { padding: 0.6rem 0.8rem; border-radius: 8px; color: var(--tekst); text-decoration: none; font-weight: 500; }
+.mote-nav-nedtrekk a:hover { background: var(--papir-mork); }
+.mote-nav-nedtrekk a.aktiv { background: var(--grantre); color: #fff; }
 
 /* ---------- Sangbibliotek ---------- */
 .sang-sok-skjema { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
@@ -2264,6 +2278,12 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 
 /* ---------- Presentasjonsvisning (skjerm nummer to) ---------- */
 .presentasjon-side { padding: 2vh 3vw; }
+.presentasjon-verktoy { position: fixed; bottom: 4vh; right: 3vw; z-index: 5; transition: opacity 0.3s; }
+.presentasjon-verktoy.skjult { opacity: 0; pointer-events: none; }
+.presentasjon-verktoy a {
+    display: inline-block; font-size: 0.9rem; padding: 0.5rem 0.9rem; border-radius: 8px; text-decoration: none;
+    background: var(--live-flate); color: var(--live-tekst); border: 1px solid var(--live-kant-svak);
+}
 .presentasjon-tom {
     display: flex; align-items: center; justify-content: center;
     min-height: 90vh; font-size: 2rem; color: var(--live-tekst-45); text-align: center;
@@ -2848,22 +2868,13 @@ main:focus { outline: none; }
     label.sjekkboks-rad, .masse-velg-alle { min-height: 44px; display: flex; align-items: center; gap: 0.5rem; }
 }
 
-/* Møtets faner på telefon: én linje man kan dra sidelengs, i stedet for to
-   linjer som skyver innholdet ned. Den aktive rulles fram (partials/moteNav). */
+/* Møtets meny på telefon (v1.71.1): de fire knappene får plass på én linje på 375 px, og brytes heller enn å rulle
+   sidelengs på smalere skjermer, for rulling ville klippet bort nedtrekket. Nedtrekket får hele bredden under menyen, så det aldri havner utenfor skjermen. */
 @media (max-width: 600px) {
-    .mote-nav {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-        /* Ut til skjermkanten (sidens luft er 1,25rem), så en halvt synlig fane
-           i kanten viser at det finnes flere. */
-        margin-inline: -1.25rem;
-        padding-inline: 1.25rem;
-        scroll-padding-inline: 1.25rem;
-    }
-    .mote-nav::-webkit-scrollbar { display: none; }
-    .mote-nav-lenke { flex: none; }
+    .mote-nav { gap: 0.25rem; }
+    .mote-nav-lenke { padding-inline: 0.5rem; font-size: 0.82rem; }
+    .mote-nav-meny { position: static; }
+    .mote-nav-nedtrekk { left: 0; right: 0; }
 }
 
 /* Notestativet på telefon: sangen er det man kom for. Før startet den midt på

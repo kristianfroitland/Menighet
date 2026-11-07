@@ -40,7 +40,7 @@
             <div class="tom-tilstand"><%= t('rapport.ingenTreff') %></div>
         <% } else { %>
             <a class="knapp liten" style="margin-bottom:1rem; display:inline-block;"
-               href="<%= tenant.basePath %>/admin-sanger/rapport.csv?fra=<%= fra %>&til=<%= til %>">
+               href="<%= tenant.basePath %>/admin-sanger/rapport.csv?fra=<%= fra %>&til=<%= til %>" target="_blank" rel="noopener">
                 <%= t('rapport.lastNed') %>
             </a>
 

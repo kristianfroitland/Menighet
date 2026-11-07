@@ -14,43 +14,41 @@
 const _rolle = session.user ? session.user.rolle : null;
 const _kanRedigere = ['admin', 'ansatt', 'moteleder'].includes(_rolle) || session.masterAdmin;
 
-const _punkter = [
+// To grupper (v1.71.1): det man bruker før møtet står som knapper, og det man bruker under møtet ligger i én
+// meny, «Under møtet». Sju knapper var for mange, særlig på telefon. Er det bare ett verktøy, står det som knapp.
+const _hoved = [
     { key: 'visning', url: `${tenant.basePath}/mote/${mote.id}`, tekst: t('motenav.oversikt'), vis: true },
-    /* Notestativet sto tidligere skjult med mindre kjøreplanen hadde et punkt
-       av typen «sang». To grunner til at den regelen måtte vekk:
-       1) Den var SNEVRERE enn siden selv, som også tar med ethvert punkt med
-          vedlegg eller akkordtekst — et spesialnummer typet «annet» kunne ha
-          et notark uten at det fantes noen vei dit.
-       2) Et møte man ikke har lagt inn sanger på ennå ga ingen fane, så
-          funksjonen så ut til å mangle. Siden har en tydelig tomtilstand;
-          den er bedre enn en usynlig knapp. */
-    /* Modulene (v1.63): notestativet er Sanger, live/styring/program er Kjøreplan.
-       Redigeringen hører til selve møtet (dato, tittel og ev. bemanning). */
-    { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: harModul(tenant, 'sanger') },
-    { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: harModul(tenant, 'kjoreplan') },
-    { key: 'scene', url: `${tenant.basePath}/live/${mote.id}/scene`, tekst: t('motenav.scene'), vis: harModul(tenant, 'kjoreplan') },
-    { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
+    /* Redigeringen hører til selve møtet (dato, tittel og ev. bemanning). */
     { key: 'rediger', url: `${tenant.basePath}/mote/${mote.id}/rediger`, tekst: t('motenav.rediger'), vis: _kanRedigere },
     { key: 'program', url: `${tenant.basePath}/mote/${mote.id}/program`, tekst: t('motenav.program'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
 ].filter(function (p) { return p.vis; });
+/* Modulene (v1.63): notestativet er Sanger, live/styring/sceneklokke er Kjøreplan. Notestativet vises selv om møtet
+   ikke har sanger ennå: siden har en tydelig tomtilstand, og den er bedre enn en knapp som ikke finnes. */
+const _underMotet = [
+    { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: harModul(tenant, 'kjoreplan') },
+    { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
+    { key: 'scene', url: `${tenant.basePath}/live/${mote.id}/scene`, tekst: t('motenav.scene'), vis: harModul(tenant, 'kjoreplan') },
+    { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: harModul(tenant, 'sanger') },
+].filter(function (p) { return p.vis; });
+const _knapper = _underMotet.length > 1 ? _hoved : _hoved.concat(_underMotet);
+const _meny = _underMotet.length > 1 ? _underMotet : [];
+const _menyAktiv = _meny.some(function (p) { return p.key === aktiv; });
 %>
 <nav class="mote-nav" aria-label="<%= t('motenav.merke') %>">
-    <% _punkter.forEach(function (p) { %>
+    <% _knapper.forEach(function (p) { %>
         <a href="<%= p.url %>"
            class="mote-nav-lenke <%= aktiv === p.key ? 'aktiv' : '' %>"
            <% if (aktiv === p.key) { %>aria-current="page"<% } %>><%= p.tekst %></a>
     <% }); %>
+    <% if (_meny.length > 0) { %>
+        <%# Lukkes ved trykk utenfor og på Escape av skriptet i partials/footer.ejs. %>
+        <details class="mote-nav-meny">
+            <summary class="mote-nav-lenke<% if (_menyAktiv) { %> aktiv<% } %>"><%= t('motenav.underMotet') %> <span aria-hidden="true">▾</span></summary>
+            <div class="mote-nav-nedtrekk">
+                <% _meny.forEach(function (p) { %>
+                    <a href="<%= p.url %>"<% if (aktiv === p.key) { %> class="aktiv" aria-current="page"<% } %>><%= p.tekst %></a>
+                <% }); %>
+            </div>
+        </details>
+    <% } %>
 </nav>
-<script>
-// På telefon er fanene én linje som kan dras sidelengs — da skal den aktive
-// synes uten at man må lete etter den.
-(function () {
-    var aktiv = document.querySelector('.mote-nav [aria-current="page"]');
-    var nav = aktiv && aktiv.parentElement;
-    if (nav && nav.scrollWidth > nav.clientWidth) {
-        // scrollLeft, ikke scrollIntoView: den kan også dra siden loddrett.
-        var a = aktiv.getBoundingClientRect(), n = nav.getBoundingClientRect();
-        nav.scrollLeft += (a.left + a.width / 2) - (n.left + n.width / 2);
-    }
-})();
-</script>

@@ -20,6 +20,10 @@
     <pre class="presentasjon-ark" id="presentasjon-ark" hidden></pre>
     <img class="presentasjon-bilde" id="presentasjon-bilde" hidden alt="">
 </div>
+<%# Veien ut (v1.71.1): som installert app finnes ingen tilbakeknapp. Forsvinner når ingen rører skjermen, som på sceneklokka. %>
+<div class="presentasjon-verktoy" id="presentasjon-verktoy">
+    <a href="<%= tenant.basePath %>/mote/<%= mote.id %>" data-tilbake><%= t('felles.lukk') %></a>
+</div>
 </main>
 
 <script src="<%= eiendel('/akkordteori.js') %>"></script>
@@ -165,6 +169,20 @@ function koble() {
 
 tegn();
 koble();
+</script>
+<script>
+(function () {
+    var verktoy = document.getElementById('presentasjon-verktoy');
+    var timer = null;
+    function vis() {
+        verktoy.classList.remove('skjult');
+        clearTimeout(timer);
+        timer = setTimeout(function () { verktoy.classList.add('skjult'); }, 4000);
+    }
+    document.addEventListener('pointermove', vis);
+    document.addEventListener('pointerdown', vis);
+    vis();
+})();
 </script>
 </body>
 </html>
