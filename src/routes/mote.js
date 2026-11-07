@@ -772,6 +772,77 @@ router.post('/:id/styring/slipp', async (req, res) => {
     res.json({ ok: true });
 });
 
+// ---------- Kontrollrommet (v1.72, src/routes/kontrollrom.js og public/kontrollrom.js) ----------
+
+/** Det kontrollrommet trenger om møtet. Lagres på maskinen, så møtet kan styres videre uten nett. */
+function styringData(req, res, mote) {
+    const t = res.locals.t;
+    return {
+        ok: true,
+        mote: { id: mote.id, navn: mote.tittel || formaterDato(mote.dato, t), dato: mote.dato, tid: mote.tid },
+        punkter: mote.kjoreplan.map((p) => ({
+            id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
+        })),
+        tider: punktTider(mote.tid, mote.kjoreplan),
+        aktivtPunktId: mote.aktivtPunktId,
+        startet: mote.aktivtPunktId === null ? null : mote.aktivtPunktStartetAt,
+        serverNaa: Date.now(),
+        signatur: styringSignatur(mote),
+        csrf: sikreCsrf(req),
+    };
+}
+
+// Bare lesing, som når styringssiden tegnes: å åpne kontrollrommet endrer ingenting.
+router.get('/:id/styring/data', async (req, res) => {
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) return res.status(404).json({ ok: false });
+    res.json({ ...styringData(req, res, mote), styring: await styringRepo.les(req.tenant.id, mote.id, res.locals.session.user.id) });
+});
+
+// Hvor langt tilbake et trykk uten nett kan ha skjedd. Litt fram tillates for klokker som går litt feil.
+const SYNK_BAKOVER_MS = 24 * 3600 * 1000;
+const SYNK_FRAMOVER_MS = 5 * 60 * 1000;
+
+/**
+ * Kontrollrommet sender en TILSTAND, ikke et trykk: dette punktet, startet da (ms, UTC), og varighetene som er endret
+ * der (`varigheter`, JSON { punktId: minutter }). Slik kan trykk gjort uten nett sendes samlet etterpå, med tiden de
+ * faktisk ble gjort, og noe som sendes to ganger, gjør ingen skade. Bare den som styrer: 409 med hvem som gjør det.
+ */
+router.post('/:id/styring/synk', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false });
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) return res.status(404).json({ ok: false });
+    const status = await styringRepo.puls(req.tenant.id, mote.id, res.locals.session.user.id);
+    if (!status.min) return res.status(409).json({ ok: false, styring: status });
+
+    const raa = req.body.punktId;
+    let punktId = null;
+    if (raa !== undefined && raa !== null && raa !== '') {
+        punktId = Number(raa);
+        // Bare et punkt i selve møtet, som «sett aktiv» i styringen.
+        if (!Number.isInteger(punktId) || !mote.kjoreplan.some((p) => p.id === punktId)) return res.status(400).json({ ok: false });
+    }
+    let varigheter = {};
+    try { varigheter = JSON.parse(req.body.varigheter || '{}'); } catch (feil) { varigheter = {}; }
+    if (varigheter && typeof varigheter === 'object' && !Array.isArray(varigheter)) {
+        // Bare punkter i selve møtet, og bare gyldige varigheter (som i styringen: 1–1440 minutter, aldri ingen).
+        const endringer = Object.entries(varigheter)
+            .map(([id, min]) => [Number(id), lesVarighet(min)])
+            .filter(([id, min]) => min && mote.kjoreplan.some((p) => p.id === id));
+        if (endringer.length) await meetingsRepo.settVarigheter(req.tenant.id, mote.id, endringer);
+    }
+    if (punktId === null) {
+        await meetingsRepo.settAktivtPunkt(req.tenant.id, mote.id, null);
+    } else {
+        const naa = Date.now();
+        const ms = req.body.startet === '' || req.body.startet === undefined ? NaN : Number(req.body.startet);
+        const startet = Number.isFinite(ms) && ms >= naa - SYNK_BAKOVER_MS && ms <= naa + SYNK_FRAMOVER_MS ? Math.min(ms, naa) : naa;
+        await meetingsRepo.settAktivtPunkt(req.tenant.id, mote.id, punktId, startet);
+    }
+    await kringkastOppdatering(mote.id);
+    res.json({ ...styringData(req, res, await meetingsRepo.finn(req.tenant.id, mote.id)), styring: status });
+});
+
 /** Alt som endrer noe fra styringen, går gjennom denne: bare den som styrer, kommer videre. */
 async function hentMoteForStyrer(req, res) {
     const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/styring`;

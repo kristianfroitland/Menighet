@@ -2,6 +2,17 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.72.0 – 7. november 2026
+
+**Kontrollrommet: styr møtet fra PC eller Mac, med sceneklokka på skjerm 2, også uten nett.** Under «Under møtet» → Kontrollrom, eller fra styringen.
+Kan installeres som egen app fra Chrome og Edge («Installer på denne maskinen»).
+
+- **Sceneklokke på skjerm 2:** åpner et eget vindu på den andre skjermen (Chrome og Edge spør om lov første gang). Trykk «Fullskjerm» i vinduet.
+- **Uten nett:** planen lagres på maskinen. Du kan trykke videre, og sceneklokka på samme maskin følger med. Når nettet er tilbake, sendes det med tiden du faktisk trykket.
+  Styrte noen andre møtet imens, sendes det ikke, og du får beskjed.
+- **Taster:** mellomrom, → og Page Down for neste, ← og Page Up for forrige, så en fjernkontroll for presentasjoner virker.
+- Å endre punkter gjøres fortsatt i den vanlige styringen.
+
 ## 1.71.1 – 7. november 2026
 
 **Færre knapper på møtet.** Øverst står nå Oversikt, Rediger og Program, og en meny «Under møtet» med live, styring, sceneklokke og notestativ. På telefon får alle fire plass på én linje.

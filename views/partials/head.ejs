@@ -11,7 +11,8 @@
 <title><%= typeof tittel !== 'undefined' ? tittel : (typeof tenant !== 'undefined' ? tenant.settings.siteNavn : 'Showflow') %></title>
 <link rel="stylesheet" href="<%= eiendel('/style.css') %>">
 <% if (typeof tenant !== 'undefined' && tenant) { %>
-    <link rel="manifest" href="<%= tenant.basePath %>/manifest.webmanifest">
+    <%# Kontrollrommet (v1.72) er en egen app med sitt eget manifest. %>
+    <link rel="manifest" href="<%= typeof manifest === 'string' ? manifest : tenant.basePath + '/manifest.webmanifest' %>">
     <meta name="theme-color" content="<%= tenant.settings.fargePrimaer || '#1f3a2e' %>">
     <%# iOS bruker DENNE som hjemskjerm-ikon, og godtar ikke SVG. Kundens egen
         logo brukes ikke her: den er sjelden kvadratisk, og et strukket ikon på

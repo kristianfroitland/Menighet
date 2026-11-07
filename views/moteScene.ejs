@@ -31,6 +31,7 @@
 
 <script>
 const SCENE = {
+    moteId: <%- jsonForScript(mote.id) %>,
     wsUrl: <%- jsonForScript(wsUrl) %>,
     tokenUrl: <%- jsonForScript(tokenUrl) %>,
     moteStart: <%- jsonForScript(moteStart) %>,
@@ -38,6 +39,8 @@ const SCENE = {
     // feil klokke skulle ellers vist feil tid igjen.
     avvik: <%- jsonForScript(serverNaa) %> - Date.now(),
 };
+// En side fra kontrollrommets lager (åpnet uten nett) har en gammel servertid. Ingen ekte klokke går så mye feil.
+if (Math.abs(SCENE.avvik) > 10 * 60000) SCENE.avvik = 0;
 const TEKST = {
     tidIgjen: <%- jsonForScript(t('live.tidIgjen')) %>,
     brukt: <%- jsonForScript(t('styring.brukt')) %>,
@@ -55,6 +58,9 @@ const elKontakt = document.getElementById('scene-kontakt');
 
 let aktivt = null;
 let fikkStatus = false;
+let wsApen = false;
+let kontaktTapt = false;
+let lokalSist = 0;
 
 const naa = () => Date.now() + SCENE.avvik;
 const toSiffer = (n) => String(n).padStart(2, '0');
@@ -77,6 +83,8 @@ const SNART_SEK = 60;
 function tegn() {
     const tid = naa();
     elKlokke.textContent = hhmm(new Date(tid)) + ':' + toSiffer(new Date(tid).getSeconds());
+    // Uten kontakt med serveren, men kontrollrommet på denne maskinen sender: klokka er riktig, så ingen melding.
+    elKontakt.hidden = !kontaktTapt || Date.now() - lokalSist < 6000;
     if (!fikkStatus) return;
 
     const startet = aktivt && aktivt.startetAt ? new Date(aktivt.startetAt.replace(' ', 'T') + 'Z').getTime() : null;
@@ -117,32 +125,60 @@ function visStatus(data) {
 // ---------- Tilkoblingen ----------
 // En sceneskjerm kan stå på i mange timer, lenger enn tokenet varer, og et mistet nett skal ikke kreve at noen
 // går bort til den. Derfor nytt token før hvert nytt forsøk. Går det ikke, prøves det gamle: klokka går uansett.
+// Kontrollrommets utgave har ikke noe token i siden (den tas vare på), og henter et først.
 let forsok = 0;
 
+function nyttToken() {
+    return fetch(SCENE.tokenUrl, { credentials: 'same-origin' })
+        .then((svar) => (svar.ok ? svar.json() : null))
+        .then((d) => { if (d && d.wsUrl) SCENE.wsUrl = d.wsUrl; })
+        .catch(() => {});
+}
+
+function igjen() {
+    wsApen = false;
+    forsok++;
+    setTimeout(() => nyttToken().then(koble), Math.min(1000 * Math.pow(1.5, forsok), 15000));
+}
+
 function koble() {
+    if (!SCENE.wsUrl) return igjen();
     const protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(protokoll + '//' + location.host + SCENE.wsUrl);
     socket.addEventListener('open', () => {
         forsok = 0;
-        elKontakt.hidden = true;
+        wsApen = true;
+        kontaktTapt = false;
+        tegn();
     });
     socket.addEventListener('message', (event) => {
         try { visStatus(JSON.parse(event.data)); } catch (e) { /* ignorer korrupt melding */ }
     });
     socket.addEventListener('close', () => {
-        elKontakt.hidden = false;
-        forsok++;
-        setTimeout(() => {
-            fetch(SCENE.tokenUrl, { credentials: 'same-origin' })
-                .then((svar) => (svar.ok ? svar.json() : null))
-                .then((d) => { if (d && d.wsUrl) SCENE.wsUrl = d.wsUrl; })
-                .catch(() => {})
-                .then(koble);
-        }, Math.min(1000 * Math.pow(1.5, forsok), 15000));
+        kontaktTapt = true;
+        tegn();
+        igjen();
     });
     socket.addEventListener('error', () => socket.close());
 }
-koble();
+if (SCENE.wsUrl) koble(); else nyttToken().then(koble);
+
+// ---------- Kontrollrommet på samme maskin (v1.72) ----------
+// Det sender det samme over en BroadcastChannel, så klokka følger med også uten nett. Har kontrollrommet ikke
+// noe usendt, er det serverens tilstand, og den kommer først over WebSocket: da brukes meldingen bare som tegn på
+// at kontrollrommet er der. Ellers kunne en melding som var et par sekunder gammel, satt klokka tilbake.
+if ('BroadcastChannel' in window) {
+    const kanal = new BroadcastChannel('showflow-mote-' + SCENE.moteId);
+    kanal.addEventListener('message', (event) => {
+        const d = event.data || {};
+        if (d.type !== 'kontrollrom') return;
+        lokalSist = Date.now();
+        if (wsApen && !d.lokal) return;
+        if (typeof d.avvik === 'number' && isFinite(d.avvik)) SCENE.avvik = d.avvik;
+        visStatus({ aktivt: d.aktivt || null, neste: d.neste || null });
+    });
+    kanal.postMessage({ type: 'scene-klar' });
+}
 
 // ---------- Skjermen ----------
 // Holder skjermen våken så lenge siden er framme. Nettlesere uten dette lar den sovne som vanlig.
@@ -171,6 +207,10 @@ function visVerktoy() {
         document.body.classList.add('scene-stille');
     }, 4000);
 }
+// Åpnet som eget vindu fra kontrollrommet: «Lukk» lukker vinduet, i stedet for å gjøre det til et kontrollrom til.
+const lukk = verktoy.querySelector('a[data-tilbake]');
+if (window.opener && lukk) lukk.addEventListener('click', (e) => { e.preventDefault(); window.close(); });
+
 document.addEventListener('pointermove', visVerktoy);
 document.addEventListener('pointerdown', visVerktoy);
 visVerktoy();

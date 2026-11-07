@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('kontrollrom.tittel') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)), manifest: tenant.basePath + '/kontrollrom/manifest.webmanifest' }) %>
+</head>
+<%# Kontrollrommet (v1.72). Siden er bare et skall: public/kontrollrom.js henter møtet, tegner det og husker det på
+    maskinen. Ingenting personlig eller hemmelig her (heller ikke CSRF), for service workeren tar vare på siden. %>
+<body class="live-bakgrunn styring-side kontrollrom-side">
+<main class="styring-ramme" id="innhold">
+
+    <div class="styring-topp">
+        <div class="styring-topp-venstre">
+            <div class="styring-merkerad">
+                <span class="styring-merke"><%= t('kontrollrom.tittel') %></span>
+            </div>
+            <span class="styring-mote"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %> <%= mote.tid %></span>
+        </div>
+        <div class="styring-topp-hoyre">
+            <a href="<%= tenant.basePath %>/kontrollrom" class="styring-lukk" data-tilbake aria-label="<%= t('felles.lukk') %>" title="<%= t('felles.lukk') %>">&times;</a>
+        </div>
+    </div>
+
+    <p class="kontrollrom-nett" id="kr-nett" role="status" hidden></p>
+
+    <div class="styring-status" id="styring-status" role="status" hidden>
+        <span id="styring-status-tekst"></span>
+        <button type="button" class="styring-be" id="styring-be" hidden><%= t('styring.beOm') %></button>
+    </div>
+
+    <div class="styring-varsel" id="styring-varsel" role="alertdialog" aria-labelledby="styring-varsel-tekst" hidden>
+        <p id="styring-varsel-tekst"></p>
+        <div class="styring-varsel-knapper">
+            <button type="button" id="styring-varsel-ja"><%= t('styring.giFra') %></button>
+            <button type="button" id="styring-varsel-nei"><%= t('styring.behold') %></button>
+        </div>
+    </div>
+
+    <div class="styring-tider">
+        <div class="styring-tid-boks">
+            <span class="styring-tid-etikett"><%= t('styring.klokka') %></span>
+            <span class="styring-klokke" id="kr-klokke"></span>
+        </div>
+        <div class="styring-tid-boks">
+            <span class="styring-tid-etikett" id="kr-igjen-etikett"><%= t('live.tidIgjen') %></span>
+            <span class="styring-igjen" id="kr-igjen">–</span>
+        </div>
+        <div class="styring-tid-boks">
+            <span class="styring-tid-etikett"><%= t('live.ferdigCa') %></span>
+            <span class="styring-klokke" id="kr-ferdig">–</span>
+        </div>
+    </div>
+
+    <p class="styring-tom" id="kr-tom"><%= t('live.kobler') %></p>
+
+    <%# Disabled til møtet er hentet, og for den som ikke styrer. Uten nett styrer maskinen selv. %>
+    <fieldset class="styring-kontroll" id="kr-kontroll" aria-label="<%= t('kontrollrom.tittel') %>" disabled hidden>
+        <div class="styring-naa">
+            <span class="styring-naa-etikett" id="kr-naa-etikett"></span>
+            <span class="styring-naa-tittel" id="kr-naa-tittel"></span>
+            <span class="styring-naa-neste" id="kr-naa-neste"></span>
+            <span class="kontrollrom-notat" id="kr-notat" hidden></span>
+            <div class="styring-juster" id="kr-juster" role="group" aria-label="<%= t('styring.justerTid') %>" hidden>
+                <span class="styring-juster-etikett"><%= t('styring.justerTid') %></span>
+                <% [-5, -1, 1, 5].forEach(function (endring) { %>
+                    <button type="button" class="styring-juster-knapp" data-endring="<%= endring %>"><%= endring > 0 ? '+' : '−' %><%= Math.abs(endring) %></button>
+                <% }); %>
+            </div>
+        </div>
+
+        <div class="styring-hurtigknapper">
+            <button type="button" class="styring-stor" id="kr-forrige"><%= t('styring.forrige') %></button>
+            <button type="button" class="styring-stor primar" id="kr-neste"><%= t('styring.nesteKnapp') %></button>
+        </div>
+
+        <ul class="styring-liste" id="kr-liste"></ul>
+
+        <div class="styring-bunn">
+            <button type="button" class="styring-lenke som-knapp" id="kr-stopp" hidden><%= t('styring.stopp') %></button>
+        </div>
+    </fieldset>
+
+    <div class="styring-bunn kontrollrom-bunn">
+        <button type="button" class="styring-lenke som-knapp" id="kr-scene"><%= t('kontrollrom.apneScene') %></button>
+        <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/styring" target="_blank" rel="noopener" class="styring-lenke"><%= t('kontrollrom.endrePunkter') %></a>
+        <button type="button" class="styring-lenke som-knapp" id="kr-installer" hidden><%= t('kontrollrom.installer') %></button>
+    </div>
+    <p class="styring-hjelp kontrollrom-hjelp"><%= t('kontrollrom.taster') %></p>
+
+</main>
+
+<script>
+const KR = {
+    base: <%- jsonForScript(tenant.basePath) %>,
+    moteId: <%- jsonForScript(mote.id) %>,
+    rot: <%- jsonForScript(tenant.basePath + '/mote/' + mote.id + '/styring') %>,
+    sceneUrl: <%- jsonForScript(tenant.basePath + '/kontrollrom/' + mote.id + '/scene') %>,
+    loggInnUrl: <%- jsonForScript(tenant.basePath + '/logg-inn') %>,
+};
+const TEKST = {
+    annen: <%- jsonForScript(t('styring.annenStyrer')) %>,
+    venter: <%- jsonForScript(t('styring.venter')) %>,
+    venterAnnen: <%- jsonForScript(t('styring.venterAnnen')) %>,
+    avslatt: <%- jsonForScript(t('styring.avslatt')) %>,
+    foresporsel: <%- jsonForScript(t('styring.foresporsel')) %>,
+    tidIgjen: <%- jsonForScript(t('live.tidIgjen')) %>,
+    brukt: <%- jsonForScript(t('styring.brukt')) %>,
+    ikkeStartet: <%- jsonForScript(t('styring.ikkeStartet')) %>,
+    trykkNeste: <%- jsonForScript(t('styring.trykkNeste')) %>,
+    naaPunkt: <%- jsonForScript(t('styring.naaPunkt')) %>,
+    neste: <%- jsonForScript(t('styring.neste')) %>,
+    sistePunkt: <%- jsonForScript(t('styring.sistePunkt')) %>,
+    ingenPunkter: <%- jsonForScript(t('styring.ingenPunkter')) %>,
+    minutter: <%- jsonForScript(t('felles.antallMinutter')) %>,
+    utenNett: <%- jsonForScript(t('kontrollrom.utenNett')) %>,
+    lagret: <%- jsonForScript(t('kontrollrom.lagret')) %>,
+    sendt: <%- jsonForScript(t('kontrollrom.sendt')) %>,
+    ikkeSendt: <%- jsonForScript(t('kontrollrom.ikkeSendt')) %>,
+    utlogget: <%- jsonForScript(t('kontrollrom.utlogget')) %>,
+    loggInn: <%- jsonForScript(t('kontrollrom.loggInn')) %>,
+    ikkeLagret: <%- jsonForScript(t('kontrollrom.ikkeLagret')) %>,
+    sceneBlokkert: <%- jsonForScript(t('kontrollrom.sceneBlokkert')) %>,
+};
+</script>
+<script src="<%= eiendel('/kontrollrom.js') %>"></script>
+</body>
+</html>

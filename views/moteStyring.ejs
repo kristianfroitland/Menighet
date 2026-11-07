@@ -152,6 +152,7 @@
         <div class="styring-bunn">
             <a href="<%= liveUrl %>" target="_blank" rel="noopener" class="styring-lenke"><%= t('styring.apneLive') %></a>
             <a href="<%= liveUrl %>/scene" target="_blank" rel="noopener" class="styring-lenke"><%= t('styring.apneScene') %></a>
+            <a href="<%= tenant.basePath %>/kontrollrom/<%= mote.id %>" target="_blank" rel="noopener" class="styring-lenke"><%= t('styring.apneKontrollrom') %></a>
             <% if (mote.kjoreplan.some(function (p) { return p.type === 'sang'; })) { %>
                 <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank" rel="noopener"
                    class="styring-lenke"><%= t('motenav.notestativ') %></a>

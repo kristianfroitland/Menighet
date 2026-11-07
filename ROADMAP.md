@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 28. oktober 2026, v1.63.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 7. november 2026, v1.72.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -70,6 +70,19 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    kontrollpanelets adresse til organisasjonens admin — lukket.
 8. ~~**Sideinndeling i møtelista**~~ — **gjort i 1.51.0** (30 kommende og 20
    tidligere, «Vis flere»).
+9. ~~**Klokkeslett i programmet og PDF-en på brukerens språk**~~ — **gjort i 1.66.0–1.66.1**
+   (når hvert punkt begynner og «Ferdig ca.»; PDF-en følger språket, med en font som har polske og
+   ukrainske tegn).
+10. ~~**Øvelse før møtet, toppbilde og logo, flere tilganger på samme person**~~ — **gjort i
+    1.67.0–1.68.0** (øvelsen med egne punkter og egen kalenderoppføring, og som egen PDF).
+    **Gjenstår for øvelsen:** maler, faste møter, påminnelser og live-visningen.
+11. ~~**Livestyringen**~~ — **gjort i 1.69.0** (klokke og tid igjen, kjapp endring, bare én styrer
+    om gangen, sceneklokke, roller på ett møte, «Informasjon til alle som er med», og kalendersynken
+    skriver ikke lenger over det som er endret i appen).
+12. ~~**Valg under toppbildet og egen tekst på siste linje**~~ — **gjort i 1.71.0**.
+13. ~~**Færre knapper på møtet og ingen blindveier som app på telefonen**~~ — **gjort i 1.71.1**
+    («Under møtet»-meny; kryss og «Lukk» der menyen mangler; filer i eget vindu; sjekket av test-crawl).
+    Ikke prøvd på en ekte iPhone, bare i nettleseren på 375 px.
 
 ---
 
@@ -103,7 +116,10 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    (`../moteplanlegger-app`) er klart, med ekte push. Apple kan avvise en app som
    bare pakker inn en nettside (retningslinje 4.2), så den bør ha noe
    nettsiden ikke har.
-9. **Språkvask** (ikke kode) — norsk og engelsk er skrevet med omhu. Dansk,
+9. ~~**Innboks for kundehenvendelser og feilmeldinger**~~ — **gjort i 1.70.0** (kontaktskjemaet og
+   «Rapporter en feil» som samtaler i `/master/innboks`, med en ferdig tekst til Claude). Ikke prøvd: ekte
+   e-post ut fra innboksen.
+10. **Språkvask** (ikke kode) — norsk og engelsk er skrevet med omhu. Dansk,
    svensk, tysk, spansk, polsk og ukrainsk bør leses av en med språket som
    morsmål før dere selger i de markedene. Kirkelige fagord («nattverd»,
    «forsanger», «kjøreplan») kan ha en mer naturlig form. Én fil per språk i
@@ -118,15 +134,20 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    EasyWorship på Windows** — kan ikke testes her. Mulig videre: knappen også for
    tekst-/skjermteknikeren (i dag bare admin/ansatt/møteleder, som programsiden),
    og menighetens eget tema i stedet for EWs standard.
-2. **ProPresenter / OBS / Bitfocus Companion** (M) — «neste punkt» fra en
-   Stream Deck, eller live-status inn i strømmen.
-3. **API og webhooks** (L) — grunnlaget for alt av integrasjoner fra andre.
-4. **Varsler til Slack/Teams** (M).
-5. **SMS-varsler** (M) ⚑ — for dem som ikke bruker appen eller e-post. Koster per
+2. ~~**Kontrollrommet**~~ — **gjort i 1.72.0** (styringen som app på PC eller Mac, sceneklokka i eget
+   vindu på skjerm 2, og videre styring uten nett, sendt med riktig tid når nettet er tilbake; tastene og en
+   fjernkontroll for presentasjoner virker). **Gjenstår:** prøve med ekte skjerm 2 og installering på Windows
+   og Mac, og å endre punkter fra kontrollrommet (i dag i den vanlige styringen). Planen ligger i localStorage
+   på maskinen til to dager etter møtet, også etter utlogging.
+3. **ProPresenter / OBS / Bitfocus Companion** (M) — live-status inn i strømmen, eller «neste punkt» fra en
+   Stream Deck. En Stream Deck som sender tastetrykk, virker allerede mot kontrollrommet.
+4. **API og webhooks** (L) — grunnlaget for alt av integrasjoner fra andre.
+5. **Varsler til Slack/Teams** (M).
+6. **SMS-varsler** (M) ⚑ — for dem som ikke bruker appen eller e-post. Koster per
    melding.
-6. **Import fra Planning Center** (M) — senker terskelen for menigheter som
+7. **Import fra Planning Center** (M) — senker terskelen for menigheter som
    bytter.
-7. **Ekte DNS-verifisering av egendomener** (M) — 1.43.1 hindrer at noen tar
+8. **Ekte DNS-verifisering av egendomener** (M) — 1.43.1 hindrer at noen tar
    installasjonens eget navn, men ikke at noen skriver inn et domene de ikke rår
    over (ufarlig til DNS for det faktisk peker hit).
 
@@ -177,7 +198,7 @@ databehandleravtale (Fase 3).
   møteredigeringen («kopier fra»). Møtelista er gjort om i 1.51; de andre merkes
   først når en menighet har flere hundre møter.
 - **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`,
-  hvert skjema; fant fem feil). Fortsatt uten egne tester: `ws`, `oauth`, `mailer`,
+  hvert skjema; fant fem feil; fra 1.69–1.72 også styringen og kontrollrommets synk). Fortsatt uten egne tester: `ws`, `oauth`, `mailer`,
   `paaminnelser`, `kalenderimport` og `tofaktor`. Neste kandidater med mange
   skjemaer: `adminUsers.js`, `adminOppsett.js`, `moteVisning.js`, `adminSondagsskole`/matsidene.
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
@@ -199,6 +220,9 @@ databehandleravtale (Fase 3).
   notestativ-synk). Greit nå, men må løses før flere instanser.
 - **SSO er aldri testet mot ekte Google/Microsoft** — krever at noen setter opp en
   ekte app-registrering.
+- **Skriptene i nettleseren har ingen automatiske tester:** styringens og kontrollrommets skript, dra-og-slipp i
+  kjøreplanen og innboksens samtaler er prøvd for hånd. Et verktøy som kjører en ekte nettleser i testene
+  (for eksempel Playwright) ville dekket dem.
 
 ---
 
@@ -223,7 +247,11 @@ demo per besøkende · flyttingen til showflow.church · ressursbruk per organis
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
 for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon ·
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
-Cloudflare foran appen · all e-post gjennom smtp2go.
+Cloudflare foran appen · all e-post gjennom smtp2go · klokkeslett i programmet · PDF-en på brukerens språk ·
+øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
+sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
+valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
+kontrollrommet (skjerm 2 og uten nett).
 
 ---
 
@@ -243,9 +271,11 @@ Cloudflare foran appen · all e-post gjennom smtp2go.
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
-2. **Teknisk gjeld:** sidene som henter alle møtene, JavaScript ut av malene (strengere
+2. **Prøve for hånd:** kontrollrommet med ekte skjerm 2 og installert på Windows og Mac, EasyWorship-fila i
+   ekte EasyWorship, og app-modus på en ekte iPhone.
+3. **Teknisk gjeld:** sidene som henter alle møtene, JavaScript ut av malene (strengere
    innholdssikkerhetspolicy), og de samme skjematestene for personer, oppsett og møtesiden.
-3. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
+4. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
    Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
 
 Det neste store steget for salg er **priser og betaling** — det trenger en egen samtale (⚑).

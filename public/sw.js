@@ -14,10 +14,22 @@
  * står oppført akkurat nå og hvor langt møtet har kommet; en tre timer gammel
  * kjøreplan servert fra cache ville vært verre enn en feilmelding. Å cache
  * riktig her krever en gjennomtenkt invalidering vi ikke trenger ennå.
+ *
+ * Unntaket er kontrollrommet (v1.72), som skal virke uten nett: sidene hentes
+ * fra nettet når det går, og fra lageret ellers, så appen kan åpnes uten nett.
+ * Sidene er bare skall uten noe personlig i seg; møtet selv ligger i
+ * localStorage (public/kontrollrom.js). Stilarket, skriptet og ikonene lagres
+ * også, siden et skall uten dem ikke er til å bruke.
  */
 
 const VERSJON = 'v2';
 const SKALL = 'skall-' + VERSJON;
+// Uten versjon i navnet: en ny service worker skal ikke slette det kontrollrommet trenger uten nett.
+const KONTROLLROM = 'kontrollrom-1';
+// /t/<organisasjon>/kontrollrom…, eller /kontrollrom… på et egendomene.
+const KONTROLLROM_SIDE = /^(\/t\/[^/]+)?\/kontrollrom(\/|$)/;
+const KONTROLLROM_FILER = ['/style.css', '/kontrollrom.js', '/favicon.svg', '/ikon.svg', '/ikon-192.png', '/ikon-512.png'];
+const MAKS_SIDER = 60;
 
 /**
  * Tekstene i offline-siden og i et varsel uten egen tekst. En service worker
@@ -77,20 +89,71 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys()
-            .then((navn) => Promise.all(navn.filter((n) => n !== SKALL).map((n) => caches.delete(n))))
+            .then((navn) => Promise.all(navn.filter((n) => n !== SKALL && n !== KONTROLLROM).map((n) => caches.delete(n))))
             .then(() => self.clients.claim())
     );
 });
 
+/** Kontrollrommets sider: fra nettet når det går, og da lagret. Bare ekte sider, ikke en omdirigering til innloggingen. */
+async function kontrollromSide(foresporsel) {
+    const lager = await caches.open(KONTROLLROM);
+    try {
+        const svar = await fetch(foresporsel);
+        if (svar.ok && svar.type === 'basic') {
+            await lager.put(foresporsel.url, svar.clone());
+            const nokler = await lager.keys();
+            const sider = nokler.filter((n) => KONTROLLROM_SIDE.test(new URL(n.url).pathname));
+            for (const gammel of sider.slice(0, Math.max(0, sider.length - MAKS_SIDER))) await lager.delete(gammel);
+        }
+        return svar;
+    } catch (feil) {
+        return (await lager.match(foresporsel.url)) || (await caches.match('/offline')) || Response.error();
+    }
+}
+
 /**
- * Kun vanlige sidenavigasjoner fanges opp. API-kall, bilder og lydfiler går
+ * Filene kontrollrommet trenger. Med ?v= (avtrykket, se src/eiendeler.js) er innholdet alltid det samme, så de tas
+ * fra lageret først. Uten nett holder en annen versjon av samme fil: en side fra lageret kan vise til en eldre.
+ */
+async function kontrollromFil(foresporsel) {
+    const lager = await caches.open(KONTROLLROM);
+    const url = new URL(foresporsel.url);
+    if (url.searchParams.has('v')) {
+        const treff = await lager.match(foresporsel);
+        if (treff) return treff;
+    }
+    try {
+        const svar = await fetch(foresporsel);
+        if (svar.ok && svar.type === 'basic') {
+            for (const gammel of await lager.keys()) {
+                if (new URL(gammel.url).pathname === url.pathname) await lager.delete(gammel);
+            }
+            await lager.put(foresporsel, svar.clone());
+        }
+        return svar;
+    } catch (feil) {
+        return (await lager.match(foresporsel)) || (await lager.match(foresporsel, { ignoreSearch: true })) || Response.error();
+    }
+}
+
+/**
+ * Ellers fanges bare vanlige sidenavigasjoner opp. API-kall, bilder og lydfiler går
  * rett til nettet og feiler som vanlig — det er riktig oppførsel for dem.
  */
 self.addEventListener('fetch', (e) => {
-    if (e.request.mode !== 'navigate') return;
-    e.respondWith(
-        fetch(e.request).catch(() => caches.match('/offline'))
-    );
+    const url = new URL(e.request.url);
+    if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+    if (e.request.mode === 'navigate') {
+        if (KONTROLLROM_SIDE.test(url.pathname)) {
+            e.respondWith(kontrollromSide(e.request));
+            return;
+        }
+        e.respondWith(
+            fetch(e.request).catch(() => caches.match('/offline'))
+        );
+        return;
+    }
+    if (KONTROLLROM_FILER.includes(url.pathname)) e.respondWith(kontrollromFil(e.request));
 });
 
 // ---------- Push ----------

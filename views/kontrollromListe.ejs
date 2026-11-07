@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('kontrollrom.tittel') + ' – ' + tenant.settings.siteNavn, manifest: tenant.basePath + '/kontrollrom/manifest.webmanifest' }) %>
+</head>
+<%# Kontrollrommets startside (v1.72): appen åpner her. Service workeren tar vare på den, og skriptet merker møtene
+    som er lagret på maskinen, så det er lett å se hva som kan styres uten nett. %>
+<body class="live-bakgrunn styring-side kontrollrom-side">
+<main class="styring-ramme" id="innhold">
+
+    <div class="styring-topp">
+        <div class="styring-topp-venstre">
+            <div class="styring-merkerad">
+                <span class="styring-merke"><%= t('kontrollrom.tittel') %></span>
+            </div>
+            <span class="styring-mote"><%= tenant.settings.siteNavn %></span>
+        </div>
+    </div>
+
+    <p class="kontrollrom-intro"><%= t('kontrollrom.beskrivelse') %></p>
+
+    <h1 class="kontrollrom-overskrift"><%= t('kontrollrom.velgMote') %></h1>
+    <% if (moter.length === 0) { %>
+        <p class="styring-tom"><%= t('kontrollrom.ingenMoter') %></p>
+    <% } else { %>
+        <ul class="kontrollrom-moter">
+            <% moter.forEach(function (m) { %>
+                <li>
+                    <a href="<%= tenant.basePath %>/kontrollrom/<%= m.id %>" data-mote-id="<%= m.id %>">
+                        <span class="kontrollrom-mote-dato"><%= formaterDato(m.dato, t) %> <%= m.tid %></span>
+                        <% if (m.tittel) { %><span class="kontrollrom-mote-tittel"><%= m.tittel %></span><% } %>
+                        <span class="kontrollrom-lagret-merke" hidden><%= t('kontrollrom.lagretPaMaskinen') %></span>
+                    </a>
+                </li>
+            <% }); %>
+        </ul>
+    <% } %>
+
+    <div class="styring-bunn kontrollrom-bunn">
+        <button type="button" class="styring-lenke som-knapp" id="kr-installer" hidden><%= t('kontrollrom.installer') %></button>
+        <a href="<%= tenant.basePath %>/admin" class="styring-lenke" data-tilbake><%= t('red.tilMotelisten') %></a>
+    </div>
+
+</main>
+
+<script>
+const KR = {
+    base: <%- jsonForScript(tenant.basePath) %>,
+    moteId: null,
+};
+const TEKST = {};
+</script>
+<script src="<%= eiendel('/kontrollrom.js') %>"></script>
+</body>
+</html>

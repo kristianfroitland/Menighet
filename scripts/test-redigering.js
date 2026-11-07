@@ -33,7 +33,7 @@ const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
 const utilgjengelighetRepo = require('../src/repos/utilgjengelighet');
 const vedlegg = require('../src/vedlegg');
 const { tilCsv } = require('../src/eksport');
-const { punktTider } = require('../src/helpers');
+const { punktTider, iDag } = require('../src/helpers');
 const nbTekst = require('../locales/nb.json');
 const enTekst = require('../locales/en.json');
 const { lagTeller, lagOkt, csrfFra, startServer, pdfLinjer, lagPng, JPEG } = require('./testhjelp');
@@ -156,9 +156,9 @@ async function kjor(basis, A, Bo) {
 
     /** Alt i organisasjon A som et skjema i møteredigeringen kan endre, som én tekst. */
     async function tilstandMoter() {
-        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
+        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, aktivt_punkt_startet_at, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
         const [p] = await pool.query(
-            `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse
+            `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse, k.varighet_min
                FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ? ORDER BY k.id`, [A.tenantId]);
         const [t] = await pool.query('SELECT t.meeting_id, t.role_id, t.user_id FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id WHERE m.tenant_id = ? ORDER BY t.id', [A.tenantId]);
         const [v] = await pool.query('SELECT id, kjoreplan_item_id, sang_id, rekkefolge FROM kjoreplan_vedlegg WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
@@ -194,6 +194,7 @@ async function kjor(basis, A, Bo) {
         ['/styring/tid', { endring: 5 }],
         ['/styring/punkt', { punktId: p1, tittel: 'Endret i styringen' }],
         ['/styring/nytt-punkt', { tittel: 'Nytt i styringen' }],
+        ['/styring/synk', { punktId: p2, startet: '', varigheter: JSON.stringify({ [p1]: 77 }) }],
         ['/bemanningstype', { navn: 'Kamera' }],
         ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
         ['/ovelse/fjern', {}],
@@ -1359,10 +1360,10 @@ async function kjor(basis, A, Bo) {
     };
     const n = (k) => nbTekst[`motenav.${k}`];
     const adminMeny = menyen((await admin.hent(M(A.m1))).tekst);
-    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, sceneklokke og notestativ under «Under møtet»',
-        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('scene'), n('notestativ')]]);
+    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, kontrollrom, sceneklokke og notestativ under «Under møtet»',
+        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('kontrollrom'), n('scene'), n('notestativ')]]);
     const medlemMeny = menyen((await okter.medlem.hent(M(A.m1))).tekst);
-    sjekk('medlem: bare Oversikt som knapp, og uten Styring i menyen', [medlemMeny.knapper, medlemMeny.meny], [[n('oversikt')], [n('live'), n('scene'), n('notestativ')]]);
+    sjekk('medlem: bare Oversikt som knapp, og uten Styring og Kontrollrom i menyen', [medlemMeny.knapper, medlemMeny.meny], [[n('oversikt')], [n('live'), n('scene'), n('notestativ')]]);
     const redigerMeny = (await admin.hent(`${M(A.m1)}/rediger`)).tekst;
     sjekk('på redigeringen er Rediger merket, og menyen har navnet sitt', [/class="mote-nav-lenke aktiv"\s*aria-current="page">[^<]*<\/a>/.exec(redigerMeny)[0].includes(n('rediger')), redigerMeny.includes(`${n('underMotet')} <span aria-hidden="true">▾</span>`)], [true, true]);
     sjekk('...og menyen lukkes av det samme skriptet som de andre menyene', redigerMeny.includes("'.varsel-meny, .nav-nedtrekk, .profil-meny, .mote-nav-meny'"), true);
@@ -1402,6 +1403,104 @@ async function kjor(basis, A, Bo) {
     const melding = await forsteMelding(wsAdr);
     sjekk('kanalen gir det klokka trenger: tittel, varighet, når det startet og hva som er neste',
         [melding.aktivt.tittel, melding.aktivt.varighetMin, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(melding.aktivt.startetAt), melding.neste.tittel], ['Første', 12, true, 'Ekstra sang']);
+
+    // ---------------------------------------------------------------
+    overskrift('Kontrollrommet');
+    // ---------------------------------------------------------------
+    // I dag, så møtet står øverst på startsiden (den viser fra i går, og testmøtene ellers er i 2099).
+    const krMote = await meetingsRepo.opprett(A.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Kontrollrom', notat: '' });
+    for (const [navn, varighetMin] of [['Velkommen', 5], ['Sang', 4], ['Tale', 30]]) await meetingsRepo.leggTilPunkt(A.tenantId, krMote, { tittel: navn, type: 'annet', varighetMin });
+    await meetingsRepo.settOvelse(A.tenantId, krMote, { dato: iDag(), tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, krMote, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
+    const KRM = M(krMote);
+    const KRS = `${A.B}/kontrollrom`;
+    const krM = await meetingsRepo.finn(A.tenantId, krMote);
+    const [kp1, kp2, kp3] = krM.kjoreplan.map((p) => p.id);
+    const krOvelse = krM.ovelse.punkter[0].id;
+    const krTilstand = async () => (await pool.query('SELECT aktivt_punkt_id AS punkt, aktivt_punkt_startet_at AS startet FROM meetings WHERE id = ?', [krMote]))[0][0];
+    const krVarighet = async (id) => (await pool.query('SELECT varighet_min AS v FROM kjoreplan_items WHERE id = ?', [id]))[0][0].v;
+    const synk = (okt, csrfVerdi, felter) => okt.post(`${KRM}/styring/synk`, { csrf: csrfVerdi, ...felter });
+    const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+    const fraUtc = (tekst) => Date.parse(tekst.replace(' ', 'T') + 'Z');
+
+    const krData = await admin.hent(`${KRM}/styring/data`);
+    const krJson = JSON.parse(krData.tekst);
+    sjekk('dataene: punktene i selve møtet (ikke øvelsen) med typen på brukerens språk og klokkeslettene, og ingenting i gang',
+        [krData.status, krJson.punkter.map((p) => [p.tittel, p.varighetMin]), krJson.punkter[0].type, krJson.tider.starter, krJson.aktivtPunktId, krJson.startet],
+        [200, [['Velkommen', 5], ['Sang', 4], ['Tale', 30]], nbTekst['type.annet'], ['11:00', '11:05', '11:09'], null, null]);
+    sjekk('...å hente dem endrer ingenting: ingen har styringen', (await pool.query('SELECT COUNT(*) AS n FROM mote_styring WHERE meeting_id = ?', [krMote]))[0][0].n, 0);
+    const krPuls = JSON.parse((await admin.post(`${KRM}/styring/puls`, { csrf: csrf.admin, be: 'auto' })).tekst);
+    sjekk('...og de har CSRF-tokenet, serverens klokke og samme signatur som pulsen',
+        [krJson.csrf === csrf.admin, Math.abs(krJson.serverNaa - Date.now()) < 30000, krJson.signatur === krPuls.signatur, krPuls.min], [true, true, true, true]);
+    sjekk('medlem, ikke innlogget, en annen organisasjons møte og et som ikke finnes: ingen data',
+        [(await okter.medlem.hent(`${KRM}/styring/data`)).status, (await lagOkt(basis).hent(`${KRM}/styring/data`)).status,
+            (await admin.hent(`${M(Bo.m1)}/styring/data`)).status, (await admin.hent(`${M(999999999)}/styring/data`)).status], [403, 302, 404, 404]);
+
+    const krNaa = Date.now();
+    let krSvar = await synk(admin, csrf.admin, { punktId: kp2, startet: krNaa - 5 * 60000 });
+    sjekk('synk: punktet, og tiden det faktisk startet (fem minutter siden, uten nett)', [krSvar.status, await krTilstand()], [200, { punkt: kp2, startet: utc(krNaa - 5 * 60000) }]);
+    const krSvarJson = JSON.parse(krSvar.tekst);
+    sjekk('...og svaret er de nye dataene, så kontrollrommet ikke må spørre igjen', [krSvarJson.aktivtPunktId, krSvarJson.startet, krSvarJson.styring.min], [kp2, utc(krNaa - 5 * 60000), true]);
+    for (const [hva, startet] of [['for to døgn siden', krNaa - 48 * 3600000], ['en time fram', krNaa + 3600000], ['som ikke er et tall', 'i går'], ['som mangler', '']]) {
+        const foer = Date.now();
+        await synk(admin, csrf.admin, { punktId: kp3, startet });
+        const t = await krTilstand();
+        sjekk(`en starttid ${hva}: nå i stedet`, [t.punkt, Math.abs(fraUtc(t.startet) - foer) < 5000], [kp3, true]);
+    }
+    const m2Varighet = await krVarighet(A.m2Punkter[0]);
+    await synk(admin, csrf.admin, { punktId: kp1, startet: Date.now(), varigheter: JSON.stringify({ [kp1]: 7, [kp2]: 9, [kp3]: 5000, [krOvelse]: 99, [A.m2Punkter[0]]: 99, [Bo.m1Punkter[0]]: 99, abc: 5 }) });
+    sjekk('varighetene som ble endret, også på punkter som er ferdige, men bare i selve møtet og bare gyldige',
+        [await krVarighet(kp1), await krVarighet(kp2), await krVarighet(kp3), await krVarighet(krOvelse), await krVarighet(A.m2Punkter[0])], [7, 9, 30, 20, m2Varighet]);
+    await synk(admin, csrf.admin, { punktId: kp2, startet: Date.now(), varigheter: 'ikke json' });
+    sjekk('ødelagte varigheter: resten virker', (await krTilstand()).punkt, kp2);
+    await synk(admin, csrf.admin, { punktId: '' });
+    sjekk('uten punkt: stoppet', await krTilstand(), { punkt: null, startet: null });
+
+    await synk(admin, csrf.admin, { punktId: kp2, startet: Date.now() });
+    const krFoer = JSON.stringify(await krTilstand());
+    const krSlapp = [];
+    for (const [hva, punktId] of [['et punkt i øvelsen', krOvelse], ['et punkt i et annet møte', A.m2Punkter[0]], ['en annen organisasjons punkt', Bo.m1Punkter[0]], ['noe som ikke er et tall', 'abc']]) {
+        const svar = await synk(admin, csrf.admin, { punktId });
+        if (svar.status !== 400 || JSON.stringify(await krTilstand()) !== krFoer) krSlapp.push(hva);
+    }
+    sjekk('400 og ingen endring for et punkt som ikke hører til selve møtet', krSlapp, []);
+    const lederSynk = await synk(okter.moteleder, csrf.moteleder, { punktId: kp3, startet: Date.now() });
+    sjekk('en annen med tilgang som ikke styrer: 409 med hvem som styrer, og ingen endring',
+        [lederSynk.status, JSON.parse(lederSynk.tekst).styring.styrer, JSON.stringify(await krTilstand())], [409, 'Admin', krFoer]);
+    await flyttStyring('sist_sett', styringRepo.BORTE_SEK + 60, krMote);
+    sjekk('lenge uten nett: den som styrte, styrer fortsatt når ingen andre har tatt over', [(await synk(admin, csrf.admin, { punktId: kp3, startet: Date.now() - 60000 })).status, (await krTilstand()).punkt], [200, kp3]);
+    await flyttStyring('sist_sett', styringRepo.BORTE_SEK + 5, krMote);
+    await okter.moteleder.post(`${KRM}/styring/puls`, { csrf: csrf.moteleder });
+    const etterBorte = await synk(admin, csrf.admin, { punktId: kp1, startet: Date.now() });
+    sjekk('...men tok en annen over imens, kommer det ikke fram, og svaret sier hvem', [etterBorte.status, JSON.parse(etterBorte.tekst).styring.styrer, (await krTilstand()).punkt], [409, 'Møteleder', kp3]);
+
+    const krListe = await admin.hent(KRS);
+    sjekk('startsiden: møtene med punkter, med lenke til hvert, og kontrollrommets eget manifest',
+        [krListe.status, krListe.tekst.includes(`href="${KRS}/${krMote}"`), krListe.tekst.includes(`href="${KRS}/manifest.webmanifest"`), krListe.tekst.includes(`href="${A.B}/manifest.webmanifest"`)], [200, true, true, false]);
+    const krSide = await admin.hent(`${KRS}/${krMote}`);
+    sjekk('kontrollrommet: eget manifest, vei tilbake, og ingen CSRF i siden (den tas vare på for å virke uten nett)',
+        [krSide.status, krSide.tekst.includes(`href="${KRS}/manifest.webmanifest"`), krSide.tekst.includes('data-tilbake'), krSide.tekst.includes(csrf.admin), krSide.tekst.includes('name="csrf"')], [200, true, true, false, false]);
+    const krScene = await admin.hent(`${KRS}/${krMote}/scene`);
+    sjekk('sceneklokka i kontrollrommet: «Lukk» fører tilbake dit, og ikke noe token i siden',
+        [krScene.status, krScene.tekst.includes(`href="${KRS}/${krMote}" data-tilbake`), /wsUrl: ""/.test(krScene.tekst), krScene.tekst.includes('token=')], [200, true, true, false]);
+    const anonymKr = lagOkt(basis);
+    sjekk('medlem: 403 på sidene; ikke innlogget: til innloggingen',
+        [(await okter.medlem.hent(KRS)).status, (await okter.medlem.hent(`${KRS}/${krMote}`)).status, (await okter.medlem.hent(`${KRS}/${krMote}/scene`)).status, (await anonymKr.hent(`${KRS}/${krMote}`)).status],
+        [403, 403, 403, 302]);
+    sjekk('en annen organisasjons møte, eller et som ikke finnes: 404',
+        [(await admin.hent(`${KRS}/${Bo.m1}`)).status, (await admin.hent(`${KRS}/${Bo.m1}/scene`)).status, (await admin.hent(`${KRS}/999999999`)).status], [404, 404, 404]);
+    const krManifest = await anonymKr.hent(`${KRS}/manifest.webmanifest`);
+    const mf = JSON.parse(krManifest.tekst);
+    sjekk('manifestet uten innlogging (nettleseren sender ingen informasjonskapsler): en egen app som starter i kontrollrommet',
+        [krManifest.status, mf.id, mf.start_url, mf.scope, mf.display, mf.short_name], [200, KRS, KRS, KRS, 'standalone', nbTekst['kontrollrom.tittel']]);
+    sjekk('lenket fra møtemenyen og styringen for dem som kan styre, ikke for et medlem',
+        [(await admin.hent(M(krMote))).tekst.includes(`href="${KRS}/${krMote}"`), (await admin.hent(`${KRM}/styring`)).tekst.includes(`href="${KRS}/${krMote}"`), (await okter.medlem.hent(M(krMote))).tekst.includes(`${KRS}/${krMote}`)],
+        [true, true, false]);
+    const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+    const swSide = new RegExp(sw.match(/const KONTROLLROM_SIDE = \/(.*)\/;/)[1]);
+    sjekk('service workeren tar vare på kontrollrommets sider, på /t/<navn>/ og på et egendomene, og ingen andre',
+        [swSide.test(`/t/${A.slug}/kontrollrom`), swSide.test(`/t/${A.slug}/kontrollrom/12`), swSide.test('/kontrollrom/12/scene'), swSide.test(`/t/${A.slug}/mote/12`), swSide.test(`/t/${A.slug}/kontrollrommet`)],
+        [true, true, true, false, false]);
 
     // ---------------------------------------------------------------
     overskrift('Informasjon til alle som er med');

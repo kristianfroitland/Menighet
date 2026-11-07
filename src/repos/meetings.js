@@ -511,6 +511,30 @@ async function justerAktivtPunkt(tenantId, meetingId, endring) {
     await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [ny, punkt.id, mote.id]);
 }
 
+/** Varighetene på punkter i selve møtet (ikke øvelsen), fra kontrollrommet (v1.72). `endringer`: [[punktId, minutter]]. */
+async function settVarigheter(tenantId, meetingId, endringer) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return;
+    for (const [punktId, varighetMin] of endringer) {
+        if (!mote.kjoreplan.some((p) => p.id === punktId)) continue;
+        await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [varighetMin, punktId, mote.id]);
+    }
+}
+
+/** Møtene kontrollrommet kan velge mellom (v1.72): fra og med `fraDato`, bare de med punkter i selve møtet. */
+async function hentForKontrollrom(tenantId, fraDato, antall = 40) {
+    const [rader] = await pool.query(
+        `SELECT m.id, m.dato, m.tid, m.tittel, COUNT(k.id) AS punkter
+           FROM meetings m JOIN kjoreplan_items k ON k.meeting_id = m.id AND k.er_ovelse = FALSE
+          WHERE m.tenant_id = ? AND m.dato >= ?
+          GROUP BY m.id, m.dato, m.tid, m.tittel
+          ORDER BY m.dato, m.tid, m.id
+          LIMIT ?`,
+        [tenantId, fraDato, antall]
+    );
+    return rader.map((r) => ({ id: r.id, dato: r.dato, tid: String(r.tid || '').slice(0, 5), tittel: r.tittel || '', punkter: Number(r.punkter) }));
+}
+
 async function slettPunkt(tenantId, meetingId, punktId) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
@@ -538,14 +562,15 @@ async function flyttPunkt(tenantId, meetingId, punktId, retning) {
 }
 
 /** Setter aktivt punkt OG tidsstempler når det ble aktivt (grunnlag for nedtelling i live-visningen). */
-async function settAktivtPunkt(tenantId, meetingId, punktId) {
+async function settAktivtPunkt(tenantId, meetingId, punktId, startet = null) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
     // Lagres som en eksplisitt UTC-streng (ikke et JS Date-objekt) slik at
     // vi ikke er avhengige av hvilken tidssone MySQL-tilkoblingen/serveren
     // tilfeldigvis bruker — klienten tolker denne strengen som UTC (se
-    // moteLive.ejs), uansett tidssoneoppsett på serveren.
-    const startetAtUtc = punktId ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null;
+    // moteLive.ejs), uansett tidssoneoppsett på serveren. `startet` (ms, UTC) er når punktet startet hvis
+    // det ikke var nå: kontrollrommet sender tiden et trykk faktisk ble gjort uten nett (v1.72).
+    const startetAtUtc = punktId ? new Date(startet === null ? Date.now() : startet).toISOString().slice(0, 19).replace('T', ' ') : null;
     await pool.query(
         'UPDATE meetings SET aktivt_punkt_id = ?, aktivt_punkt_startet_at = ? WHERE id = ?',
         [punktId, startetAtUtc, meetingId]
@@ -624,6 +649,8 @@ module.exports = {
     oppdaterPunktKjapt,
     leggTilEtterAktivt,
     justerAktivtPunkt,
+    settVarigheter,
+    hentForKontrollrom,
     settOvelse,
     fjernOvelse,
     settPlanbilde,
