@@ -236,6 +236,8 @@ async function byggStatus(mote, userId, sprak) {
     let neste = null;
     if (aktivt) {
         if (mote.kjoreplan[indeks + 1]) neste = mote.kjoreplan[indeks + 1];
+        // Det siste punktet i øvelsen: møtet kommer etter (v1.75).
+        else if (mote.forsteIMotet) neste = mote.forsteIMotet;
     } else if (mote.kjoreplan.length > 0) {
         neste = mote.kjoreplan[0];
     }
@@ -329,4 +331,4 @@ async function kringkastSamtale(samtaleId, melding, utenomUserId) {
     }
 }
 
-module.exports = { settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale };
+module.exports = { settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale, byggStatus };

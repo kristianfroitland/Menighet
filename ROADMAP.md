@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 8. november 2026, v1.75.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 8. november 2026, v1.76.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -76,7 +76,7 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 10. ~~**Øvelse før møtet, toppbilde og logo, flere tilganger på samme person**~~ — **gjort i
     1.67.0–1.68.0** (øvelsen med egne punkter og egen kalenderoppføring, og som egen PDF). Maler, faste møter og
     påminnelsen på e-post tar den med fra **1.74.0**, og live-visningen, styringen, sceneklokka og kontrollrommet fra **1.75.0**
-    (bryteren «Møtet | Øvelsen»). **Gjenstår for øvelsen:** notestativet følger bare møtet.
+    (bryteren «Møtet | Øvelsen»), og «Start <møtet> →» på det siste punktet i øvelsen går rett over fra **1.76.0**. **Gjenstår for øvelsen:** notestativet følger bare møtet.
 11. ~~**Livestyringen**~~ — **gjort i 1.69.0** (klokke og tid igjen, kjapp endring, bare én styrer
     om gangen, sceneklokke, roller på ett møte, «Informasjon til alle som er med», og kalendersynken
     skriver ikke lenger over det som er endret i appen).

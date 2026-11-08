@@ -76,11 +76,12 @@
         nett: $('kr-nett'), tom: $('kr-tom'), kontroll: $('kr-kontroll'),
         klokke: $('kr-klokke'), igjen: $('kr-igjen'), igjenEtikett: $('kr-igjen-etikett'), ferdig: $('kr-ferdig'),
         naaEtikett: $('kr-naa-etikett'), naaTittel: $('kr-naa-tittel'), naaNeste: $('kr-naa-neste'), notat: $('kr-notat'),
-        juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'), del: $('kr-del'),
+        juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'), del: $('kr-del'), neste: $('kr-neste'),
         status: $('styring-status'), statusTekst: $('styring-status-tekst'), be: $('styring-be'),
         varsel: $('styring-varsel'), varselTekst: $('styring-varsel-tekst'),
     };
 
+    const nesteTekst = el.neste.textContent;
     let data = null;          // det siste fra serveren (eller fra lageret): møtet, punktene, signatur og csrf
     let avvik = 0;            // serverens klokke minus maskinens
     let lokal = null;         // det som vises: { punktId, startet (ms, UTC), varigheter: { punktId: minutter } endret her }
@@ -135,7 +136,15 @@
         const aktivt = i === -1 ? null : p[i];
         el.naaEtikett.textContent = aktivt ? sett(TEKST.naaPunkt, { i: i + 1, n: p.length }) : TEKST.ikkeStartet;
         el.naaTittel.textContent = aktivt ? aktivt.tittel : TEKST.trykkNeste;
-        el.naaNeste.textContent = aktivt ? (p[i + 1] ? sett(TEKST.neste, { tittel: p[i + 1].tittel }) : TEKST.sistePunkt) : '';
+        const etterOvelsen = data.videre && data.videre.punkter[0];
+        // På det siste punktet i øvelsen starter «Neste» møtet, og knappen sier det (v1.75).
+        const startMote = !!(aktivt && !p[i + 1] && etterOvelsen);
+        el.neste.textContent = startMote
+            ? (data.mote && data.mote.tittel ? sett(TEKST.startMote, { tittel: data.mote.tittel }) : TEKST.startMoteUten)
+            : nesteTekst;
+        el.naaNeste.textContent = aktivt
+            ? (p[i + 1] ? sett(TEKST.neste, { tittel: p[i + 1].tittel }) : etterOvelsen ? sett(TEKST.nesteMotet, { tittel: etterOvelsen.tittel }) : TEKST.sistePunkt)
+            : '';
         el.notat.textContent = aktivt ? aktivt.notat : '';
         el.notat.hidden = !(aktivt && aktivt.notat);
         el.juster.hidden = !aktivt;
@@ -445,6 +454,15 @@
         const p = punkter();
         const i = indeks();
         let ny = lokal.punktId;
+        if (hva === 'neste' && i === p.length - 1 && data.videre && data.videre.punkter.length) {
+            // Etter det siste punktet i øvelsen: rett over til møtet, med det første punktet i gang (v1.75). Lista for
+            // møtet kom med fra serveren, så det virker uten nett; `del` sendes med tilstanden.
+            const v = data.videre;
+            data = Object.assign({}, data, { del: v.del, start: v.start, punkter: v.punkter, tider: v.tider, videre: null });
+            lokal = { punktId: v.punkter[0].id, startet: naa(), varigheter: lokal.varigheter };
+            endret();
+            return;
+        }
         if (hva === 'neste') ny = i === -1 ? p[0].id : (i < p.length - 1 ? p[i + 1].id : ny);
         else if (hva === 'forrige') ny = i > 0 ? p[i - 1].id : ny;
         else if (hva === 'sett') ny = punktId;
@@ -499,7 +517,8 @@
         const p = punkter();
         const i = indeks();
         const aktivt = i === -1 ? null : { tittel: p[i].tittel, varighetMin: p[i].varighetMin || null, startetAt: tilUtc(lokal.startet) };
-        const neste = i === -1 ? (p[0] || null) : (p[i + 1] || null);
+        // Etter det siste punktet i øvelsen kommer møtet (v1.75).
+        const neste = i === -1 ? (p[0] || null) : (p[i + 1] || (data.videre && data.videre.punkter[0]) || null);
         // `lokal`: noe herfra er ikke hos serveren, så sceneklokka skal bruke dette og ikke det den får over nettet.
         kanal.postMessage({
             type: 'kontrollrom', lokal: ventende || !nett, avvik, aktivt, neste: neste ? { tittel: neste.tittel } : null,

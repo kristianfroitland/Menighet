@@ -675,6 +675,10 @@ async function hentForWs(meetingId) {
         [meetingId, ovelse]
     );
     const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
+    // Under øvelsen: det første punktet i møtet, som «Neste» går over til etter det siste i øvelsen.
+    const [forsteIMotet] = ovelse
+        ? (await pool.query('SELECT tittel, type FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge LIMIT 1', [meetingId]))[0]
+        : [];
 
     // Bemanningen trengs for at hver enkelt skal kunne filtrere til SINE
     // punkter i live-visningen — uten den vet klienten ikke hvilke roller
@@ -699,6 +703,7 @@ async function hentForWs(meetingId) {
         liveNokkel: rad.live_nokkel,
         // Hva som kjøres, og når det begynner (for «Ferdig ca.» i live-visningen).
         del: ovelse ? 'ovelse' : 'mote',
+        forsteIMotet: forsteIMotet || null,
         start: ovelse ? { dato: rad.ovelse_dato, tid: String(rad.ovelse_tid).slice(0, 5) } : { dato: rad.dato, tid: String(rad.tid || '').slice(0, 5) },
         tildelinger: tildelinger.map((t) => ({ roleId: t.role_id, userId: t.user_id })),
         kjoreplan: punkter.map((p) => ({

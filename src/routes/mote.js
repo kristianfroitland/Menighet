@@ -784,7 +784,7 @@ function styringData(req, res, mote) {
     const liste = meetingsRepo.livePunkter(mote);
     return {
         ok: true,
-        mote: { id: mote.id, navn: mote.tittel || formaterDato(mote.dato, t), dato: mote.dato, tid: mote.tid },
+        mote: { id: mote.id, navn: mote.tittel || formaterDato(mote.dato, t), tittel: mote.tittel || '', dato: mote.dato, tid: mote.tid },
         // Møtet eller øvelsen (v1.75). `harOvelse`: kontrollrommet viser bryteren.
         del: start.del,
         harOvelse: !!mote.ovelse,
@@ -793,6 +793,15 @@ function styringData(req, res, mote) {
             id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
         })),
         tider: punktTider(start.tid, liste),
+        // Når øvelsen kjøres: møtet som kommer etter, så «Neste» på det siste punktet kan gå rett over, også uten nett.
+        videre: start.del === 'ovelse' ? {
+            del: 'mote',
+            start: { dato: mote.dato, tid: mote.tid },
+            punkter: mote.kjoreplan.map((p) => ({
+                id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
+            })),
+            tider: punktTider(mote.tid, mote.kjoreplan),
+        } : null,
         aktivtPunktId: mote.aktivtPunktId,
         startet: mote.aktivtPunktId === null ? null : mote.aktivtPunktStartetAt,
         serverNaa: Date.now(),
@@ -962,10 +971,15 @@ router.post('/:id/styring/handling', async (req, res) => {
         }
         nyttAktivtPunktId = onsket;
     } else if (handling === 'neste') {
-        if (naavaerendeIndeks === -1) {
-            nyttAktivtPunktId = punktIder[0] ?? null;
-        } else if (naavaerendeIndeks < punktIder.length - 1) {
+        if (naavaerendeIndeks === -1 && punktIder.length > 0) {
+            nyttAktivtPunktId = punktIder[0];
+        } else if (naavaerendeIndeks !== -1 && naavaerendeIndeks < punktIder.length - 1) {
             nyttAktivtPunktId = punktIder[naavaerendeIndeks + 1];
+        } else if (mote.liveOvelse && mote.kjoreplan.length > 0) {
+            // Etter det siste punktet i øvelsen går «Neste» rett over til møtet og starter det første punktet (v1.75),
+            // så overgangen fra øvelse til show er ett trykk, også med fjernkontrollen.
+            await meetingsRepo.settLiveDel(req.tenant.id, mote.id, false);
+            nyttAktivtPunktId = mote.kjoreplan[0].id;
         }
     } else if (handling === 'forrige') {
         if (naavaerendeIndeks > 0) {

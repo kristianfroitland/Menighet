@@ -2,6 +2,13 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.76.0 – 8. november 2026
+
+**Fra øvelse til show med ett trykk.** På det siste punktet i øvelsen heter «Neste» nå «Start <møtets tittel> →» (eller «Start møtet →»),
+og ett trykk går rett over til møtet og starter det første punktet, uten spørsmål. Live-visningen og sceneklokka bytter med det samme,
+og «Neste:» viser møtets første punkt mens det siste punktet i øvelsen går. Det virker i styringen, i kontrollrommet (også uten nett,
+for møtets plan kommer med når øvelsen kjøres) og med tastene og fjernkontrollen. Bryteren øverst virker som før.
+
 ## 1.75.0 – 8. november 2026
 
 **Øvelsen kan kjøres live.** Har møtet en øvelse, får styringen og kontrollrommet en bryter øverst: «Møtet» eller «Øvelsen».

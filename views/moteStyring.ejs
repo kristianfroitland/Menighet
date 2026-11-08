@@ -86,7 +86,11 @@
                 <% if (punkter[aktivIndeks + 1]) { %>
                     <span class="styring-naa-neste"><%= t('styring.neste', { tittel: punkter[aktivIndeks + 1].tittel }) %></span>
                 <% } else { %>
-                    <span class="styring-naa-neste"><%= t('styring.sistePunkt') %></span>
+                    <% if (liveDel === 'ovelse' && mote.kjoreplan.length > 0) { %>
+                        <span class="styring-naa-neste"><%= t('styring.nesteMotet', { tittel: mote.kjoreplan[0].tittel }) %></span>
+                    <% } else { %>
+                        <span class="styring-naa-neste"><%= t('styring.sistePunkt') %></span>
+                    <% } %>
                 <% } %>
                 <div class="styring-juster" role="group" aria-label="<%= t('styring.justerTid') %>">
                     <span class="styring-juster-etikett"><%= t('styring.justerTid') %></span>
@@ -110,7 +114,12 @@
             <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/styring/handling">
                 <input type="hidden" name="handling" value="neste">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
-                <button type="submit" class="styring-stor primar"><%= t('styring.nesteKnapp') %></button>
+                <%# På det siste punktet i øvelsen starter «Neste» møtet (v1.75), og knappen sier det. %>
+                <% if (liveDel === 'ovelse' && mote.kjoreplan.length > 0 && punkter.length > 0 && punkter[punkter.length - 1].id === mote.aktivtPunktId) { %>
+                    <button type="submit" class="styring-stor primar" id="styring-start-mote"><%= mote.tittel ? t('styring.startMote', { tittel: mote.tittel }) : t('styring.startMoteUten') %></button>
+                <% } else { %>
+                    <button type="submit" class="styring-stor primar"><%= t('styring.nesteKnapp') %></button>
+                <% } %>
             </form>
         </div>
 
