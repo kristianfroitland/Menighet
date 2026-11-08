@@ -322,7 +322,11 @@ function ovelseOverlapp(mote) {
     return Math.max(0, Math.round((ms(mote.ovelse.dato, mote.ovelse.tid) + varighet * 60000 - ms(mote.dato, mote.tid)) / 60000));
 }
 
+// Sceneklokka (v1.78) viser video fra et capture card: bare der åpnes kameraet, og bare for appens egen adresse.
+const KAMERA_TILLATT = 'camera=(self), microphone=(), geolocation=(), interest-cohort=()';
+
 module.exports = {
+    KAMERA_TILLATT,
     gyldigDato, gyldigTid, punktTider, ovelseOverlapp,
     iDag, lagKortDato, lagTidspunkt, lagStorrelse, datoISetning,
     formaterVarselTid,

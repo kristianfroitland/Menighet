@@ -2,6 +2,22 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.79.0 – 8. november 2026
+
+**Styringen og kontrollrommet er slått sammen.** De var blitt to sider for samme jobb. Nå er kontrollrommet den eneste styringen:
+«Styring» i møtemenyen, «Livestyring» på forsiden og knappen i live-visningen går dit, og gamle lenker og bokmerker til styringen
+sendes videre. Kontrollrommet har fått det som manglet: **«Endre»** (✎) på hvert punkt (tittel, varighet og notat; en sang beholder
+tittelen fra biblioteket) og **«Nytt punkt»**, som legges rett etter det som går. Det krever nett og at du styrer; alt annet virker
+uten nett som før. Det betyr også taster og fjernkontroll, sceneklokka på skjerm 2 og app-installasjon for alle som styrer.
+
+## 1.78.0 – 8. november 2026
+
+**Video fra capture card i sceneklokka.** I verktøyene nederst i sceneklokka (trykk eller flytt musa) er det nå et valg for video.
+Velg capture cardet (eller et kamera), så vises bildet stort til venstre, og klokka, tiden igjen, punktet og «Neste» står i en kolonne
+til høyre. Valget huskes på maskinen, så videoen starter av seg selv neste gang sceneklokka åpnes, også på skjerm 2 fra kontrollrommet.
+Bildet går rett fra kortet til skjermen og sendes aldri noe sted, så det virker uten nett. Uten lyd. Nettleseren spør om lov til å bruke
+kamera første gang; bare sceneklokka har lov til å spørre.
+
 ## 1.77.0 – 8. november 2026
 
 **Stream Deck via Bitfocus Companion.** Under Min konto kan den som styrer møter (admin, ansatt, møteleder), lage en personlig

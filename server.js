@@ -122,7 +122,8 @@ app.use((req, res, next) => {
     res.set('X-Frame-Options', 'SAMEORIGIN');
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
-    // Ingenting i appen bruker kamera, mikrofon eller posisjon.
+    // Ingenting i appen bruker kamera, mikrofon eller posisjon, unntatt sceneklokka (v1.78), som åpner for kamera selv
+    // (`helpers.KAMERA_TILLATT`) så et capture card kan vises der.
     res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
     // Kun over ekte HTTPS. Sendes den over http, ignorerer nettleseren den
     // uansett — men da er den også bare støy i loggen. Bevisst UTEN preload:

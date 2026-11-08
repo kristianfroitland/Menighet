@@ -80,14 +80,44 @@
 
         <ul class="styring-liste" id="kr-liste"></ul>
 
+        <%# Endre og legge til punkter (v1.79, fra den gamle styringen). Bare med nett og for den som styrer: en endring uten nett
+            kunne kollidert med det andre gjør i møteplanen. %>
+        <details class="kontrollrom-nytt" id="kr-nytt">
+            <summary><%= t('rediger.nyttPunkt') %></summary>
+            <form id="kr-nytt-skjema">
+                <label for="kr-nytt-tittel"><%= t('sang.tittel') %></label>
+                <input type="text" id="kr-nytt-tittel" maxlength="255" required>
+                <label for="kr-nytt-min"><%= t('red.varighetValgfritt') %></label>
+                <input type="number" id="kr-nytt-min" min="1" max="1440" inputmode="numeric">
+                <p class="styring-hjelp"><%= t('styring.nyttPunktHjelp') %></p>
+                <button type="submit" class="knapp liten"><%= t('red.leggTilPunkt') %></button>
+            </form>
+        </details>
+
         <div class="styring-bunn">
             <button type="button" class="styring-lenke som-knapp" id="kr-stopp" hidden><%= t('styring.stopp') %></button>
         </div>
     </fieldset>
 
+    <dialog class="kontrollrom-endre" id="kr-endre" aria-labelledby="kr-endre-tittel">
+        <form id="kr-endre-skjema">
+            <h2 id="kr-endre-tittel"><%= t('felles.endre') %></h2>
+            <label for="kr-endre-navn"><%= t('sang.tittel') %></label>
+            <input type="text" id="kr-endre-navn" maxlength="255">
+            <p class="styring-hjelp" id="kr-endre-sang" hidden><%= t('kontrollrom.sangTittel') %></p>
+            <label for="kr-endre-min"><%= t('red.varighetValgfritt') %></label>
+            <input type="number" id="kr-endre-min" min="1" max="1440" inputmode="numeric">
+            <label for="kr-endre-notat"><%= t('felles.notatValgfritt') %></label>
+            <textarea id="kr-endre-notat" rows="3"></textarea>
+            <div class="kontrollrom-endre-knapper">
+                <button type="submit" class="knapp liten"><%= t('red.lagrePunkt') %></button>
+                <button type="button" class="knapp liten sekundar" id="kr-endre-avbryt"><%= t('felles.avbryt') %></button>
+            </div>
+        </form>
+    </dialog>
+
     <div class="styring-bunn kontrollrom-bunn">
         <button type="button" class="styring-lenke som-knapp" id="kr-scene"><%= t('kontrollrom.apneScene') %></button>
-        <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/styring" target="_blank" rel="noopener" class="styring-lenke"><%= t('kontrollrom.endrePunkter') %></a>
         <button type="button" class="styring-lenke som-knapp" id="kr-installer" hidden><%= t('kontrollrom.installer') %></button>
     </div>
     <p class="styring-hjelp kontrollrom-hjelp"><%= t('kontrollrom.taster') %></p>
@@ -126,6 +156,8 @@ const TEKST = {
     ikkeLagret: <%- jsonForScript(t('kontrollrom.ikkeLagret')) %>,
     sceneBlokkert: <%- jsonForScript(t('kontrollrom.sceneBlokkert')) %>,
     delBekreft: <%- jsonForScript(t('styring.delBekreft')) %>,
+    endre: <%- jsonForScript(t('felles.endre')) %>,
+    endreUtenNett: <%- jsonForScript(t('kontrollrom.endreUtenNett')) %>,
     nesteMotet: <%- jsonForScript(t('styring.nesteMotet')) %>,
     startMote: <%- jsonForScript(t('styring.startMote')) %>,
     startMoteUten: <%- jsonForScript(t('styring.startMoteUten')) %>,

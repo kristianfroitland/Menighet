@@ -86,7 +86,7 @@
                               samme rollekrav som selve styringssiden håndhever (kreverMoteRedigering). */ %>
                         <% if (kanStyre) { %>
                             <div class="rad-knapper">
-                                <a href="<%= tenant.basePath %>/mote/<%= m.id %>/styring" class="knapp liten lampe"><%= t('moter.livestyring') %></a>
+                                <a href="<%= tenant.basePath %>/kontrollrom/<%= m.id %>" class="knapp liten lampe"><%= t('moter.livestyring') %></a>
                             </div>
                         <% } %>
                     </li>

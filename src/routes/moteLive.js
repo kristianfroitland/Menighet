@@ -4,7 +4,7 @@ const router = lagRouter();
 const meetingsRepo = require('../repos/meetings');
 const moteNotaterRepo = require('../repos/moteNotater');
 const { kreverInnlogget } = require('../middleware/tenant');
-const { formaterDato, kjoreplanTypeNavn } = require('../helpers');
+const { formaterDato, kjoreplanTypeNavn, KAMERA_TILLATT } = require('../helpers');
 const { lagLiveToken } = require('../liveAuth');
 const { sikreCsrf } = require('../auth');
 const { visFeil } = require('../feilside');
@@ -20,6 +20,7 @@ router.get('/:id/scene', kreverInnlogget, async (req, res) => {
     if (!mote) return visFeil(res, 404, 'feilside.mote');
     const brukerId = res.locals.session.user ? res.locals.session.user.id : null;
     if (!brukerId) return visFeil(res, 403);
+    res.set('Permissions-Policy', KAMERA_TILLATT);
     res.render('moteScene', {
         mote,
         formaterDato,

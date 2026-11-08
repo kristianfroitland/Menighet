@@ -187,15 +187,12 @@ async function kjor(basis, A, Bo) {
         [`/punkt/${p1}/vedlegg/sorter`, { rekkefolge: String(filM1.id) }],
         ['/slett-punkt', { punktId: p1 }],
         ['/flytt-punkt', { punktId: p2, retning: 'opp' }],
-        ['/styring/handling', { handling: 'neste' }],
         ['/styring/puls', { be: 'ja' }],
         ['/styring/svar', { svar: 'ja' }],
         ['/styring/slipp', {}],
-        ['/styring/tid', { endring: 5 }],
         ['/styring/punkt', { punktId: p1, tittel: 'Endret i styringen' }],
         ['/styring/nytt-punkt', { tittel: 'Nytt i styringen' }],
         ['/styring/synk', { punktId: p2, startet: '', varigheter: JSON.stringify({ [p1]: 77 }) }],
-        ['/styring/del', { del: 'ovelse' }],
         ['/bemanningstype', { navn: 'Kamera' }],
         ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
         ['/ovelse/fjern', {}],
@@ -439,25 +436,30 @@ async function kjor(basis, A, Bo) {
     // ---------------------------------------------------------------
     overskrift('Live-styring');
     // ---------------------------------------------------------------
+    // Styringen er kontrollrommet fra 1.79: tilstanden sendes til /styring/synk, og knappene (neste, forrige, stopp) regnes ut
+    // i kontrollrommet eller i src/styringHandling.js (API-et). Her: synk over HTTP, og knappelogikken direkte.
     const aktiv = async () => (await pool.query('SELECT aktivt_punkt_id AS a FROM meetings WHERE id = ?', [A.m1]))[0][0].a;
-    const styr = (felter) => admin.post(M(A.m1) + '/styring/handling', { csrf: csrf.admin, ...felter });
+    const synkTil = (punktId) => admin.post(M(A.m1) + '/styring/synk', { csrf: csrf.admin, punktId: punktId === null ? '' : punktId, startet: '' });
+    const styringHandling = require('../src/styringHandling');
+    const knapp = async (handling, punktId) => styringHandling.utfor(A.tenantId, await meetingsRepo.finn(A.tenantId, A.m1), handling, punktId);
     const plan = await rekkefolge();
-    await styr({ handling: 'stopp' });
+    await synkTil(null);
     const forlop = [];
     for (const h of ['neste', 'neste', 'forrige']) {
-        await styr({ handling: h });
+        await knapp(h);
         forlop.push(await aktiv());
     }
     sjekk('neste fra start gir første punkt, så andre, forrige tilbake', forlop, [plan[0], plan[1], plan[0]]);
-    await styr({ handling: 'sett-aktiv', punktId: A.m2Punkter[2] });
+    sjekk('et punkt fra et annet møte eller en id som ikke er et tall endrer ingenting', [await knapp('sett-aktiv', A.m2Punkter[2]), await knapp('sett-aktiv', 'abc'), await aktiv()], [undefined, undefined, plan[0]]);
     const t0 = Date.now();
-    r = await styr({ handling: 'sett-aktiv', punktId: 'abc' });
-    sjekk('et punkt fra et annet møte eller en id som ikke er et tall endrer ingenting (og svarer med en gang)',
-        [await aktiv(), r.status, Date.now() - t0 < 2000], [plan[0], 302, true]);
-    await styr({ handling: 'sett-aktiv', punktId: plan[3] });
+    r = await admin.post(M(A.m1) + '/styring/synk', { csrf: csrf.admin, punktId: 'abc', startet: '' });
+    const r2 = await admin.post(M(A.m1) + '/styring/synk', { csrf: csrf.admin, punktId: A.m2Punkter[2], startet: '' });
+    sjekk('...heller ikke over HTTP (400, og svarer med en gang)', [await aktiv(), r.status, r2.status, Date.now() - t0 < 2000], [plan[0], 400, 400, true]);
+    await synkTil(plan[3]);
     const satt = await aktiv();
-    await styr({ handling: 'stopp' });
+    await synkTil(null);
     sjekk('sett aktiv og stopp', [satt, await aktiv()], [plan[3], null]);
+    sjekk('den gamle styringssiden sender til kontrollrommet', [(await admin.hent(M(A.m1) + '/styring')).sted], [`${A.B}/kontrollrom/${A.m1}`]);
 
     // ---------------------------------------------------------------
     overskrift('Program, PDF og EasyWorship');
@@ -621,61 +623,54 @@ async function kjor(basis, A, Bo) {
 
     // Live, styringen, notestativet og kalenderens møteplan skal bare se selve møtet.
     sjekk('live-visningen får bare møtets punkter', (await meetingsRepo.hentForWs(festId)).kjoreplan.map((p) => p.tittel), ['Salme', 'Preken', 'Velsignelse']);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: ov[0] });
-    sjekk('...et punkt i øvelsen kan ikke settes aktivt', (await fest()).aktivtPunktId, null);
-    vist = (await admin.hent(OM + '/styring')).tekst;
-    sjekk('...styringen viser det ikke', [vist.includes('Salme'), vist.includes('Lydsjekk')], [true, false]);
+    r = await admin.post(OM + '/styring/synk', { csrf: csrf.admin, punktId: ov[0], startet: '' });
+    sjekk('...et punkt i øvelsen kan ikke settes aktivt', [r.status, (await fest()).aktivtPunktId], [400, null]);
+    let data = JSON.parse((await admin.hent(OM + '/styring/data')).tekst);
+    sjekk('...kontrollrommet får det ikke', [data.punkter.map((p) => p.tittel), data.del, data.harOvelse], [['Salme', 'Preken', 'Velsignelse'], 'mote', true]);
     vist = (await okter.medlem.hent(OM + '/stand')).tekst;
     sjekk('...og notestativet heller ikke', vist.includes('Gjennomgang'), false);
 
     // Øvelsen live (v1.75): styreren bytter mellom møtet og øvelsen
     const liveTilstand = async () => (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [festId]))[0][0];
-    const delTil = (okt, del, csrfVerdi = csrf.admin) => okt.post(OM + '/styring/del', { csrf: csrfVerdi, del });
-    vist = (await admin.hent(OM + '/styring')).tekst;
-    sjekk('styringen har bryteren når møtet har en øvelse, og møtet er valgt',
-        [vist.includes('action="' + OM + '/styring/del"'), /data-del|name="del" value="mote"[\s\S]{0,200}aria-pressed="true"/.test(vist)], [true, true]);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: mp[0] });
-    await delTil(okter.medlem, 'ovelse', csrf.medlem);
-    await delTil(admin, 'ovelse', 'feil');
+    // Bryteren i kontrollrommet sender `del` med tilstanden til /styring/synk; «Neste» regnes ut der eller i styringHandling.
+    const synkFest = (felter, okt = admin, csrfVerdi = csrf.admin) => okt.post(OM + '/styring/synk', { csrf: csrfVerdi, startet: '', ...felter });
+    const knappFest = async (handling, punktId) => require('../src/styringHandling').utfor(A.tenantId, await fest(), handling, punktId);
+    await synkFest({ punktId: mp[0] });
+    await synkFest({ del: 'ovelse', punktId: '' }, okter.medlem, csrf.medlem);
+    await synkFest({ del: 'ovelse', punktId: '' }, admin, 'feil');
     sjekk('et medlem og et skjema uten CSRF bytter ikke', await liveTilstand(), { ovelse: 0, punkt: mp[0] });
-    await delTil(admin, 'ovelse');
-    sjekk('styreren bytter til øvelsen, og det som gikk i møtet, stoppes', await liveTilstand(), { ovelse: 1, punkt: null });
+    r = await synkFest({ del: 'ovelse', punktId: '' });
+    sjekk('styreren bytter til øvelsen, og det som gikk i møtet, stoppes', [r.status, await liveTilstand()], [200, { ovelse: 1, punkt: null }]);
     let ws = await meetingsRepo.hentForWs(festId);
     sjekk('live-visningen får øvelsens punkter, merket som øvelsen, med øvelsens starttid',
         [ws.kjoreplan.map((p) => p.tittel), ws.del, ws.start], [['Lydsjekk', 'Gjennomgang', 'Kaffe'], 'ovelse', { dato: '2099-06-07', tid: '09:30' }]);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: ov[0] });
+    await synkFest({ punktId: ov[0] });
     sjekk('...et punkt i øvelsen kan settes aktivt', (await liveTilstand()).punkt, ov[0]);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: mp[0] });
-    sjekk('...men ikke et punkt i møtet mens øvelsen kjøres', (await liveTilstand()).punkt, ov[0]);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
+    r = await synkFest({ punktId: mp[0] });
+    sjekk('...men ikke et punkt i møtet mens øvelsen kjøres', [r.status, (await liveTilstand()).punkt], [400, ov[0]]);
+    await knappFest('neste');
+    await knappFest('neste');
     sjekk('«Neste» går gjennom øvelsen', await liveTilstand(), { ovelse: 1, punkt: ov[2] });
     const statusSist = await require('../src/ws').byggStatus(await meetingsRepo.hentForWs(festId), A.admin, 'nb');
     sjekk('...og på det siste punktet sier live-visningen at møtet kommer etter', [statusSist.del, statusSist.aktivt.tittel, statusSist.neste && statusSist.neste.tittel], ['ovelse', 'Kaffe', 'Salme']);
-    vist = (await admin.hent(OM + '/styring')).tekst;
-    sjekk('...og styringen også, og knappen heter «Start <møtet> →»',
-        [vist.includes(nbTekst['styring.nesteMotet'].replace('{tittel}', 'Salme')), vist.includes('id="styring-start-mote">' + nbTekst['styring.startMote'].replace('{tittel}', 'Festgudstjeneste') + '<')],
-        [true, true]);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'forrige' });
-    sjekk('...men bare på det siste punktet', (await admin.hent(OM + '/styring')).tekst.includes('styring-start-mote'), false);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
-    sjekk('styringen viser øvelsen: tittel, punktene, tidene og at «Øvelsen» er valgt',
-        [vist.includes(nbTekst['ovelse.tittel'] + ' · '), vist.includes('Lydsjekk'), vist.includes('>Salme<'), [...vist.matchAll(/styring-punkt-klokke">([^<]*)</g)].map((m) => m[1]),
-            /name="del" value="ovelse"[\s\S]{0,200}aria-pressed="true"/.test(vist)],
-        [true, true, false, ['09:30', '09:50', '10:20'], true]);
-    await admin.post(OM + '/styring/tid', { csrf: csrf.admin, endring: 5 });
-    sjekk('«+5» gjelder punktet som går i øvelsen', (await fest()).ovelse.punkter[2].varighetMin, 5);
-    await admin.post(OM + '/styring/punkt', { csrf: csrf.admin, punktId: ov[2], tittel: 'Kaffe og prat', varighetMin: 15, punktNotat: '' });
-    await admin.post(OM + '/styring/punkt', { csrf: csrf.admin, punktId: mp[0], tittel: 'Endret fra øvelsen', varighetMin: 1, punktNotat: '' });
+    data = JSON.parse((await admin.hent(OM + '/styring/data')).tekst);
+    sjekk('kontrollrommet får øvelsen: punktene, tidene, og møtet som kommer etter (til «Start <møtet> →»)',
+        [data.del, data.punkter.map((p) => p.tittel), data.tider.starter, data.videre && data.videre.punkter[0].tittel, data.mote.tittel],
+        ['ovelse', ['Lydsjekk', 'Gjennomgang', 'Kaffe'], ['09:30', '09:50', '10:20'], 'Salme', 'Festgudstjeneste']);
+    await synkFest({ punktId: ov[2], varigheter: JSON.stringify({ [ov[2]]: 5 }) });
+    sjekk('tiden på punktet som går i øvelsen kan endres fra kontrollrommet', (await fest()).ovelse.punkter[2].varighetMin, 5);
+    r = await admin.post(OM + '/styring/punkt', { csrf: csrf.admin, punktId: ov[2], tittel: 'Kaffe og prat', varighetMin: 15, punktNotat: '' });
+    const ikkeIMotet = await admin.post(OM + '/styring/punkt', { csrf: csrf.admin, punktId: mp[0], tittel: 'Endret fra øvelsen', varighetMin: 1, punktNotat: '' });
     moteNa = await fest();
-    sjekk('tiden og et punkt i øvelsen kan endres fra styringen, men ikke et punkt i møtet imens',
-        [moteNa.ovelse.punkter[2].tittel, moteNa.ovelse.punkter[2].varighetMin, moteNa.kjoreplan[0].tittel], ['Kaffe og prat', 15, 'Salme']);
-    await admin.post(OM + '/styring/nytt-punkt', { csrf: csrf.admin, tittel: 'Ekstra gjennomgang', varighetMin: 10 });
+    sjekk('«Endre» i kontrollrommet: et punkt i øvelsen (svaret er den nye planen), men ikke et punkt i møtet imens',
+        [r.status, JSON.parse(r.tekst).punkter[2].tittel, ikkeIMotet.status, moteNa.ovelse.punkter[2].tittel, moteNa.ovelse.punkter[2].varighetMin, moteNa.kjoreplan[0].tittel],
+        [200, 'Kaffe og prat', 400, 'Kaffe og prat', 15, 'Salme']);
+    r = await admin.post(OM + '/styring/nytt-punkt', { csrf: csrf.admin, tittel: 'Ekstra gjennomgang', varighetMin: 10 });
     moteNa = await fest();
-    sjekk('et nytt punkt fra styringen havner i øvelsen, etter det som går',
-        [moteNa.ovelse.punkter.map((p) => p.tittel), moteNa.kjoreplan.length], [['Lydsjekk', 'Gjennomgang', 'Kaffe og prat', 'Ekstra gjennomgang'], 3]);
+    sjekk('«Nytt punkt» havner i øvelsen, etter det som går',
+        [r.status, moteNa.ovelse.punkter.map((p) => p.tittel), moteNa.kjoreplan.length], [200, ['Lydsjekk', 'Gjennomgang', 'Kaffe og prat', 'Ekstra gjennomgang'], 3]);
     const ekstra = moteNa.ovelse.punkter[3].id;
-    const data = JSON.parse((await admin.hent(OM + '/styring/data')).tekst);
+    data = JSON.parse((await admin.hent(OM + '/styring/data')).tekst);
     sjekk('kontrollrommets data: øvelsen, at møtet har en, og øvelsens punkter og tider',
         [data.del, data.harOvelse, data.start, data.punkter.map((p) => p.tittel), data.tider.starter[0]],
         ['ovelse', true, { dato: '2099-06-07', tid: '09:30' }, ['Lydsjekk', 'Gjennomgang', 'Kaffe og prat', 'Ekstra gjennomgang'], '09:30']);
@@ -690,41 +685,36 @@ async function kjor(basis, A, Bo) {
     moteNa = await fest();
     sjekk('...uten `del` gjelder øvelsen som kjøres, og varigheter bare i den',
         [synkSvar.status, (await liveTilstand()).punkt, moteNa.ovelse.punkter[3].varighetMin, moteNa.kjoreplan[1].varighetMin], [200, ekstra, 12, 20]);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
+    await knappFest('neste');
     sjekk('«Neste» etter det siste punktet i øvelsen går rett over til møtet og starter det første punktet', await liveTilstand(), { ovelse: 0, punkt: mp[0] });
     ws = await meetingsRepo.hentForWs(festId);
     sjekk('...og live-visningen viser møtet', [ws.del, ws.kjoreplan[0].tittel, ws.forsteIMotet], ['mote', 'Salme', null]);
-    await delTil(admin, 'ovelse');
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: ekstra });
+    await synkFest({ del: 'ovelse', punktId: ekstra });
     synkSvar = await admin.post(OM + '/styring/synk', { csrf: csrf.admin, del: 'mote', punktId: mp[1], startet: '' });
     sjekk('...og med `del` som tilstand bytter det tilbake til møtet', [synkSvar.status, await liveTilstand(), JSON.parse(synkSvar.tekst).del], [200, { ovelse: 0, punkt: mp[1] }, 'mote']);
     ws = await meetingsRepo.hentForWs(festId);
     sjekk('...og live-visningen får møtet igjen', [ws.kjoreplan.map((p) => p.tittel), ws.del], [['Salme', 'Preken', 'Velsignelse'], 'mote']);
     await meetingsRepo.slettPunkt(A.tenantId, festId, ekstra);
-    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'stopp' });
+    await synkFest({ punktId: '' });
     await pool.query("UPDATE kjoreplan_items SET tittel = 'Kaffe', varighet_min = NULL WHERE id = ?", [ov[2]]);
 
     const utenOvelseLive = await lagTidsmote('Uten øvelse live', [['Eneste', 5]]);
-    await delTil(admin, 'ovelse').then(() => admin.post(M(utenOvelseLive) + '/styring/del', { csrf: csrf.admin, del: 'ovelse' }));
-    sjekk('et møte uten øvelse kan ikke kjøre en øvelse', (await pool.query('SELECT live_ovelse AS o FROM meetings WHERE id = ?', [utenOvelseLive]))[0][0].o, 0);
     const synkUten = await admin.post(M(utenOvelseLive) + '/styring/synk', { csrf: csrf.admin, del: 'ovelse', punktId: '', startet: '' });
-    sjekk('...heller ikke fra kontrollrommet', [synkUten.status, (await pool.query('SELECT live_ovelse AS o FROM meetings WHERE id = ?', [utenOvelseLive]))[0][0].o], [400, 0]);
-    sjekk('...og styringen har ingen bryter der', (await admin.hent(M(utenOvelseLive) + '/styring')).tekst.includes('/styring/del'), false);
+    sjekk('et møte uten øvelse kan ikke kjøre en øvelse', [synkUten.status, (await pool.query('SELECT live_ovelse AS o FROM meetings WHERE id = ?', [utenOvelseLive]))[0][0].o], [400, 0]);
+    sjekk('...og kontrollrommet viser ingen bryter der', JSON.parse((await admin.hent(M(utenOvelseLive) + '/styring/data')).tekst).harOvelse, false);
     const tomtShow = await lagTidsmote('Øvelse uten show', []);
     await meetingsRepo.settOvelse(A.tenantId, tomtShow, { dato: '2099-06-07', tid: '09:00' });
     await meetingsRepo.leggTilPunkt(A.tenantId, tomtShow, { tittel: 'Bare øvelse', type: 'annet', varighetMin: 5, erOvelse: true });
     const bareOvelse = (await meetingsRepo.finn(A.tenantId, tomtShow)).ovelse.punkter[0].id;
-    await admin.post(M(tomtShow) + '/styring/del', { csrf: csrf.admin, del: 'ovelse' });
-    await admin.post(M(tomtShow) + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: bareOvelse });
-    const nesteSvar = await admin.post(M(tomtShow) + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
+    await admin.post(M(tomtShow) + '/styring/synk', { csrf: csrf.admin, del: 'ovelse', punktId: bareOvelse, startet: '' });
+    const nesteSvar = await require('../src/styringHandling').utfor(A.tenantId, await meetingsRepo.finn(A.tenantId, tomtShow), 'neste');
     sjekk('uten punkter i møtet blir «Neste» stående på det siste punktet i øvelsen',
-        [nesteSvar.status, (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [tomtShow]))[0][0]], [302, { ovelse: 1, punkt: bareOvelse }]);
+        [nesteSvar, (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [tomtShow]))[0][0]], [bareOvelse, { ovelse: 1, punkt: bareOvelse }]);
     const fjernLive = await lagTidsmote('Fjern under øvelsen', [['Møtepunkt', 5]]);
     await meetingsRepo.settOvelse(A.tenantId, fjernLive, { dato: '2099-06-07', tid: '09:00' });
     await meetingsRepo.leggTilPunkt(A.tenantId, fjernLive, { tittel: 'Øvelsespunkt', type: 'annet', varighetMin: 5, erOvelse: true });
     const fjernPunkt = (await meetingsRepo.finn(A.tenantId, fjernLive)).ovelse.punkter[0].id;
-    await admin.post(M(fjernLive) + '/styring/del', { csrf: csrf.admin, del: 'ovelse' });
-    await admin.post(M(fjernLive) + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: fjernPunkt });
+    await admin.post(M(fjernLive) + '/styring/synk', { csrf: csrf.admin, del: 'ovelse', punktId: fjernPunkt, startet: '' });
     await admin.post(M(fjernLive) + '/ovelse/fjern', { csrf: csrf.admin });
     sjekk('fjernes øvelsen mens den kjøres, går live tilbake til møtet uten noe aktivt',
         (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [fjernLive]))[0][0], { ovelse: 0, punkt: null });
@@ -966,23 +956,31 @@ async function kjor(basis, A, Bo) {
     const flyttStyring = (felt, sek, mote = styrtMote) => pool.query(`UPDATE mote_styring SET ${felt} = ${felt} - INTERVAL ? SECOND WHERE meeting_id = ?`, [sek, mote]);
     const aktivtI = async () => (await pool.query('SELECT aktivt_punkt_id AS a FROM meetings WHERE id = ?', [styrtMote]))[0][0].a;
     const nullstill = async () => { await pool.query('DELETE FROM mote_styring WHERE meeting_id = ?', [styrtMote]); };
-    const trykkStyring = (okt, csrfVerdi, handling) => okt.post(`${ST}/handling`, { csrf: csrfVerdi, handling });
+    // Et trykk i kontrollrommet: det regner ut punktet og sender tilstanden til /synk (1.79; den gamle styringssiden er borte).
+    const trykkStyring = async (okt, csrfVerdi, handling) => {
+        const m = await meetingsRepo.finn(A.tenantId, styrtMote);
+        const ider = m.kjoreplan.map((p) => p.id);
+        const i = ider.indexOf(m.aktivtPunktId);
+        const ny = handling === 'stopp' ? null : handling === 'forrige' ? (i > 0 ? ider[i - 1] : m.aktivtPunktId) : (i === -1 ? ider[0] : ider[Math.min(i + 1, ider.length - 1)]);
+        return okt.post(`${ST}/synk`, { csrf: csrfVerdi, punktId: ny === null ? '' : ny, startet: '' });
+    };
+    const lesData = async (okt) => JSON.parse((await okt.hent(`${ST}/data`)).tekst);
 
-    let vistStyring = await okter.moteleder.hent(ST);
-    sjekk('å åpne siden endrer ingenting: uten puls har ingen styringen', [vistStyring.status, await styringRaden()], [200, null]);
-    sjekk('...og den som åpner en ledig styring, kan bruke knappene', /<fieldset class="styring-kontroll"[^>]*disabled/.test(vistStyring.tekst), false);
+    let vistStyring = await okter.moteleder.hent(`${ST}/data`);
+    sjekk('å åpne kontrollrommet endrer ingenting: uten puls har ingen styringen', [vistStyring.status, await styringRaden()], [200, null]);
+    sjekk('...og den som åpner en ledig styring, kan bruke knappene', JSON.parse(vistStyring.tekst).styring.min, true);
 
     let adminPuls = await hosStyring.admin('auto');
     sjekk('den første tar styringen', [adminPuls.status, adminPuls.min, adminPuls.foresporsel, (await styringRaden()).user_id], ['min', true, null, A.admin]);
-    await okter.moteleder.hent(ST);
+    await okter.moteleder.hent(`${ST}/data`);
     sjekk('en annen som bare åpner siden, spør ikke om noe', (await styringRaden()).onsker_user_id, null);
-    vistStyring = await okter.moteleder.hent(ST);
-    sjekk('...men ser hvem som styrer, og knappene er døde', [/<fieldset class="styring-kontroll"[^>]*disabled/.test(vistStyring.tekst), vistStyring.tekst.includes(nbTekst['styring.annenStyrer'].replace('{navn}', 'Admin'))], [true, true]);
+    const sattData = await lesData(okter.moteleder);
+    sjekk('...men ser hvem som styrer, og knappene er døde', [sattData.styring.min, sattData.styring.styrer], [false, 'Admin']);
     await trykkStyring(admin, csrf.admin, 'neste');
     const forsteAktiv = await aktivtI();
     await trykkStyring(okter.moteleder, csrf.moteleder, 'neste');
     sjekk('den som styrer, får trykke, en annen med tilgang får det ikke', [forsteAktiv !== null, await aktivtI()], [true, forsteAktiv]);
-    for (const [sti, felter] of [['tid', { endring: 5 }], ['punkt', { punktId: forsteAktiv, tittel: 'Kapret' }], ['nytt-punkt', { tittel: 'Kapret' }]]) {
+    for (const [sti, felter] of [['synk', { punktId: forsteAktiv, startet: '', varigheter: JSON.stringify({ [forsteAktiv]: 15 }) }], ['punkt', { punktId: forsteAktiv, tittel: 'Kapret' }], ['nytt-punkt', { tittel: 'Kapret' }]]) {
         await okter.moteleder.post(`${ST}/${sti}`, { csrf: csrf.moteleder, ...felter });
     }
     const styringUendret = (await meetingsRepo.finn(A.tenantId, styrtMote)).kjoreplan;
@@ -1061,7 +1059,7 @@ async function kjor(basis, A, Bo) {
     sjekk('...men så lenge pulsen kommer, er den der', [(await hosStyring.leder()).foresporsel.navn], ['Admin']);
     await okter.moteleder.post(`${ST}/slipp`, { csrf: csrf.moteleder });
     sjekk('den som styrer, går, med noen som venter: den som venter, tar over med én gang', await styringRaden(), { user_id: A.admin, onsker_user_id: null });
-    await okter.moteleder.hent(ST);
+    await okter.moteleder.hent(`${ST}/data`);
     await hosStyring.leder('ja');
     await okter.moteleder.post(`${ST}/slipp`, { csrf: csrf.moteleder });
     sjekk('den som venter, går: spørsmålet er borte', await styringRaden(), { user_id: A.admin, onsker_user_id: null });
@@ -1076,8 +1074,7 @@ async function kjor(basis, A, Bo) {
     await flyttStyring('sist_sett', 61);
     sjekk('...og hver puls teller, så det ikke legges sammen', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['annen', A.moteleder]);
     await flyttStyring('sist_sett', 91);
-    vistStyring = await admin.hent(ST);
-    sjekk('borte lenge: siden viser styringen som ledig', /<fieldset class="styring-kontroll"[^>]*disabled/.test(vistStyring.tekst), false);
+    sjekk('borte lenge: kontrollrommet viser styringen som ledig', (await lesData(admin)).styring.min, true);
     sjekk('...og neste tar den uten å spørre', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['min', A.admin]);
     await flyttStyring('sist_sett', styringRepo.BORTE_SEK + 1);
     sjekk('kommer den som var borte tilbake uten at noen tok over, styrer den fortsatt', [(await hosStyring.admin()).status, (await styringRaden()).user_id], ['min', A.admin]);
@@ -1114,37 +1111,37 @@ async function kjor(basis, A, Bo) {
     await nullstill();
     await hosStyring.admin('auto');
     await trykkStyring(admin, csrf.admin, 'stopp');
-    vistStyring = await admin.hent(ST);
-    sjekk('siden har klokka, tid igjen og «Ferdig ca.», også før møtet er i gang',
-        [vistStyring.tekst.includes('id="styring-klokke"'), vistStyring.tekst.includes('id="styring-igjen"'), (vistStyring.tekst.match(/id="styring-ferdig">([^<]*)</) || [])[1]], [true, true, '11:15']);
-    sjekk('...og klokkeslettet på hvert punkt', [...vistStyring.tekst.matchAll(/styring-punkt-klokke">([^<]*)</g)].map((m) => m[1]), ['11:00', '11:10']);
-    sjekk('uten noe i gang er det ingen å telle ned, og ingen knapper for tiden', [/startet: null/.test(vistStyring.tekst), vistStyring.tekst.includes('/styring/tid"')], [true, false]);
+    let styringData = await lesData(admin);
+    sjekk('kontrollrommet får «Ferdig ca.» og klokkeslettet på hvert punkt, også før møtet er i gang, og ingenting startet',
+        [styringData.tider.slutt, styringData.tider.starter, styringData.startet, styringData.aktivtPunktId], ['11:15', ['11:00', '11:10'], null, null]);
     await trykkStyring(admin, csrf.admin, 'neste');
-    vistStyring = await admin.hent(ST);
-    sjekk('punktet i gang: siden vet når det startet, hvor lenge det varer og hva som gjenstår etterpå',
-        [/startet: "\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"/.test(vistStyring.tekst), /varighet: 10\b/.test(vistStyring.tekst), /etter: 5\b/.test(vistStyring.tekst), vistStyring.tekst.includes('/styring/tid"')], [true, true, true, true]);
+    styringData = await lesData(admin);
+    sjekk('punktet i gang: kontrollrommet vet når det startet og hvor lenge det varer',
+        [/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(styringData.startet), styringData.punkter[0].varighetMin, styringData.aktivtPunktId === styringData.punkter[0].id], [true, 10, true]);
 
+    // Tidsjusteringen regnes ut i kontrollrommet (og i API-et for Stream Deck, som bruker justerAktivtPunkt). Her: regelen
+    // i datalaget, og at /synk bare godtar gyldige varigheter.
     const styringPunktene = async () => (await meetingsRepo.finn(A.tenantId, styrtMote)).kjoreplan;
-    const styringJuster = (endring) => admin.post(`${ST}/tid`, { csrf: csrf.admin, endring });
+    const styringJuster = (endring) => meetingsRepo.justerAktivtPunkt(A.tenantId, styrtMote, endring);
     await styringJuster(5);
     sjekk('+5 på punktet som går', (await styringPunktene())[0].varighetMin, 15);
     await styringJuster(-1);
     sjekk('-1', (await styringPunktene())[0].varighetMin, 14);
-    await styringJuster(100);
-    await styringJuster('abc');
-    sjekk('andre verdier gjør ingenting', (await styringPunktene())[0].varighetMin, 14);
-    await pool.query('UPDATE kjoreplan_items SET varighet_min = 3 WHERE id = ?', [(await styringPunktene())[0].id]);
+    const forsteId = (await styringPunktene())[0].id;
+    for (const ugyldig of [0, 5000, 'abc', -3]) await admin.post(`${ST}/synk`, { csrf: csrf.admin, punktId: forsteId, startet: '', varigheter: JSON.stringify({ [forsteId]: ugyldig }) });
+    sjekk('ugyldige varigheter fra kontrollrommet gjør ingenting', (await styringPunktene())[0].varighetMin, 14);
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = 3 WHERE id = ?', [forsteId]);
     await styringJuster(-5);
     sjekk('aldri under ett minutt', (await styringPunktene())[0].varighetMin, 3);
-    await pool.query('UPDATE kjoreplan_items SET varighet_min = NULL WHERE id = ?', [(await styringPunktene())[0].id]);
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = NULL WHERE id = ?', [forsteId]);
     await styringJuster(-1);
     const utenVarighet = (await styringPunktene())[0].varighetMin;
     await styringJuster(1);
     sjekk('et punkt uten varighet kan få, men ikke miste', [utenVarighet, (await styringPunktene())[0].varighetMin], [null, 1]);
-    await pool.query('UPDATE kjoreplan_items SET varighet_min = 10 WHERE id = ?', [(await styringPunktene())[0].id]);
+    await pool.query('UPDATE kjoreplan_items SET varighet_min = 10 WHERE id = ?', [forsteId]);
     await trykkStyring(admin, csrf.admin, 'stopp');
     await styringJuster(5);
-    sjekk('ingenting i gang: ingenting å styringJustere', (await styringPunktene()).map((p) => p.varighetMin), [10, 5]);
+    sjekk('ingenting i gang: ingenting å justere', (await styringPunktene()).map((p) => p.varighetMin), [10, 5]);
 
     const sangPunkt = await lagTidsmote('Med sang', []);
     await meetingsRepo.leggTilPunkt(A.tenantId, sangPunkt, { tittel: 'Amazing Grace', type: 'sang', sangId: A.s1, toneart: 'A', tempoBpm: 90, varighetMin: 4 });
@@ -1157,24 +1154,25 @@ async function kjor(basis, A, Bo) {
     sjekk('kjapp endring: den lagrede tittelen på en sang står også (den brukes hvis sangen slettes)', sangRad.tittel, 'Amazing Grace');
     sjekk('kjapp endring av en sang: varighet og notat, og tittel, toneart og tempo står',
         [sangEtter.varighetMin, sangEtter.notat, sangEtter.tittel, sangEtter.egenToneart, sangEtter.egenTempoBpm, sangEtter.sangId], [6, 'Kort versjon', 'Amazing Grace', 'A', 90, A.s1]);
-    vistStyring = await admin.hent(`${M(sangPunkt)}/styring`);
-    sjekk('...og skjemaet har ikke tittelfeltet for en sang', vistStyring.tekst.includes(`id="styring-tittel-${sangEtter.id}"`), false);
+    vistStyring = JSON.parse((await admin.hent(`${M(sangPunkt)}/styring/data`)).tekst);
+    sjekk('...og kontrollrommet vet at det er en sang (tittelfeltet er sperret der)', vistStyring.punkter.map((p) => p.sang), [true]);
     await admin.post(`${M(sangPunkt)}/styring/punkt`, { csrf: csrf.admin, punktId: sangM.ovelse.punkter[0].id, tittel: 'Kapret' });
     await admin.post(`${M(sangPunkt)}/styring/punkt`, { csrf: csrf.admin, punktId: A.m2Punkter[0], tittel: 'Kapret' });
     const [[styringKapret]] = await pool.query("SELECT COUNT(*) AS n FROM kjoreplan_items WHERE tittel = 'Kapret'");
     sjekk('...et punkt i øvelsen eller et annet møte kan ikke endres herfra', Number(styringKapret.n), 0);
 
     const forstePunkt = (await styringPunktene())[0];
-    await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: '  ', varighetMin: 99 });
-    sjekk('tom tittel: ingenting lagres', [(await styringPunktene())[0].tittel, (await styringPunktene())[0].varighetMin], ['Første', 10]);
+    r = await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: '  ', varighetMin: 99 });
+    sjekk('tom tittel: 400, og ingenting lagres', r.status, 400);
+    sjekk('...ingenting lagres', [(await styringPunktene())[0].tittel, (await styringPunktene())[0].varighetMin], ['Første', 10]);
     await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: 'Første <b>ny</b>', varighetMin: 'mye', punktNotat: '' });
-    vistStyring = await admin.hent(ST);
-    sjekk('ugyldig varighet blir ingen varighet, og tittelen er ren tekst',
-        [(await styringPunktene())[0].varighetMin, vistStyring.tekst.includes('Første &lt;b&gt;ny&lt;/b&gt;'), vistStyring.tekst.includes('Første <b>ny')], [null, true, false]);
+    // Kontrollrommet skriver titlene med textContent (sjekket i test-nettleser); siden selv har ingen av dem.
+    sjekk('ugyldig varighet blir ingen varighet, og tittelen lagres som tekst og står ikke i kontrollrommets side',
+        [(await styringPunktene())[0].varighetMin, (await styringPunktene())[0].tittel, (await admin.hent(`${A.B}/kontrollrom/${styrtMote}`)).tekst.includes('<b>ny')], [null, 'Første <b>ny</b>', false]);
     await admin.post(`${ST}/punkt`, { csrf: csrf.admin, punktId: forstePunkt.id, tittel: 'Første', varighetMin: 10 });
 
-    await admin.post(`${ST}/nytt-punkt`, { csrf: csrf.admin, tittel: '   ' });
-    sjekk('nytt punkt uten tittel: ingenting', (await styringPunktene()).length, 2);
+    r = await admin.post(`${ST}/nytt-punkt`, { csrf: csrf.admin, tittel: '   ' });
+    sjekk('nytt punkt uten tittel: 400, og ingenting', [r.status, (await styringPunktene()).length], [400, 2]);
     await admin.post(`${ST}/nytt-punkt`, { csrf: csrf.admin, tittel: 'Nederst', varighetMin: 3 });
     sjekk('nytt punkt når ingenting går: nederst', (await styringPunktene()).map((p) => [p.tittel, p.varighetMin]), [['Første', 10], ['Andre', 5], ['Nederst', 3]]);
     await trykkStyring(admin, csrf.admin, 'neste');
@@ -1514,8 +1512,9 @@ async function kjor(basis, A, Bo) {
     };
     const n = (k) => nbTekst[`motenav.${k}`];
     const adminMeny = menyen((await admin.hent(M(A.m1))).tekst);
-    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, kontrollrom, sceneklokke og notestativ under «Under møtet»',
-        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('kontrollrom'), n('scene'), n('notestativ')]]);
+    // Styringen ER kontrollrommet fra 1.79: én oppføring.
+    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, sceneklokke og notestativ under «Under møtet»',
+        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('scene'), n('notestativ')]]);
     const medlemMeny = menyen((await okter.medlem.hent(M(A.m1))).tekst);
     sjekk('medlem: bare Oversikt som knapp, og uten Styring og Kontrollrom i menyen', [medlemMeny.knapper, medlemMeny.meny], [[n('oversikt')], [n('live'), n('scene'), n('notestativ')]]);
     const redigerMeny = (await admin.hent(`${M(A.m1)}/rediger`)).tekst;
@@ -1541,7 +1540,7 @@ async function kjor(basis, A, Bo) {
         [(await admin.hent(`${A.B}/live/${Bo.m1}/scene`)).status, (await admin.hent(`${A.B}/live/999999999/scene`)).status, (await admin.hent(`${A.B}/live/${Bo.m1}/scene/token`)).status], [404, 404, 404]);
     const lenkeTilScene = `href="${SC}"`;
     sjekk('lenket fra møtesiden, og fra styringen og live i ny visning',
-        [(await okter.medlem.hent(M(styrtMote))).tekst.includes(lenkeTilScene), (await admin.hent(ST)).tekst.includes(`${A.B}/live/${styrtMote}/scene"`), (await okter.medlem.hent(`${A.B}/live/${styrtMote}`)).tekst.includes(lenkeTilScene)],
+        [(await okter.medlem.hent(M(styrtMote))).tekst.includes(lenkeTilScene), (await admin.hent(`${A.B}/kontrollrom/${styrtMote}`)).tekst.includes('id="kr-scene"'), (await okter.medlem.hent(`${A.B}/live/${styrtMote}`)).tekst.includes(lenkeTilScene)],
         [true, true, true]);
     const wsAdr = JSON.parse((scene.tekst.match(/wsUrl: ("[^"]+")/) || [])[1]);
     const nyAdr = JSON.parse((await okter.medlem.hent(`${SC}/token`)).tekst).wsUrl;
@@ -1647,9 +1646,9 @@ async function kjor(basis, A, Bo) {
     const mf = JSON.parse(krManifest.tekst);
     sjekk('manifestet uten innlogging (nettleseren sender ingen informasjonskapsler): en egen app som starter i kontrollrommet',
         [krManifest.status, mf.id, mf.start_url, mf.scope, mf.display, mf.short_name], [200, KRS, KRS, KRS, 'standalone', nbTekst['kontrollrom.tittel']]);
-    sjekk('lenket fra møtemenyen og styringen for dem som kan styre, ikke for et medlem',
-        [(await admin.hent(M(krMote))).tekst.includes(`href="${KRS}/${krMote}"`), (await admin.hent(`${KRM}/styring`)).tekst.includes(`href="${KRS}/${krMote}"`), (await okter.medlem.hent(M(krMote))).tekst.includes(`${KRS}/${krMote}`)],
-        [true, true, false]);
+    sjekk('«Styring» i møtemenyen er kontrollrommet, og den gamle adressen sender dit, men ikke for et medlem',
+        [(await admin.hent(M(krMote))).tekst.includes(`href="${KRS}/${krMote}"`), (await admin.hent(`${KRM}/styring`)).sted, (await okter.medlem.hent(M(krMote))).tekst.includes(`${KRS}/${krMote}`)],
+        [true, `${KRS}/${krMote}`, false]);
     const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
     const swSide = new RegExp(sw.match(/const KONTROLLROM_SIDE = \/(.*)\/;/)[1]);
     sjekk('service workeren tar vare på kontrollrommets sider, på /t/<navn>/ og på et egendomene, og ingen andre',

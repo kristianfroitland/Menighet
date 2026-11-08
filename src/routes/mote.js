@@ -29,7 +29,6 @@ const vedlegg = require('../vedlegg');
 const { lagOversetter } = require('../i18n');
 const { visFeil } = require('../feilside');
 const aktivitet = require('../aktivitet');
-const styringHandling = require('../styringHandling');
 
 router.use(kreverMoteRedigering);
 
@@ -723,27 +722,9 @@ router.post('/:id/flytt-punkt', async (req, res) => {
 
 // ---------- Live styring ----------
 
-router.get('/:id/styring', async (req, res) => {
-    const mote = await hentMoteEllerSendTilAdmin(req, res);
-    if (!mote) return;
-
-    const start = meetingsRepo.liveStart(mote);
-    res.render('moteStyring', {
-        mote,
-        // Lista som kjøres live: møtet, eller øvelsen når styreren har valgt den (v1.75).
-        punkter: meetingsRepo.livePunkter(mote),
-        liveDel: start.del,
-        styring: await styringRepo.les(req.tenant.id, mote.id, res.locals.session.user.id),
-        signatur: styringSignatur(mote),
-        tider: punktTider(start.tid, meetingsRepo.livePunkter(mote)),
-        omtalePersoner: jsonForScript((await usersRepo.hentAlle(req.tenant.id)).map((p) => ({ navn: p.navn }))),
-        csrf: sikreCsrf(req),
-        formaterDato,
-        kjoreplanTypeNavn,
-        // Live-visningen er personlig/innlogget nå (ikke en delt nøkkel-lenke
-        // lenger) — hver som åpner denne får sin egen økt generert server-side.
-        liveUrl: `${req.tenant.basePath}/live/${mote.id}`,
-    });
+// Styringen er kontrollrommet fra 1.79 (de to var blitt det samme). Gamle lenker og bokmerker sendes dit.
+router.get('/:id/styring', (req, res) => {
+    res.redirect(`${req.tenant.basePath}/kontrollrom/${encodeURIComponent(req.params.id)}`);
 });
 
 // Hva siden viser. Endrer det seg, tegnes siden på nytt hos dem som ikke selv trykket.
@@ -792,6 +773,8 @@ function styringData(req, res, mote) {
         start: { dato: start.dato, tid: start.tid },
         punkter: liste.map((p) => ({
             id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
+            // En sang fra biblioteket har tittelen derfra; den endres i biblioteket, ikke her.
+            sang: !!p.sangId,
         })),
         tider: punktTider(start.tid, liste),
         // Når øvelsen kjøres: møtet som kommer etter, så «Neste» på det siste punktet kan gå rett over, også uten nett.
@@ -870,50 +853,42 @@ router.post('/:id/styring/synk', async (req, res) => {
     res.json({ ...styringData(req, res, await meetingsRepo.finn(req.tenant.id, mote.id)), styring: status });
 });
 
-/** Alt som endrer noe fra styringen, går gjennom denne: bare den som styrer, kommer videre. */
+/**
+ * Alt som endrer noe fra kontrollrommet (utenom tilstanden i /synk), går gjennom denne: bare den som styrer, kommer
+ * videre. Svarer JSON som /synk: 403 uten CSRF, 404 uten møtet, 409 med hvem som styrer.
+ */
 async function hentMoteForStyrer(req, res) {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/styring`;
     if (!sjekkCsrf(req)) {
-        res.redirect(tilbake);
+        res.status(403).json({ ok: false });
         return null;
     }
-    const mote = await hentMoteEllerSendTilAdmin(req, res);
-    if (!mote) return null;
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) {
+        res.status(404).json({ ok: false });
+        return null;
+    }
     const status = await styringRepo.puls(req.tenant.id, mote.id, res.locals.session.user.id);
     if (!status.min) {
-        res.redirect(tilbake);
+        res.status(409).json({ ok: false, styring: status });
         return null;
     }
-    return mote;
+    return { mote, status };
 }
-
-// Kjapp justering av tiden på punktet som går nå.
-const TIDSJUSTERINGER = [-5, -1, 1, 5];
-
-router.post('/:id/styring/tid', async (req, res) => {
-    const mote = await hentMoteForStyrer(req, res);
-    if (!mote) return;
-    const endring = Number(req.body.endring);
-    if (TIDSJUSTERINGER.includes(endring)) {
-        await meetingsRepo.justerAktivtPunkt(req.tenant.id, mote.id, endring);
-        await kringkastOppdatering(mote.id);
-    }
-    res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
-});
 
 function lesVarighet(verdi) {
     const tall = parseInt(verdi, 10);
     return Number.isInteger(tall) && tall > 0 && tall <= 1440 ? tall : null;
 }
 
+/** «Endre» på et punkt i kontrollrommet: tittel (ikke for en sang fra biblioteket), varighet og notat, i lista som kjøres. */
 router.post('/:id/styring/punkt', async (req, res) => {
-    const mote = await hentMoteForStyrer(req, res);
-    if (!mote) return;
-    const tilbake = `${req.tenant.basePath}/mote/${mote.id}/styring`;
+    const funn = await hentMoteForStyrer(req, res);
+    if (!funn) return;
+    const { mote, status } = funn;
     const tittel = (req.body.tittel || '').trim();
     const notat = (req.body.punktNotat || '').trim();
     const punkt = meetingsRepo.livePunkter(mote).find((p) => p.id === Number(req.body.punktId));
-    if (!punkt || (!tittel && !punkt.sangId)) return res.redirect(tilbake);
+    if (!punkt || (!tittel && !punkt.sangId)) return res.status(400).json({ ok: false });
     await meetingsRepo.oppdaterPunktKjapt(req.tenant.id, mote.id, punkt.id, { tittel, varighetMin: lesVarighet(req.body.varighetMin), notat });
     await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
         nyTekst: notat,
@@ -922,44 +897,19 @@ router.post('/:id/styring/punkt', async (req, res) => {
         hvor: { punkt: punkt.sangId ? punkt.tittel : tittel },
     });
     await kringkastOppdatering(mote.id);
-    res.redirect(tilbake);
+    res.json({ ...styringData(req, res, await meetingsRepo.finn(req.tenant.id, mote.id)), styring: status });
 });
 
+/** «Nytt punkt» i kontrollrommet: etter det som går, i lista som kjøres. */
 router.post('/:id/styring/nytt-punkt', async (req, res) => {
-    const mote = await hentMoteForStyrer(req, res);
-    if (!mote) return;
+    const funn = await hentMoteForStyrer(req, res);
+    if (!funn) return;
+    const { mote, status } = funn;
     const tittel = (req.body.tittel || '').trim();
-    if (tittel) {
-        await meetingsRepo.leggTilEtterAktivt(req.tenant.id, mote.id, { tittel, type: 'annet', varighetMin: lesVarighet(req.body.varighetMin) });
-        await kringkastOppdatering(mote.id);
-    }
-    res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
-});
-
-/** Møtet eller øvelsen live (v1.75). Bare den som styrer. Det aktive punktet nullstilles, for det hører til den andre lista. */
-router.post('/:id/styring/del', async (req, res) => {
-    const mote = await hentMoteForStyrer(req, res);
-    if (!mote) return;
-    const ovelse = req.body.del === 'ovelse';
-    if ((ovelse && mote.ovelse) || (!ovelse && req.body.del === 'mote')) {
-        if (ovelse !== mote.liveOvelse) {
-            await meetingsRepo.settLiveDel(req.tenant.id, mote.id, ovelse);
-            await kringkastOppdatering(mote.id);
-        }
-    }
-    res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
-});
-
-router.post('/:id/styring/handling', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/styring`;
-    const mote = await hentMoteForStyrer(req, res);
-    if (!mote) return;
-
-    // Felles med API-et for Stream Deck/Companion (src/styringHandling.js). Ugyldig = ingenting endres.
-    const resultat = await styringHandling.utfor(req.tenant.id, mote, req.body.handling || '', req.body.punktId);
-    if (resultat === undefined) return res.redirect(tilbake);
+    if (!tittel) return res.status(400).json({ ok: false });
+    await meetingsRepo.leggTilEtterAktivt(req.tenant.id, mote.id, { tittel, type: 'annet', varighetMin: lesVarighet(req.body.varighetMin) });
     await kringkastOppdatering(mote.id);
-    res.redirect(tilbake);
+    res.json({ ...styringData(req, res, await meetingsRepo.finn(req.tenant.id, mote.id)), styring: status });
 });
 
 // ---------- Program (utskrift/PDF) ----------

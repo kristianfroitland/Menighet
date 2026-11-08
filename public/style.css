@@ -575,6 +575,22 @@ h1 {
 .styring-del-knapp[aria-pressed="true"] { background: var(--live-tekst); border-color: var(--live-tekst); color: var(--live-bunn); }
 .styring-del-knapp:disabled { cursor: default; opacity: 0.6; }
 
+/* Endre og legge til punkter i kontrollrommet (v1.79). */
+.kontrollrom-side .styring-liste li { display: flex; gap: 0.4rem; align-items: stretch; }
+.kontrollrom-side .styring-liste li .styring-punkt { flex: 1; min-width: 0; }
+.kontrollrom-endre-knapp { flex: none; width: 2.6rem; border-radius: 10px; border: 1px solid var(--live-kant); background: var(--live-flate); color: var(--live-tekst-75); font-size: 1.1rem; cursor: pointer; }
+.kontrollrom-endre-knapp:hover { background: var(--live-flate-svak); }
+.kontrollrom-endre-knapp:disabled { opacity: 0.4; cursor: default; }
+.kontrollrom-nytt { margin: 0.8rem 0; color: var(--live-tekst-75); }
+.kontrollrom-nytt summary { cursor: pointer; padding: 0.4rem 0; }
+.kontrollrom-nytt form, .kontrollrom-endre form { display: flex; flex-direction: column; gap: 0.35rem; }
+.kontrollrom-nytt input, .kontrollrom-endre input, .kontrollrom-endre textarea { font: inherit; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid var(--live-kant); background: var(--live-flate-bunn); color: var(--live-tekst); }
+.kontrollrom-nytt button, .kontrollrom-endre button { align-self: flex-start; }
+.kontrollrom-endre { max-width: min(30rem, 92vw); border: 1px solid var(--live-kant); border-radius: 12px; background: var(--live-flate-bunn); color: var(--live-tekst); padding: 1.1rem; }
+.kontrollrom-endre::backdrop { background: rgba(0, 0, 0, 0.6); }
+.kontrollrom-endre h2 { margin: 0 0 0.4rem; font-size: 1.2rem; color: var(--live-tekst); }
+.kontrollrom-endre-knapper { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+
 .styring-liste { list-style: none; padding: 0; margin: 0; }
 .styring-liste li { margin-bottom: 0.4rem; }
 .styring-liste form { margin: 0; }
@@ -1591,6 +1607,27 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .scene-kontakt[hidden] { display: none; }
 .scene-verktoy { position: absolute; bottom: 9vh; right: 3vw; display: flex; gap: 0.5rem; transition: opacity 0.3s; }
 .scene-verktoy.skjult { opacity: 0; pointer-events: none; }
+.scene-verktoy select { font: inherit; font-size: 0.9rem; padding: 0.5rem 0.6rem; border-radius: 8px; background: #222; color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); max-width: 40vw; }
+.scene-verktoy select[hidden] { display: none; }
+/* Video fra capture card (v1.78): bildet til venstre, klokka og punktet i en kolonne til høyre. */
+/* 16:9 som et capture card, sentrert i høyden; andre formater får svarte kanter (object-fit). */
+.scene-video { position: absolute; top: 50%; left: 2vw; width: 62vw; height: auto; max-height: 96vh; aspect-ratio: 16 / 9; transform: translateY(-50%); object-fit: contain; background: #111; border-radius: 6px; }
+.scene-video[hidden] { display: none; }
+.scene-med-video .scene { padding-left: 66vw; padding-right: 2vw; }
+.scene-med-video .scene-topp { left: 66vw; right: 2vw; flex-direction: column; align-items: flex-start; font-size: clamp(0.9rem, 1.6vw, 1.8rem); }
+.scene-med-video .scene-klokke { font-size: clamp(1.4rem, 3.2vw, 3.6rem); }
+.scene-med-video .scene-tid { font-size: min(13vw, 40vh); }
+.scene-med-video .scene-tid.lang { font-size: min(9vw, 30vh); }
+.scene-med-video .scene-punkt { font-size: clamp(1.2rem, 2.8vw, 3rem); }
+.scene-med-video .scene-etikett { font-size: clamp(0.8rem, 1.4vw, 1.4rem); }
+.scene-med-video .scene-neste { left: 66vw; right: 2vw; font-size: clamp(0.9rem, 1.6vw, 1.8rem); }
+.scene-med-video .scene-kontakt { left: 66vw; right: 2vw; }
+@media (orientation: portrait) {
+    .scene-video { top: 2vh; left: 2vw; width: 96vw; max-height: 50vh; transform: none; }
+    .scene-med-video .scene { padding: 54vh 3vw 2vh; }
+    .scene-med-video .scene-topp, .scene-med-video .scene-neste, .scene-med-video .scene-kontakt { left: 3vw; right: 3vw; }
+    .scene-med-video .scene-topp { top: auto; position: static; flex-direction: row; }
+}
 .scene-verktoy button, .scene-verktoy a { font: inherit; font-size: 0.9rem; padding: 0.5rem 0.9rem; border-radius: 8px; background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); text-decoration: none; cursor: pointer; }
 
 /* Informasjon til alle som er med (v1.69). Linjeskiftene fra tekstfeltet skal vises. */

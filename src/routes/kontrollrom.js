@@ -3,7 +3,7 @@ const router = lagRouter();
 
 const meetingsRepo = require('../repos/meetings');
 const { kreverMoteRedigering } = require('../middleware/tenant');
-const { formaterDato, iDag } = require('../helpers');
+const { formaterDato, iDag, KAMERA_TILLATT } = require('../helpers');
 const { leggTilDager } = require('../moteserie');
 const { visFeil } = require('../feilside');
 
@@ -62,6 +62,7 @@ router.get('/:id', async (req, res) => {
 router.get('/:id/scene', async (req, res) => {
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
+    res.set('Permissions-Policy', KAMERA_TILLATT);
     res.render('moteScene', {
         mote,
         formaterDato,

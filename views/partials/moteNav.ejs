@@ -26,8 +26,8 @@ const _hoved = [
    ikke har sanger ennå: siden har en tydelig tomtilstand, og den er bedre enn en knapp som ikke finnes. */
 const _underMotet = [
     { key: 'live', url: `${tenant.basePath}/live/${mote.id}`, tekst: t('motenav.live'), vis: harModul(tenant, 'kjoreplan') },
-    { key: 'styring', url: `${tenant.basePath}/mote/${mote.id}/styring`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
-    { key: 'kontrollrom', url: `${tenant.basePath}/kontrollrom/${mote.id}`, tekst: t('motenav.kontrollrom'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
+    // Styringen ER kontrollrommet fra 1.79: én side for å kjøre møtet, også uten nett.
+    { key: 'styring', url: `${tenant.basePath}/kontrollrom/${mote.id}`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
     { key: 'scene', url: `${tenant.basePath}/live/${mote.id}/scene`, tekst: t('motenav.scene'), vis: harModul(tenant, 'kjoreplan') },
     { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: harModul(tenant, 'sanger') },
 ].filter(function (p) { return p.vis; });

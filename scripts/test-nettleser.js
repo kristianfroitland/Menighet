@@ -117,7 +117,8 @@ async function kjor(chromium, o) {
     const port = server.port;
     const basis = server.basis;
     console.log(`(starter egen server på ${basis})`);
-    const nettleser = await chromium.launch({ channel: 'chrome', headless: true });
+    // Chromes eget testkamera, uten spørsmål om lov: sceneklokkas video fra capture card (v1.78) prøves med det.
+    const nettleser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
         const kontekst = await nettleser.newContext();
         const side = await kontekst.newPage();
@@ -238,6 +239,48 @@ async function kjor(chromium, o) {
         sjekk('et møte uten øvelse har ingen bryter', await side.$eval('#kr-del', (el) => el.hidden), true);
 
         // ---------------------------------------------------------------
+        overskrift('Kontrollrommet: endre og legge til punkter (styringen er kontrollrommet fra 1.79)');
+        // ---------------------------------------------------------------
+        const punktIDb = async (id) => (await pool.query('SELECT tittel, varighet_min AS v, notat FROM kjoreplan_items WHERE id = ?', [id]))[0][0];
+        const aktivtForEndring = await aktivt();
+        await side.click('#kr-liste li:nth-child(2) .kontrollrom-endre-knapp');
+        const endreApen = await side.waitForFunction(() => document.getElementById('kr-endre').open, null, { timeout: 5000 }).then(() => true, () => false);
+        sjekk('«Endre» åpner skjemaet med punktets verdier', [endreApen, await side.inputValue('#kr-endre-navn'), await side.inputValue('#kr-endre-min')], [true, 'Andre', '10']);
+        await side.focus('#kr-endre-avbryt');
+        await side.keyboard.press('ArrowRight');
+        sjekk('...tastene for neste og forrige virker ikke mens skjemaet er åpent', await aktivt(), aktivtForEndring);
+        await side.fill('#kr-endre-navn', 'Andre <b>x</b>');
+        await side.fill('#kr-endre-min', '12');
+        await side.fill('#kr-endre-notat', 'Husk kabel');
+        await side.click('#kr-endre button[type=submit]');
+        const endreLagret = await ventPa(async () => (await punktIDb(p2)).v === 12);
+        await side.waitForFunction(() => !document.getElementById('kr-endre').open, null, { timeout: 5000 }).catch(() => {});
+        sjekk('endreLagret: til serveren, skjemaet lukkes, og lista viser tittelen som ren tekst',
+            [endreLagret, await punktIDb(p2), await side.textContent('#kr-liste li:nth-child(2) .styring-punkt-tittel'), await side.$('#kr-liste li:nth-child(2) .styring-punkt-tittel b')],
+            [true, { tittel: 'Andre <b>x</b>', v: 12, notat: 'Husk kabel' }, 'Andre <b>x</b>', null]);
+        await side.click('#kr-nytt summary');
+        await side.fill('#kr-nytt-tittel', 'Ekstra');
+        await side.fill('#kr-nytt-min', '3');
+        await side.click('#kr-nytt-skjema button[type=submit]');
+        const nyttVist = await side.waitForFunction(() => [...document.querySelectorAll('#kr-liste .styring-punkt-tittel')].some((e) => e.textContent === 'Ekstra'), null, { timeout: 8000 }).then(() => true, () => false);
+        const rekkeIDb = (await meetingsRepo.finn(o.tenantId, o.mote)).kjoreplan;
+        const ekstraPlass = rekkeIDb.findIndex((p) => p.tittel === 'Ekstra');
+        sjekk('«Nytt punkt» legges rett etter det som går, og vises i lista',
+            [nyttVist, aktivtForEndring !== null && ekstraPlass === rekkeIDb.findIndex((p) => p.id === aktivtForEndring) + 1, await side.inputValue('#kr-nytt-tittel')], [true, true, '']);
+        await kontekst.setOffline(true);
+        await side.waitForFunction((t) => { const el = document.getElementById('kr-nett'); return !el.hidden && el.textContent.startsWith(t); }, nb['kontrollrom.utenNett'], { timeout: 10000 });
+        sjekk('uten nett kan punktene ikke endres, men knappene virker',
+            [await side.$eval('#kr-liste li:nth-child(2) .kontrollrom-endre-knapp', (b) => b.disabled), await side.$eval('#kr-nytt-skjema button[type=submit]', (b) => b.disabled), await side.$eval('#kr-kontroll', (k) => k.disabled)],
+            [true, true, false]);
+        await kontekst.setOffline(false);
+        await side.waitForFunction(() => !document.querySelector('#kr-liste li:nth-child(2) .kontrollrom-endre-knapp').disabled, null, { timeout: 15000 });
+        const ekstraPunktId = (await meetingsRepo.finn(o.tenantId, o.mote)).kjoreplan.find((p) => p.tittel === 'Ekstra').id;
+        await meetingsRepo.slettPunkt(o.tenantId, o.mote, ekstraPunktId);
+        await pool.query("UPDATE kjoreplan_items SET tittel = 'Andre', varighet_min = 10, notat = NULL WHERE id = ?", [p2]);
+        await side.reload();
+        await side.waitForFunction(() => !document.getElementById('kr-kontroll').disabled, null, { timeout: 10000 });
+
+        // ---------------------------------------------------------------
         overskrift('Kontrollrommet åpnet på nytt mens serveren er nede');
         // ---------------------------------------------------------------
         await server.stopp();
@@ -297,6 +340,32 @@ async function kjor(chromium, o) {
         await side.mouse.move(220, 220);
         const tilbake = await side.$eval('#presentasjon-verktoy', (v) => !v.classList.contains('skjult'));
         sjekk('presentasjonen: «Lukk» synlig, skjult etter fire sekunder (og kan ikke trykkes da), tilbake når musa rører seg', [synligForst, skjultEtterpa, tilbake], [true, true, true]);
+
+        // ---------------------------------------------------------------
+        overskrift('Sceneklokka med video fra capture card');
+        // ---------------------------------------------------------------
+        const sceneAdresse = `${basis}${o.B}/live/${o.mote}/scene`;
+        const sceneSvar = await side.goto(sceneAdresse);
+        const vanligSvar = await (await kontekst.newPage()).goto(`${basis}${o.B}/min-konto`);
+        sjekk('bare sceneklokka får bruke kamera (Permissions-Policy)',
+            [/camera=\(self\)/.test(sceneSvar.headers()['permissions-policy'] || ''), /camera=\(\)/.test(vanligSvar.headers()['permissions-policy'] || '')], [true, true]);
+        await side.waitForFunction(() => !document.getElementById('scene-videokilde').hidden, null, { timeout: 8000 });
+        // Med testkameraet har nettleseren alltid gitt lov, så lista har kilden med navn i stedet for «Video fra capture card …».
+        const kildeVerdier = await side.$$eval('#scene-videokilde option', (o) => o.map((x) => x.value));
+        sjekk('valget er der: «Uten video» først, og en kilde å velge', [kildeVerdier[0], kildeVerdier.length >= 2], ['', true]);
+        const videoGar = () => side.waitForFunction(() => document.body.classList.contains('scene-med-video')
+            && document.getElementById('scene-video').videoWidth > 0, null, { timeout: 10000 }).then(() => true, () => false);
+        await side.selectOption('#scene-videokilde', kildeVerdier[1]);
+        const videoKilder = async () => side.$$eval('#scene-videokilde option', (o) => o.map((x) => x.textContent));
+        sjekk('«Video fra …»: bildet vises ved siden av klokka, og kildene står med navn', [await videoGar(), (await videoKilder()).some((t) => /fake/i.test(t))], [true, true]);
+        sjekk('...valget huskes på maskinen, og klokka går fortsatt',
+            [!!(await side.evaluate(() => localStorage.getItem('showflow-scene-video'))), /^\d\d:\d\d/.test(await side.textContent('#scene-klokke'))], [true, true]);
+        await side.reload();
+        sjekk('åpnet på nytt: videoen starter av seg selv', await videoGar(), true);
+        await side.selectOption('#scene-videokilde', '');
+        sjekk('«Uten video»: bildet er borte, kameraet er sluppet, og valget er glemt',
+            [await side.evaluate(() => document.body.classList.contains('scene-med-video')), await side.$eval('#scene-video', (v) => v.hidden && v.srcObject === null),
+                await side.evaluate(() => localStorage.getItem('showflow-scene-video'))], [false, true, null]);
 
         // ---------------------------------------------------------------
         overskrift('Det felles skriptet (det som før sto i onclick, onsubmit, onchange og onerror)');

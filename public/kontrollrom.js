@@ -77,6 +77,9 @@
         klokke: $('kr-klokke'), igjen: $('kr-igjen'), igjenEtikett: $('kr-igjen-etikett'), ferdig: $('kr-ferdig'),
         naaEtikett: $('kr-naa-etikett'), naaTittel: $('kr-naa-tittel'), naaNeste: $('kr-naa-neste'), notat: $('kr-notat'),
         juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'), del: $('kr-del'), neste: $('kr-neste'),
+        nytt: $('kr-nytt-skjema'), nyttTittel: $('kr-nytt-tittel'), nyttMin: $('kr-nytt-min'),
+        endre: $('kr-endre'), endreSkjema: $('kr-endre-skjema'), endreNavn: $('kr-endre-navn'), endreSang: $('kr-endre-sang'),
+        endreMin: $('kr-endre-min'), endreNotat: $('kr-endre-notat'),
         status: $('styring-status'), statusTekst: $('styring-status-tekst'), be: $('styring-be'),
         varsel: $('styring-varsel'), varselTekst: $('styring-varsel-tekst'),
     };
@@ -170,6 +173,16 @@
             if (punkt.varighetMin) del('styring-punkt-tid', sett(TEKST.minutter, { n: punkt.varighetMin }));
             knapp.addEventListener('click', () => { knapp.blur(); handling('sett', punkt.id); });
             li.appendChild(knapp);
+            // «Endre» (v1.79): tittel, varighet og notat, med nett.
+            const endre = document.createElement('button');
+            endre.type = 'button';
+            endre.className = 'kontrollrom-endre-knapp';
+            endre.textContent = '✎';
+            endre.setAttribute('aria-label', TEKST.endre + ': ' + punkt.tittel);
+            endre.title = TEKST.endre;
+            endre.dataset.redigering = '1';
+            endre.addEventListener('click', () => apneEndre(punkt));
+            li.appendChild(endre);
             el.liste.appendChild(li);
         });
         const aktivRad = el.liste.querySelector('.aktiv');
@@ -208,8 +221,14 @@
         el.ferdig.textContent = hhmm(tid + (Math.max(0, sekunder) + etter * 60) * 1000);
     }
 
+    // Endringer i punktene går rett til serveren: bare med nett, for den som styrer, og ikke midt i en sending.
+    const kanEndre = () => !!data && min && nett && !utlogget && !sender;
+
     function oppdaterKontroll() {
         el.kontroll.disabled = !kanStyre();
+        const endreAv = !kanEndre();
+        document.querySelectorAll('[data-redigering]').forEach((k) => { k.disabled = endreAv; });
+        if (el.nytt) el.nytt.querySelector('button[type=submit]').disabled = endreAv;
         // Møtet eller øvelsen (v1.75): bare med nett og for den som styrer, for den andre lista hentes fra serveren.
         if (!el.del) return;
         el.del.hidden = !(data && data.harOvelse);
@@ -496,8 +515,66 @@
     $('styring-varsel-nei').addEventListener('click', () => post('svar', { svar: 'nei' }).then((r) => visStyring(r.json)).catch(() => {}));
 
     // Tastene: piltastene, mellomrom og Page Up/Down, som en fjernkontroll for presentasjoner sender.
+    // ---------- Endre og legge til punkter (v1.79) ----------
+
+    let endrer = null;
+    function apneEndre(punkt) {
+        if (!kanEndre()) { visMelding(TEKST.endreUtenNett); return; }
+        endrer = punkt;
+        el.endreNavn.value = punkt.tittel;
+        el.endreNavn.disabled = !!punkt.sang;
+        el.endreSang.hidden = !punkt.sang;
+        el.endreMin.value = punkt.varighetMin || '';
+        el.endreNotat.value = punkt.notat || '';
+        el.endre.showModal();
+        (punkt.sang ? el.endreMin : el.endreNavn).focus();
+    }
+
+    async function sendEndring(sti, felter) {
+        if (!kanEndre()) { visMelding(TEKST.endreUtenNett); return false; }
+        sender = true;
+        oppdaterKontroll();
+        try {
+            const r = await post(sti, felter);
+            if (r.status === 409) { forkast(r.json.styring); return false; }
+            if (r.status === 403) { await hentData(); return false; }
+            if (!r.ok) { await hentData(); return false; }
+            mottaData(r.json);
+            visStyring(r.json.styring);
+            return true;
+        } catch (feil) {
+            if (!(feil instanceof Utlogget)) settNett(false);
+            return false;
+        } finally {
+            sender = false;
+            oppdaterKontroll();
+        }
+    }
+
+    el.endreSkjema.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!endrer) return;
+        const ok = await sendEndring('punkt', {
+            punktId: endrer.id, tittel: el.endreNavn.value.trim(), varighetMin: el.endreMin.value, punktNotat: el.endreNotat.value.trim(),
+        });
+        if (ok) { el.endre.close(); endrer = null; }
+    });
+    $('kr-endre-avbryt').addEventListener('click', () => { el.endre.close(); endrer = null; });
+
+    el.nytt.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const tittel = el.nyttTittel.value.trim();
+        if (!tittel) return;
+        if (await sendEndring('nytt-punkt', { tittel, varighetMin: el.nyttMin.value })) {
+            el.nyttTittel.value = '';
+            el.nyttMin.value = '';
+        }
+    });
+
     document.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+        // Ikke mens «Endre» er åpent: mellomrom på en knapp der skal trykke knappen, ikke gå til neste punkt.
+        if (el.endre.open) return;
         if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
         if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
             e.preventDefault();

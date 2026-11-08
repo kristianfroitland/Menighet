@@ -8,12 +8,15 @@
     kan se, ingen personlige notater, for skjermen står der alle ser den. %>
 <body class="scene-side">
 <main class="scene" id="innhold">
+    <%# Video fra et capture card eller kamera på maskinen (v1.78), valgt i verktøyene. Går rett til skjermen, aldri til serveren. %>
+    <video class="scene-video" id="scene-video" autoplay muted playsinline hidden></video>
     <div class="scene-topp">
         <span class="scene-mote"><%= mote.tittel || formaterDato(mote.dato, t) %><span class="scene-del" id="scene-del"<% if (liveDel !== 'ovelse') { %> hidden<% } %>> · <%= t('ovelse.tittel') %></span></span>
         <span class="scene-klokke" id="scene-klokke"></span>
     </div>
 
     <p class="scene-kontakt" id="scene-kontakt" role="status" hidden><%= t('scene.utenKontakt') %></p>
+    <p class="scene-kontakt" id="scene-video-feil" role="status" hidden><%= t('scene.videoFeil') %></p>
 
     <div class="scene-midt">
         <p class="scene-etikett" id="scene-etikett"><%= t('live.kobler') %></p>
@@ -24,6 +27,10 @@
     <p class="scene-neste" id="scene-neste"></p>
 
     <div class="scene-verktoy" id="scene-verktoy">
+        <select id="scene-videokilde" aria-label="<%= t('scene.video') %>" hidden>
+            <option value=""><%= t('scene.videoAv') %></option>
+            <option value="velg"><%= t('scene.videoVelg') %></option>
+        </select>
         <button type="button" id="scene-fullskjerm" hidden><%= t('scene.fullskjerm') %></button>
         <a href="<%= moteUrl %>" data-tilbake><%= t('felles.lukk') %></a>
     </div>
@@ -47,6 +54,7 @@ const TEKST = {
     klokka: <%- jsonForScript(t('styring.klokka')) %>,
     starterOm: <%- jsonForScript(t('scene.starterOm')) %>,
     neste: <%- jsonForScript(t('styring.neste')) %>,
+    videoKilde: <%- jsonForScript(t('scene.videoKilde')) %>,
 };
 
 const elKlokke = document.getElementById('scene-klokke');
@@ -205,6 +213,7 @@ function visVerktoy() {
     document.body.classList.remove('scene-stille');
     clearTimeout(skjulTimer);
     skjulTimer = setTimeout(() => {
+        if (verktoy.contains(document.activeElement)) return visVerktoy();
         verktoy.classList.add('skjult');
         document.body.classList.add('scene-stille');
     }, 4000);
@@ -216,6 +225,74 @@ if (window.opener && lukk) lukk.addEventListener('click', (e) => { e.preventDefa
 document.addEventListener('pointermove', visVerktoy);
 document.addEventListener('pointerdown', visVerktoy);
 visVerktoy();
+
+// ---------- Video fra capture card eller kamera (v1.78) ----------
+// Et capture card er et vanlig kamera for nettleseren. Valget huskes på maskinen (localStorage), og bildet går rett fra
+// kortet til skjermen: ingenting sendes noe sted, så det virker også uten nett. Uten lyd, så det aldri blir rundgang.
+const VIDEO_NOKKEL = 'showflow-scene-video';
+const elVideo = document.getElementById('scene-video');
+const elKilde = document.getElementById('scene-videokilde');
+const elVideoFeil = document.getElementById('scene-video-feil');
+let videoStrom = null;
+const husk = (verdi) => { try { if (verdi) localStorage.setItem(VIDEO_NOKKEL, verdi); else localStorage.removeItem(VIDEO_NOKKEL); } catch (e) { /* uten lager: virker til siden lukkes */ } };
+const husket = () => { try { return localStorage.getItem(VIDEO_NOKKEL) || ''; } catch (e) { return ''; } };
+
+function stoppVideo() {
+    if (videoStrom) videoStrom.getTracks().forEach((spor) => spor.stop());
+    videoStrom = null;
+    elVideo.srcObject = null;
+    elVideo.hidden = true;
+    document.body.classList.remove('scene-med-video');
+}
+
+async function fyllKilder(valgt) {
+    const enheter = (await navigator.mediaDevices.enumerateDevices()).filter((e) => e.kind === 'videoinput');
+    const harNavn = enheter.some((e) => e.label);
+    while (elKilde.options.length > 1) elKilde.remove(1);
+    // Uten navn har nettleseren ikke gitt lov ennå: da må vi spørre før lista kan vises.
+    if (!harNavn) elKilde.add(new Option(elKilde.dataset.velg, 'velg'));
+    enheter.forEach((e, i) => { if (harNavn) elKilde.add(new Option(e.label || TEKST.videoKilde.replace('{n}', i + 1), e.deviceId)); });
+    elKilde.value = [...elKilde.options].some((o) => o.value === valgt) ? valgt : '';
+}
+
+async function startVideo(deviceId) {
+    stoppVideo();
+    elVideoFeil.hidden = true;
+    try {
+        videoStrom = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } } : true,
+        });
+    } catch (feil) {
+        videoStrom = null;
+        elVideoFeil.hidden = false;
+        husk('');
+        await fyllKilder('');
+        return;
+    }
+    const brukt = videoStrom.getVideoTracks()[0];
+    const id = (brukt && brukt.getSettings().deviceId) || deviceId;
+    // Dras kortet ut, forsvinner boksen i stedet for å stå svart.
+    if (brukt) brukt.addEventListener('ended', () => { stoppVideo(); fyllKilder(''); });
+    elVideo.srcObject = videoStrom;
+    elVideo.hidden = false;
+    document.body.classList.add('scene-med-video');
+    husk(id);
+    await fyllKilder(id);
+}
+
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    elKilde.dataset.velg = elKilde.options[1].text;
+    elKilde.hidden = false;
+    elKilde.addEventListener('change', () => {
+        const verdi = elKilde.value;
+        if (verdi === '') { stoppVideo(); husk(''); }
+        else if (verdi === 'velg') startVideo(null);
+        else startVideo(verdi);
+    });
+    const forrige = husket();
+    if (forrige) startVideo(forrige); else fyllKilder('').catch(() => {});
+}
 </script>
 </body>
 </html>
