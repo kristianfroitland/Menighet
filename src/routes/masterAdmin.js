@@ -14,6 +14,7 @@ const TOFAKTOR_VINDU_MS = 5 * 60 * 1000;
 const masterAdminsRepo = require('../repos/masterAdmins');
 const sperre = require('../innloggingssperre');
 const masterInnlogging = require('../masterInnlogging');
+const proveperiode = require('../proveperiode');
 const tenantsRepo = require('../repos/tenants');
 const usersRepo = require('../repos/users');
 const staffingRolesRepo = require('../repos/staffingRoles');
@@ -433,7 +434,8 @@ async function visOrganisasjon(req, res, tenant, { verdier, feil = [] } = {}) {
         harSso: tenant.sso.google.aktivert || tenant.sso.microsoft.aktivert,
         grunnUrl: grunnUrlFraForesporsel(req),
         // Faste koder, aldri tekst fra adressen — en lenke skal ikke kunne vise en egen melding.
-        lagret: req.method === 'GET' ? ({ 1: 'mst.lagret', byttet: 'mst.adresseByttet', moduler: 'modul.lagret' })[req.query.lagret] || null : null,
+        lagret: req.method === 'GET' ? ({ 1: 'mst.lagret', byttet: 'mst.adresseByttet', moduler: 'modul.lagret', lisens: 'mst.lisensLagret', forlenget: 'mst.forlenget' })[req.query.lagret] || null : null,
+        forlengDager: proveperiode.FORLENG_DAGER,
         moduler: modulTekster(res.locals.t),
         csrf: sikreCsrf(req),
     });
@@ -514,6 +516,21 @@ router.post('/tenants/:id/slett', kreverMasterAdmin, async (req, res) => {
 
 // `tilbake=side` sender tilbake til organisasjonens egen side (fast verdi — aldri en adresse fra skjemaet).
 const tilbakeEtterStatus = (req) => (req.body.tilbake === 'side' ? `/master/tenants/${Number.parseInt(req.params.id, 10) || 0}` : '/master');
+
+// Prøveperioden (v1.73): lisens (en vanlig kunde fra nå av) eller forlengelse. Begge åpner en stengt prøve igjen.
+router.post('/tenants/:id/lisens', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    if (sjekkCsrf(req) && (await tenantsRepo.gjorTilLisens(tenant.id))) return res.redirect(`/master/tenants/${tenant.id}?lagret=lisens`);
+    res.redirect(`/master/tenants/${tenant.id}`);
+});
+
+router.post('/tenants/:id/forleng', kreverMasterAdmin, async (req, res) => {
+    const tenant = await finnOrganisasjon(req);
+    if (!tenant) return visFeil(res, 404);
+    if (sjekkCsrf(req) && (await tenantsRepo.forlengProve(tenant.id, proveperiode.FORLENG_DAGER))) return res.redirect(`/master/tenants/${tenant.id}?lagret=forlenget`);
+    res.redirect(`/master/tenants/${tenant.id}`);
+});
 
 router.post('/tenants/:id/suspender', kreverMasterAdmin, async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect('/master');

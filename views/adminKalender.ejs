@@ -132,7 +132,7 @@
     <%- include('partials/footer') %>
 </div>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 // Flervalg i forslagslista. Samme oppførsel som møtelista på Planlegg møte.
 (function () {
     var skjema = document.getElementById('forslag-massehandling');

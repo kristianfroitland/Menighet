@@ -154,7 +154,7 @@
                                     <button type="submit" class="knapp liten" aria-label="<%= t('besok.flyttNed') %>">↓</button>
                                 </form>
                                 <form method="post" action="<%= tenant.basePath %>/admin-oppsett/besok-kategori/<%= k.id %>/slett" style="margin:0;"
-                                      onsubmit="return confirm('<%= t('besok.bekreftFjern') %>');">
+                                      data-bekreft="<%= t('besok.bekreftFjern') %>">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <button type="submit" class="knapp liten faresone"><%= t('besok.fjern') %></button>
                                 </form>
@@ -196,7 +196,7 @@
                             <input type="hidden" name="csrf" value="<%= csrf %>">
                             <input type="hidden" name="id" value="<%= m.id %>">
                             <input type="text" name="tekst" maxlength="255" value="<%= m.tekst %>" aria-label="<%= t('mat.oppgaveliste') %>"
-                                   onchange="this.form.submit()" style="border:none; background:transparent; padding:0.2rem 0;">
+                                   data-send-ved-endring style="border:none; background:transparent; padding:0.2rem 0;">
                         </form>
                         <div class="rad-knapper">
                             <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave/<%= m.id %>/flytt" style="margin:0;">
@@ -210,7 +210,7 @@
                                 <button type="submit" class="knapp liten" <%= i === matMaler.length - 1 ? 'disabled' : '' %> aria-label="<%= t('besok.flyttNed') %>">↓</button>
                             </form>
                             <form method="post" action="<%= tenant.basePath %>/admin-oppsett/mat-oppgave/<%= m.id %>/slett" style="margin:0;"
-                                  onsubmit="return confirm('<%= t('mat.bekreftSlettMal') %>');">
+                                  data-bekreft="<%= t('mat.bekreftSlettMal') %>">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">
                                 <button type="submit" class="knapp liten faresone"><%= t('felles.fjern') %></button>
                             </form>
@@ -262,7 +262,7 @@
         <summary><h2><%= t('oppsett.gamleLenkerTittel') %></h2></summary>
         <p class="forklaring"><%= t('oppsett.gamleLenkerForklaring') %></p>
         <form method="post" action="<%= tenant.basePath %>/admin-oppsett/bytt-feed-nokkel"
-              onsubmit="return confirm('<%= t('oppsett.gamleLenkerBekreft') %>');">
+              data-bekreft="<%= t('oppsett.gamleLenkerBekreft') %>">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <button type="submit" class="knapp faresone"><%= t('oppsett.gamleLenkerKnapp') %></button>
         </form>

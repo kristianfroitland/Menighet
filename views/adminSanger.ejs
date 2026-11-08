@@ -318,7 +318,7 @@
             <% } %>
 
             <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/slett"
-                  onsubmit="return confirm(<%= JSON.stringify(t('sang.bekreftSlett')) %>);"
+                  data-bekreft="<%= t('sang.bekreftSlett') %>\"
                   style="margin-top:1.5rem; border-top:1px solid var(--papir-mork); padding-top:1rem;">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten faresone"><%= t('sang.slett') %></button>
@@ -331,7 +331,7 @@
     </div>
 
 <script src="<%= eiendel('/akkordteori.js') %>"></script>
-<script>
+<script nonce="<%= locals.nonce %>">
 /**
  * Import fra «akkorder over tekst» (Ultimate Guitar o.l.).
  *

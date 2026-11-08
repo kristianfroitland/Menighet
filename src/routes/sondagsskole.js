@@ -25,14 +25,12 @@ const { formaterDato } = require('../helpers');
 router.use(kreverSondagsskole);
 
 router.get('/', async (req, res) => {
-    const [alleMoter, roller, personer] = await Promise.all([
-        meetingsRepo.hentAlle(req.tenant.id),
+    const idag = new Date().toISOString().slice(0, 10);
+    const [moter, roller, personer] = await Promise.all([
+        meetingsRepo.hentKommende(req.tenant.id, idag, 30),
         staffingRepo.hentIGruppe(req.tenant.id, 'sondagsskole'),
         usersRepo.hentAlle(req.tenant.id),
     ]);
-
-    const idag = new Date().toISOString().slice(0, 10);
-    const moter = alleMoter.filter((m) => String(m.dato).slice(0, 10) >= idag).slice(0, 30);
 
     const [tekster, fjernet, ...utilgjengeligheter] = await Promise.all([
         ssRepo.hentForMoter(moter.map((m) => m.id)),

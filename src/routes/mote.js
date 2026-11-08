@@ -130,14 +130,16 @@ function finnPerson(personer, id) {
 router.get('/:id/rediger', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
-    const [roller, fjernedeRoller, personer, vanligeRoller, utilgjengeligeUserIder, maler, alleMoter, vedleggPerPunkt] = await Promise.all([
+    const [roller, fjernedeRoller, personer, vanligeRoller, utilgjengeligeUserIder, maler, andreMoter, vedleggPerPunkt] = await Promise.all([
         staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         staffingRolesRepo.hentFjernetFraMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         usersRepo.hentVanligeRoller(req.tenant.id),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
         malerRepo.hentAlle(req.tenant.id),
-        meetingsRepo.hentAlle(req.tenant.id),
+        // Bare møter det faktisk er noe å kopiere FRA, og aldri dette møtet selv.
+        // Nyeste først — det man vil gjenbruke er som regel forrige gudstjeneste.
+        meetingsRepo.hentKopierbare(req.tenant.id, mote.id),
         vedleggRepo.hentForPunkter(req.tenant.id, meetingsRepo.allePunkter(mote).map((p) => p.id)),
     ]);
     const arrPerSang = await arrRepo.hentForSanger(req.tenant.id, meetingsRepo.allePunkter(mote).map((p) => p.sangId));
@@ -146,13 +148,6 @@ router.get('/:id/rediger', async (req, res) => {
     const serie = mote.serieId ? await serierRepo.finn(req.tenant.id, mote.serieId) : null;
     if (serie) serie.beskrivelse = beskrivMonster(serie, res.locals.t);
     const rolle = (res.locals.session.user || {}).rolle;
-
-    // Bare møter det faktisk er noe å kopiere FRA, og aldri dette møtet selv.
-    // Nyeste først — det man vil gjenbruke er som regel forrige gudstjeneste.
-    const andreMoter = alleMoter
-        .filter((m) => m.id !== mote.id && m.kjoreplan.length > 0)
-        .sort((a, b) => (a.dato < b.dato ? 1 : -1))
-        .slice(0, 25);
 
     res.render('moteRediger', {
         mote,

@@ -10,6 +10,7 @@ const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { visFeil } = require('../feilside');
 const { grunnUrlFraForesporsel } = require('../helpers');
 const { config } = require('../config');
+const proveregistreringer = require('../repos/proveregistreringer');
 
 const router = lagRouter();
 
@@ -35,6 +36,8 @@ router.get('/:id', async (req, res) => {
     const feil = h.type === 'feil' && h.tenant_id ? await feilloggRepo.hentForOrganisasjon(h.tenant_id, h.opprettet) : [];
     res.render('masterHenvendelse', {
         h,
+        // Prøveperioden skjemaet startet (v1.73): om lenken er brukt, og organisasjonen den laget.
+        prove: h.type === 'kontakt' ? await proveregistreringer.forHenvendelse(h.id) : null,
         samtale,
         tid,
         tilClaude: h.type === 'feil' ? henvendelser.tilClaude(h, samtale, feil) : null,

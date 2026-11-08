@@ -182,10 +182,14 @@
       .then(function (r) {
         if (r.status === 429) throw new Error('rate');
         if (!r.ok) throw new Error(String(r.status));
+        return r.json().catch(function () { return {}; });
+      })
+      .then(function (svar) {
         remember(fp);
         form.reset();
         opened = Date.now();
-        say(T.sendt);
+        // Gikk lenken til prøveperioden ut (v1.73), sier siden at den ligger i innboksen deres.
+        say(svar && svar.prove ? T.sendtProve : T.sendt);
       })
       .catch(function (err) {
         if (err && err.message === 'rate') {

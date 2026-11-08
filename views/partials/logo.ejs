@@ -15,7 +15,7 @@
     <% if (negativLogo && !valgtTema) { %><picture><source srcset="<%= negativLogo %>" media="(prefers-color-scheme: dark)"><% } %>
     <img src="<%= logoSrc %>" alt="<%= tenant.settings.siteNavn %>" class="tenant-logo"
          id="<%= logoId %>"
-         onerror="this.style.display='none'; document.getElementById('<%= logoId %>-reserve').style.display='';">
+         data-reserve="<%= logoId %>-reserve">
     <% if (negativLogo && !valgtTema) { %></picture><% } %>
     <span class="cue-light" id="<%= logoId %>-reserve" style="display:none"></span>
 <% } else { %>

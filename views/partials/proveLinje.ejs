@@ -1,0 +1,9 @@
+<%# Prøveperioden (v1.73): for admin og ansatte, så de vet når den går ut og hvem de kontakter for lisens.
+    proveKontakt settes av middleware/tenant.js#proveSperre. %>
+<% if (typeof tenant !== 'undefined' && tenant && tenant.prove && !tenant.prove.utlopt && typeof proveKontakt === 'string' && typeof proveDato === 'string'
+       && typeof rolle === 'string' && ['admin', 'ansatt'].includes(rolle)) { %>
+<div class="demo-linje prove-linje" role="region" aria-label="<%= t('prove.region') %>">
+    <span class="demo-linje-tekst"><%= t('prove.linje', { dato: proveDato }) %></span>
+    <a href="mailto:<%= proveKontakt %>" class="demo-linje-lenke"><%= t('prove.kontakt') %></a>
+</div>
+<% } %>

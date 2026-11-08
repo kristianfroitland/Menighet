@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('prove.utloptTittel') + ' – ' + org }) %>
+</head>
+<body>
+<%# Prøveperioden er over (v1.73, middleware/tenant.js#proveSperre). Uten meny: organisasjonen er stengt. %>
+<div class="side">
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= t('prove.utloptTittel') %></h1></div>
+    <div class="melding"><%= t('prove.utloptTekst', { org: org, dato: dato, slettes: slettes }) %></div>
+    <p><a href="mailto:<%= kontakt %>" class="knapp utvidet"><%= t('prove.kontakt') %></a></p>
+    <p><a href="<%= tenant.basePath %>/logg-ut" data-tilbake><%= t('prove.loggUt') %></a></p>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

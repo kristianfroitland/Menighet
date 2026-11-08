@@ -12,6 +12,8 @@ const { lagOversetter, tilgjengeligeSprak } = require('../i18n');
 const { visFeil } = require('../feilside');
 const { PERSONAS } = require('../demodata');
 const { harModul } = require('../moduler');
+const { datoISetning } = require('../helpers');
+const { SLETT_ETTER_DAGER } = require('../proveperiode');
 
 /** Slår opp tenanten fra URL-sluggen og henger den på req.tenant/res.locals.tenant. */
 async function resolveTenant(req, res, next) {
@@ -78,6 +80,32 @@ function demoSperre(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.is('multipart/form-data')) {
         return visFeil(res, 403, 'feilside.demo');
     }
+    next();
+}
+
+/**
+ * Prøveperioden fra salgssiden (v1.73, src/proveperiode.js): når tiden er ute, er organisasjonen stengt for alle
+ * unntatt master-admin, med en side som forklarer hvorfor og hvem de kan kontakte. Utlogging virker fortsatt. Eget
+ * domene er ikke med i en prøveperiode (krever oppsett hos MSP-admin), så den siden er stengt og skjult i menyen.
+ */
+const PROVE_SPERRET = ['/admin-url'];
+
+function proveSperre(req, res, next) {
+    const prove = req.tenant && req.tenant.prove;
+    if (!prove) return next();
+    const t = res.locals.t;
+    const dato = String(prove.utloper).slice(0, 10);
+    // Til linja øverst (partials/proveLinje.ejs).
+    res.locals.proveKontakt = config.kontakt.til;
+    res.locals.proveDato = datoISetning(dato, t);
+    if (req.session && req.session.masterAdmin) return next();
+    if (prove.utlopt && req.path !== '/logg-ut') {
+        const slettes = new Date(Date.parse(dato + 'T00:00:00Z') + SLETT_ETTER_DAGER * 86400000).toISOString().slice(0, 10);
+        return res.status(403).render('proveUtlopt', {
+            org: req.tenant.navn, dato: datoISetning(dato, t), slettes: datoISetning(slettes, t), kontakt: config.kontakt.til,
+        });
+    }
+    if (PROVE_SPERRET.some((p) => req.path === p || req.path.startsWith(p + '/'))) return visFeil(res, 403, 'feilside.prove');
     next();
 }
 
@@ -432,5 +460,7 @@ module.exports = {
     kreverMasterAdmin,
     demoSperre,
     DEMO_SPERRET,
+    proveSperre,
+    PROVE_SPERRET,
     kreverModul,
 };

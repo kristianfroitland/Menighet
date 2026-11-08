@@ -76,7 +76,7 @@
             <% bilder.forEach(function (v) { %>
                 <% var manglerId = 'mangler-' + v.id; %>
                 <img class="stand-bilde-viewer" src="<%= filUrl(v) %>" alt="<%= v.opprinnelig_navn %>"
-                     onerror="this.style.display='none'; document.getElementById('<%= manglerId %>').hidden = false;">
+                     data-reserve="<%= manglerId %>">
                 <p class="stand-fil-mangler" id="<%= manglerId %>" hidden>
                     <%= t('notestativ.filMangler') %><br><span><%= v.opprinnelig_navn %></span>
                 </p>
@@ -106,7 +106,7 @@
     <% } %>
 
 </main>
-<script>
+<script nonce="<%= locals.nonce %>">
 // /akkordark.js henter disse fra siden. De MÅ defineres før filen lastes —
 // uten dem feiler «min toneart»-knappen og capo-hintet stille, uten at noe
 // annet på siden ser galt ut. (Det var nettopp det som skjedde da tegningen

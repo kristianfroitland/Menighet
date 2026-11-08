@@ -100,6 +100,11 @@ async function merkLest(id) {
     await pool.query('UPDATE henvendelser SET ulest = FALSE WHERE id = ? AND ulest = TRUE', [id]);
 }
 
+/** Tilbake i innboksen som ulest og åpen, f.eks. når en prøveperiode snart går ut (v1.73). */
+async function merkUlest(id) {
+    await pool.query("UPDATE henvendelser SET ulest = TRUE, status = 'apen', sist_melding = NOW() WHERE id = ?", [id]);
+}
+
 async function settStatus(id, status) {
     await pool.query('UPDATE henvendelser SET status = ? WHERE id = ?', [status, id]);
 }
@@ -136,5 +141,5 @@ async function finnVedToken(token) {
 
 module.exports = {
     opprettKontakt, opprettFeil, fraKunde, fraMsp, settEpostStatus, finnSvarSomFeilet, meldinger,
-    liste, finn, antallUleste, merkLest, settStatus, slett, listeForBruker, finnForBruker, finnVedToken,
+    liste, finn, antallUleste, merkLest, merkUlest, settStatus, slett, listeForBruker, finnForBruker, finnVedToken,
 };

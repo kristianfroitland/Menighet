@@ -39,6 +39,8 @@ const demoer = [];
 async function ryddBort() {
     for (const slug of demoer.splice(0)) await pool.query("DELETE FROM tenants WHERE slug = ? AND slug LIKE 'demo-%'", [slug]);
     await pool.query('DELETE FROM henvendelser WHERE epost LIKE ?', [`%@${DOMENE}`]);
+    // Lenkene til prøveperioden skjemaet lager (v1.73).
+    await pool.query('DELETE FROM proveregistreringer WHERE epost LIKE ?', [`%@${DOMENE}`]);
     const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
     for (const r of rader) {
         await pool.query('DELETE FROM feillogg WHERE siste_tenant_id = ?', [r.id]);
@@ -114,9 +116,10 @@ async function kjor(basis, port, stub, A, B, masterEpost) {
     const sendt0 = stub.meldinger.length;
     const skjemaSvar = await besok().post('/api/contact', skjema({ lang: 'nb', phone: '12345678' }));
     const kari = await sisteKontakt(nbEpost);
-    sjekk('skjemaet lager en sak med feltene, og sender ingen e-post',
-        [skjemaSvar.status, kari && [kari.type, kari.status, kari.ulest, kari.navn, kari.kirke, kari.telefon, kari.storrelse, kari.sprak], await meldingerI(kari.id), stub.meldinger.length - sendt0],
-        [200, ['kontakt', 'apen', 1, 'Kari Kontakt', 'Testkirken', '12345678', 'Under 25', 'nb'], [{ fra: 'kunde', tekst: 'Vi vil se en demo.', epost_status: null }], 0]);
+    // Fra 1.73 går lenken som starter prøveperioden ut, bare til adressen i skjemaet (test-prove har resten).
+    sjekk('skjemaet lager en sak med feltene, og bare lenken til prøveperioden går på e-post, til den som spurte',
+        [skjemaSvar.status, kari && [kari.type, kari.status, kari.ulest, kari.navn, kari.kirke, kari.telefon, kari.storrelse, kari.sprak], await meldingerI(kari.id), stub.meldinger.slice(sendt0).map((m) => m.to)],
+        [200, ['kontakt', 'apen', 1, 'Kari Kontakt', 'Testkirken', '12345678', 'Under 25', 'nb'], [{ fra: 'kunde', tekst: 'Vi vil se en demo.', epost_status: null }], [[nbEpost]]]);
     sjekk('hver sak har sin egen lenke på 64 tegn', /^[0-9a-f]{64}$/.test(kari.token), true);
     const onde = `<img src=x onerror=alert(1)>`;
     await besok().post('/api/contact', skjema({ name: onde, church: onde, email: `en@${DOMENE}`, message: `<script>alert(2)</script>` }));
@@ -157,12 +160,13 @@ async function kjor(basis, port, stub, A, B, masterEpost) {
     // ---------------------------------------------------------------
     overskrift('Svaret går på e-post til adressen kunden skrev');
     // ---------------------------------------------------------------
+    const svarFor = stub.meldinger.length;
     await master.post(`/master/innboks/${kari.id}/svar`, { tekst: 'Uten CSRF' });
     await master.post(`/master/innboks/${kari.id}/svar`, { csrf: csrfM, tekst: '   ' });
-    sjekk('uten CSRF eller uten tekst: ingenting', [(await meldingerI(kari.id)).length, stub.meldinger.length - sendt0], [1, 0]);
+    sjekk('uten CSRF eller uten tekst: ingenting', [(await meldingerI(kari.id)).length, stub.meldinger.length - svarFor], [1, 0]);
     const svar1 = await master.post(`/master/innboks/${kari.id}/svar`, { csrf: csrfM, tekst: 'Hei! Vi tar <b>en prat</b>.\nPasser torsdag?' });
     const epost = stub.meldinger[stub.meldinger.length - 1] || { to: [] };
-    sjekk('nøyaktig én e-post, til kunden, med svar til oss', [svar1.status, stub.meldinger.length - sendt0, epost.to, epost.custom_headers], [302, 1, [nbEpost], [{ header: 'Reply-To', value: KONTAKT_TIL }]]);
+    sjekk('nøyaktig én e-post, til kunden, med svar til oss', [svar1.status, stub.meldinger.length - svarFor, epost.to, epost.custom_headers], [302, 1, [nbEpost], [{ header: 'Reply-To', value: KONTAKT_TIL }]]);
     sjekk('...fra Showflow, med kundens navn og teksten', [epost.sender.startsWith('"Showflow"'), epost.subject, epost.text_body.includes('Kari Kontakt'), epost.text_body.includes('Passer torsdag?')], [true, nb['epost.svarEmne'].replace('{site}', 'Showflow'), true, true]);
     sjekk('...HTML-en escaper teksten og beholder linjeskiftet', [epost.html_body.includes('<b>en prat'), epost.html_body.includes('&lt;b&gt;en prat&lt;/b&gt;.<br>Passer torsdag?')], [false, true]);
     const lenkeSti = `/henvendelse/${kari.token}`;

@@ -76,6 +76,8 @@ function byggEpostHtml(tenant, { t, mottakerNavn, lenke, innledning, knappetekst
  *                («Glemt passord»), ikke en administrator
  *   paaminnelse  { mottakerNavn, lenke, moteNavn, emneNavn, tidspunkt, roller }
  *   henvendelseSvar { mottakerNavn, svar, lenke } — svar fra innboksen hos MSP-admin (v1.70)
+ *   proveStart   { mottakerNavn, kirke, lenke } — lenken som starter prøveperioden (v1.73)
+ *   provePaaminnelse { mottakerNavn, kirke, dato, lenke } — prøveperioden går snart ut (v1.73)
  *   test         {}
  */
 function lagEpost(type, tenant, data = {}) {
@@ -132,6 +134,28 @@ function lagEpost(type, tenant, data = {}) {
                 ...felles, utloper: false,
                 innledning: `${htmlMedFet(t, 'epost.paTekst', verdier)}<br><br>${escapeHtml(t('epost.paBe'))}`,
                 knappetekst: t('epost.paKnapp'),
+            }),
+        };
+    }
+    if (type === 'proveStart') {
+        return {
+            subject: t('epost.proveEmne', { kirke: data.kirke }),
+            text: `${hei}\n\n${t('epost.proveTekst', { kirke: data.kirke })}\n\n${data.lenke}\n`,
+            html: byggEpostHtml(tenant, {
+                ...felles, utloper: false,
+                innledning: htmlMedFet(t, 'epost.proveTekst', { kirke: data.kirke }),
+                knappetekst: t('epost.proveKnapp'),
+            }),
+        };
+    }
+    if (type === 'provePaaminnelse') {
+        return {
+            subject: t('epost.provePaaminnelseEmne', { kirke: data.kirke, dato: data.dato }),
+            text: `${hei}\n\n${t('epost.provePaaminnelseTekst', { kirke: data.kirke, dato: data.dato })}\n\n${data.lenke}\n`,
+            html: byggEpostHtml(tenant, {
+                ...felles, utloper: false,
+                innledning: htmlMedFet(t, 'epost.provePaaminnelseTekst', { kirke: data.kirke, dato: data.dato }),
+                knappetekst: t('epost.provePaaminnelseKnapp'),
             }),
         };
     }
@@ -217,10 +241,26 @@ async function sendHenvendelseSvar(tenant, { til, mottakerNavn, svar, lenke, sva
     return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text, html: innhold.html, svarTil });
 }
 
+/**
+ * Prøveperioden (v1.73): fra Showflow, ikke fra en organisasjon, med svar til KONTAKT_TIL. Lenken til start går til
+ * en adresse hvem som helst kan ha skrevet inn, så grensene ligger i src/proveperiode.js (per adresse) og i skjemaet.
+ */
+function sendProveStart({ til, mottakerNavn, kirke, lenke, svarTil, t }) {
+    if (!kanSende(null)) return Promise.resolve({ sendt: false, grunn: 'av' });
+    const innhold = lagEpost('proveStart', { settings: { siteNavn: STANDARD_VISNINGSNAVN } }, { t, mottakerNavn, kirke, lenke });
+    return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text, html: innhold.html, svarTil });
+}
+
+function sendProvePaaminnelse({ til, mottakerNavn, kirke, dato, lenke, svarTil, t }) {
+    if (!kanSende(null)) return Promise.resolve({ sendt: false, grunn: 'av' });
+    const innhold = lagEpost('provePaaminnelse', { settings: { siteNavn: STANDARD_VISNINGSNAVN } }, { t, mottakerNavn, kirke, dato, lenke });
+    return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text, html: innhold.html, svarTil });
+}
+
 /** Test-e-post fra master-panelet, for å se at nøkkelen og avsenderen virker. Går ikke via noen organisasjon. */
 function sendTest(til, t) {
     const innhold = lagEpost('test', { settings: { siteNavn: STANDARD_VISNINGSNAVN } }, { t });
     return smtp2go.send({ fraNavn: STANDARD_VISNINGSNAVN, til, emne: innhold.subject, tekst: innhold.text });
 }
 
-module.exports = { kanSende, sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendHenvendelseSvar, sendTest, lagEpost };
+module.exports = { kanSende, sendInvitasjon, sendPassordLenke, sendLagtTil, sendPaaminnelse, sendHenvendelseSvar, sendProveStart, sendProvePaaminnelse, sendTest, lagEpost };

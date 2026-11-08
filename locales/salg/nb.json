@@ -215,7 +215,7 @@
       },
       {
         "tittel": "Kjør møtet live",
-        "tekst": "Møtelederen trykker Neste. Alle skjermer følger med, med nedtelling og forventet sluttid."
+        "tekst": "Møtelederen trykker Neste. Alle skjermer følger med, med nedtelling og forventet sluttid — også sceneklokka på scenen."
       }
     ]
   },
@@ -277,11 +277,26 @@
         "ikon": "design",
         "tittel": "Designbestillinger",
         "tekst": "Be designeren om en plakat eller et lysbilde, med frist. Filer, kommentarer og status ligger sammen med bestillingen, mellom dere to."
+      },
+      {
+        "ikon": "ovelse",
+        "tittel": "Øvelse før møtet",
+        "tekst": "Lydsjekk og gjennomgang får egen dato, eget klokkeslett og egne punkter, med sanger og filer. De som skal være med, får øvelsen i kalenderen, og den kan skrives ut for seg."
+      },
+      {
+        "ikon": "scene",
+        "tittel": "Sceneklokke og kontrollrom",
+        "tekst": "Store tall for dem på scenen. Styr møtet fra PC eller Mac ved lydbordet, med sceneklokka på skjerm 2 — også om nettet faller ut."
+      },
+      {
+        "ikon": "program",
+        "tittel": "Programmet med deres preg",
+        "tekst": "Klokkeslett på hvert punkt, deres toppbilde og logo, og egen tekst på siste linje. Som PDF, på språket til den som laster det ned."
       }
     ],
     "resten": {
       "tittel": "Og resten",
-      "tekst": "Bemanningsmatrise for ukene framover, besøkstall med utvikling, søk i møter, sanger og personer, private notater, program til utskrift, CCLI-rapport, aktivitetslogg for admin, mørk modus, eget domene og egen logo, tofaktor-innlogging, og åtte språk — hver person velger sitt."
+      "tekst": "Bemanningsmatrise for ukene framover, roller som bare gjelder ett møte, besøkstall med utvikling, søk i møter, sanger og personer, private notater, CCLI-rapport, aktivitetslogg for admin, mørk modus, eget domene og egen logo, tofaktor-innlogging, feilmelding rett fra appen, og åtte språk — hver person velger sitt."
     },
     "fokus": "Showflow gjør én ting — søndagen — og gjør den ferdig.",
     "ikke": [
@@ -317,13 +332,13 @@
       },
       {
         "hvem": "E-post",
-        "tittel": "Egen e-posttjener",
-        "tekst": "Invitasjoner og påminnelser kan gå ut fra menighetens egen adresse, gjennom deres egen SMTP."
+        "tittel": "Ingenting å sette opp",
+        "tekst": "Invitasjoner, påminnelser og passordlenker går ut i menighetens navn. Dere trenger ingen egen e-posttjener."
       },
       {
         "hvem": "Utskrift",
         "tittel": "Program som PDF",
-        "tekst": "Et ferdig program med kjøreplan og hvem som er med, klart til å skrives ut eller sendes videre."
+        "tekst": "Et ferdig program med klokkeslett, kjøreplan og hvem som er med, klart til å skrives ut eller sendes videre."
       }
     ]
   },
@@ -348,19 +363,23 @@
   "live": {
     "label": "Live",
     "tittel": "Den delen et regneark ikke klarer",
-    "lede": "Når talen drar fem minutter over, vet alle det. Live-visningen viser punktet som går nå, hva som kommer, og om dere er i rute eller på overtid. Møtelederen flytter hele teamet videre med én knapp.",
+    "lede": "Når talen drar fem minutter over, vet alle det. Live-visningen viser punktet som går nå, hva som kommer, og om dere er i rute eller på overtid. Møtelederen flytter hele teamet videre med én knapp — fra telefonen, eller fra kontrollrommet ved lydbordet.",
     "punkter": [
       {
         "tittel": "På alle skjermer",
         "tekst": "Telefonen i lomma, laptopen ved lydbordet, en skjerm på scenen. Samme sekund, samme bilde."
       },
       {
-        "tittel": "Lys eller mørk",
-        "tekst": "Mørk for teknikken og scenen. Lys for backstage og kjøkkenet."
+        "tittel": "Sceneklokke",
+        "tekst": "Store tall for dem på scenen: tid igjen, gult det siste minuttet og rødt når det går over tiden."
       },
       {
-        "tittel": "Én knapp",
-        "tekst": "Møtelederen trykker Neste. Ingen trenger å få beskjed to ganger."
+        "tittel": "Kontrollrom uten nett",
+        "tekst": "Styr fra PC eller Mac med tastaturet eller en fjernkontroll for presentasjoner. Faller nettet ut, kjører du videre, og alt sendes når det er tilbake."
+      },
+      {
+        "tittel": "Bare én styrer",
+        "tekst": "Kommer en annen inn, får den som styrer spørsmålet. Ingen trykker Neste hver sin gang."
       }
     ]
   },
@@ -422,7 +441,7 @@
       },
       {
         "s": "Kan vi prøve først?",
-        "svar": "Ja. Åpne demoen, så får du din egen kopi av en menighet som allerede er satt opp, og den slettes etter 24 timer. Eller bestill en demo, så viser vi dere Showflow med deres egen kjøreplan."
+        "svar": "Ja. Fyll ut skjemaet nederst, så får du en lenke på e-post som starter deres egen Showflow i 30 dager, med alt dere legger inn. Vil dere bare se hvordan den virker, kan du åpne demoen: en menighet som allerede er satt opp, som slettes etter 24 timer."
       },
       {
         "s": "Kan vi bruke vårt eget domene?",
@@ -458,7 +477,19 @@
       },
       {
         "s": "Finnes den i App Store?",
-        "svar": "Ikke i dag. Den installeres fra nettleseren i stedet: på Android får du en installer-knapp, og på iPhone er det Del → Legg til på Hjem-skjerm. Etter det oppfører den seg som en hvilken som helst annen app, med eget ikon og varsler."
+        "svar": "Ikke i dag. Den installeres fra nettleseren i stedet: på Android får du en installer-knapp, og på iPhone er det Del → Legg til på Hjem-skjerm. Etter det oppfører den seg som en hvilken som helst annen app, med eget ikon og varsler. Kontrollrommet installeres på samme måte på PC og Mac, fra Chrome eller Edge."
+      },
+      {
+        "s": "Hva om nettet faller ut under møtet?",
+        "svar": "Styr fra kontrollrommet på PC eller Mac. Det tar vare på møtet på maskinen, så du kan trykke videre, og sceneklokka på samme maskin følger med. Når nettet er tilbake, sendes det med tiden du faktisk trykket."
+      },
+      {
+        "s": "Kan to styre møtet samtidig?",
+        "svar": "Nei, bare én om gangen, så ingen trykker Neste hver sin gang. Kommer en annen inn, får den som styrer spørsmålet, og svarer ingen innen et minutt, tar den nye over."
+      },
+      {
+        "s": "Kan vi bruke bare en del av Showflow?",
+        "svar": "Ja. Funksjonene kan slås av og på hver for seg, så dere kan begynne med for eksempel bare bemanningen eller bare designbestillingene. Det som er slått av, forsvinner fra menyene, og ingenting slettes."
       },
       {
         "s": "Hva om en frivillig ikke kan likevel?",
@@ -487,7 +518,7 @@
       "Ta med den som setter opp vaktlista — det er der de skarpeste spørsmålene kommer fra."
     ],
     "skjemaTittel": "Bestill en demo",
-    "hint": "Fortell litt om menigheten, så tar vi kontakt.",
+    "hint": "Fortell litt om menigheten. Du får en lenke på e-post som starter deres egen Showflow i 30 dager, og vi tar kontakt.",
     "navn": "Navnet ditt",
     "kirke": "Menighet",
     "epost": "E-post",
@@ -544,7 +575,8 @@
       "telefon": "Telefon",
       "storrelse": "Størrelse på teamet",
       "ingenMelding": "(ingen melding)"
-    }
+    },
+    "sendtProve": "Takk! Sjekk e-posten din: der er lenken som starter deres egen Showflow i 30 dager. Vi tar også kontakt."
   },
   "demo": {
     "tittel": "Prøv demoen — Showflow",
@@ -563,7 +595,7 @@
       "moteleder": {
         "hvem": "Møteleder",
         "tittel": "Kjør søndagen live",
-        "tekst": "Åpne livestyringen, trykk Neste, og se live-visningen følge med på alle skjermer — med nedtelling og forventet sluttid.",
+        "tekst": "Åpne livestyringen eller kontrollrommet, trykk Neste, og se live-visningen og sceneklokka følge med — med nedtelling og forventet sluttid.",
         "knapp": "Prøv som møteleder"
       },
       "musiker": {

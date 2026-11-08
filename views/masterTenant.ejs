@@ -21,6 +21,24 @@
     <% if (lagret) { %><div class="melding"><%= t(lagret) %></div><% } %>
     <% feil.forEach(function (tekst) { %><div class="melding feil"><%= tekst %></div><% }); %>
 
+    <%# Prøveperioden fra salgssiden (v1.73, src/proveperiode.js). %>
+    <% if (org.prove) { %>
+    <div class="kort">
+        <h2><%= t('mst.proveTittel') %></h2>
+        <p class="forklaring"><%= org.prove.utlopt ? t('mst.proveUtlopt', { dato: String(org.prove.utloper).slice(0, 10) }) : t('mst.proveTil', { dato: String(org.prove.utloper).slice(0, 10) }) %></p>
+        <div class="rad-knapper">
+            <form method="post" action="/master/tenants/<%= org.id %>/lisens" data-bekreft="<%= t('mst.bekreftLisens') %>" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten"><%= t('mst.gjorLisens') %></button>
+            </form>
+            <form method="post" action="/master/tenants/<%= org.id %>/forleng" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <button type="submit" class="knapp liten sekundar"><%= t('mst.forleng', { n: forlengDager }) %></button>
+            </form>
+        </div>
+    </div>
+    <% } %>
+
     <div class="kort">
         <h2><%= t('mst.redigerTittel') %></h2>
         <form method="post" action="/master/tenants/<%= org.id %>">

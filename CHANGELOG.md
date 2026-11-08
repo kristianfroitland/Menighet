@@ -2,6 +2,42 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.73.0 – 8. november 2026
+
+**Prøveperiode fra «Bestill en demo».** Skjemaet på salgssiden lagres i innboksen som før, og i tillegg får de en lenke på e-post.
+Lenken lager deres egen organisasjon med navnet på menigheten, gjør dem til admin med passordet de velger, og logger dem inn.
+Den varer i 30 dager, med alt utenom eget domene, og en linje øverst sier hvor lenge. De får påminnelse på e-post 7 dager og
+1 dag før, og henvendelsen dukker opp som ulest i innboksen. Når tiden er ute, stenges den med en side som sier hvem de kan
+kontakte, og 60 dager etter slettes den. Under organisasjonen i /master: «Gjør om til lisens» og «Forleng 14 dager».
+Høyst tre lenker til samme adresse i døgnet. **Migrering 072.**
+
+**Express 5** (fra 4). Ingen endring du skal merke.
+
+**Språkvask** av svensk, dansk, tysk, spansk, polsk og ukrainsk: tysk bruker «du» overalt (feilsider og innlogging sa «Sie»),
+dansk sier «prøve» om øvelsen før møtet, polsk har ikke lenger verbformer som bare passer menn, ukrainsk har én apostrof, og
+eksempeladressene er på landets eget domene. En gjennomlesing av en med språket som morsmål er fortsatt å anbefale.
+
+**PDF-er på iPhone som app sendte deg ut av appen uten vei tilbake.** På hjemskjermen åpner iOS en fil inni app-vinduet,
+også når lenken ber om et eget vindu. Nå kommer det et lite ark i appen: «Lagre eller del» åpner delingsarket (Arkiver i Filer,
+Skriv ut, send), og «Lukk» tar deg tilbake. Gjelder PDF-ene, CSV-filene, EasyWorship, noter og vedlegg. På PC og Android er det som før.
+
+**Salgssiden er oppdatert:** øvelse før møtet, sceneklokke og kontrollrom (også uten nett), programmet med logo og toppbilde, bare én
+som styrer, og tre nye spørsmål (nettet faller ut, to som styrer, bare en del av Showflow). Teksten om egen e-posttjener er borte,
+for e-posten går gjennom Showflow fra 1.65.
+
+**Raskere for menigheter med mange møter.** Forsiden, kalenderfeeden, søndagsskolen, bemanningsmatrisen og «Kopier fra» henter bare
+møtene de viser, ikke hele historikken.
+
+**Strengere regler for skript.** Bare skript fra appen selv, og skript med en engangskode som er ny for hver side, kjøres. Et skript
+noen klarer å skrive inn på en side, kjøres ikke.
+
+**SSO kjenner igjen folk på kontoen hos Google og Microsoft, ikke bare på e-posten.** Første innlogging kobler personen til kontoen;
+får en annen konto den samme e-posten senere, kommer den ikke inn. Admin kan fjerne koblingen under Personer, hvis noen har fått en
+ny konto. **Migrering 071.**
+
+**Annet:** Dockerfile og docker-compose.yml er skrevet om for dagens app (MariaDB, migreringer ved oppstart). To nye testpakker:
+skjemaene på personsiden, i oppsettet og på møtesiden, og skriptene i en ekte nettleser (Chrome).
+
 ## 1.72.0 – 7. november 2026
 
 **Kontrollrommet: styr møtet fra PC eller Mac, med sceneklokka på skjerm 2, også uten nett.** Under «Under møtet» → Kontrollrom, eller fra styringen.

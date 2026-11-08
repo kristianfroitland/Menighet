@@ -155,6 +155,8 @@ async function ventPaaServer(basis, forsok = 60) {
 }
 
 async function ryddBort() {
+    // Lenkene til prøveperioden demoskjemaet lager (v1.73): ellers når adressen grensen per døgn neste gang.
+    await pool.query("DELETE FROM proveregistreringer WHERE epost LIKE '%@zz-sec.test'");
     const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
     // Feilloggens rader fra testorganisasjonene: på organisasjon (før den slettes og
     // blir NULL), på sti, eller på «(org <id>)» i meldingen — det siste fanger også
@@ -309,8 +311,10 @@ async function kjor(basis, org, annen, epostStub) {
     // Fra 1.51 er svaret en 404-side («Fant ikke møtet») i stedet for en stum
     // omdirigering — det samme svaret som for et møte som ikke finnes i det hele tatt.
     const ikkeFunnetMote = await okt.hent(B + '/mote/999999999');
+    const utenNonce = (html) => html.replace(/\snonce="[^"]*"/g, '');
     sjekk('Bs møte-id under As sti gir ikke tilgang (samme 404 som et møte som ikke finnes)',
-        [smuglet.status, smuglet.tekst === ikkeFunnetMote.tekst, smuglet.tekst.includes('Fant ikke møtet')], [404, true, true]);
+        // Engangskoden for skript (v1.72) er ny for hver side, så den tas ut før sidene sammenlignes.
+        [smuglet.status, utenNonce(smuglet.tekst) === utenNonce(ikkeFunnetMote.tekst), smuglet.tekst.includes('Fant ikke møtet')], [404, true, true]);
 
     // Notestativet uten møte serverer sangbibliotekets filer til alle
     // innloggede — nettopp fordi musikeren ofte bare er «Bruker». Da må
@@ -2177,15 +2181,18 @@ async function kjor(basis, org, annen, epostStub) {
             [krukke.status, lenker.status, JSON.parse(lenker.tekst).ok, utenToken.status, forFort.status, feilEpost.status, (await kontaktRader()).length],
             [200, 200, true, 400, 400, 400, 0]);
         const ok = await send({ ...gyldig, lang: 'nb' });
-        sjekk('en ekte forespørsel går til innboksen med feltene og språket, og det sendes INGEN e-post, heller ikke til den som spurte',
-            [ok.status, (await kontaktRader())[0], epostStub.meldinger.length - for0],
-            [200, { navn: 'Kari Test', kirke: 'Testmenigheten', epost: 'kari@zz-sec.test', sprak: 'nb', storrelse: 'Under 25', type: 'kontakt' }, 0]);
+        // Fra 1.73 går én e-post: lenken som starter prøveperioden, bare til adressen i skjemaet (test-prove har resten).
+        const sendtNaa = epostStub.meldinger.slice(for0);
+        sjekk('en ekte forespørsel går til innboksen med feltene og språket, og bare lenken til prøveperioden går på e-post, til den som spurte',
+            [ok.status, (await kontaktRader())[0], sendtNaa.length, sendtNaa.map((m) => m.to)],
+            [200, { navn: 'Kari Test', kirke: 'Testmenigheten', epost: 'kari@zz-sec.test', sprak: 'nb', storrelse: 'Under 25', type: 'kontakt' }, 1, [['kari@zz-sec.test']]]);
         const injeksjon = await send({ ...gyldig, name: 'Ola\r\nBcc: ond@angriper.example', church: 'Kirke\r\nBcc: ond@angriper.example' });
         sjekk('linjeskift i navn og menighet blir borte', [injeksjon.status, /[\r\n]/.test((await kontaktRader())[1].navn), /[\r\n]/.test((await kontaktRader())[1].kirke)], [200, false, false]);
         await send(gyldig);
         const fjerde = await send(gyldig);
         sjekk('fjerde forespørsel i timen fra samme sted: 429, og ikke lagret', [fjerde.status, (await kontaktRader()).length], [429, 3]);
         await pool.query("DELETE FROM henvendelser WHERE epost = 'kari@zz-sec.test'");
+        await pool.query("DELETE FROM proveregistreringer WHERE epost = 'kari@zz-sec.test'");
     }
 
     // ---------------------------------------------------------------

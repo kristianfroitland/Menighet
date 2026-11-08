@@ -22,14 +22,14 @@
     som enhver innlogget bruker er innom; registreringen trenger bare å skje
     én gang per enhet. %>
 <% if (typeof tenant !== 'undefined' && tenant && session && session.user && typeof varselCsrf !== 'undefined') { %>
-    <script>
+    <script nonce="<%= locals.nonce %>">
         document.body.setAttribute('data-native-push-url', <%- jsonForScript(tenant.basePath + '/push/native') %>);
         document.body.setAttribute('data-native-push-csrf', <%- jsonForScript(varselCsrf) %>);
     </script>
     <script src="<%= eiendel('/nativepush.js') %>" defer></script>
 <% } %>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 // Menyene er <details>, som åpner og lukker helt uten JavaScript. Dette
 // legger bare på det nettleseren ikke gjør av seg selv: lukk når du klikker
 // utenfor, lukk på Escape, og la ikke to menyer stå åpne samtidig.

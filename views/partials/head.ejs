@@ -10,6 +10,8 @@
 <meta name="color-scheme" content="<%= typeof tema === 'string' && tema === 'mork' ? 'dark' : typeof tema === 'string' && tema === 'lys' ? 'light' : 'light dark' %>">
 <title><%= typeof tittel !== 'undefined' ? tittel : (typeof tenant !== 'undefined' ? tenant.settings.siteNavn : 'Showflow') %></title>
 <link rel="stylesheet" href="<%= eiendel('/style.css') %>">
+<%# Det som før sto i onclick/onsubmit/onerror (v1.72, se public/handlinger.js). Uten defer, så det fanger bildefeil. %>
+<script src="<%= eiendel('/handlinger.js') %>" data-tekster="<%= typeof t === 'function' ? JSON.stringify({ henter: t('fil.henter'), del: t('fil.del'), lukk: t('felles.lukk'), feilet: t('fil.feilet'), hjelp: t('fil.hjelp') }) : '{}' %>"></script>
 <% if (typeof tenant !== 'undefined' && tenant) { %>
     <%# Kontrollrommet (v1.72) er en egen app med sitt eget manifest. %>
     <link rel="manifest" href="<%= typeof manifest === 'string' ? manifest : tenant.basePath + '/manifest.webmanifest' %>">

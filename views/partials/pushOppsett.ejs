@@ -36,7 +36,7 @@
     <% } %>
 </div>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 (function () {
     var kort = document.querySelector('[data-push-kort]');
     if (!kort) return;

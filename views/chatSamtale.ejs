@@ -59,7 +59,7 @@
                         <% } %>
 
                         <form method="post" action="<%= tenant.basePath %>/chat/<%= samtale.id %>/forlat"
-                              onsubmit="return confirm('<%= t('chat.forlatBekreft') %>')">
+                              data-bekreft="<%= t('chat.forlatBekreft') %>">
                             <input type="hidden" name="csrf" value="<%= csrf %>">
                             <button type="submit" class="knapp liten faresone"><%= t('chat.forlat') %></button>
                         </form>
@@ -108,7 +108,7 @@
     </div>
 
 <script src="<%= eiendel('/omtale.js') %>" defer></script>
-<script>
+<script nonce="<%= locals.nonce %>">
 (function () {
     var SAMTALE_ID = <%- jsonForScript(samtale.id) %>;
     var MEG = <%- jsonForScript(session.user ? session.user.id : null) %>;

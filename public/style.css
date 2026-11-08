@@ -630,6 +630,16 @@ h1 {
 }
 .styring-tom a { color: var(--live-aksent); }
 
+/* ---------- Filer på iPhone som app (v1.72, public/handlinger.js) ---------- */
+.fil-ark {
+    width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--stein); border-radius: 14px;
+    background: var(--flate); color: var(--tekst); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.fil-ark::backdrop { background: rgba(0, 0, 0, 0.45); }
+.fil-ark-tittel { margin: 0 0 0.5rem; font-family: var(--skrift-display); font-size: 1.15rem; color: var(--overskrift); }
+.fil-ark-status { margin: 0 0 1rem; color: var(--tekst-lys); }
+.fil-ark-knapper { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
 /* ---------- Kontrollrommet (v1.72): styringen som app, på de samme flatene ---------- */
 .kontrollrom-nett {
     margin: 0 0 1rem; padding: 0.7rem 0.9rem; border-radius: 10px;

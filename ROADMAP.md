@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 7. november 2026, v1.72.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 7. november 2026, v1.73.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -105,8 +105,12 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    personer, roller/sanger/maler, innstillinger og dataeksport; på leserens språk;
    ett år). Mulig senere: endringer i selve kjøreplanen, og designbestillinger (de er
    private — ta det opp først).
-5. **Selvbetjent oppstart og prøveperiode** (L) ⚑ — i dag oppretter du hver
-   organisasjon for hånd i `/master`.
+5. **Selvbetjent oppstart og prøveperiode** (L) — **besluttet 7. nov 2026:** «Bestill en demo» skal lage en
+   prøveorganisasjon med det de fyller inn og sende innlogging, som stopper av seg selv etter 30 dager hvis du
+   ikke har gjort den om til lisens. Valgt samme dag: organisasjonen lages først når de har bekreftet e-posten
+   (lenken setter passordet); etter 30 dager stoppes den, og dataene slettes etter 60 dager til hvis den ikke blir
+   lisens; påminnelse på e-post 7 dager og 1 dag før, og varsel i innboksen; alt utenom eget domene. **Gjort i 1.73.0**
+   (migrering 072, `src/proveperiode.js`). Betaling er fortsatt manuelt: MSP-admin gjør prøven om til lisens i /master.
 6. **Abonnement og fakturering** (L) ⚑ — egen samtale først. Ikke det samme som
    Giving (innsamling), men det er betaling, og valget (Stripe, faktura,
    Vipps) styrer mye.
@@ -119,11 +123,11 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 9. ~~**Innboks for kundehenvendelser og feilmeldinger**~~ — **gjort i 1.70.0** (kontaktskjemaet og
    «Rapporter en feil» som samtaler i `/master/innboks`, med en ferdig tekst til Claude). Ikke prøvd: ekte
    e-post ut fra innboksen.
-10. **Språkvask** (ikke kode) — norsk og engelsk er skrevet med omhu. Dansk,
-   svensk, tysk, spansk, polsk og ukrainsk bør leses av en med språket som
-   morsmål før dere selger i de markedene. Kirkelige fagord («nattverd»,
-   «forsanger», «kjøreplan») kan ha en mer naturlig form. Én fil per språk i
-   `locales/`, ingen kodeendring.
+10. **Språkvask** — **første runde gjort i 1.73.0** (maskinell gjennomgang og rettelser: tysk «du» overalt og ingen
+   ugrammatiske «Treffen…»-sammensetninger, dansk «prøve» om øvelsen, polsk uten hankjønnsformer, ukrainsk apostrof,
+   eksempeladresser på landets domene). **Gjenstår:** en gjennomlesing av en med språket som morsmål før dere selger i
+   de markedene. Tysk «Treffen» om et møte kan være bedre som «Gottesdienst» eller «Veranstaltung», og kirkelige fagord
+   («forsanger», «kjøreplan») kan ha en mer naturlig form. Én fil per språk i `locales/`, ingen kodeendring.
 
 ---
 
@@ -136,8 +140,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    og menighetens eget tema i stedet for EWs standard.
 2. ~~**Kontrollrommet**~~ — **gjort i 1.72.0** (styringen som app på PC eller Mac, sceneklokka i eget
    vindu på skjerm 2, og videre styring uten nett, sendt med riktig tid når nettet er tilbake; tastene og en
-   fjernkontroll for presentasjoner virker). **Gjenstår:** prøve med ekte skjerm 2 og installering på Windows
-   og Mac, og å endre punkter fra kontrollrommet (i dag i den vanlige styringen). Planen ligger i localStorage
+   fjernkontroll for presentasjoner virker). Installert og med sceneklokka på skjerm 2 virket det på Mac
+   (7. november). **Gjenstår:** prøve det samme på Windows, og å endre punkter fra kontrollrommet (i dag i den vanlige styringen). Planen ligger i localStorage
    på maskinen til to dager etter møtet, også etter utlogging.
 3. **ProPresenter / OBS / Bitfocus Companion** (M) — live-status inn i strømmen, eller «neste punkt» fra en
    Stream Deck. En Stream Deck som sender tastetrykk, virker allerede mot kontrollrommet.
@@ -189,18 +193,13 @@ databehandleravtale (Fase 3).
 
 - **`tenant_smtp_config` er ubrukt fra 1.65** og har kundenes gamle innstillinger, også krypterte passord. Fjern
   tabellen med en migrering når ingen savner dem.
-- **SSO kjenner igjen folk på e-posten.** 1.64.1 krever at adressen er bekreftet, men Microsoft sier at
-  e-posten ikke bør avgjøre tilgang i det hele tatt: den kan endres og brukes om igjen. Neste steg er å knytte
-  raden i `users` til leverandørens faste id (`tid`+`oid`, Googles `sub`) ved første innlogging, og bare bruke
-  e-posten til den første koblingen. Krever en migrering.
-- **Flere sider henter ALLE møtene** med kjøreplan og bemanning
-  (`meetingsRepo.hentAlle`): forsiden, kalenderfeeden, søndagsskolen og
-  møteredigeringen («kopier fra»). Møtelista er gjort om i 1.51; de andre merkes
-  først når en menighet har flere hundre møter.
-- **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`,
-  hvert skjema; fant fem feil; fra 1.69–1.72 også styringen og kontrollrommets synk). Fortsatt uten egne tester: `ws`, `oauth`, `mailer`,
-  `paaminnelser`, `kalenderimport` og `tofaktor`. Neste kandidater med mange
-  skjemaer: `adminUsers.js`, `adminOppsett.js`, `moteVisning.js`, `adminSondagsskole`/matsidene.
+- ~~**SSO kjenner igjen folk på e-posten**~~ — **gjort i 1.73.0** (migrering 071, `user_sso_koblinger`: Googles
+  `sub` og Microsofts `tid:oid`, koblet ved første innlogging; admin kan fjerne koblingen).
+- ~~**Flere sider henter ALLE møtene**~~ — **gjort i 1.73.0** (`hentKommende`, `hentForPerson`, `hentKopierbare`).
+- **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`); ~~personsiden, oppsettet og
+  møtesiden~~ — **gjort i 1.73.0** (`test-skjema`); ~~skriptene i nettleseren~~ — **gjort i 1.73.0** (`test-nettleser`, Chrome via
+  playwright-core). Fortsatt uten egne tester: `ws`, `mailer`, `paaminnelser`, `kalenderimport` og `tofaktor`, og skjemaene for
+  søndagsskolen, roller, maler og design.
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til
   tester i `test-tilgang`/`test-sikkerhet` etter hvert som funnene ble rettet.
@@ -208,21 +207,22 @@ databehandleravtale (Fase 3).
   og `npm test` kjører før hver push dit (git-kroken `scripts/git-hooks/pre-push`, på
   nøyaktig commiten som skal ut). En egen CI-tjener trengs ikke så lenge alle pusher kommer
   fra samme maskin; kommer det flere utviklere, flytt kroken til Gitea Actions.
-- **146 000 tegn JavaScript inne i malene** → egne filer i `public/`, som kan
-  caches og gir en strengere innholdssikkerhetspolicy.
+- ~~**Strengere innholdssikkerhetspolicy**~~ — **gjort i 1.73.0** med en engangskode per side i stedet for å flytte
+  skriptene: bare filer fra appen og skript med kode kjøres, og onclick og lignende i attributtene er skrevet om
+  (`public/handlinger.js`). Skriptene ligger fortsatt i malene, så de caches ikke; å flytte dem er nå bare ytelse.
 - ~~**Statiske filer har `max-age=0` og komprimeres ikke**~~ — **gjort i 1.61.0**
   (komprimering i appen, siden nginx i Nodedash bare komprimerer HTML; CSS og JS med avtrykk
   i adressen og et år i nettleseren).
-- **`Dockerfile`/`docker-compose.yml` er utdaterte** (fra før MySQL).
-- **Express 4 → 5** — ikke akutt, 0 kjente sårbarheter i dag. (Nodemailer 9 → 10 er
+- ~~**`Dockerfile`/`docker-compose.yml` er utdaterte**~~ — **skrevet om i 1.73.0** (Node 20, MariaDB 11.8, migreringer ved
+  oppstart, volum for uploads). **Ikke bygget:** Docker finnes ikke på utviklingsmaskinen.
+- ~~**Express 4 → 5**~~ — **gjort i 1.73.0** (5.3.0; `req.body` er et tomt objekt når ingen parser tok forespørselen, som før). (Nodemailer 9 → 10 er
   gjort i 1.56.0, på grunn av fem sårbarheter.)
 - **Appen antar én prosess** (live-visningens klientliste, takstgrensen,
   notestativ-synk). Greit nå, men må løses før flere instanser.
 - **SSO er aldri testet mot ekte Google/Microsoft** — krever at noen setter opp en
   ekte app-registrering.
-- **Skriptene i nettleseren har ingen automatiske tester:** styringens og kontrollrommets skript, dra-og-slipp i
-  kjøreplanen og innboksens samtaler er prøvd for hånd. Et verktøy som kjører en ekte nettleser i testene
-  (for eksempel Playwright) ville dekket dem.
+- **Nettlesertestene dekker ikke alt ennå:** dra-og-slipp i kjøreplanen, notestativet og innboksens samtaler er fortsatt bare
+  prøvd for hånd. De kan legges i `test-nettleser`.
 
 ---
 
@@ -247,7 +247,9 @@ demo per besøkende · flyttingen til showflow.church · ressursbruk per organis
 som ser databasen · prøvegjenoppretting · testene før hver push · komprimering og hurtigbuffer
 for statiske filer · skjematester for møteredigeringen og sangbiblioteket · moduler per organisasjon ·
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
-Cloudflare foran appen · all e-post gjennom smtp2go · klokkeslett i programmet · PDF-en på brukerens språk ·
+Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
+skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -271,8 +273,8 @@ kontrollrommet (skjerm 2 og uten nett).
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
-2. **Prøve for hånd:** kontrollrommet med ekte skjerm 2 og installert på Windows og Mac, EasyWorship-fila i
-   ekte EasyWorship, og app-modus på en ekte iPhone.
+2. **Prøve for hånd:** PDF-arket på en ekte iPhone som app (1.73), kontrollrommet installert og med skjerm 2 på Windows
+   (Mac virket), og EasyWorship-fila i ekte EasyWorship. iOS-simulatoren krever full Xcode, som ikke er installert.
 3. **Teknisk gjeld:** sidene som henter alle møtene, JavaScript ut av malene (strengere
    innholdssikkerhetspolicy), og de samme skjematestene for personer, oppsett og møtesiden.
 4. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,

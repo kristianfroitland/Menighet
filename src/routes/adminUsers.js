@@ -296,6 +296,19 @@ router.post('/tofaktor-av', async (req, res) => {
     res.redirect(tilbake);
 });
 
+/**
+ * Fjerner koblingen til personens Google- eller Microsoft-konto (v1.72). Neste SSO-innlogging finner raden på
+ * e-posten igjen og kobler den til kontoen som logger inn. Trengs når personen har fått en ny konto hos leverandøren.
+ */
+router.post('/fjern-sso', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/admin-personer`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mal = await hentMalOmTillatt(req, res);
+    if (!mal) return res.redirect(`${tilbake}?feil=rolle`);
+    await usersRepo.fjernSsoKoblinger(req.tenant.id, mal.id);
+    res.redirect(tilbake);
+});
+
 router.post('/deaktiver', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-personer`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
@@ -328,10 +341,11 @@ router.post('/slett', async (req, res) => {
 });
 
 router.get('/', async (req, res) => {
-    const [personer, roller, vanligeRoller] = await Promise.all([
+    const [personer, roller, vanligeRoller, ssoKoblinger] = await Promise.all([
         usersRepo.hentAlle(req.tenant.id),
         staffingRolesRepo.hentAlle(req.tenant.id),
         usersRepo.hentVanligeRoller(req.tenant.id),
+        usersRepo.hentSsoKoblinger(req.tenant.id),
     ]);
     const redigerId = req.query.rediger || '';
     const redigerPerson = redigerId ? await usersRepo.finn(req.tenant.id, redigerId) : null;
@@ -365,6 +379,7 @@ router.get('/', async (req, res) => {
 
     res.render('adminPersoner', {
         personer,
+        ssoKoblinger,
         roller,
         vanligeRoller,
         redigerPerson,

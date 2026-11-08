@@ -27,12 +27,13 @@ function lesIdToken(idToken) {
 
 /**
  * Personen fra Googles userinfo. En Google-konto kan ha en adresse som ikke er bekreftet.
- * Svarer { epost, navn }, { feil: 'ubekreftet' }, eller null når svaret ikke kan brukes.
+ * Svarer { id, epost, navn }, { feil: 'ubekreftet' }, eller null når svaret ikke kan brukes.
  */
 function googleBruker(info) {
-    if (!info || !info.email) return null;
+    if (!info || !info.email || !info.sub) return null;
     if (!erSant(info.email_verified)) return { feil: 'ubekreftet' };
-    return { epost: info.email, navn: info.name || info.email };
+    // `sub` er Googles faste id for kontoen (v1.72): den endres ikke, og brukes aldri om igjen.
+    return { id: String(info.sub), epost: info.email, navn: info.name || info.email };
 }
 
 /**
@@ -42,7 +43,8 @@ function googleBruker(info) {
  *  - kravet mangler, og organisasjonen har valgt sin EGEN katalog: da er det ingen andre enn
  *    deres egne som kommer inn hit, og innloggingen gjelder bare denne organisasjonen.
  * Sier `xms_edov` nei, gjelder det uansett. `preferred_username` brukes aldri: det kan også settes fritt.
- * Svarer { epost, navn }, { feil: 'ubekreftet' }, eller null når tokenet ikke kan brukes.
+ * Svarer { id, epost, navn }, { feil: 'ubekreftet' }, eller null når tokenet ikke kan brukes. `id` er katalogen og
+ * brukeren (`tid:oid`), Microsofts faste id: `oid` alene er bare unik innenfor én katalog (v1.72).
  */
 function microsoftBruker(krav, { clientId, tenant }, naa = Date.now()) {
     // Det OpenID Connect krever også uten signatursjekk: riktig mottaker, og ikke utløpt.
@@ -59,7 +61,8 @@ function microsoftBruker(krav, { clientId, tenant }, naa = Date.now()) {
     if (!epost) return { feil: 'ubekreftet' };
     const manglerKrav = krav.xms_edov === undefined || krav.xms_edov === null;
     if (!(manglerKrav ? egenKatalog : erSant(krav.xms_edov))) return { feil: 'ubekreftet' };
-    return { epost, navn: krav.name || epost };
+    if (!krav.tid || !krav.oid) return null;
+    return { id: `${String(krav.tid).toLowerCase()}:${String(krav.oid).toLowerCase()}`, epost, navn: krav.name || epost };
 }
 
 /** Bygger redirect-URI-en vi oppgir hos Google/Microsoft (må matche eksakt det som er registrert der). */
@@ -104,7 +107,7 @@ function innloggingsUrl(req, tenant, leverandor) {
 }
 
 /**
- * Bytter engangskoden fra leverandøren mot brukerens e-post og navn. Svarer { epost, navn },
+ * Bytter engangskoden fra leverandøren mot brukerens faste id, e-post og navn. Svarer { id, epost, navn },
  * { feil: 'ubekreftet' } når leverandøren ikke står inne for adressen, eller null hvis noe feiler.
  */
 async function hentBruker(req, tenant, leverandor, code) {

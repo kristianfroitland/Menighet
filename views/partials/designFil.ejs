@@ -26,7 +26,7 @@ const visMiniatyr = erBilde(fil) && fil.storrelse_bytes <= 3145728;
         <a class="knapp liten" href="<%= filUrl %>?last=1"><%= t('design.lastNed') %></a>
         <% if (kanSletteFil(fil)) { %>
             <form method="post" action="<%= filUrl %>/slett" style="margin:0;"
-                  onsubmit="return confirm('<%= t('design.handling.slettFilBekreft') %>');">
+                  data-bekreft="<%= t('design.handling.slettFilBekreft') %>">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten faresone"><%= t('design.handling.slettFil') %></button>
             </form>

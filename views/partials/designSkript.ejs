@@ -3,7 +3,7 @@
     (eller levert samme filer to ganger). Gjelder bare skjemaer merket
     data-opplasting — statusskjemaene sender knappens verdi med, og en
     deaktivert knapp sender ikke den. %>
-<script>
+<script nonce="<%= locals.nonce %>">
 (function () {
     document.querySelectorAll('form[data-opplasting]').forEach(function (skjema) {
         skjema.addEventListener('submit', function () {

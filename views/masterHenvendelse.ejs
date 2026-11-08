@@ -23,6 +23,19 @@
                 <dt><%= t('innboks.menighet') %></dt><dd><%= h.kirke %></dd>
                 <% if (h.telefon) { %><dt><%= t('innboks.telefon') %></dt><dd><%= h.telefon %></dd><% } %>
                 <dt><%= t('innboks.storrelse') %></dt><dd><%= h.storrelse %></dd>
+                <% if (typeof prove !== 'undefined' && prove) { %>
+                    <dt><%= t('prove.innboksTittel') %></dt>
+                    <dd>
+                        <% if (prove.tenant_id) { %>
+                            <a href="/master/tenants/<%= prove.tenant_id %>">/t/<%= prove.slug %>/</a> ·
+                            <%= prove.prove_utloper ? t('mst.proveTil', { dato: String(prove.prove_utloper).slice(0, 10) }) : t('mst.lisens') %>
+                        <% } else if (prove.brukt) { %>
+                            <%= t('prove.innboksSlettet') %>
+                        <% } else { %>
+                            <%= t('prove.innboksVenter') %>
+                        <% } %>
+                    </dd>
+                <% } %>
             <% } else { %>
                 <dt><%= t('innboks.organisasjon') %></dt><dd><%= h.tenant_navn %></dd>
                 <dt><%= t('innboks.rolle') %></dt><dd><%= h.rolle %></dd>
@@ -71,7 +84,7 @@
             <input type="hidden" name="status" value="<%= h.status === 'apen' ? 'lukket' : 'apen' %>">
             <button type="submit" class="knapp liten"><%= h.status === 'apen' ? t('innboks.lukk') : t('innboks.apne') %></button>
         </form>
-        <form method="post" action="/master/innboks/<%= h.id %>/slett" style="margin:0;" data-bekreft="<%= t('innboks.slettBekreft') %>" onsubmit="return confirm(this.dataset.bekreft);">
+        <form method="post" action="/master/innboks/<%= h.id %>/slett" style="margin:0;" data-bekreft="<%= t('innboks.slettBekreft') %>">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
         </form>

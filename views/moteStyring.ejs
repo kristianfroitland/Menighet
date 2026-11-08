@@ -15,8 +15,8 @@
             <span class="styring-mote"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %> <%= mote.tid %></span>
         </div>
         <div class="styring-topp-hoyre">
-            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>" class="styring-lukk" data-tilbake
-               onclick="return bekreftForlat();" aria-label="<%= t('styring.avslutt') %>" title="<%= t('styring.avslutt') %>">&times;</a>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>" class="styring-lukk" data-tilbake id="styring-lukk"
+               aria-label="<%= t('styring.avslutt') %>" title="<%= t('styring.avslutt') %>">&times;</a>
         </div>
     </div>
 
@@ -171,7 +171,7 @@
 </main>
 
 <% const _aktivIndeks = mote.kjoreplan.findIndex(function (p) { return p.id === mote.aktivtPunktId; }); %>
-<script>
+<script nonce="<%= locals.nonce %>">
 const STYRING = {
     min: <%- jsonForScript(styring.min) %>,
     signatur: <%- jsonForScript(signatur) %>,
@@ -199,11 +199,13 @@ function slippBeacon() {
 
 // Advarsel kun på X-knappen. En beforeunload-lytter ville slått inn på hver
 // eneste «Neste»-klikk også, siden hvert trykk er en vanlig skjemainnsending.
-function bekreftForlat() {
-    if (!confirm(TEKST.bekreftForlat)) return false;
+document.getElementById('styring-lukk').addEventListener('click', (e) => {
+    if (!confirm(TEKST.bekreftForlat)) {
+        e.preventDefault();
+        return;
+    }
     slippBeacon();
-    return true;
-}
+});
 
 // ---------- Klokka og tiden ----------
 const klokkeslett = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');

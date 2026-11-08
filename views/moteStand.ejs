@@ -161,7 +161,7 @@
                                         var manglerId = 'mangler-' + p.id + '-' + v.id;
                                     %>
                                     <img class="stand-bilde-viewer" src="<%= url %>" alt="<%= v.opprinnelig_navn %>" data-vedlegg-id="<%= v.id %>"
-                                         onerror="this.style.display='none'; document.getElementById('<%= manglerId %>').hidden = false;">
+                                         data-reserve="<%= manglerId %>">
                                     <p class="stand-fil-mangler" id="<%= manglerId %>" hidden>
                                         <%= t('stand.filMangler') %><br><span><%= v.opprinnelig_navn %></span>
                                     </p>
@@ -264,7 +264,7 @@
 <script src="<%= eiendel('/akkordteori.js') %>"></script>
 <script src="<%= eiendel('/akkorddiagrammer.js') %>"></script>
 <script src="<%= eiendel('/akkordark.js') %>"></script>
-<script>
+<script nonce="<%= locals.nonce %>">
 var TEKST = {
     lys: <%- jsonForScript(t('live.lysModus')) %>,
     mork: <%- jsonForScript(t('live.morkModus')) %>,

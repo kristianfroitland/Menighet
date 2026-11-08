@@ -11,7 +11,7 @@
     %>
     <img src="<%= logo %>" alt="<%= tenant.settings.siteNavn %>" class="tenant-logo tenant-logo-mork"
          id="<%= logoId %>"
-         onerror="this.style.display='none'; document.getElementById('<%= logoId %>-reserve').style.display='';">
+         data-reserve="<%= logoId %>-reserve">
     <span class="cue-light" id="<%= logoId %>-reserve" style="display:none"></span>
 <% } else { %>
     <span class="cue-light"></span>

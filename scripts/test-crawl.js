@@ -91,7 +91,7 @@ function lagOkt(basis) {
             }
             const type = svar.headers.get('content-type') || '';
             const tekst = /text|json|xml|calendar/.test(type) ? await svar.text() : (await svar.arrayBuffer(), '');
-            return { status: svar.status, type, tekst, sted: svar.headers.get('location') };
+            return { status: svar.status, type, tekst, sted: svar.headers.get('location'), csp: svar.headers.get('content-security-policy') || '' };
         },
         async post(sti, data) {
             return this.hent(sti, { method: 'POST', body: new URLSearchParams(data).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
@@ -208,6 +208,28 @@ function navigasjonsfunn(html, basis, sti) {
     return [...new Set(funn)];
 }
 
+/**
+ * Skriptene og sikkerhetsreglene (v1.72): CSP-en tillater bare skript fra appen og innebygde skript med sidens
+ * engangskode. Hver side må derfor ha en kode i hodet som er ny for hver forespørsel, ikke `unsafe-inline`, alle
+ * innebygde `<script>` med akkurat den koden, og ingen onclick/onsubmit/onerror og lignende i attributtene, som
+ * nettleseren ellers stille ville latt være å kjøre.
+ */
+function skriptfunn(html, csp) {
+    const funn = [];
+    const skript = (/(?:^|;)\s*script-src ([^;]*)/.exec(csp) || [])[1] || '';
+    const nonce = (/'nonce-([^']+)'/.exec(skript) || [])[1];
+    if (!nonce) funn.push('ingen engangskode i CSP-en');
+    if (/unsafe-inline/.test(skript)) funn.push("script-src tillater 'unsafe-inline'");
+    for (const m of html.matchAll(/<script\b([^>]*)>/gi)) {
+        if (/\bsrc=/.test(m[1])) continue;
+        const kode = (/\bnonce="([^"]*)"/.exec(m[1]) || [])[1];
+        if (!nonce || kode !== nonce) funn.push(`innebygd skript uten sidens engangskode: <script${m[1].slice(0, 40)}>`);
+    }
+    const uten = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+    for (const m of uten.matchAll(/<[a-z][^>]*?\s(on[a-z]+)=/gi)) funn.push(`${m[1]}= i en attributt (kjøres ikke)`);
+    return [...new Set(funn)];
+}
+
 function monster(sti) {
     const u = new URL(sti, 'http://x');
     const nokler = [...u.searchParams.keys()].sort().join('&');
@@ -230,7 +252,8 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
     const sett = new Set(starter);
     const perMonster = new Map();
     const utenfor = new Map();
-    const funn = { feilside: [], dod: [], nektet: [], innlogging: [], lang: [], tilgjengelighet: new Map(), navigasjon: new Map() };
+    const funn = { feilside: [], dod: [], nektet: [], innlogging: [], lang: [], tilgjengelighet: new Map(), navigasjon: new Map(), skript: new Map() };
+    const engangskoder = new Set();
     let besokt = 0;
     while (ko.length > 0 && besokt < MAKS_SIDER) {
         const [sti, fra] = ko.shift();
@@ -261,6 +284,13 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
             const nokkel = `${monster(endelig)}: ${f}`;
             if (!funn.navigasjon.has(nokkel)) funn.navigasjon.set(nokkel, true);
         }
+        for (const f of skriptfunn(r.tekst, r.csp)) {
+            const nokkel = `${monster(endelig)}: ${f}`;
+            if (!funn.skript.has(nokkel)) funn.skript.set(nokkel, true);
+        }
+        const kode = (/'nonce-([^']+)'/.exec(r.csp) || [])[1];
+        if (kode && engangskoder.has(kode)) funn.skript.set(`${monster(endelig)}: samme engangskode som en annen side`, true);
+        if (kode) engangskoder.add(kode);
 
         for (const lenke of lenkerFra(r.tekst, endelig, basis)) {
             if (prov && prov(lenke) && !utenfor.has(lenke)) utenfor.set(lenke, endelig);
@@ -288,6 +318,8 @@ async function gjennomga(okt, start, { rolle, sprak, innenfor, basis, prov }) {
     sjekk(`${navn}: <html lang> er brukerens språk`, funn.lang, []);
     sjekk(`${navn}: ingen blindvei som installert app (vei tilbake, filer i eget vindu)`,
         [...funn.navigasjon.keys()].map((k) => k.replace(/^\/t\/[^/]+/, '')).slice(0, 40), []);
+    sjekk(`${navn}: skript bare med sidens engangskode, og ingen onclick i attributtene`,
+        [...funn.skript.keys()].map((k) => k.replace(/^\/t\/[^/]+/, '')).slice(0, 40), []);
     sjekk(`${navn}: landemerker, ledetekster og navn på knapper og lenker`,
         [...funn.tilgjengelighet].slice(0, 25).map(([f, side]) => `${side}: ${f}`), []);
     return besokt;
@@ -634,7 +666,7 @@ async function kjor(basis, org, serverlogg) {
 }
 
 // Tilgjengelighetssjekken brukes også av test-kontoer (v1.64) for sider crawleren ikke når.
-module.exports = { tilgjengelighetsfunn, navigasjonsfunn };
+module.exports = { tilgjengelighetsfunn, navigasjonsfunn, skriptfunn };
 
 if (require.main === module) (async () => {
     let kode = 0;

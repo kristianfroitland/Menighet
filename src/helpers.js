@@ -230,6 +230,16 @@ function nettleserSprak(t) {
     return kode === 'en' ? 'en-GB' : kode;
 }
 
+/**
+ * «8. desember 2026» / «8 December 2026», uten ukedag (v1.73): til en dato midt i en setning, der formaterDato
+ * sin ukedag med stor forbokstav blir feil på norsk («til Tirsdag 8. desember»). `dato` er «YYYY-MM-DD».
+ */
+function datoISetning(dato, t) {
+    const d = new Date(String(dato).slice(0, 10) + 'T12:00:00Z');
+    if (Number.isNaN(d.getTime())) return String(dato);
+    return d.toLocaleDateString(nettleserSprak(t), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** Dagens dato som «YYYY-MM-DD» i serverens lokale tid (ikke UTC, som ville skifte dag for tidlig om natten). */
 function iDag() {
     const d = new Date();
@@ -314,7 +324,7 @@ function ovelseOverlapp(mote) {
 
 module.exports = {
     gyldigDato, gyldigTid, punktTider, ovelseOverlapp,
-    iDag, lagKortDato, lagTidspunkt, lagStorrelse,
+    iDag, lagKortDato, lagTidspunkt, lagStorrelse, datoISetning,
     formaterVarselTid,
     trygLokalSti,
     jsonForScript,

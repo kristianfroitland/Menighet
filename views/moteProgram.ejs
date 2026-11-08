@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title><%= t('motenav.program') %> – <%= formaterDato(mote.dato, t) %></title>
 <link rel="stylesheet" href="<%= eiendel('/style.css') %>">
+<script src="<%= eiendel('/handlinger.js') %>" data-tekster="<%= typeof t === 'function' ? JSON.stringify({ henter: t('fil.henter'), del: t('fil.del'), lukk: t('felles.lukk'), feilet: t('fil.feilet'), hjelp: t('fil.hjelp') }) : '{}' %>"></script>
 <style>
     .program-verktoylinje { max-width: 640px; margin: 0 auto; padding: 0 1.25rem 3rem; }
     .program-knapper { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -114,7 +115,7 @@
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf?del=ovelse" target="_blank" rel="noopener" class="knapp sekundar"><%= t('prog.bareOvelsen') %></a>
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/program.pdf?del=mote" target="_blank" rel="noopener" class="knapp sekundar"><%= t('prog.bareMotet') %></a>
         <% } %>
-        <button type="button" class="knapp sekundar" onclick="window.print()"><%= t('konto.skrivUt') %></button>
+        <button type="button" class="knapp sekundar" data-skriv-ut><%= t('konto.skrivUt') %></button>
         <% if (harSanger) { %>
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/easyworship.ewsx" target="_blank" rel="noopener" class="knapp sekundar" download><%= t('prog.lastNedEasyWorship') %></a>
         <% } %>

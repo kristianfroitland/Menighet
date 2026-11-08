@@ -148,7 +148,7 @@
             %>
             <form id="mote-massehandling" method="post"
                   action="<%= tenant.basePath %>/admin/slett-valgte"
-                  onsubmit="return bekreftMasseslett(this);" class="masse-linje">
+                  class="masse-linje">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <label class="masse-velg-alle">
                     <input type="checkbox" id="velg-alle-moter"> <%= t('moter.velgAlle') %>
@@ -192,7 +192,7 @@
         <% } %>
     </div>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 // Flervalg i møtelista: «velg alle», levende telling, og en Slett-knapp som
 // er avslått til noe faktisk er valgt.
 (function () {
@@ -262,15 +262,14 @@
     }
     oppdater();
 
-    window.bekreftMasseslett = function () {
+    document.getElementById('mote-massehandling').addEventListener('submit', function (e) {
         var n = valgte().length;
-        if (n === 0) return false;
-        return confirm(tekst(TEKST.bekreft, { n: n }));
-    };
+        if (n === 0 || !confirm(tekst(TEKST.bekreft, { n: n }))) e.preventDefault();
+    });
 })();
 </script>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 // «Gjentas»: skriver valgene om til den valgte datoen («Hver søndag»,
 // «Første søndag i måneden»), skjuler «siste i måneden» når datoen ikke er
 // det, og viser sluttdato/mal bare når møtet faktisk gjentas.

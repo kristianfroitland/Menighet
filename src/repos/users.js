@@ -267,6 +267,45 @@ async function settEkstraTilganger(tenantId, id, ekstra) {
     await pool.query('UPDATE users SET ekstra_tilganger = ? WHERE tenant_id = ? AND id = ?', [ekstra.join(','), tenantId, id]);
 }
 
+// ---------- SSO-koblinger (v1.72, migrering 071) ----------
+
+/** Raden en leverandørs faste id er koblet til i organisasjonen, med kontoens verdier som `finn`. */
+async function finnVedSso(tenantId, leverandor, eksternId) {
+    const [rader] = await pool.query(
+        'SELECT user_id FROM user_sso_koblinger WHERE tenant_id = ? AND leverandor = ? AND ekstern_id = ?',
+        [tenantId, leverandor, String(eksternId)]
+    );
+    return rader.length ? finn(tenantId, rader[0].user_id) : null;
+}
+
+/** Den faste id-en raden er koblet til hos leverandøren, eller null. */
+async function ssoKobling(tenantId, userId, leverandor) {
+    const [rader] = await pool.query('SELECT ekstern_id FROM user_sso_koblinger WHERE tenant_id = ? AND user_id = ? AND leverandor = ?', [tenantId, userId, leverandor]);
+    return rader.length ? rader[0].ekstern_id : null;
+}
+
+/** Kobler raden til leverandørens faste id. Usann når id-en allerede er koblet til en annen rad (to samtidige). */
+async function kobleSso(tenantId, userId, leverandor, eksternId) {
+    const [res] = await pool.query(
+        `INSERT IGNORE INTO user_sso_koblinger (user_id, tenant_id, leverandor, ekstern_id)
+         SELECT id, tenant_id, ?, ? FROM users WHERE tenant_id = ? AND id = ?`,
+        [leverandor, String(eksternId), tenantId, userId]
+    );
+    return res.affectedRows > 0;
+}
+
+/** Leverandørene hver rad i organisasjonen er koblet til: { userId: ['google', …] }. */
+async function hentSsoKoblinger(tenantId) {
+    const [rader] = await pool.query('SELECT user_id, leverandor FROM user_sso_koblinger WHERE tenant_id = ? ORDER BY leverandor', [tenantId]);
+    const kart = {};
+    for (const r of rader) (kart[r.user_id] = kart[r.user_id] || []).push(r.leverandor);
+    return kart;
+}
+
+async function fjernSsoKoblinger(tenantId, userId) {
+    await pool.query('DELETE FROM user_sso_koblinger WHERE tenant_id = ? AND user_id = ?', [tenantId, userId]);
+}
+
 async function oppdater(tenantId, id, { navn, epost, telefon, notat, rolle }) {
     const rad = await finn(tenantId, id);
     if (!rad) return { feil: 'finnes' };
@@ -277,6 +316,8 @@ async function oppdater(tenantId, id, { navn, epost, telefon, notat, rolle }) {
         if (rad.konto_id && Number(rad.andre_medlemskap) > 0) return { feil: 'epostDelt' };
         // Ny adresse: personen må bevise den på nytt før kontoen legges til andre steder.
         if (rad.konto_id && ny) await pool.query('UPDATE kontoer SET epost = ?, bekreftet = FALSE WHERE id = ?', [ny, rad.konto_id]);
+        // Raden gjelder nå en annen adresse, og kanskje en annen person: koblingen til SSO-kontoen følger ikke med (v1.72).
+        await fjernSsoKoblinger(tenantId, id);
     }
     await pool.query(
         'UPDATE users SET navn = ?, epost = ?, telefon = ?, notat = ?, rolle = ? WHERE tenant_id = ? AND id = ?',
@@ -592,6 +633,7 @@ async function settNavnPaaSkjultBruker(tenantId, id, navn) {
 }
 
 module.exports = {
+    finnVedSso, ssoKobling, kobleSso, hentSsoKoblinger, fjernSsoKoblinger,
     finnKontoVedEpost, finnKonto, sikreKonto, kontoForRad, kontoIdFor, medlemskap, leggTilEksisterende,
     merkLenke, sjekkKontoPassord, ryddKontoer, aktiverRad, glemUbekreftetPassord, registrerFeiletKonto, nullstillKonto, settReservekoderKonto,
     hentEllerLagKalenderNokkel, byttKalenderNokkel, finnVedKalenderNokkel,

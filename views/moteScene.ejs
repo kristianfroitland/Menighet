@@ -29,7 +29,7 @@
     </div>
 </main>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 const SCENE = {
     moteId: <%- jsonForScript(mote.id) %>,
     wsUrl: <%- jsonForScript(wsUrl) %>,

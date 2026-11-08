@@ -63,7 +63,7 @@ m.tildelinger.forEach(function (til) {
     </div>
     <div class="rad-knapper">
         <a href="<%= tenant.basePath %>/mote/<%= m.id %>/rediger" class="knapp liten"><%= t('felles.rediger') %></a>
-        <form method="post" action="<%= tenant.basePath %>/admin/slett-mote" onsubmit="return confirm('<%= t('moter.bekreftSlett') %>');" style="margin:0;">
+        <form method="post" action="<%= tenant.basePath %>/admin/slett-mote" data-bekreft="<%= t('moter.bekreftSlett') %>" style="margin:0;">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <input type="hidden" name="id" value="<%= m.id %>">
             <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>

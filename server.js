@@ -3,6 +3,7 @@ const cookieSession = require('cookie-session');
 const compression = require('compression');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 
 const { config, sjekkOppsett, oppstartsAdvarsler } = require('./src/config');
 const { pool } = require('./src/db');
@@ -29,7 +30,7 @@ feillogg.installer();
 
 const masterAdminsRepo = require('./src/repos/masterAdmins');
 const tenantsRepo = require('./src/repos/tenants');
-const { resolveTenant, demoSperre, kreverModul } = require('./src/middleware/tenant');
+const { resolveTenant, demoSperre, proveSperre, kreverModul } = require('./src/middleware/tenant');
 const { lagOversetter, tilgjengeligeSprak } = require('./src/i18n');
 const { visFeil } = require('./src/feilside');
 const { lagHelsesjekk } = require('./src/helsesjekk');
@@ -75,10 +76,13 @@ app.use(require('./src/flytting').mellomvare);
  * server. Uten dette ville nettleseren sendt hele adressen — nøkkelen inkludert
  * — i Referer-headeren til den eksterne verten.
  *
- * CSP-en må tillate `unsafe-inline`: appen har 19 inline `<script>`-blokker,
- * 134 `style="…"` og 25 `onclick`/`onerror`-attributter, og en nonce-basert
- * policy ville krevd at alt det skrives om. Den er likevel verdt å ha —
- * `default-src 'self'` stopper innlasting fra fremmede verter, `object-src
+ * Skript (v1.72): bare filer fra appen selv, og innebygde `<script>` med sidens engangskode
+ * (`nonce="<%= locals.nonce %>"`, ny for hver side). Et skript noen klarer å skrive inn på en
+ * side (XSS), har ikke koden, og kjøres ikke — heller ikke onclick/onerror og lignende i
+ * attributter, så malene bruker data-attributter som public/handlinger.js tar seg av.
+ * **Et nytt innebygd skript må ha nonce-attributtet.** test-crawl sjekker hver side.
+ * Stiler tillater fortsatt `unsafe-inline` (mange `style="…"`); de kan ikke kjøre kode.
+ * Ellers: `default-src 'self'` stopper innlasting fra fremmede verter, `object-src
  * 'none'` stenger plugins, `base-uri 'self'` hindrer at en injisert <base>
  * omdirigerer alle relative URL-er, og `form-action 'self'` hindrer at et
  * skjema posteres til en angripers server.
@@ -86,9 +90,9 @@ app.use(require('./src/flytting').mellomvare);
  * `img-src` slipper gjennom https: fordi en kunde kan legge inn sin egen logo
  * fra sin egen webserver (Innstillinger → Merkevare).
  */
-const CSP = [
+const lagCsp = (nonce) => [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    `script-src 'self' 'nonce-${nonce}'`,
     // Designskriftene (Fraunces og Work Sans) hentes med @import øverst i
     // style.css. Uten disse to vertene faller hele appen tilbake til
     // systemskrift.
@@ -109,7 +113,8 @@ const CSP = [
 ].join('; ');
 
 app.use((req, res, next) => {
-    res.set('Content-Security-Policy', CSP);
+    res.locals.nonce = crypto.randomBytes(16).toString('base64');
+    res.set('Content-Security-Policy', lagCsp(res.locals.nonce));
     // frame-ancestors dekker moderne nettlesere; X-Frame-Options er for de
     // eldre. Uten dette kunne appen legges i en usynlig ramme og en admin
     // lures til å trykke «Slett valgte» uten å se hva de traff.
@@ -133,6 +138,12 @@ app.use(express.urlencoded({ extended: false }));
 // Grensen er satt bevisst: den største lovlige kroppen her er én chatmelding
 // på 4000 tegn, ikke en filopplasting (de går gjennom multer).
 app.use(express.json({ limit: '64kb' }));
+// Express 5 lar req.body være undefined når ingen av parserne over tok imot forespørselen (en GET, eller en
+// POST med en annen type). Express 4 ga et tomt objekt, og rutene leser req.body.x uten å sjekke (v1.73).
+app.use((req, res, next) => {
+    if (req.body === undefined) req.body = {};
+    next();
+});
 // Komprimering (v1.61): nginx i Nodedash komprimerer bare HTML, så style.css (112 kB) og
 // skriptene gikk ukomprimert. compression tar bare typer som lønner seg (tekst, JSON,
 // SVG …) — ikke bilder, lyd, PDF eller zip — og rører ikke WebSocket-oppgraderingene.
@@ -242,6 +253,7 @@ app.get('/healthz', lagHelsesjekk({ sporring: () => pool.query('SELECT 1') }));
 const tenantRouter = express.Router({ mergeParams: true });
 tenantRouter.use(resolveTenant);
 tenantRouter.use(demoSperre);
+tenantRouter.use(proveSperre);
 tenantRouter.use('/', require('./src/routes/tenantAuth'));
 tenantRouter.use('/demo', require('./src/routes/demoRolle'));
 tenantRouter.use('/', require('./src/routes/index'));
@@ -324,6 +336,7 @@ app.use(async (req, res, next) => {
 // disse vises.
 app.use(require('./src/routes/konto'));
 app.use('/henvendelse', require('./src/routes/henvendelse'));
+app.use('/prov', require('./src/routes/prov'));
 app.use(require('./src/routes/salg'));
 
 app.use('/master', require('./src/routes/masterAdmin'));
@@ -434,6 +447,19 @@ function kjorDemorydding() {
 }
 setTimeout(kjorDemorydding, 90 * 1000).unref();
 setInterval(kjorDemorydding, 15 * 60 * 1000).unref();
+
+// Prøveperiodene fra salgssiden (v1.73, src/proveperiode.js): påminnelser 7 dager og 1 dag før, og sletting 60 dager
+// etter at de gikk ut. Stengingen selv skjer i proveSperre, i det øyeblikket tiden er ute.
+function kjorProveperioder() {
+    require('./src/proveperiode')
+        .kjor()
+        .then(({ sendt, slettet }) => {
+            if (sendt || slettet) console.log(`Prøveperioder: ${sendt} påminnelse(r) sendt, ${slettet} slettet.`);
+        })
+        .catch((feil) => console.error('Prøveperiodene feilet:', feil.message));
+}
+setTimeout(kjorProveperioder, 4 * 60 * 1000).unref();
+setInterval(kjorProveperioder, SYNK_INTERVALL_MS).unref();
 
 // Ressursbruk (v1.60, /master/ressursbruk): dagens høyeste samtidige bruk skrives hvert
 // minutt (src/samtidig.js), lagringen måles hver sjette time (src/lagring.js — bare

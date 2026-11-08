@@ -129,6 +129,50 @@ async function hentAlle(tenantId) {
 }
 
 /**
+ * Kommende møter fra og med `fraDato`, med kjøreplan og bemanning (v1.72): forsiden, søndagsskolen og
+ * bemanningsmatrisen viser bare det som kommer, og hentAlle() hentet hele historikken for å kaste den.
+ * `antall` er et tak (null = alle som kommer).
+ */
+async function hentKommende(tenantId, fraDato, antall = null) {
+    const [moter] = antall === null
+        ? await pool.query('SELECT * FROM meetings WHERE tenant_id = ? AND dato >= ? ORDER BY dato, tid, id', [tenantId, fraDato])
+        : await pool.query('SELECT * FROM meetings WHERE tenant_id = ? AND dato >= ? ORDER BY dato, tid, id LIMIT ?', [tenantId, fraDato, antall]);
+    if (moter.length === 0) return [];
+    const { punkter, tildelinger } = await hentPunkterOgTildelinger(moter.map((m) => m.id));
+    return moter.map((m) => tilMoteObjekt(m, punkter, tildelinger));
+}
+
+/** Møtene én person står oppført på, også de som har vært (v1.72): kalenderfeeden. */
+async function hentForPerson(tenantId, userId) {
+    const [moter] = await pool.query(
+        `SELECT * FROM meetings WHERE tenant_id = ?
+            AND id IN (SELECT meeting_id FROM tildelinger WHERE user_id = ?)
+          ORDER BY dato, tid, id`,
+        [tenantId, userId]
+    );
+    if (moter.length === 0) return [];
+    const { punkter, tildelinger } = await hentPunkterOgTildelinger(moter.map((m) => m.id));
+    return moter.map((m) => tilMoteObjekt(m, punkter, tildelinger));
+}
+
+/**
+ * Møtene «Kopier fra» i redigeringen kan velge (v1.72): bare de med punkter i selve møtet, aldri `unntattId`,
+ * nyeste først. Bare det lista viser, ikke hele møtene.
+ */
+async function hentKopierbare(tenantId, unntattId, antall = 25) {
+    const [rader] = await pool.query(
+        `SELECT m.id, m.dato, m.tittel, COUNT(k.id) AS punkter
+           FROM meetings m JOIN kjoreplan_items k ON k.meeting_id = m.id AND k.er_ovelse = FALSE
+          WHERE m.tenant_id = ? AND m.id <> ?
+          GROUP BY m.id, m.dato, m.tid, m.tittel
+          ORDER BY m.dato DESC, m.tid, m.id
+          LIMIT ?`,
+        [tenantId, unntattId, antall]
+    );
+    return rader.map((r) => ({ id: r.id, dato: r.dato, tittel: r.tittel || null, antallPunkter: Number(r.punkter) }));
+}
+
+/**
  * Møtelista på «Planlegg møte», i biter (v1.51). Før hentet ruten hentAlle() —
  * ALLE møtene med kjøreplan og bemanning — og siden ble 512 KB med 200 møter,
  * det meste av det gamle møter bak en lukket knapp.
@@ -651,6 +695,9 @@ module.exports = {
     justerAktivtPunkt,
     settVarigheter,
     hentForKontrollrom,
+    hentKommende,
+    hentForPerson,
+    hentKopierbare,
     settOvelse,
     fjernOvelse,
     settPlanbilde,

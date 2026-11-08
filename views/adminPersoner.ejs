@@ -48,7 +48,7 @@
             <% } %>
             <div class="lenke-boks">
                 <input type="text" readonly value="<%= invitasjonsLenke.url %>" id="lenke-invitasjon" aria-label="<%= t('felles.kopierbarLenke') %>">
-                <button type="button" class="knapp liten" onclick="kopier('lenke-invitasjon', this)"><%= t('felles.kopier') %></button>
+                <button type="button" class="knapp liten" data-kopier="lenke-invitasjon" data-kopiert="<%= t('moter.kopiert') %>\"><%= t('felles.kopier') %></button>
             </div>
         </div>
     <% } %>
@@ -228,14 +228,22 @@
                                 med et annet sted, kan bare personen selv og master-admin endre dem (v1.64). %>
                             <% const kanKonto = !delt || erMaster; %>
                             <% if (kanKonto && (p.status === 'active' || p.status === 'invited')) { %>
-                                <form method="post" action="<%= tenant.basePath %>/admin-personer/nytt-passord" onsubmit="return confirm('<%= t('pers.bekreftNyttPassord') %>');" style="margin:0;">
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/nytt-passord" data-bekreft="<%= t('pers.bekreftNyttPassord') %>" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">
                                     <button type="submit" class="knapp liten"><%= t('pers.sendNyttPassord') %></button>
                                 </form>
                             <% } %>
+                            <%# Koblet til en Google- eller Microsoft-konto (v1.72): fjernes når personen har fått en ny konto der. %>
+                            <% if ((ssoKoblinger[p.id] || []).length > 0) { %>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/fjern-sso" data-bekreft="<%= t('pers.bekreftFjernSso') %>" style="margin:0;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= p.id %>">
+                                    <button type="submit" class="knapp liten"><%= t('pers.fjernSso', { leverandorer: ssoKoblinger[p.id].map(function (l) { return l === 'google' ? 'Google' : 'Microsoft'; }).join(', ') }) %></button>
+                                </form>
+                            <% } %>
                             <% if (kanKonto && p.totp_aktivert) { %>
-                                <form method="post" action="<%= tenant.basePath %>/admin-personer/tofaktor-av" onsubmit="return confirm('<%= t('pers.bekreftTofaktorAv') %>');" style="margin:0;">
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/tofaktor-av" data-bekreft="<%= t('pers.bekreftTofaktorAv') %>" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">
                                     <button type="submit" class="knapp liten"><%= t('pers.slaAvTofaktor') %></button>
@@ -255,13 +263,13 @@
                                     <button type="submit" class="knapp liten"><%= t('persadm.reaktiver') %></button>
                                 </form>
                             <% } else { %>
-                                <form method="post" action="<%= tenant.basePath %>/admin-personer/deaktiver" onsubmit="return confirm('<%= t('pers.bekreftDeaktiver') %>');" style="margin:0;">
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/deaktiver" data-bekreft="<%= t('pers.bekreftDeaktiver') %>" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">
                                     <button type="submit" class="knapp liten"><%= t('persadm.deaktiver') %></button>
                                 </form>
                             <% } %>
-                            <form method="post" action="<%= tenant.basePath %>/admin-personer/slett" onsubmit="return confirm('<%= t('pers.bekreftSlett') %>');" style="margin:0;">
+                            <form method="post" action="<%= tenant.basePath %>/admin-personer/slett" data-bekreft="<%= t('pers.bekreftSlett') %>" style="margin:0;">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">
                                 <input type="hidden" name="id" value="<%= p.id %>">
                                 <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
@@ -277,17 +285,5 @@
 </main>
     <%- include('partials/footer') %>
 </div>
-<script>
-function kopier(feltId, knapp) {
-    const felt = document.getElementById(feltId);
-    felt.select();
-    felt.setSelectionRange(0, 99999);
-    navigator.clipboard.writeText(felt.value).then(() => {
-        const gammel = knapp.textContent;
-        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
-        setTimeout(() => { knapp.textContent = gammel; }, 1500);
-    });
-}
-</script>
 </body>
 </html>

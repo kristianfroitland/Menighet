@@ -28,7 +28,7 @@
         <p class="forklaring"><%= t('urladm.detteFungererAlltidUtenNoe') %></p>
         <div class="lenke-boks">
             <input type="text" readonly value="<%= deltUrl %>" id="lenke-delt" aria-label="<%= t('felles.kopierbarLenke') %>">
-            <button type="button" class="knapp liten" onclick="kopier('lenke-delt', this)"><%= t('felles.kopier') %></button>
+            <button type="button" class="knapp liten" data-kopier="lenke-delt" data-kopiert="<%= t('moter.kopiert') %>\"><%= t('felles.kopier') %></button>
         </div>
     </div>
 
@@ -92,17 +92,5 @@
 </main>
     <%- include('partials/footer') %>
 </div>
-<script>
-function kopier(feltId, knapp) {
-    const felt = document.getElementById(feltId);
-    felt.select();
-    felt.setSelectionRange(0, 99999);
-    navigator.clipboard.writeText(felt.value).then(() => {
-        const gammel = knapp.textContent;
-        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
-        setTimeout(() => { knapp.textContent = gammel; }, 1500);
-    });
-}
-</script>
 </body>
 </html>

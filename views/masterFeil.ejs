@@ -59,7 +59,7 @@
                 <% aapne.forEach(function (f) { rad(f, false); }); %>
             </ul>
             <form method="post" action="/master/feil/alle-lost" style="margin-top:1rem;"
-                  onsubmit="return confirm('<%= t('feillogg.alleLostBekreft') %>');">
+                  data-bekreft="<%= t('feillogg.alleLostBekreft') %>">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten"><%= t('feillogg.alleLost') %></button>
             </form>
@@ -73,7 +73,7 @@
                 <% loste.forEach(function (f) { rad(f, true); }); %>
             </ul>
             <form method="post" action="/master/feil/slett-loste" style="margin-top:1rem;"
-                  onsubmit="return confirm('<%= t('feillogg.slettLosteBekreft') %>');">
+                  data-bekreft="<%= t('feillogg.slettLosteBekreft') %>">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten faresone"><%= t('feillogg.slettLoste') %></button>
             </form>

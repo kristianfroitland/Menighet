@@ -72,7 +72,7 @@ function icsLinje(tekst) {
 
 /**
  * Bygger hele .ics-innholdet for en liste med møter.
- * moter: liste med møteobjekter (fra repos/meetings.hentAlle, evt. filtrert)
+ * moter: liste med møteobjekter (fra repos/meetings.hentForPerson)
  * roller/personer: fulle lister, for oppslag av navn
  * kalendernavn: vises som kalenderens navn i abonnentens app
  * tenantSlug/kalenderDomene: brukt til å bygge kollisjonstrygge UID-er på tvers av tenants

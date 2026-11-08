@@ -1,80 +1,85 @@
 # ============================================================
-#  docker-compose.yml for Coolify
+#  Showflow med Docker Compose (v1.72)
 # ============================================================
-#  Slik ruller du ut:
-#  1. Push denne mappen til et git-repo (GitHub/GitLab/Gitea)
-#  2. I Coolify: "New Resource" -> "Docker Compose" -> pek på repoet
-#  3. Coolify finner denne filen automatisk og genererer passord,
-#     hemmelige nøkler og domene selv (se SERVICE_*-variablene under)
-#  4. Fyll KUN inn Google/Microsoft-feltene i Coolifys UI hvis dere
-#     skal bruke SSO — resten er klart til å trykke Deploy
+#  Produksjonen kjører i Nodedash, ikke denne. Fila er for å kunne
+#  sette opp appen et annet sted: en egen server, eller Coolify
+#  («Docker Compose» pekt på repoet).
 #
-#  Krever Coolify v4.0.0-beta.411 eller nyere for at magic-variabler
-#  skal fungere med "Docker Compose fra git" (stabil v4 dekker dette).
+#  1. Kopier .env.example til .env og fyll inn minst SESSION_SECRET,
+#     KRYPTERINGSNOKKEL, DB_PASSORD, DB_ROOT_PASSORD, MASTER_ADMIN_*
+#     og BASE_URL. Hemmelighetene skal ikke i git.
+#  2. docker compose up -d
+#  3. Logg inn på BASE_URL/master med MASTER_ADMIN_* og opprett
+#     den første organisasjonen.
 #
-#  Alt env-innhold under kan overstyres i Coolifys "Environment
-#  Variables"-fane i etterkant uten å røre denne filen.
+#  Migreringene kjøres når appen starter (se CMD i Dockerfile).
+#  Ta sikkerhetskopi av BEGGE volumene: databasen og uploads.
 # ============================================================
 
 services:
+  db:
+    # Samme versjon som produksjonen i Nodedash.
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      - MARIADB_DATABASE=${DB_NAVN:-showflow}
+      - MARIADB_USER=${DB_BRUKER:-showflow}
+      - MARIADB_PASSWORD=${DB_PASSORD:?Sett DB_PASSORD i .env}
+      - MARIADB_ROOT_PASSWORD=${DB_ROOT_PASSORD:?Sett DB_ROOT_PASSORD i .env}
+    volumes:
+      - showflow-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
     environment:
-      # Domene: Coolify allokerer selv en adresse på wildcard-domenet
-      # ditt (eller du kan sette et eget domene i Coolifys UI etterpå)
-      - SERVICE_FQDN_APP_3000
-      - BASE_URL=${SERVICE_URL_APP}
       - PORT=3000
-
-      # Innhold
-      - SITE_NAVN=${SITE_NAVN:-Teknikeransvar}
-      - SITE_UNDERTEKST=${SITE_UNDERTEKST:-Se hvilken søndag du har teknikeransvar på møte.}
-      - MOTE_VARIGHET_MIN=${MOTE_VARIGHET_MIN:-120}
-      - KALENDER_DOMENE=${KALENDER_DOMENE:-teknikerkalender.local}
-
-      # Økt-signering — Coolify genererer en lang tilfeldig verdi selv
-      - SESSION_SECRET=${SERVICE_BASE64_64_SESSION_SECRET}
-
-      # Innloggingspassord — Coolify genererer ekte, tilfeldige passord
-      # og viser dem i "Environment Variables"-fanen etter første deploy.
-      # Det er DER du henter passordene å gi til admin/teamet, ikke her.
-      - ADMIN_PASSORD=${SERVICE_PASSWORD_ADMIN}
-      - TEAM_PASSORD=${SERVICE_PASSWORD_TEAM}
-
-      # Hemmelige nøkler for kalenderfeed og live-visning (kan ikke bruke
-      # passord-innlogging, se README) — også auto-generert av Coolify
-      - FEED_NOKKEL=${SERVICE_BASE64_64_FEED_NOKKEL}
-      - LIVE_NOKKEL=${SERVICE_BASE64_64_LIVE_NOKKEL}
-
-      # SSO (valgfritt) — la stå tomt/false hvis dere ikke skal bruke det.
-      # Fyll inn i Coolifys UI, IKKE direkte i denne filen hvis den skal i git.
-      - GOOGLE_PALOGGET=${GOOGLE_PALOGGET:-false}
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
-      - MS_PALOGGET=${MS_PALOGGET:-false}
-      - MS_CLIENT_ID=${MS_CLIENT_ID:-}
-      - MS_CLIENT_SECRET=${MS_CLIENT_SECRET:-}
-      - MS_TENANT=${MS_TENANT:-common}
-      - TEAM_TILLATTE_EPOSTER=${TEAM_TILLATTE_EPOSTER:-}
-      - TEAM_TILLATTE_DOMENER=${TEAM_TILLATTE_DOMENER:-}
-      - ADMIN_TILLATTE_EPOSTER=${ADMIN_TILLATTE_EPOSTER:-}
-      - ADMIN_TILLATTE_DOMENER=${ADMIN_TILLATTE_DOMENER:-}
-
+      - BASE_URL=${BASE_URL:-}
+      - SESSION_SECRET=${SESSION_SECRET:?Sett SESSION_SECRET i .env}
+      - KRYPTERINGSNOKKEL=${KRYPTERINGSNOKKEL:-}
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_NAVN=${DB_NAVN:-showflow}
+      - DB_BRUKER=${DB_BRUKER:-showflow}
+      - DB_PASSORD=${DB_PASSORD}
+      - MASTER_ADMIN_EPOST=${MASTER_ADMIN_EPOST:-}
+      - MASTER_ADMIN_PASSORD=${MASTER_ADMIN_PASSORD:-}
+      - MASTER_ADMIN_NAVN=${MASTER_ADMIN_NAVN:-}
+      # Proxyen foran (nginx, Traefik i Coolify) må sende X-Forwarded-Proto. Står den i en annen
+      # container, er den ikke «loopback»: legg til nettverket, f.eks. «loopback, 172.16.0.0/12».
+      - TRUST_PROXY=${TRUST_PROXY:-}
+      - GAMLE_DOMENER=${GAMLE_DOMENER:-}
+      # E-post gjennom smtp2go. Uten disse sendes ingenting, og admin får lenkene å kopiere.
+      - SMTP2GO_API_KEY=${SMTP2GO_API_KEY:-}
+      - EPOST_FRA=${EPOST_FRA:-}
+      - SMTP2GO_API_URL=${SMTP2GO_API_URL:-}
+      - EPOST_PER_TIME=${EPOST_PER_TIME:-}
+      - KONTAKT_TIL=${KONTAKT_TIL:-}
+      # Push til telefonen (valgfritt): npm run push-nokler
+      - VAPID_OFFENTLIG_NOKKEL=${VAPID_OFFENTLIG_NOKKEL:-}
+      - VAPID_PRIVAT_NOKKEL=${VAPID_PRIVAT_NOKKEL:-}
+      - VAPID_KONTAKT=${VAPID_KONTAKT:-}
+      - FCM_TJENESTEKONTO=${FCM_TJENESTEKONTO:-}
+      - DEMO_MAKS=${DEMO_MAKS:-}
+      - DEMO_PER_TIME=${DEMO_PER_TIME:-}
+      - UPLOADS_MAKS_MB=${UPLOADS_MAKS_MB:-}
+      - DESIGN_MAKS_MB=${DESIGN_MAKS_MB:-}
     volumes:
-      # Navngitt volum — overlever omstarter OG nye utrullinger. Dette er
-      # "databasen" (meetings.json/roller.json/personer.json).
-      - teknikerkalender-data:/app/data
-
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
+      - showflow-uploads:/app/uploads
 
 volumes:
-  teknikerkalender-data:
+  showflow-db:
+  showflow-uploads:

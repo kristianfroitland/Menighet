@@ -27,7 +27,7 @@
 </main>
 
 <script src="<%= eiendel('/akkordteori.js') %>"></script>
-<script>
+<script nonce="<%= locals.nonce %>">
 var PUNKTER = <%- jsonForScript(punkter) %>;
 var standSide = <%- jsonForScript(standSide) %>;
 var wsPath = <%- jsonForScript(wsUrl) %>;
@@ -170,7 +170,7 @@ function koble() {
 tegn();
 koble();
 </script>
-<script>
+<script nonce="<%= locals.nonce %>">
 (function () {
     var verktoy = document.getElementById('presentasjon-verktoy');
     var timer = null;

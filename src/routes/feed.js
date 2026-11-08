@@ -47,12 +47,11 @@ router.get('/', async (req, res) => {
     }
     if (!person) return nekt();
 
-    let [moter, roller, personer] = await Promise.all([
-        meetingsRepo.hentAlle(req.tenant.id),
+    const [moter, roller, personer] = await Promise.all([
+        meetingsRepo.hentForPerson(req.tenant.id, person.id),
         staffingRolesRepo.hentMedMoteRoller(req.tenant.id),
         usersRepo.hentAlle(req.tenant.id),
     ]);
-    moter = moter.filter((m) => m.tildelinger.some((t) => t.userId === person.id));
 
     const t = lagOversetter(person.sprak);
     const ics = bygIcs({

@@ -28,7 +28,7 @@ const SKALL = 'skall-' + VERSJON;
 const KONTROLLROM = 'kontrollrom-1';
 // /t/<organisasjon>/kontrollrom…, eller /kontrollrom… på et egendomene.
 const KONTROLLROM_SIDE = /^(\/t\/[^/]+)?\/kontrollrom(\/|$)/;
-const KONTROLLROM_FILER = ['/style.css', '/kontrollrom.js', '/favicon.svg', '/ikon.svg', '/ikon-192.png', '/ikon-512.png'];
+const KONTROLLROM_FILER = ['/style.css', '/kontrollrom.js', '/handlinger.js', '/favicon.svg', '/ikon.svg', '/ikon-192.png', '/ikon-512.png'];
 const MAKS_SIDER = 60;
 
 /**

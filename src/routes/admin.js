@@ -282,19 +282,15 @@ router.post('/serie/:id/stopp', kreverAnsattEllerHoyere, async (req, res) => {
  * alt appen har kunnet vise fram til nå.
  */
 router.get('/matrise', async (req, res) => {
-    const [alleMoter, roller, personer] = await Promise.all([
-        meetingsRepo.hentAlle(req.tenant.id),
-        staffingRolesRepo.hentAlle(req.tenant.id),
-        usersRepo.hentAlle(req.tenant.id),
-    ]);
-
     // Kun framover. Taket er nå på RADER, ikke kolonner: med datoene nedover
     // tåler tabellen langt flere møter enn da de lå bortover, så 20 i stedet
     // for 10 — det dekker et halvår med ukentlige møter.
     const idag = new Date().toISOString().slice(0, 10);
-    const moter = alleMoter
-        .filter((m) => String(m.dato).slice(0, 10) >= idag)
-        .slice(0, 20);
+    const [moter, roller, personer] = await Promise.all([
+        meetingsRepo.hentKommende(req.tenant.id, idag, 20),
+        staffingRolesRepo.hentAlle(req.tenant.id),
+        usersRepo.hentAlle(req.tenant.id),
+    ]);
 
     const navnFor = new Map(personer.map((p) => [p.id, p.navn]));
     const fjernet = await staffingRolesRepo.hentFjernetForMoter(req.tenant.id, moter.map((m) => m.id));

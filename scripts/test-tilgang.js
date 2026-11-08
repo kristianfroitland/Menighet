@@ -1998,6 +1998,34 @@ async function kjor() {
             [alt.kommende.length, alt.tidligere.length, [...alt.kommende, ...alt.tidligere].some((m) => /Annen/.test(m.tittel))], [37, 25, false]);
         const tom = await meetingsRepo.hentForListe(L.tenantId, '2000-01-01');
         sjekk('ingen tidligere møter gir 0, ikke NaN/null', [tom.antallTidligere, tom.tidligere.length, tom.kommende.length], [0, 0, 30]);
+
+        // v1.72: forsiden, søndagsskolen, matrisen, kalenderfeeden og «Kopier fra» henter bare det de trenger.
+        const kommende = await meetingsRepo.hentKommende(L.tenantId, iDag);
+        sjekk('hentKommende: bare fra og med datoen, nærmest først, med kjøreplan og bemanning, ingen annen organisasjon',
+            [kommende.length, kommende[0].tittel, kommende.every((m) => m.dato >= iDag), kommende.some((m) => /Annen/.test(m.tittel)), Array.isArray(kommende[0].tildelinger)],
+            [37, 'Liste 0 morgen', true, false, true]);
+        sjekk('...med tak', (await meetingsRepo.hentKommende(L.tenantId, iDag, 3)).map((m) => m.tittel), ['Liste 0 morgen', 'Liste 0 kveld', 'Liste 1']);
+        const alleL = await meetingsRepo.hentAlle(L.tenantId);
+        const medId = (tittel) => alleL.find((m) => m.tittel === tittel).id;
+        await meetingsRepo.settTildelinger(L.tenantId, medId('Liste -20'), [{ roleId: L.rolleId, userId: L.brukere.a }]);
+        await meetingsRepo.settTildelinger(L.tenantId, medId('Liste 5'), [{ roleId: L.rolleId, userId: L.brukere.a }, { roleId: L.rolleId, userId: L.brukere.b }]);
+        await meetingsRepo.settTildelinger(L.tenantId, medId('Liste 6'), [{ roleId: L.rolleId, userId: L.brukere.b }]);
+        const annenMote = (await meetingsRepo.hentAlle(Annen.tenantId)).find((m) => m.tittel === 'Annen organisasjon');
+        await meetingsRepo.settTildelinger(Annen.tenantId, annenMote.id, [{ roleId: Annen.rolleId, userId: Annen.brukere.a }]);
+        const forA = await meetingsRepo.hentForPerson(L.tenantId, L.brukere.a);
+        sjekk('hentForPerson: bare personens møter, også de som har vært, med hele bemanningen', [forA.map((m) => m.tittel), forA[1].tildelinger.length], [['Liste -20', 'Liste 5'], 2]);
+        sjekk('...og ingenting med en annen organisasjons person', (await meetingsRepo.hentForPerson(L.tenantId, Annen.brukere.a)).length, 0);
+        await meetingsRepo.leggTilPunkt(L.tenantId, medId('Liste -2'), { tittel: 'Sang', type: 'sang' });
+        await meetingsRepo.leggTilPunkt(L.tenantId, medId('Liste -2'), { tittel: 'Tale', type: 'tale' });
+        await meetingsRepo.leggTilPunkt(L.tenantId, medId('Liste 3'), { tittel: 'Velkommen', type: 'annet' });
+        await meetingsRepo.settOvelse(L.tenantId, medId('Liste 4'), { dato: dag(4), tid: '09:00' });
+        await meetingsRepo.leggTilPunkt(L.tenantId, medId('Liste 4'), { tittel: 'Lydsjekk', type: 'annet', erOvelse: true });
+        await meetingsRepo.leggTilPunkt(Annen.tenantId, annenMote.id, { tittel: 'Annen', type: 'annet' });
+        const kopierbare = await meetingsRepo.hentKopierbare(L.tenantId, medId('Liste 3'));
+        sjekk('hentKopierbare: bare møter med punkter i selve møtet (ikke bare øvelse), aldri det samme møtet, nyeste først, med antallet',
+            kopierbare.map((m) => [m.tittel, m.antallPunkter]), [['Liste -2', 2]]);
+        sjekk('...det samme møtet er med når det er et annet som redigeres', (await meetingsRepo.hentKopierbare(L.tenantId, medId('Liste -2'))).map((m) => m.tittel), ['Liste 3']);
+        sjekk('...med tak, og aldri en annen organisasjons møte', [(await meetingsRepo.hentKopierbare(L.tenantId, 0, 1)).map((m) => m.tittel), (await meetingsRepo.hentKopierbare(L.tenantId, 0)).some((m) => /Annen/.test(m.tittel))], [['Liste 3'], false]);
     }
 
     // ---------------------------------------------------------------
@@ -2863,12 +2891,14 @@ async function kjor() {
             Array(9).fill(null));
 
         const UBEKREFTET = { feil: 'ubekreftet' };
-        const KARI = { epost: 'kari@eksempel.no', navn: 'Kari' };
+        // Med leverandørens faste id (v1.72): Googles `sub`, Microsofts katalog og bruker (`tid:oid`, små bokstaver).
+        const KARI_G = { id: 'g-123', epost: 'kari@eksempel.no', navn: 'Kari' };
 
         // Google
-        const google = (ekstra) => oauth.googleBruker({ email: 'kari@eksempel.no', name: 'Kari', ...ekstra });
-        sjekk('Google: bekreftet adresse godtas (boolsk og som tekst, begge er dokumentert)',
-            [google({ email_verified: true }), google({ email_verified: 'true' })], [KARI, KARI]);
+        const google = (ekstra) => oauth.googleBruker({ sub: 'g-123', email: 'kari@eksempel.no', name: 'Kari', ...ekstra });
+        sjekk('Google: bekreftet adresse godtas (boolsk og som tekst, begge er dokumentert), med kontoens faste id',
+            [google({ email_verified: true }), google({ email_verified: 'true' })], [KARI_G, KARI_G]);
+        sjekk('Google: uten fast id (sub): null', google({ email_verified: true, sub: undefined }), null);
         sjekk('Google: ikke bekreftet, eller uten svar, avvises',
             [google({ email_verified: false }), google({ email_verified: 'false' }), google({}), google({ email_verified: null })], Array(4).fill(UBEKREFTET));
         sjekk('Google: uten e-post eller uten svar: null', [oauth.googleBruker({ email_verified: true }), oauth.googleBruker(null)], [null, null]);
@@ -2876,7 +2906,8 @@ async function kjor() {
         // Microsoft
         const KLIENT = 'klient-id';
         const KATALOG = '11111111-2222-3333-4444-555555555555';
-        const krav = (ekstra = {}) => ({ aud: KLIENT, exp: Math.floor(Date.now() / 1000) + 600, tid: KATALOG, email: 'kari@eksempel.no', name: 'Kari', ...ekstra });
+        const krav = (ekstra = {}) => ({ aud: KLIENT, exp: Math.floor(Date.now() / 1000) + 600, tid: KATALOG, oid: 'OID-1', email: 'kari@eksempel.no', name: 'Kari', ...ekstra });
+        const KARI = { id: `${KATALOG}:oid-1`, epost: 'kari@eksempel.no', navn: 'Kari' };
         const ms = (k, tenant = 'common') => oauth.microsoftBruker(k, { clientId: KLIENT, tenant });
         sjekk('Microsoft felles inngang: xms_edov sant godtas',
             [true, 'true', 1, '1'].map((v) => ms(krav({ xms_edov: v }))), Array(4).fill(KARI));
@@ -2895,6 +2926,8 @@ async function kjor() {
         sjekk('Microsoft: uten e-post avvises, og preferred_username brukes aldri i stedet',
             [ms(krav({ email: undefined, xms_edov: true })), ms(krav({ email: '  ', xms_edov: true })), ms(krav({ email: undefined, preferred_username: 'kari@eksempel.no', xms_edov: true }), KATALOG)],
             Array(3).fill(UBEKREFTET));
+        sjekk('Microsoft: uten bruker-id (oid): null; uten katalog på en felles inngang: null', [ms(krav({ oid: undefined, xms_edov: true })), ms(krav({ tid: undefined, xms_edov: true }))], [null, null]);
+        sjekk('Microsoft: samme oid i en annen katalog er en annen person', ms(krav({ tid: '99999999-2222-3333-4444-555555555555', xms_edov: true })).id, '99999999-2222-3333-4444-555555555555:oid-1');
         sjekk('Microsoft: feil mottaker, utløpt eller uten utløpstid: null',
             [ms(krav({ aud: 'annen-app', xms_edov: true })), ms(krav({ exp: Math.floor(Date.now() / 1000) - 1, xms_edov: true })), ms(krav({ exp: undefined, xms_edov: true })), ms(null),
                 oauth.microsoftBruker(krav({ xms_edov: true, aud: undefined }), { clientId: undefined, tenant: 'common' })],
@@ -2966,8 +2999,8 @@ async function kjor() {
             }).on('error', avvis);
         });
         const feilTekst = (leverandor) => nb['innlogging.ssoUbekreftet'].replace('{leverandor}', leverandor);
-        const msKrav = (p, ekstra = {}) => krav({ email: p.epost, name: 'Fra Microsoft', ...ekstra });
-        const googleSvar = (epost) => ({ [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { email: epost, name: 'Fra Google', email_verified: true } });
+        const msKrav = (p, ekstra = {}) => krav({ email: p.epost, name: 'Fra Microsoft', oid: `oid-${p.id}`, ...ekstra });
+        const googleSvar = (epost, sub = `sub-${epost}`) => ({ [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { sub, email: epost, name: 'Fra Google', email_verified: true } });
         try {
             const feilState = await logg('google', googleSvar(go.epost), 'noe-annet');
             sjekk('feil state: avvist før leverandøren i det hele tatt spørres',
@@ -2991,7 +3024,7 @@ async function kjor() {
                 [oauth.tilgangOk('kari@wlg.no', [], ['wlg.no']), oauth.tilgangOk('kari@evilwlg.no', [], ['wlg.no']), oauth.tilgangOk('KARI@Wlg.No ', [], ['wlg.no']), oauth.tilgangOk('', ['a@b.no'], ['b.no'])],
                 [true, false, true, false]);
 
-            const gUbekreftet = await logg('google', { [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { email: go.epost, email_verified: false } });
+            const gUbekreftet = await logg('google', { [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { sub: 'sub-go', email: go.epost, email_verified: false } });
             sjekk('Google uten bekreftet adresse: feilsiden, ingen innlogging, raden og passordet urørt',
                 [gUbekreftet.status, gUbekreftet.tekst.includes(feilTekst('Google')), !!okt.user, await statusHer(go), await harPassord(go)], [200, true, false, 'invited', true]);
             const gUtenToken = await logg('google', { [GOOGLE_TOKEN]: { error: 'invalid_grant' } });
@@ -3023,9 +3056,40 @@ async function kjor() {
             const mAnnen = await logg('microsoft', { [msToken(KATALOG)]: { id_token: tokenAv(msKrav(ms2, { tid: '99999999-2222-3333-4444-555555555555' })) } });
             sjekk('...men ikke fra en annen katalog', [mAnnen.tekst.includes(feilTekst('Microsoft')), !!okt.user], [true, false]);
 
-            const gInn = await logg('google', { [GOOGLE_TOKEN]: { access_token: 'a' }, [GOOGLE_INFO]: { email: go.epost, name: 'Fra Google', email_verified: true } });
+            const gInn = await logg('google', googleSvar(go.epost, 'sub-go'));
             sjekk('Google med bekreftet adresse: logget inn i denne organisasjonen, uten å huske kontoen',
                 [gInn.status, okt.user && okt.user.id, okt.konto, await statusHer(go)], [302, go.id, null, 'active']);
+
+            // Leverandørens faste id (v1.72).
+            sjekk('første innlogging kobler raden til leverandørens faste id',
+                [await usersRepo.ssoKobling(S.tenantId, go.id, 'google'), await usersRepo.ssoKobling(S.tenantId, ms1.id, 'microsoft'), await usersRepo.ssoKobling(S.tenantId, ms2.id, 'microsoft')],
+                ['sub-go', `${KATALOG}:oid-${ms1.id}`, `${KATALOG}:oid-${ms2.id}`]);
+            const nyAdresse = `go-ny-${r}@${S.slug}.local`;
+            await tenantsRepo.leggTilSsoEpost(S.tenantId, nyAdresse);
+            const gEndret = await logg('google', googleSvar(nyAdresse, 'sub-go'));
+            sjekk('samme konto hos Google med en ny e-post (på listen): fortsatt den samme raden', [gEndret.status, okt.user && okt.user.id], [302, go.id]);
+            const gKapret = await logg('google', googleSvar(go.epost, 'sub-en-annen'));
+            sjekk('en annen Google-konto som har fått den samme e-posten: avvist, ingen innlogging, koblingen står',
+                [gKapret.tekst.includes(nb['innlogging.ssoAnnenKonto'].replace('{epost}', go.epost).replace('{leverandor}', 'Google')), !!okt.user, await usersRepo.ssoKobling(S.tenantId, go.id, 'google')],
+                [true, false, 'sub-go']);
+            await ssoOppsett('common');
+            const mAnnenKatalog = await logg('microsoft', { [msToken('common')]: { id_token: tokenAv(msKrav(ms1, { xms_edov: true, tid: '99999999-2222-3333-4444-555555555555' })) } });
+            sjekk('Microsoft: samme oid fra en annen katalog med den samme e-posten: avvist', [mAnnenKatalog.tekst.includes(nb['innlogging.ssoAnnenKonto'].replace('{epost}', ms1.epost).replace('{leverandor}', 'Microsoft')), !!okt.user], [true, false]);
+            const mIgjen = await logg('microsoft', { [msToken('common')]: { id_token: tokenAv(msKrav(ms1, { xms_edov: true })) } });
+            sjekk('...den riktige kommer inn som før', [mIgjen.status, okt.user && okt.user.id], [302, ms1.id]);
+            // En person som bare er her (en delt konto kan ikke få ny e-post av admin, se «Kontoer»).
+            const ene = await usersRepo.opprettInvitasjon(S.tenantId, { navn: 'Ene', epost: `ene-${r}@${S.slug}.local`, rolle: 'member' });
+            await usersRepo.kobleSso(S.tenantId, ene.id, 'google', 'sub-ene');
+            await usersRepo.oppdater(S.tenantId, ene.id, { navn: 'Ene', epost: `ene-ny-${r}@${S.slug}.local`, telefon: '', notat: '', rolle: 'member' });
+            const utfallDelt = await usersRepo.oppdater(S.tenantId, go.id, { navn: 'Go', epost: `go-bytte-${r}@${S.slug}.local`, telefon: '', notat: '', rolle: 'member' });
+            sjekk('ny e-post på raden: koblingen følger ikke med (og en delt konto beholder både e-post og kobling)',
+                [await usersRepo.ssoKobling(S.tenantId, ene.id, 'google'), utfallDelt.feil, await usersRepo.ssoKobling(S.tenantId, go.id, 'google')], [null, 'epostDelt', 'sub-go']);
+            await usersRepo.kobleSso(S.tenantId, ms2.id, 'google', 'sub-ms2');
+            await usersRepo.fjernSsoKoblinger(S.tenantId, ms2.id);
+            sjekk('fjern koblingene: alle leverandørene', [await usersRepo.ssoKobling(S.tenantId, ms2.id, 'google'), await usersRepo.ssoKobling(S.tenantId, ms2.id, 'microsoft')], [null, null]);
+            sjekk('en kobling kan ikke lages til en rad i en annen organisasjon, og en id er ikke to rader',
+                [await usersRepo.kobleSso(S.tenantId, (await usersRepo.hentAlle(Annen.tenantId))[0].id, 'google', 'sub-annen'), await usersRepo.kobleSso(S.tenantId, ms1.id, 'google', 'sub-go-tatt'), await usersRepo.kobleSso(S.tenantId, ms2.id, 'google', 'sub-go-tatt')],
+                [false, true, false]);
         } finally {
             global.fetch = ekteFetch;
             console.warn = ekteVarsel;

@@ -368,7 +368,7 @@
                             <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/mat/oppgave/<%= o.id %>/fullfor"
                                   style="margin:0; display:flex; align-items:center; gap:0.6rem; flex:1;">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">
-                                <input type="checkbox" name="fullfort" <%= o.fullfort ? 'checked' : '' %> onchange="this.form.submit()" aria-label="<%= o.tekst %>">
+                                <input type="checkbox" name="fullfort" <%= o.fullfort ? 'checked' : '' %> data-send-ved-endring aria-label="<%= o.tekst %>">
                                 <span style="<%= o.fullfort ? 'text-decoration:line-through;color:var(--tekst-lys);' : '' %>"><%= o.tekst %></span>
                             </form>
                             <div class="rad-knapper">
@@ -401,7 +401,7 @@
 
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 /**
  * Møtechat. Henter nye meldinger med polling i stedet for WebSocket:
  * WebSocket-oppsettet her er bundet til live-visningen og ett møte om gangen

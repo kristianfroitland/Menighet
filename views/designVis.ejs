@@ -94,7 +94,7 @@
                 <% } %>
                 <% if (rett.kanAvbryte) { %>
                     <form method="post" action="<%= url %>/status" style="margin:0;"
-                          onsubmit="return confirm('<%= t('design.handling.avbrytBekreft') %>');">
+                          data-bekreft="<%= t('design.handling.avbrytBekreft') %>">
                         <input type="hidden" name="csrf" value="<%= csrf %>">
                         <input type="hidden" name="handling" value="avbryt">
                         <button type="submit" class="knapp faresone"><%= t('design.handling.avbryt') %></button>
@@ -228,7 +228,7 @@
             <summary><h2><%= t('design.handling.slett') %></h2></summary>
             <p class="forklaring"><%= t('design.handling.slettHint') %></p>
             <form method="post" action="<%= url %>/slett"
-                  onsubmit="return confirm('<%= t('design.handling.slettBekreft') %>');">
+                  data-bekreft="<%= t('design.handling.slettBekreft') %>">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp faresone"><%= t('design.handling.slett') %></button>
             </form>

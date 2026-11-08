@@ -10,6 +10,7 @@ function nyNokkel() {
 const TENANT_SELECT = `
     SELECT t.id, t.slug, t.navn, t.status, t.custom_domain,
            t.demo_utloper, TIMESTAMPDIFF(MINUTE, NOW(), t.demo_utloper) AS demo_minutter_igjen,
+           t.prove_utloper, TIMESTAMPDIFF(SECOND, NOW(), t.prove_utloper) AS prove_sekunder_igjen,
            ts.site_navn, ts.site_undertekst, ts.mote_varighet_min, ts.kalender_domene,
            ts.feed_nokkel, ts.live_nokkel, ts.logo_url, ts.logo_url_negativ, ts.plan_toppbilde, ts.plan_logo, ts.plan_skjul, ts.farge_primaer, ts.farge_aksent, ts.paaminnelse_dager,
            ts.vis_merknader, ts.vis_autoscroll, ts.vis_programpanel, ts.vis_presentasjon,
@@ -41,6 +42,8 @@ function tilTenantObjekt(rad, { viaCustomDomain } = {}) {
         // En demo fra /demo (v1.58): sperrer e-post, SSO, egendomene, import og
         // opplasting (middleware/tenant.js#demoSperre), og slettes når tiden er ute.
         demo: rad.demo_utloper ? { minutterIgjen: Number(rad.demo_minutter_igjen) } : null,
+        // En prøveperiode fra salgssiden (v1.73, src/proveperiode.js): stengt når tiden er ute, uten eget domene.
+        prove: rad.prove_utloper ? { utloper: rad.prove_utloper, utlopt: Number(rad.prove_sekunder_igjen) <= 0 } : null,
         basePath: viaCustomDomain ? '' : `/t/${rad.slug}`,
         // Hvilke funksjoner organisasjonen har (v1.63, src/moduler.js): et Set med de
         // aktive, og hva som er slått av på hvert nivå (til skjemaene).
@@ -327,7 +330,7 @@ async function lagreVisningsnavn(tenantId, { siteNavn, siteUndertekst }) {
 /** Alle EKTE organisasjoner — demoene (v1.58) holdes utenfor master-panelets liste. */
 async function listAlle() {
     const [rader] = await pool.query(
-        `SELECT t.id, t.slug, t.navn, t.status, t.opprettet, t.custom_domain,
+        `SELECT t.id, t.slug, t.navn, t.status, t.opprettet, t.custom_domain, t.prove_utloper,
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id) AS antall_brukere
          FROM tenants t WHERE t.demo_utloper IS NULL ORDER BY t.opprettet DESC`
     );
@@ -365,6 +368,56 @@ async function forkastNyDemo(tenantId) {
 
 async function slettUtloptDemo(tenantId) {
     const [r] = await pool.query('DELETE FROM tenants WHERE id = ? AND demo_utloper IS NOT NULL AND demo_utloper <= NOW()', [tenantId]);
+    return r.affectedRows === 1;
+}
+
+// ---------- Prøveperioder (v1.73, src/proveperiode.js) ----------
+
+async function settProve(tenantId, dager) {
+    await pool.query("UPDATE tenants SET prove_utloper = NOW() + INTERVAL ? DAY, prove_varslet = '' WHERE id = ?", [dager, tenantId]);
+}
+
+/** MSP-admin gjør prøveperioden om til lisens: organisasjonen er en vanlig kunde. Usann uten prøveperiode. */
+async function gjorTilLisens(tenantId) {
+    const [r] = await pool.query("UPDATE tenants SET prove_utloper = NULL, prove_varslet = '' WHERE id = ? AND prove_utloper IS NOT NULL", [tenantId]);
+    return r.affectedRows === 1;
+}
+
+/** Forlenger fra i dag eller fra slutten, det som er senest, og påminnelsene kan komme igjen. */
+async function forlengProve(tenantId, dager) {
+    const [r] = await pool.query(
+        "UPDATE tenants SET prove_utloper = GREATEST(prove_utloper, NOW()) + INTERVAL ? DAY, prove_varslet = '' WHERE id = ? AND prove_utloper IS NOT NULL",
+        [dager, tenantId]
+    );
+    return r.affectedRows === 1;
+}
+
+/** Prøveperioder som går ut innen `dager`, uten påminnelsen `merke` ennå. */
+async function proverForPaaminnelse(merke, dager) {
+    const [rader] = await pool.query(
+        `SELECT id FROM tenants WHERE prove_utloper IS NOT NULL AND prove_utloper > NOW()
+            AND prove_utloper <= NOW() + INTERVAL ? DAY AND NOT FIND_IN_SET(?, prove_varslet)`, [dager, merke]
+    );
+    return rader.map((r) => r.id);
+}
+
+/** Merker påminnelsen som sendt FØR den sendes, så to kjøringer aldri sender den samme. Sann for den som fikk den. */
+async function merkProveVarslet(tenantId, merke) {
+    const [r] = await pool.query(
+        "UPDATE tenants SET prove_varslet = CONCAT_WS(',', NULLIF(prove_varslet, ''), ?) WHERE id = ? AND prove_utloper IS NOT NULL AND NOT FIND_IN_SET(?, prove_varslet)",
+        [merke, tenantId, merke]
+    );
+    return r.affectedRows === 1;
+}
+
+/** Prøveperioder som gikk ut for mer enn `dagerEtter` dager siden. Vilkåret står i spørringen. */
+async function proverTilSletting(dagerEtter) {
+    const [rader] = await pool.query('SELECT id FROM tenants WHERE prove_utloper IS NOT NULL AND prove_utloper <= NOW() - INTERVAL ? DAY', [dagerEtter]);
+    return rader.map((r) => r.id);
+}
+
+async function slettUtloptProve(tenantId, dagerEtter) {
+    const [r] = await pool.query('DELETE FROM tenants WHERE id = ? AND prove_utloper IS NOT NULL AND prove_utloper <= NOW() - INTERVAL ? DAY', [tenantId, dagerEtter]);
     return r.affectedRows === 1;
 }
 
@@ -650,6 +703,13 @@ module.exports = {
     byttFeedNokkel,
     normaliserEgendomene,
     listAlle,
+    settProve,
+    gjorTilLisens,
+    forlengProve,
+    proverForPaaminnelse,
+    merkProveVarslet,
+    proverTilSletting,
+    slettUtloptProve,
     antallAktiveDemoer,
     settDemo,
     hentUtlopteDemoer,

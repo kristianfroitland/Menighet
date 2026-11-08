@@ -43,6 +43,21 @@ function lagTeller() {
 }
 
 /** En nettleserøkt: husker informasjonskapsler, følger aldri omdirigeringer selv. */
+/**
+ * Et skjema slik nettleseren sender det: en liste blir det samme feltet én gang per verdi (avkrysningsbokser).
+ * `new URLSearchParams({ a: ['x', 'y'] })` gjør den om til «a=x,y», som ingen nettleser sender (v1.72).
+ */
+function tilSkjemaKropp(data) {
+    // Ferdige felter (URLSearchParams, eller en liste med par) sendes som de er.
+    if (data instanceof URLSearchParams || Array.isArray(data)) return new URLSearchParams(data).toString();
+    const felter = new URLSearchParams();
+    for (const [navn, verdi] of Object.entries(data || {})) {
+        if (Array.isArray(verdi)) verdi.forEach((v) => felter.append(navn, v));
+        else felter.append(navn, verdi);
+    }
+    return felter.toString();
+}
+
 function lagOkt(basis) {
     const kaker = new Map();
     return {
@@ -62,7 +77,7 @@ function lagOkt(basis) {
         },
         async post(sti, data, valg = {}) {
             const skjema = data instanceof FormData;
-            const kropp = skjema ? data : new URLSearchParams(data).toString();
+            const kropp = skjema ? data : tilSkjemaKropp(data);
             const headere = skjema ? {} : { 'Content-Type': 'application/x-www-form-urlencoded' };
             return this.hent(sti, { method: 'POST', body: kropp, headers: Object.assign(headere, valg.headers) });
         },

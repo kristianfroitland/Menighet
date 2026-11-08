@@ -14,9 +14,8 @@ router.get('/', kreverInnlogget, async (req, res) => {
     // Bemanning finnes det ingen vakter — da er «mine» meningsløst og alle vises.
     const harMoter = harModul(req.tenant, 'moter');
     const harBemanning = harModul(req.tenant, 'bemanning');
-    const moter = harMoter ? await meetingsRepo.hentAlle(req.tenant.id) : [];
     const idag = new Date().toISOString().slice(0, 10);
-    const kommende = moter.filter((m) => m.dato >= idag);
+    const kommende = harMoter ? await meetingsRepo.hentKommende(req.tenant.id, idag) : [];
 
     const bruker = res.locals.session.user;
 

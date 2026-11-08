@@ -15,7 +15,7 @@
             <form method="post" action="/master/sprak" class="profil-sprak" style="display:inline-flex; align-items:center; gap:0.4rem; margin:0;">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <label for="sprak-velger" class="hjelpetekst" style="margin:0;"><%= t('profil.sprak') %></label>
-                <select id="sprak-velger" name="sprak" onchange="this.form.submit()">
+                <select id="sprak-velger" name="sprak" data-send-ved-endring>
                     <% sprakValg.forEach(function (sp) { %>
                         <option value="<%= sp.kode %>" <%= sp.kode === valgtSprak ? 'selected' : '' %>><%= sp.navn %></option>
                     <% }); %>
@@ -44,7 +44,7 @@
             <p class="forklaring"><%= t('mst.sendLenkeTil') %> <%= opprettetInvitasjon.navn %> <%= t('mst.forsteAdmin') %></p>
             <div class="lenke-boks">
                 <input type="text" readonly value="<%= opprettetInvitasjon.url %>" id="lenke-invitasjon" aria-label="<%= t('felles.kopierbarLenke') %>">
-                <button type="button" class="knapp liten" onclick="kopier('lenke-invitasjon', this)"><%= t('felles.kopier') %></button>
+                <button type="button" class="knapp liten" data-kopier="lenke-invitasjon" data-kopiert="<%= t('moter.kopiert') %>\"><%= t('felles.kopier') %></button>
             </div>
         </div>
     <% } %>
@@ -97,7 +97,7 @@
                     <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem;">
                             <div>
-                                <div class="mote-dato"><%= org.navn %> <span class="tag"><%= t(org.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert') %></span></div>
+                                <div class="mote-dato"><%= org.navn %> <span class="tag"><%= t(org.status === 'active' ? 'mst.statusAktiv' : 'mst.statusSuspendert') %></span><% if (org.prove_utloper) { %> <span class="tag"><%= t('mst.proveMerke', { dato: String(org.prove_utloper).slice(0, 10) }) %></span><% } %></div>
                                 <div class="hjelpetekst">/t/<%= org.slug %>/ · <%= t('masteradm.antallBrukere', { n: org.antall_brukere }) %><% if (org.custom_domain) { %> · <%= org.custom_domain %><% } %></div>
                             </div>
                             <div class="rad-knapper">
@@ -132,17 +132,5 @@
     </main>
     <%- include('partials/footer') %>
 </div>
-<script>
-function kopier(feltId, knapp) {
-    const felt = document.getElementById(feltId);
-    felt.select();
-    felt.setSelectionRange(0, 99999);
-    navigator.clipboard.writeText(felt.value).then(() => {
-        const gammel = knapp.textContent;
-        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
-        setTimeout(() => { knapp.textContent = gammel; }, 1500);
-    });
-}
-</script>
 </body>
 </html>

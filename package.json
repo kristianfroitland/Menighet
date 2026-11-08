@@ -1,6 +1,6 @@
 {
   "name": "teknikerkalender",
-  "version": "1.72.0",
+  "version": "1.73.0",
   "description": "Vaktplan, møteplan og live-styring for møter/gudstjenester",
   "private": true,
   "type": "commonjs",
@@ -23,7 +23,10 @@
     "test-moduler": "node scripts/test-moduler.js",
     "test-kontoer": "node scripts/test-kontoer.js",
     "test-innboks": "node scripts/test-innboks.js",
-    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering && npm run test-moduler && npm run test-kontoer && npm run test-innboks",
+    "test-skjema": "node scripts/test-skjema.js",
+    "test-nettleser": "node scripts/test-nettleser.js",
+    "test-prove": "node scripts/test-prove.js",
+    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering && npm run test-moduler && npm run test-kontoer && npm run test-innboks && npm run test-skjema && npm run test-prove && npm run test-nettleser",
     "push-nokler": "node scripts/push-nokler.js",
     "lag-ikoner": "node scripts/lag-ikoner.js",
     "sjekk-vedlegg": "node scripts/sjekk-vedlegg.js",
@@ -39,7 +42,7 @@
     "cookie-session": "^2.1.0",
     "dotenv": "^16.4.5",
     "ejs": "^7.0.2",
-    "express": "^4.19.2",
+    "express": "^5.3.0",
     "multer": "^2.2.0",
     "mysql2": "^3.23.3",
     "node-ical": "^0.26.1",
@@ -48,5 +51,8 @@
     "sql.js": "^1.14.2",
     "web-push": "^3.6.7",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.56.1"
   }
 }

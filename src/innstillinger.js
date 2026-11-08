@@ -19,7 +19,7 @@
  * @param {Set|null} moduler — organisasjonens moduler (v1.63, `tenant.moduler`); null = alle.
  *   En side for en modul de ikke har, vises ikke (og gir 404, se server.js).
  */
-function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = false, moduler = null) {
+function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = false, moduler = null, erProve = false) {
     const har = (...m) => !moduler || m.some((x) => moduler.has(x));
     const erAdmin = rolle === 'admin' || erMasterAdmin;
     const ansattEllerHoyere = erAdmin || rolle === 'ansatt';
@@ -44,7 +44,7 @@ function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = f
         { key: 'sso',       url: `${basePath}/admin-sso`,       tekst: t('nav.sso'),
           beskrivelse: t('innst.sso'),       vis: erAdmin && !erDemo },
         { key: 'url',       url: `${basePath}/admin-url`,       tekst: t('nav.url'),
-          beskrivelse: t('innst.url'),       vis: erAdmin && !erDemo },
+          beskrivelse: t('innst.url'),       vis: erAdmin && !erDemo && !erProve },
         { key: 'eksport',   url: `${basePath}/admin-eksport`,   tekst: t('nav.eksport'),
           beskrivelse: t('innst.eksport'),   vis: erAdmin },
         // Bare admin: loggen viser hva alle andre har gjort, også med personer.

@@ -86,7 +86,7 @@
                         <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
                         <input type="hidden" name="tilbake" value="<%= typeof naavaerendeSti !== 'undefined' ? naavaerendeSti : tenant.basePath + '/' %>">
                         <label for="sprak-velger"><%= t('profil.sprak') %></label>
-                        <select id="sprak-velger" name="sprak" onchange="this.form.submit()">
+                        <select id="sprak-velger" name="sprak" data-send-ved-endring>
                             <% sprakValg.forEach(function (sp) { %>
                                 <option value="<%= sp.kode %>" <%= sp.kode === valgtSprak ? 'selected' : '' %>><%= sp.navn %></option>
                             <% }); %>
@@ -99,7 +99,7 @@
                         <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
                         <input type="hidden" name="tilbake" value="<%= typeof naavaerendeSti !== 'undefined' ? naavaerendeSti : tenant.basePath + '/' %>">
                         <label for="tema-velger"><%= t('profil.utseende') %></label>
-                        <select id="tema-velger" name="tema" onchange="this.form.submit()">
+                        <select id="tema-velger" name="tema" data-send-ved-endring>
                             <option value="auto" <%= !tema ? 'selected' : '' %>><%= t('tema.auto') %></option>
                             <option value="lys" <%= tema === 'lys' ? 'selected' : '' %>><%= t('tema.lys') %></option>
                             <option value="mork" <%= tema === 'mork' ? 'selected' : '' %>><%= t('tema.mork') %></option>

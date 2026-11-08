@@ -215,7 +215,7 @@
       },
       {
         "tittel": "Run it live",
-        "tekst": "The service leader presses Next. Every screen follows along, with a countdown and the projected finish time."
+        "tekst": "The service leader presses Next. Every screen follows along, with a countdown and the projected finish time — including the stage clock."
       }
     ]
   },
@@ -277,11 +277,26 @@
         "ikon": "design",
         "tittel": "Design requests",
         "tekst": "Ask your designer for a poster or a slide, with a deadline. Files, comments and status stay with the request, between the two of you."
+      },
+      {
+        "ikon": "ovelse",
+        "tittel": "Rehearsal before the service",
+        "tekst": "Soundcheck and run-through get their own date, time and items, with songs and files. Everyone involved gets the rehearsal in their calendar, and it can be printed on its own."
+      },
+      {
+        "ikon": "scene",
+        "tittel": "Stage clock and control room",
+        "tekst": "Big numbers for the people on stage. Run the service from a PC or Mac at the sound desk, with the stage clock on a second screen — even if the internet drops."
+      },
+      {
+        "ikon": "program",
+        "tittel": "A programme that looks like yours",
+        "tekst": "A time on every item, your header image and logo, and your own text on the last line. As a PDF, in the language of whoever downloads it."
       }
     ],
     "resten": {
       "tittel": "And the rest of it",
-      "tekst": "A staffing matrix across the coming weeks, attendance counts with trends, search across services, songs and people, private notes, a printable programme, CCLI reporting, an activity log for admins, dark mode, your own domain and logo, two-factor sign-in, and eight languages — each person picks their own."
+      "tekst": "A staffing matrix across the coming weeks, roles for a single service, attendance counts with trends, search across services, songs and people, private notes, CCLI reporting, an activity log for admins, dark mode, your own domain and logo, two-factor sign-in, bug reports straight from the app, and eight languages — each person picks their own."
     },
     "fokus": "Showflow does one thing — Sunday — and finishes it.",
     "ikke": [
@@ -317,13 +332,13 @@
       },
       {
         "hvem": "Email",
-        "tittel": "Your own mail server",
-        "tekst": "Invitations and reminders can go out from your church's own address, through your own SMTP."
+        "tittel": "Nothing to set up",
+        "tekst": "Invitations, reminders and password links go out in your church's name. You don't need a mail server of your own."
       },
       {
         "hvem": "Print",
         "tittel": "PDF programme",
-        "tekst": "A finished programme with the run of show and who is serving, ready to print or pass on."
+        "tekst": "A finished programme with times, the running order and who is taking part, ready to print or pass on."
       }
     ]
   },
@@ -348,19 +363,23 @@
   "live": {
     "label": "Live",
     "tittel": "The part a spreadsheet can't do",
-    "lede": "When the talk runs five minutes long, everyone knows. The live view shows the current item, what's coming, and whether you're on time or over. The service leader moves the whole team forward with one button.",
+    "lede": "When the talk runs five minutes long, everyone knows. The live view shows the current item, what's coming, and whether you're on time or over. The service leader moves the whole team forward with one button — from a phone, or from the control room at the sound desk.",
     "punkter": [
       {
         "tittel": "On every screen",
         "tekst": "Phone in a pocket, laptop at the sound desk, a monitor on stage. Same second, same view."
       },
       {
-        "tittel": "Light or dark",
-        "tekst": "Dark for the booth and the stage. Light for the green room and the kitchen."
+        "tittel": "Stage clock",
+        "tekst": "Big numbers for the people on stage: time left, amber in the last minute and red when it runs over."
       },
       {
-        "tittel": "One button",
-        "tekst": "The service leader presses Next. Nobody has to be told twice."
+        "tittel": "Control room, even offline",
+        "tekst": "Run it from a PC or Mac with the keyboard or a presentation clicker. If the internet drops, you keep going, and everything is sent when it is back."
+      },
+      {
+        "tittel": "One person in control",
+        "tekst": "If someone else opens the controls, the person in charge is asked first. Nobody presses Next at the same time."
       }
     ]
   },
@@ -422,7 +441,7 @@
       },
       {
         "s": "Can we try it first?",
-        "svar": "Yes. Open the demo and you get your own copy of a church that is already set up, deleted after 24 hours. Or book a demo, and we will show you Showflow with your own run of show."
+        "svar": "Yes. Fill in the form at the bottom and you get a link by email that starts your own Showflow for 30 days, with everything you add. If you just want to see how it works, open the demo: a church that is already set up, deleted after 24 hours."
       },
       {
         "s": "Can we use our own domain?",
@@ -458,7 +477,19 @@
       },
       {
         "s": "Is it in the App Store?",
-        "svar": "Not today. It installs from the browser instead: on Android you are offered an install button, and on iPhone it is Share → Add to Home Screen. It then behaves like any other app, with its own icon and notifications."
+        "svar": "Not today. It installs from the browser instead: on Android you are offered an install button, and on iPhone it is Share → Add to Home Screen. It then behaves like any other app, with its own icon and notifications. The control room installs the same way on a PC or Mac, from Chrome or Edge."
+      },
+      {
+        "s": "What if the internet drops during the service?",
+        "svar": "Run it from the control room on a PC or Mac. It keeps the service on the computer, so you can keep pressing Next, and the stage clock on the same computer follows along. When the connection is back, everything is sent with the time you actually pressed."
+      },
+      {
+        "s": "Can two people run the service at once?",
+        "svar": "No, one at a time, so nobody presses Next at the same time. If someone else opens the controls, the person in charge is asked, and if nobody answers within a minute, the new person takes over."
+      },
+      {
+        "s": "Can we use just part of Showflow?",
+        "svar": "Yes. Features can be turned on and off one by one, so you can start with, for example, just staffing or just design requests. Whatever is turned off disappears from the menus, and nothing is deleted."
       },
       {
         "s": "What if a volunteer cannot make it?",
@@ -487,7 +518,7 @@
       "Bring the person who does the rota. They will have the sharpest questions."
     ],
     "skjemaTittel": "Book a demo",
-    "hint": "Tell us a little about your church and we will get back to you.",
+    "hint": "Tell us a little about your church. You get a link by email that starts your own Showflow for 30 days, and we will be in touch.",
     "navn": "Your name",
     "kirke": "Church",
     "epost": "Email",
@@ -544,7 +575,8 @@
       "telefon": "Phone",
       "storrelse": "Team size",
       "ingenMelding": "(no message)"
-    }
+    },
+    "sendtProve": "Thanks! Check your email: the link there starts your own Showflow for 30 days. We will be in touch too."
   },
   "demo": {
     "tittel": "Try the demo — Showflow",
@@ -563,7 +595,7 @@
       "moteleder": {
         "hvem": "Service leader",
         "tittel": "Run Sunday live",
-        "tekst": "Open live control, press Next, and watch the live view follow on every screen — with a countdown and the projected finish.",
+        "tekst": "Open the live controls or the control room, press Next, and watch the live view and the stage clock follow along — with a countdown and expected finish time.",
         "knapp": "Try as service leader"
       },
       "musiker": {

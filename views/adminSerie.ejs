@@ -61,7 +61,7 @@
         <h2><%= t('serie.stopp') %></h2>
         <p class="forklaring"><%= t('serie.stoppHjelp') %></p>
         <form method="post" action="<%= tenant.basePath %>/admin/serie/<%= serie.id %>/stopp"
-              onsubmit="return confirm('<%= t('serie.stoppBekreft') %>');">
+              data-bekreft="<%= t('serie.stoppBekreft') %>">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <button type="submit" class="knapp faresone"><%= t('serie.stopp') %></button>
         </form>

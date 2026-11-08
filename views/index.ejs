@@ -124,7 +124,7 @@
             <p class="hjelpetekst"><%= t('abonner.oppdateres') %></p>
             <div class="lenke-boks">
                 <input type="text" readonly value="<%= kalender.https %>" id="lenke-personlig" aria-label="<%= t('felles.kopierbarLenke') %>">
-                <button type="button" class="knapp liten" onclick="kopier('lenke-personlig', this)"><%= t('moter.kopier') %></button>
+                <button type="button" class="knapp liten" data-kopier="lenke-personlig" data-kopiert="<%= t('moter.kopiert') %>\"><%= t('moter.kopier') %></button>
             </div>
             <details class="instruks">
                 <summary><%= t('moter.slikAbonnerer') %></summary>
@@ -137,7 +137,7 @@
             <%# Lenken er personlig (egen nøkkel, migrering 050). En ny nøkkel gjør den
                 gamle ugyldig med én gang — se src/routes/index.js. %>
             <form method="post" action="<%= tenant.basePath %>/kalender-lenke/ny" style="margin-top:1rem;"
-                  onsubmit="return confirm('<%= t('abonner.nyLenkeBekreft') %>');">
+                  data-bekreft="<%= t('abonner.nyLenkeBekreft') %>">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <p class="hjelpetekst"><%= t('abonner.nyLenkeHint') %></p>
                 <button type="submit" class="knapp liten faresone"><%= t('abonner.nyLenke') %></button>
@@ -149,17 +149,5 @@
     <%- include('partials/footer') %>
 </div>
 
-<script>
-function kopier(feltId, knapp) {
-    const felt = document.getElementById(feltId);
-    felt.select();
-    felt.setSelectionRange(0, 99999);
-    navigator.clipboard.writeText(felt.value).then(() => {
-        const gammel = knapp.textContent;
-        knapp.textContent = <%- jsonForScript(t('moter.kopiert')) %>;
-        setTimeout(() => { knapp.textContent = gammel; }, 1500);
-    }).catch(() => { document.execCommand('copy'); });
-}
-</script>
 </body>
 </html>

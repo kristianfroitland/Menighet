@@ -83,7 +83,7 @@
     <% } %>
 </main>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 const wsPath = <%- jsonForScript(wsUrl) %>;
 const notatUrl = <%- jsonForScript(notatUrl) %>;
 const moteNotatUrl = <%- jsonForScript(moteNotatUrl) %>;

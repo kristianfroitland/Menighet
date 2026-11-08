@@ -78,7 +78,7 @@
                 </div>
             </details>
             <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/ovelse/fjern" style="margin-top:1rem;"
-                  data-bekreft="<%= t('ovelse.fjernBekreft') %>" onsubmit="return confirm(this.dataset.bekreft);">
+                  data-bekreft="<%= t('ovelse.fjernBekreft') %>">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten faresone"><%= t('ovelse.fjern') %></button>
             </form>
@@ -124,7 +124,7 @@
                         <div class="verktoy-linje">
                             <select id="kildeMoteId" name="kildeMoteId">
                                 <% andreMoter.forEach(function (m) { %>
-                                    <option value="<%= m.id %>"><%= m.tittel ? m.tittel + ' – ' : '' %><%= formaterDato(m.dato, t) %> (<%= t('rediger.antallPunkter', { n: m.kjoreplan.length }) %>)</option>
+                                    <option value="<%= m.id %>"><%= m.tittel ? m.tittel + ' – ' : '' %><%= formaterDato(m.dato, t) %> (<%= t('rediger.antallPunkter', { n: m.antallPunkter }) %>)</option>
                                 <% }); %>
                             </select>
                             <button type="submit" class="knapp liten"><%= t('felles.kopier') %></button>
@@ -186,7 +186,7 @@
                 <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('red.lagreBemanning') %></button>
             </form>
 
-            <script>
+            <script nonce="<%= locals.nonce %>">
                 const BEMANNING_ROLLER = <%- jsonForScript(roller.map(function(r) { return { id: r.id, navn: r.navn }; })) %>;
                 const BEMANNING_PERSONER = <%- jsonForScript(personer.map(function(p) {
                     return { id: p.id, navn: p.navn, utilgjengelig: utilgjengeligeUserIder.includes(p.id) };
@@ -216,7 +216,7 @@
                             <li class="mote-rad">
                                 <div class="mote-dato"><%= r.navn %><% if (r.meeting_id === mote.id) { %> <span class="tag"><%= t('bemanningstype.egen') %></span><% } %></div>
                                 <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/bemanningstype/<%= r.id %>/fjern" style="margin:0;"
-                                      data-bekreft="<%= t('bemanningstype.slettBekreft', { navn: r.navn }) %>" onsubmit="return confirm(this.dataset.bekreft);">
+                                      data-bekreft="<%= t('bemanningstype.slettBekreft', { navn: r.navn }) %>">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <button type="submit" class="knapp liten faresone" aria-label="<%= t('bemanningstype.fjern') %>: <%= r.navn %>"><%= t('bemanningstype.fjern') %></button>
                                 </form>
@@ -269,7 +269,7 @@
 
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 /* Tekster som skrives ut av skriptene under. Må ligge FØR dem — de leser den ved innlasting. */
 var REDIGER_TEKST = {
     rekkefolgeFeilet: <%- jsonForScript(t('rediger.rekkefolgeFeilet')) %>,
@@ -282,7 +282,7 @@ var REDIGER_TEKST = {
 };
 </script>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 /**
  * Toneart/tempo/taktart er kun relevant for sanger — å vise dem for et
  * punkt av type «Pause» eller «Annonsering» var bare forvirrende støy
@@ -486,7 +486,7 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
 });
 </script>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 /**
  * Dra-og-slipp for siderekkefølgen på akkordark/noter — samme
  * pointer-baserte mønster som kjøreplan-sorteringen over, men generisk nok
@@ -551,7 +551,7 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
 </main>
     <%- include('partials/footer') %>
 </div>
-<script>
+<script nonce="<%= locals.nonce %>">
 (function () {
     const widget = document.getElementById('bemanning-widget');
     if (!widget || typeof BEMANNING_ROLLER === 'undefined') return;

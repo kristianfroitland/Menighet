@@ -1,32 +1,33 @@
-# Bruker Puppeteers offisielle image som base — den har Chromium og alle
-# systemavhengighetene PDF-eksporten trenger allerede riktig installert.
-# Å sette dette opp manuelt på et vanlig node-image er en vanlig kilde til
-# vanskelig-å-feilsøke feil ("libnss3 mangler" osv.), så vi unngår det helt.
-FROM ghcr.io/puppeteer/puppeteer:22.15.0
+# Showflow i en container (v1.72). Produksjonen kjører i Nodedash, ikke denne. Fila er for å kunne flytte
+# appen til et annet sted (Coolify, en egen server) uten å finne opp oppsettet på nytt.
+#
+# Ingen av avhengighetene er bygget for maskinen (bcryptjs, mysql2, pdfkit og sql.js er ren JavaScript eller
+# WebAssembly), så et vanlig slankt Node-image holder. Node 20 er et krav: node-ical og fetch i smtp2go.js.
+FROM node:20-bookworm-slim
 
-# Image-et kjører som ikke-root-brukeren "pptruser" fra start, som er fint —
-# appen vår trenger ingen root-rettigheter.
+ENV NODE_ENV=production
 WORKDIR /app
 
-# Kopier kun package-filene først, så Docker kan cache npm install-laget
-# mellom bygg når selve koden endres men avhengighetene ikke gjør det
-COPY package*.json ./
-
-# PUPPETEER_SKIP_DOWNLOAD er allerede satt i dette base-imaget (Chromium
-# følger med imaget), så "npm install" her laster IKKE ned en ekstra
-# Chromium-kopi på toppen.
-RUN npm install --omit=dev
+# Avhengighetene først, så Docker kan gjenbruke laget når bare koden endres. npm ci følger låsefila nøyaktig.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY . .
 
-# Deploy-panelet ditt (CapRover/Coolify) setter som regel PORT selv og
-# ruter trafikk til den — 3000 er bare en fornuftig standardverdi.
+# Opplastinger (noter, øvingsspor, designfiler, bilder) ligger i uploads/ ved siden av server.js, eller i
+# UPLOADS_MAPPE. Den må overleve en ny utrulling: koble den til et volum.
+RUN mkdir -p /app/uploads && chown -R node:node /app/uploads
+VOLUME ["/app/uploads"]
+
+# Appen trenger ingen root-rettigheter.
+USER node
+
 ENV PORT=3000
 EXPOSE 3000
 
-# data/-mappen må kunne skrives til og bør helst kobles til et persistent
-# volum i deploy-panelet ditt, slik at møter/roller/personer overlever
-# omstarter og nye utrullinger.
-VOLUME ["/app/data"]
+# /healthz svarer 503 når databasen ikke svarer (src/helsesjekk.js).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["node", "server.js"]
+# Migreringene først, som «Kommando før start» i Nodedash. De kjører bare det som ikke er kjørt (_migrations).
+CMD ["sh", "-c", "node scripts/migrate.js && exec node server.js"]

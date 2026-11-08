@@ -87,7 +87,7 @@ const punkter = [
 
 // Lista bor i src/innstillinger.js, delt med selve innstillingssiden. To
 // kopier ville betydd at en ny side dukket opp ett sted og ikke det andre.
-const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo, tenant.moduler);
+const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo, tenant.moduler, !!tenant.prove);
 
 // Høyst fire i bunnraden, pluss «Mer» = fem. Seks faner på 375 piksler ga
 // trykkflater på 62 px og etiketter som ble kuttet. Det som ikke får plass,
@@ -100,6 +100,7 @@ const harMer = merPunkter.length > 0 || innstillingsPunkter.length > 0 || sessio
 %>
 
 <%- include('demoLinje') %>
+<%- include('proveLinje', { rolle: rolle }) %>
 
 <nav class="admin-nav" aria-label="<%= t('nav.hovedmeny') %>">
     <% punkter.forEach(function (p, i) { %>
@@ -182,7 +183,7 @@ const harMer = merPunkter.length > 0 || innstillingsPunkter.length > 0 || sessio
     <% } %>
 </nav>
 
-<script>
+<script nonce="<%= locals.nonce %>">
 /**
  * Flytter bunnmenyen ut til <body>.
  *

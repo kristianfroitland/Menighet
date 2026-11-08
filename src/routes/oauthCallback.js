@@ -53,13 +53,23 @@ router.get('/callback', async (req, res) => {
         );
     }
 
-    const eksisterendeBruker = await usersRepo.finnVedEpost(req.tenant.id, bruker.epost);
+    // Leverandørens faste id (v1.72): er den koblet til en rad, er det den raden, også om e-posten hos leverandøren
+    // er endret. Ellers finner den bekreftede e-posten raden første gang, og raden kobles til id-en. Har raden alt en
+    // annen id hos samme leverandør, har en annen konto der fått adressen: ikke slipp den inn.
+    const koblet = await usersRepo.finnVedSso(req.tenant.id, leverandor, bruker.id);
+    const eksisterendeBruker = koblet || await usersRepo.finnVedEpost(req.tenant.id, bruker.epost);
     if (!eksisterendeBruker || eksisterendeBruker.status === 'disabled') {
         return visFeil(
             res,
             res.locals.t('innlogging.ssoIkkeBruker', { epost: bruker.epost }),
             tilbakeTil
         );
+    }
+    // Koblingen lages bare når raden ikke har noen hos denne leverandøren (én per rad, primærnøkkelen), så har den
+    // en annen, avvises den nye her.
+    if (!koblet && !(await usersRepo.kobleSso(req.tenant.id, eksisterendeBruker.id, leverandor, bruker.id))) {
+        console.warn(`SSO avvist (org ${req.tenant.id}, ${leverandor}): raden er koblet til en annen konto hos leverandøren`);
+        return visFeil(res, res.locals.t('innlogging.ssoAnnenKonto', { epost: bruker.epost, leverandor: LEVERANDORNAVN[leverandor] }), tilbakeTil);
     }
 
     if (eksisterendeBruker.status === 'invited') {

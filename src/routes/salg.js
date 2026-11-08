@@ -22,6 +22,7 @@ const { innenfor } = require('../ratelimit');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { tilgjengeligeSprak } = require('../i18n');
 const demo = require('../demo');
+const proveperiode = require('../proveperiode');
 const { TEKSTER, medFormatering, utenFormatering } = require('../salgstekst');
 
 const router = lagRouter();
@@ -215,10 +216,14 @@ router.post('/api/contact', async (req, res, next) => {
         return res.status(429).json({ ok: false, kode: 'takstgrense' });
     }
     // Går rett i innboksen (v1.70). Feiler det, åpner siden besøkerens e-postprogram i stedet.
+    // Og en lenke på e-post som starter en prøveperiode (v1.73, src/proveperiode.js). Går den ikke ut, står
+    // henvendelsen likevel i innboksen, og siden sier det samme som før.
     try {
-        await henvendelserRepo.opprettKontakt(vurdering.data, req.body.lang === 'nb' ? 'nb' : 'en');
+        const sprak = req.body.lang === 'nb' ? 'nb' : 'en';
+        const henvendelseId = await henvendelserRepo.opprettKontakt(vurdering.data, sprak);
         console.log('Demoskjema: lagret i innboksen');
-        res.json({ ok: true });
+        const prove = await proveperiode.registrer(vurdering.data, sprak, henvendelseId, grunnUrl(req));
+        res.json({ ok: true, prove: prove.sendt });
     } catch (feil) {
         console.error('Demoskjema: ble ikke lagret:', feil.message);
         res.status(500).json({ ok: false, kode: 'lagring' });
