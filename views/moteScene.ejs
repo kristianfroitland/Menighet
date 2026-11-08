@@ -9,7 +9,7 @@
 <body class="scene-side">
 <main class="scene" id="innhold">
     <div class="scene-topp">
-        <span class="scene-mote"><%= mote.tittel || formaterDato(mote.dato, t) %></span>
+        <span class="scene-mote"><%= mote.tittel || formaterDato(mote.dato, t) %><span class="scene-del" id="scene-del"<% if (liveDel !== 'ovelse') { %> hidden<% } %>> · <%= t('ovelse.tittel') %></span></span>
         <span class="scene-klokke" id="scene-klokke"></span>
     </div>
 
@@ -116,6 +116,8 @@ function visStatus(data) {
     if (data.type && data.type !== 'status') return;
     if (data.feil) return;
     fikkStatus = true;
+    document.getElementById('scene-del').hidden = data.del !== 'ovelse';
+    if (data.start) SCENE.moteStart = data.start.dato + 'T' + data.start.tid;
     aktivt = data.aktivt || null;
     elPunkt.textContent = aktivt ? aktivt.tittel : '';
     elNeste.textContent = data.neste ? TEKST.neste.replace('{tittel}', data.neste.tittel) : '';
@@ -175,7 +177,7 @@ if ('BroadcastChannel' in window) {
         lokalSist = Date.now();
         if (wsApen && !d.lokal) return;
         if (typeof d.avvik === 'number' && isFinite(d.avvik)) SCENE.avvik = d.avvik;
-        visStatus({ aktivt: d.aktivt || null, neste: d.neste || null });
+        visStatus({ aktivt: d.aktivt || null, neste: d.neste || null, del: d.del, start: d.start || null });
     });
     kanal.postMessage({ type: 'scene-klar' });
 }

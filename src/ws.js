@@ -257,6 +257,9 @@ async function byggStatus(mote, userId, sprak) {
 
     return {
         aktivtPunktId: mote.aktivtPunktId,
+        // Møtet eller øvelsen før det (v1.75), og når det begynner. Lista under er den som kjøres.
+        del: mote.del || 'mote',
+        start: mote.start || null,
         mineRolleIder,
         kjoreplan: mote.kjoreplan.map((k) => ({
             id: k.id,

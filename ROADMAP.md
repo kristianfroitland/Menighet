@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 8. november 2026, v1.74.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 8. november 2026, v1.75.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -75,7 +75,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    ukrainske tegn).
 10. ~~**Øvelse før møtet, toppbilde og logo, flere tilganger på samme person**~~ — **gjort i
     1.67.0–1.68.0** (øvelsen med egne punkter og egen kalenderoppføring, og som egen PDF). Maler, faste møter og
-    påminnelsen på e-post tar den med fra **1.74.0**. **Gjenstår for øvelsen:** live-visningen og styringen (i dag bare selve møtet).
+    påminnelsen på e-post tar den med fra **1.74.0**, og live-visningen, styringen, sceneklokka og kontrollrommet fra **1.75.0**
+    (bryteren «Møtet | Øvelsen»). **Gjenstår for øvelsen:** notestativet følger bare møtet.
 11. ~~**Livestyringen**~~ — **gjort i 1.69.0** (klokke og tid igjen, kjapp endring, bare én styrer
     om gangen, sceneklokke, roller på ett møte, «Informasjon til alle som er med», og kalendersynken
     skriver ikke lenger over det som er endret i appen).
@@ -249,7 +250,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -275,7 +276,7 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
 2. **Prøve for hånd:** prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
    kontrollrommet på Windows (Mac virket), og EasyWorship-fila i ekte EasyWorship.
-3. **Øvelsen i live-visningen og styringen**, og å endre punkter fra kontrollrommet.
+3. **Endre punkter fra kontrollrommet** (i dag i den vanlige styringen), og notestativet under øvelsen.
 4. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
    Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
 

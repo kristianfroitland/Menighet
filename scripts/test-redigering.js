@@ -156,7 +156,7 @@ async function kjor(basis, A, Bo) {
 
     /** Alt i organisasjon A som et skjema i møteredigeringen kan endre, som én tekst. */
     async function tilstandMoter() {
-        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, aktivt_punkt_startet_at, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
+        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, aktivt_punkt_startet_at, ovelse_dato, ovelse_tid, live_ovelse, plan_toppbilde, plan_logo FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
         const [p] = await pool.query(
             `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse, k.varighet_min
                FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ? ORDER BY k.id`, [A.tenantId]);
@@ -195,6 +195,7 @@ async function kjor(basis, A, Bo) {
         ['/styring/punkt', { punktId: p1, tittel: 'Endret i styringen' }],
         ['/styring/nytt-punkt', { tittel: 'Nytt i styringen' }],
         ['/styring/synk', { punktId: p2, startet: '', varigheter: JSON.stringify({ [p1]: 77 }) }],
+        ['/styring/del', { del: 'ovelse' }],
         ['/bemanningstype', { navn: 'Kamera' }],
         ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
         ['/ovelse/fjern', {}],
@@ -626,6 +627,85 @@ async function kjor(basis, A, Bo) {
     sjekk('...styringen viser det ikke', [vist.includes('Salme'), vist.includes('Lydsjekk')], [true, false]);
     vist = (await okter.medlem.hent(OM + '/stand')).tekst;
     sjekk('...og notestativet heller ikke', vist.includes('Gjennomgang'), false);
+
+    // Øvelsen live (v1.75): styreren bytter mellom møtet og øvelsen
+    const liveTilstand = async () => (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [festId]))[0][0];
+    const delTil = (okt, del, csrfVerdi = csrf.admin) => okt.post(OM + '/styring/del', { csrf: csrfVerdi, del });
+    vist = (await admin.hent(OM + '/styring')).tekst;
+    sjekk('styringen har bryteren når møtet har en øvelse, og møtet er valgt',
+        [vist.includes('action="' + OM + '/styring/del"'), /data-del|name="del" value="mote"[\s\S]{0,200}aria-pressed="true"/.test(vist)], [true, true]);
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: mp[0] });
+    await delTil(okter.medlem, 'ovelse', csrf.medlem);
+    await delTil(admin, 'ovelse', 'feil');
+    sjekk('et medlem og et skjema uten CSRF bytter ikke', await liveTilstand(), { ovelse: 0, punkt: mp[0] });
+    await delTil(admin, 'ovelse');
+    sjekk('styreren bytter til øvelsen, og det som gikk i møtet, stoppes', await liveTilstand(), { ovelse: 1, punkt: null });
+    let ws = await meetingsRepo.hentForWs(festId);
+    sjekk('live-visningen får øvelsens punkter, merket som øvelsen, med øvelsens starttid',
+        [ws.kjoreplan.map((p) => p.tittel), ws.del, ws.start], [['Lydsjekk', 'Gjennomgang', 'Kaffe'], 'ovelse', { dato: '2099-06-07', tid: '09:30' }]);
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: ov[0] });
+    sjekk('...et punkt i øvelsen kan settes aktivt', (await liveTilstand()).punkt, ov[0]);
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: mp[0] });
+    sjekk('...men ikke et punkt i møtet mens øvelsen kjøres', (await liveTilstand()).punkt, ov[0]);
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'neste' });
+    sjekk('«Neste» går gjennom øvelsen og stopper på det siste punktet i den', (await liveTilstand()).punkt, ov[2]);
+    vist = (await admin.hent(OM + '/styring')).tekst;
+    sjekk('styringen viser øvelsen: tittel, punktene, tidene og at «Øvelsen» er valgt',
+        [vist.includes(nbTekst['ovelse.tittel'] + ' · '), vist.includes('Lydsjekk'), vist.includes('>Salme<'), [...vist.matchAll(/styring-punkt-klokke">([^<]*)</g)].map((m) => m[1]),
+            /name="del" value="ovelse"[\s\S]{0,200}aria-pressed="true"/.test(vist)],
+        [true, true, false, ['09:30', '09:50', '10:20'], true]);
+    await admin.post(OM + '/styring/tid', { csrf: csrf.admin, endring: 5 });
+    sjekk('«+5» gjelder punktet som går i øvelsen', (await fest()).ovelse.punkter[2].varighetMin, 5);
+    await admin.post(OM + '/styring/punkt', { csrf: csrf.admin, punktId: ov[2], tittel: 'Kaffe og prat', varighetMin: 15, punktNotat: '' });
+    await admin.post(OM + '/styring/punkt', { csrf: csrf.admin, punktId: mp[0], tittel: 'Endret fra øvelsen', varighetMin: 1, punktNotat: '' });
+    moteNa = await fest();
+    sjekk('tiden og et punkt i øvelsen kan endres fra styringen, men ikke et punkt i møtet imens',
+        [moteNa.ovelse.punkter[2].tittel, moteNa.ovelse.punkter[2].varighetMin, moteNa.kjoreplan[0].tittel], ['Kaffe og prat', 15, 'Salme']);
+    await admin.post(OM + '/styring/nytt-punkt', { csrf: csrf.admin, tittel: 'Ekstra gjennomgang', varighetMin: 10 });
+    moteNa = await fest();
+    sjekk('et nytt punkt fra styringen havner i øvelsen, etter det som går',
+        [moteNa.ovelse.punkter.map((p) => p.tittel), moteNa.kjoreplan.length], [['Lydsjekk', 'Gjennomgang', 'Kaffe og prat', 'Ekstra gjennomgang'], 3]);
+    const ekstra = moteNa.ovelse.punkter[3].id;
+    const data = JSON.parse((await admin.hent(OM + '/styring/data')).tekst);
+    sjekk('kontrollrommets data: øvelsen, at møtet har en, og øvelsens punkter og tider',
+        [data.del, data.harOvelse, data.start, data.punkter.map((p) => p.tittel), data.tider.starter[0]],
+        ['ovelse', true, { dato: '2099-06-07', tid: '09:30' }, ['Lydsjekk', 'Gjennomgang', 'Kaffe og prat', 'Ekstra gjennomgang'], '09:30']);
+    vist = (await okter.medlem.hent(`${A.B}/live/${festId}`)).tekst;
+    sjekk('live-visningen er merket med øvelsen, og regner fra øvelsens start',
+        [/id="live-del"(?! hidden)/.test(vist), vist.includes("new Date('2099-06-07T09:30')")], [true, true]);
+    vist = (await okter.medlem.hent(`${A.B}/live/${festId}/scene`)).tekst;
+    sjekk('...og sceneklokka også', [/id="scene-del"(?! hidden)/.test(vist), vist.includes('"2099-06-07T09:30"')], [true, true]);
+    let synkSvar = await admin.post(OM + '/styring/synk', { csrf: csrf.admin, del: 'ovelse', punktId: mp[1], startet: '' });
+    sjekk('kontrollrommet: et punkt i møtet mens øvelsen kjøres, avvises', [synkSvar.status, (await liveTilstand()).punkt], [400, ov[2]]);
+    synkSvar = await admin.post(OM + '/styring/synk', { csrf: csrf.admin, punktId: ekstra, startet: '', varigheter: JSON.stringify({ [ekstra]: 12, [mp[1]]: 99 }) });
+    moteNa = await fest();
+    sjekk('...uten `del` gjelder øvelsen som kjøres, og varigheter bare i den',
+        [synkSvar.status, (await liveTilstand()).punkt, moteNa.ovelse.punkter[3].varighetMin, moteNa.kjoreplan[1].varighetMin], [200, ekstra, 12, 20]);
+    synkSvar = await admin.post(OM + '/styring/synk', { csrf: csrf.admin, del: 'mote', punktId: mp[1], startet: '' });
+    sjekk('...og med `del` som tilstand bytter det tilbake til møtet', [synkSvar.status, await liveTilstand(), JSON.parse(synkSvar.tekst).del], [200, { ovelse: 0, punkt: mp[1] }, 'mote']);
+    ws = await meetingsRepo.hentForWs(festId);
+    sjekk('...og live-visningen får møtet igjen', [ws.kjoreplan.map((p) => p.tittel), ws.del], [['Salme', 'Preken', 'Velsignelse'], 'mote']);
+    await meetingsRepo.slettPunkt(A.tenantId, festId, ekstra);
+    await admin.post(OM + '/styring/handling', { csrf: csrf.admin, handling: 'stopp' });
+    await pool.query("UPDATE kjoreplan_items SET tittel = 'Kaffe', varighet_min = NULL WHERE id = ?", [ov[2]]);
+
+    const utenOvelseLive = await lagTidsmote('Uten øvelse live', [['Eneste', 5]]);
+    await delTil(admin, 'ovelse').then(() => admin.post(M(utenOvelseLive) + '/styring/del', { csrf: csrf.admin, del: 'ovelse' }));
+    sjekk('et møte uten øvelse kan ikke kjøre en øvelse', (await pool.query('SELECT live_ovelse AS o FROM meetings WHERE id = ?', [utenOvelseLive]))[0][0].o, 0);
+    const synkUten = await admin.post(M(utenOvelseLive) + '/styring/synk', { csrf: csrf.admin, del: 'ovelse', punktId: '', startet: '' });
+    sjekk('...heller ikke fra kontrollrommet', [synkUten.status, (await pool.query('SELECT live_ovelse AS o FROM meetings WHERE id = ?', [utenOvelseLive]))[0][0].o], [400, 0]);
+    sjekk('...og styringen har ingen bryter der', (await admin.hent(M(utenOvelseLive) + '/styring')).tekst.includes('/styring/del'), false);
+    const fjernLive = await lagTidsmote('Fjern under øvelsen', [['Møtepunkt', 5]]);
+    await meetingsRepo.settOvelse(A.tenantId, fjernLive, { dato: '2099-06-07', tid: '09:00' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, fjernLive, { tittel: 'Øvelsespunkt', type: 'annet', varighetMin: 5, erOvelse: true });
+    const fjernPunkt = (await meetingsRepo.finn(A.tenantId, fjernLive)).ovelse.punkter[0].id;
+    await admin.post(M(fjernLive) + '/styring/del', { csrf: csrf.admin, del: 'ovelse' });
+    await admin.post(M(fjernLive) + '/styring/handling', { csrf: csrf.admin, handling: 'sett-aktiv', punktId: fjernPunkt });
+    await admin.post(M(fjernLive) + '/ovelse/fjern', { csrf: csrf.admin });
+    sjekk('fjernes øvelsen mens den kjøres, går live tilbake til møtet uten noe aktivt',
+        (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [fjernLive]))[0][0], { ovelse: 0, punkt: null });
 
     // Sider, PDF og lister
     vist = (await okter.medlem.hent(OM)).tekst;

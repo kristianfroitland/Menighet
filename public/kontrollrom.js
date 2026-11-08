@@ -76,7 +76,7 @@
         nett: $('kr-nett'), tom: $('kr-tom'), kontroll: $('kr-kontroll'),
         klokke: $('kr-klokke'), igjen: $('kr-igjen'), igjenEtikett: $('kr-igjen-etikett'), ferdig: $('kr-ferdig'),
         naaEtikett: $('kr-naa-etikett'), naaTittel: $('kr-naa-tittel'), naaNeste: $('kr-naa-neste'), notat: $('kr-notat'),
-        juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'),
+        juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'), del: $('kr-del'),
         status: $('styring-status'), statusTekst: $('styring-status-tekst'), be: $('styring-be'),
         varsel: $('styring-varsel'), varselTekst: $('styring-varsel-tekst'),
     };
@@ -201,7 +201,41 @@
 
     function oppdaterKontroll() {
         el.kontroll.disabled = !kanStyre();
+        // Møtet eller øvelsen (v1.75): bare med nett og for den som styrer, for den andre lista hentes fra serveren.
+        if (!el.del) return;
+        el.del.hidden = !(data && data.harOvelse);
+        el.del.querySelectorAll('button[data-del]').forEach((knapp) => {
+            knapp.setAttribute('aria-pressed', String(!!data && (data.del || 'mote') === knapp.dataset.del));
+            knapp.disabled = !(min && nett && !utlogget) || sender;
+        });
     }
+
+    async function byttDel(del) {
+        if (!data || (data.del || 'mote') === del || !min || !nett || utlogget || sender) return;
+        if (lokal && lokal.punktId !== null && !window.confirm(TEKST.delBekreft)) return;
+        sender = true;
+        oppdaterKontroll();
+        try {
+            const r = await post('synk', { del, punktId: '', startet: '' });
+            if (r.status === 409) {
+                forkast(r.json.styring);
+            } else if (r.ok) {
+                ventende = false;
+                versjon++;
+                lokal = fraServer(r.json);
+                mottaData(r.json);
+                visStyring(r.json.styring);
+            } else {
+                await hentData();
+            }
+        } catch (feil) {
+            if (!(feil instanceof Utlogget)) settNett(false);
+        } finally {
+            sender = false;
+            oppdaterKontroll();
+        }
+    }
+    if (el.del) el.del.querySelectorAll('button[data-del]').forEach((knapp) => knapp.addEventListener('click', () => byttDel(knapp.dataset.del)));
 
     let meldingTimer = null;
     let melding = '';
@@ -345,6 +379,8 @@
         sender = true;
         const v = versjon;
         const felter = { punktId: lokal.punktId === null ? '' : lokal.punktId, startet: lokal.startet === null ? '' : Math.round(lokal.startet) };
+        // Lista punktet hører til, så tilstanden er hel også om noen har byttet et annet sted imens (v1.75).
+        if (data && data.del) felter.del = data.del;
         if (lokal.varigheter && Object.keys(lokal.varigheter).length) felter.varigheter = JSON.stringify(lokal.varigheter);
         try {
             const r = await post('synk', felter);
@@ -465,7 +501,10 @@
         const aktivt = i === -1 ? null : { tittel: p[i].tittel, varighetMin: p[i].varighetMin || null, startetAt: tilUtc(lokal.startet) };
         const neste = i === -1 ? (p[0] || null) : (p[i + 1] || null);
         // `lokal`: noe herfra er ikke hos serveren, så sceneklokka skal bruke dette og ikke det den får over nettet.
-        kanal.postMessage({ type: 'kontrollrom', lokal: ventende || !nett, avvik, aktivt, neste: neste ? { tittel: neste.tittel } : null });
+        kanal.postMessage({
+            type: 'kontrollrom', lokal: ventende || !nett, avvik, aktivt, neste: neste ? { tittel: neste.tittel } : null,
+            del: data.del || 'mote', start: data.start || null,
+        });
     }
     if (kanal) kanal.addEventListener('message', (e) => { if (e.data && e.data.type === 'scene-klar') kringkast(); });
 

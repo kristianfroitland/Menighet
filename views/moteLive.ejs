@@ -9,6 +9,7 @@
         <div class="live-topp-venstre">
             <%- include('partials/logoMork') %>
             <span class="live-dato"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %></span>
+            <span class="live-del" id="live-del"<% if (liveDel !== 'ovelse') { %> hidden<% } %>><%= t('ovelse.tittel') %></span>
         </div>
         <div class="live-topp-hoyre">
             <span class="live-klokke" id="live-klokke"></span>
@@ -154,7 +155,7 @@ function tekst(mal, n) { return String(mal).replace('{n}', n); }
 
 const VIS_NEDTELLING = <%- jsonForScript(!!tenant.settings.visLiveNedtelling) %>;
 const VIS_NOTATER = <%- jsonForScript(!!tenant.settings.visLiveNotater) %>;
-const planlagtStart = new Date('<%= moteStart %>');
+let planlagtStart = new Date('<%= moteStart %>');
 let kjoreplanNaa = [];
 
 function oppdaterKlokke() {
@@ -369,6 +370,9 @@ function visStatus(data) {
     // MÅ skje før de tidlige returene under — ellers ville listen aldri fått
     // med seg punkter som ble lagt til etter at siden var åpnet.
     if (data.mineRolleIder) mineRolleIder = data.mineRolleIder;
+    // Møtet eller øvelsen før det (v1.75): merket øverst, og «Ferdig ca.» regnes fra det som kjøres.
+    if (data.start) planlagtStart = new Date(data.start.dato + 'T' + data.start.tid);
+    document.getElementById('live-del').hidden = data.del !== 'ovelse';
     if (data.kjoreplan) {
         kjoreplanNaa = data.kjoreplan;
         byggListe(data.kjoreplan);

@@ -50,6 +50,12 @@
         </div>
     </div>
 
+    <%# Møtet eller øvelsen før det (v1.75). Vises av skriptet når møtet har en øvelse. %>
+    <div class="styring-del" id="kr-del" role="group" aria-label="<%= t('styring.delValg') %>" hidden>
+        <button type="button" class="styring-del-knapp" data-del="mote" aria-pressed="false"><%= t('styring.delMote') %></button>
+        <button type="button" class="styring-del-knapp" data-del="ovelse" aria-pressed="false"><%= t('styring.delOvelse') %></button>
+    </div>
+
     <p class="styring-tom" id="kr-tom"><%= t('live.kobler') %></p>
 
     <%# Disabled til møtet er hentet, og for den som ikke styrer. Uten nett styrer maskinen selv. %>
@@ -119,6 +125,7 @@ const TEKST = {
     loggInn: <%- jsonForScript(t('kontrollrom.loggInn')) %>,
     ikkeLagret: <%- jsonForScript(t('kontrollrom.ikkeLagret')) %>,
     sceneBlokkert: <%- jsonForScript(t('kontrollrom.sceneBlokkert')) %>,
+    delBekreft: <%- jsonForScript(t('styring.delBekreft')) %>,
 };
 </script>
 <script src="<%= eiendel('/kontrollrom.js') %>"></script>

@@ -69,7 +69,9 @@ router.get('/:id/scene', async (req, res) => {
         wsUrl: '',
         tokenUrl: `${req.tenant.basePath}/live/${mote.id}/scene/token`,
         moteUrl: `${req.tenant.basePath}/kontrollrom/${mote.id}`,
-        moteStart: `${mote.dato}T${mote.tid}`,
+        moteStart: (({ dato, tid }) => `${dato}T${tid}`)(meetingsRepo.liveStart(mote)),
+        // Siden tas vare på av service workeren; det kontrollrommet sender over kanalen, går foran (v1.75).
+        liveDel: meetingsRepo.liveStart(mote).del,
         serverNaa: Date.now(),
     });
 });

@@ -726,11 +726,15 @@ router.get('/:id/styring', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
 
+    const start = meetingsRepo.liveStart(mote);
     res.render('moteStyring', {
         mote,
+        // Lista som kjøres live: møtet, eller øvelsen når styreren har valgt den (v1.75).
+        punkter: meetingsRepo.livePunkter(mote),
+        liveDel: start.del,
         styring: await styringRepo.les(req.tenant.id, mote.id, res.locals.session.user.id),
         signatur: styringSignatur(mote),
-        tider: punktTider(mote.tid, mote.kjoreplan),
+        tider: punktTider(start.tid, meetingsRepo.livePunkter(mote)),
         omtalePersoner: jsonForScript((await usersRepo.hentAlle(req.tenant.id)).map((p) => ({ navn: p.navn }))),
         csrf: sikreCsrf(req),
         formaterDato,
@@ -743,8 +747,8 @@ router.get('/:id/styring', async (req, res) => {
 
 // Hva siden viser. Endrer det seg, tegnes siden på nytt hos dem som ikke selv trykket.
 function styringSignatur(mote) {
-    return crypto.createHash('sha1').update(JSON.stringify([mote.aktivtPunktId, mote.aktivtPunktStartetAt,
-        mote.kjoreplan.map((p) => [p.id, p.tittel, p.varighetMin, p.notat])])).digest('hex');
+    return crypto.createHash('sha1').update(JSON.stringify([mote.aktivtPunktId, mote.aktivtPunktStartetAt, mote.liveOvelse,
+        meetingsRepo.livePunkter(mote).map((p) => [p.id, p.tittel, p.varighetMin, p.notat])])).digest('hex');
 }
 
 // Hvert andre sekund eller så fra siden: «jeg er her», og hvem som styrer. Se src/repos/styring.js.
@@ -776,13 +780,19 @@ router.post('/:id/styring/slipp', async (req, res) => {
 /** Det kontrollrommet trenger om møtet. Lagres på maskinen, så møtet kan styres videre uten nett. */
 function styringData(req, res, mote) {
     const t = res.locals.t;
+    const start = meetingsRepo.liveStart(mote);
+    const liste = meetingsRepo.livePunkter(mote);
     return {
         ok: true,
         mote: { id: mote.id, navn: mote.tittel || formaterDato(mote.dato, t), dato: mote.dato, tid: mote.tid },
-        punkter: mote.kjoreplan.map((p) => ({
+        // Møtet eller øvelsen (v1.75). `harOvelse`: kontrollrommet viser bryteren.
+        del: start.del,
+        harOvelse: !!mote.ovelse,
+        start: { dato: start.dato, tid: start.tid },
+        punkter: liste.map((p) => ({
             id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
         })),
-        tider: punktTider(mote.tid, mote.kjoreplan),
+        tider: punktTider(start.tid, liste),
         aktivtPunktId: mote.aktivtPunktId,
         startet: mote.aktivtPunktId === null ? null : mote.aktivtPunktStartetAt,
         serverNaa: Date.now(),
@@ -814,20 +824,28 @@ router.post('/:id/styring/synk', async (req, res) => {
     const status = await styringRepo.puls(req.tenant.id, mote.id, res.locals.session.user.id);
     if (!status.min) return res.status(409).json({ ok: false, styring: status });
 
+    // Møtet eller øvelsen (v1.75): også en del av tilstanden. Uten `del` gjelder den som kjøres nå.
+    const onsketDel = req.body.del === 'ovelse' ? true : req.body.del === 'mote' ? false : mote.liveOvelse;
+    if (onsketDel && !mote.ovelse) return res.status(400).json({ ok: false });
+    const liste = onsketDel ? mote.ovelse.punkter : mote.kjoreplan;
     const raa = req.body.punktId;
     let punktId = null;
     if (raa !== undefined && raa !== null && raa !== '') {
         punktId = Number(raa);
-        // Bare et punkt i selve møtet, som «sett aktiv» i styringen.
-        if (!Number.isInteger(punktId) || !mote.kjoreplan.some((p) => p.id === punktId)) return res.status(400).json({ ok: false });
+        // Bare et punkt i lista som kjøres, som «sett aktiv» i styringen.
+        if (!Number.isInteger(punktId) || !liste.some((p) => p.id === punktId)) return res.status(400).json({ ok: false });
+    }
+    if (onsketDel !== mote.liveOvelse) {
+        await meetingsRepo.settLiveDel(req.tenant.id, mote.id, onsketDel);
+        mote.liveOvelse = onsketDel;
     }
     let varigheter = {};
     try { varigheter = JSON.parse(req.body.varigheter || '{}'); } catch (feil) { varigheter = {}; }
     if (varigheter && typeof varigheter === 'object' && !Array.isArray(varigheter)) {
-        // Bare punkter i selve møtet, og bare gyldige varigheter (som i styringen: 1–1440 minutter, aldri ingen).
+        // Bare punkter i lista som kjøres, og bare gyldige varigheter (som i styringen: 1–1440 minutter, aldri ingen).
         const endringer = Object.entries(varigheter)
             .map(([id, min]) => [Number(id), lesVarighet(min)])
-            .filter(([id, min]) => min && mote.kjoreplan.some((p) => p.id === id));
+            .filter(([id, min]) => min && liste.some((p) => p.id === id));
         if (endringer.length) await meetingsRepo.settVarigheter(req.tenant.id, mote.id, endringer);
     }
     if (punktId === null) {
@@ -884,7 +902,7 @@ router.post('/:id/styring/punkt', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/mote/${mote.id}/styring`;
     const tittel = (req.body.tittel || '').trim();
     const notat = (req.body.punktNotat || '').trim();
-    const punkt = mote.kjoreplan.find((p) => p.id === Number(req.body.punktId));
+    const punkt = meetingsRepo.livePunkter(mote).find((p) => p.id === Number(req.body.punktId));
     if (!punkt || (!tittel && !punkt.sangId)) return res.redirect(tilbake);
     await meetingsRepo.oppdaterPunktKjapt(req.tenant.id, mote.id, punkt.id, { tittel, varighetMin: lesVarighet(req.body.varighetMin), notat });
     await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
@@ -908,13 +926,27 @@ router.post('/:id/styring/nytt-punkt', async (req, res) => {
     res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
 });
 
+/** Møtet eller øvelsen live (v1.75). Bare den som styrer. Det aktive punktet nullstilles, for det hører til den andre lista. */
+router.post('/:id/styring/del', async (req, res) => {
+    const mote = await hentMoteForStyrer(req, res);
+    if (!mote) return;
+    const ovelse = req.body.del === 'ovelse';
+    if ((ovelse && mote.ovelse) || (!ovelse && req.body.del === 'mote')) {
+        if (ovelse !== mote.liveOvelse) {
+            await meetingsRepo.settLiveDel(req.tenant.id, mote.id, ovelse);
+            await kringkastOppdatering(mote.id);
+        }
+    }
+    res.redirect(`${req.tenant.basePath}/mote/${mote.id}/styring`);
+});
+
 router.post('/:id/styring/handling', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/styring`;
     const mote = await hentMoteForStyrer(req, res);
     if (!mote) return;
 
     const handling = req.body.handling || '';
-    const punktIder = mote.kjoreplan.map((k) => k.id);
+    const punktIder = meetingsRepo.livePunkter(mote).map((k) => k.id);
     const naavaerendeIndeks = punktIder.indexOf(mote.aktivtPunktId);
 
     let nyttAktivtPunktId = mote.aktivtPunktId;

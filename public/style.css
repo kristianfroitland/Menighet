@@ -555,6 +555,26 @@ h1 {
 .styring-stor.primar { background: var(--lampe); border-color: var(--lampe); color: #2b1c04; }
 .styring-stor.primar:hover { background: var(--lampe-lys); }
 
+/* Møtet eller øvelsen før det, i styringen og kontrollrommet (v1.75). */
+.styring-del { display: flex; gap: 0.4rem; margin-bottom: 1rem; }
+.styring-del[hidden] { display: none; }
+.styring-del form { display: contents; }
+.styring-del-knapp {
+    flex: 1;
+    padding: 0.6rem 0.8rem;
+    border-radius: 10px;
+    border: 1px solid var(--live-kant);
+    background: var(--live-flate);
+    color: var(--live-tekst-75);
+    font-family: var(--skrift-body);
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.styring-del-knapp:hover { background: var(--live-flate-svak); }
+.styring-del-knapp[aria-pressed="true"] { background: var(--live-tekst); border-color: var(--live-tekst); color: var(--live-bunn); }
+.styring-del-knapp:disabled { cursor: default; opacity: 0.6; }
+
 .styring-liste { list-style: none; padding: 0; margin: 0; }
 .styring-liste li { margin-bottom: 0.4rem; }
 .styring-liste form { margin: 0; }
@@ -766,6 +786,8 @@ h1 {
     color: var(--live-tekst-75);
     font-size: 1.05rem;
 }
+.live-del { margin-left: 0.6rem; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--lampe); color: #2b1c04; font-size: 0.85rem; font-weight: 700; }
+.live-del[hidden], .scene-del[hidden] { display: none; }
 .live-klokke {
     font-family: var(--skrift-display);
     font-weight: 700;

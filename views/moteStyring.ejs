@@ -12,7 +12,11 @@
                 <%- include('partials/logoMork') %>
                 <span class="styring-merke"><%= t('styring.merke') %></span>
             </div>
-            <span class="styring-mote"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %> <%= mote.tid %></span>
+            <% if (liveDel === 'ovelse') { %>
+                <span class="styring-mote"><%= t('ovelse.tittel') %> · <%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.ovelse.dato, t) %> <%= mote.ovelse.tid %></span>
+            <% } else { %>
+                <span class="styring-mote"><%= mote.tittel ? mote.tittel + ' · ' : '' %><%= formaterDato(mote.dato, t) %> <%= mote.tid %></span>
+            <% } %>
         </div>
         <div class="styring-topp-hoyre">
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>" class="styring-lukk" data-tilbake id="styring-lukk"
@@ -52,23 +56,35 @@
 
     <%# Disabled på et fieldset gjør alle knappene inni døde for den som bare ser på. Serveren sjekker uansett. %>
     <fieldset class="styring-kontroll" aria-label="<%= t('styring.merke') %>"<% if (!styring.min) { %> disabled<% } %>>
-    <% if (mote.kjoreplan.length === 0) { %>
+    <%# Møtet eller øvelsen før det (v1.75). Å bytte stopper det som går, så det aktive punktet alltid hører til lista. %>
+    <% if (mote.ovelse) { %>
+        <div class="styring-del" role="group" aria-label="<%= t('styring.delValg') %>">
+            <% [['mote', t('styring.delMote')], ['ovelse', t('styring.delOvelse')]].forEach(function (valg) { %>
+                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/styring/del"<% if (liveDel !== valg[0] && mote.aktivtPunktId !== null) { %> data-bekreft="<%= t('styring.delBekreft') %>"<% } %>>
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <input type="hidden" name="del" value="<%= valg[0] %>">
+                    <button type="submit" class="styring-del-knapp" aria-pressed="<%= liveDel === valg[0] ? 'true' : 'false' %>"><%= valg[1] %></button>
+                </form>
+            <% }); %>
+        </div>
+    <% } %>
+    <% if (punkter.length === 0) { %>
         <div class="styring-tom">
             <%= t('styring.ingenPunkter') %>
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/rediger"><%= t('styring.leggTilForst') %></a>.
         </div>
     <% } else { %>
-        <% const aktivIndeks = mote.kjoreplan.findIndex(function (p) { return p.id === mote.aktivtPunktId; }); %>
+        <% const aktivIndeks = punkter.findIndex(function (p) { return p.id === mote.aktivtPunktId; }); %>
 
         <div class="styring-naa">
             <% if (aktivIndeks === -1) { %>
                 <span class="styring-naa-etikett"><%= t('styring.ikkeStartet') %></span>
                 <span class="styring-naa-tittel"><%= t('styring.trykkNeste') %></span>
             <% } else { %>
-                <span class="styring-naa-etikett"><%= t('styring.naaPunkt', { i: aktivIndeks + 1, n: mote.kjoreplan.length }) %></span>
-                <span class="styring-naa-tittel"><%= mote.kjoreplan[aktivIndeks].tittel %></span>
-                <% if (mote.kjoreplan[aktivIndeks + 1]) { %>
-                    <span class="styring-naa-neste"><%= t('styring.neste', { tittel: mote.kjoreplan[aktivIndeks + 1].tittel }) %></span>
+                <span class="styring-naa-etikett"><%= t('styring.naaPunkt', { i: aktivIndeks + 1, n: punkter.length }) %></span>
+                <span class="styring-naa-tittel"><%= punkter[aktivIndeks].tittel %></span>
+                <% if (punkter[aktivIndeks + 1]) { %>
+                    <span class="styring-naa-neste"><%= t('styring.neste', { tittel: punkter[aktivIndeks + 1].tittel }) %></span>
                 <% } else { %>
                     <span class="styring-naa-neste"><%= t('styring.sistePunkt') %></span>
                 <% } %>
@@ -99,7 +115,7 @@
         </div>
 
         <ul class="styring-liste">
-            <% mote.kjoreplan.forEach(function (punkt, i) { %>
+            <% punkter.forEach(function (punkt, i) { %>
                 <% const aktiv = punkt.id === mote.aktivtPunktId; %>
                 <li>
                     <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/styring/handling">
@@ -170,7 +186,7 @@
 
 </main>
 
-<% const _aktivIndeks = mote.kjoreplan.findIndex(function (p) { return p.id === mote.aktivtPunktId; }); %>
+<% const _aktivIndeks = punkter.findIndex(function (p) { return p.id === mote.aktivtPunktId; }); %>
 <script nonce="<%= locals.nonce %>">
 const STYRING = {
     min: <%- jsonForScript(styring.min) %>,
@@ -179,8 +195,8 @@ const STYRING = {
     rot: <%- jsonForScript(tenant.basePath + '/mote/' + mote.id + '/styring') %>,
     // Punktet som går nå: UTC-streng fra serveren, som i live-visningen.
     startet: <%- jsonForScript(_aktivIndeks === -1 ? null : mote.aktivtPunktStartetAt) %>,
-    varighet: <%- jsonForScript(_aktivIndeks === -1 ? null : mote.kjoreplan[_aktivIndeks].varighetMin) %>,
-    etter: <%- jsonForScript(_aktivIndeks === -1 ? 0 : mote.kjoreplan.slice(_aktivIndeks + 1).reduce(function (sum, p) { return sum + (p.varighetMin || 0); }, 0)) %>,
+    varighet: <%- jsonForScript(_aktivIndeks === -1 ? null : punkter[_aktivIndeks].varighetMin) %>,
+    etter: <%- jsonForScript(_aktivIndeks === -1 ? 0 : punkter.slice(_aktivIndeks + 1).reduce(function (sum, p) { return sum + (p.varighetMin || 0); }, 0)) %>,
 };
 const TEKST = {
     bekreftForlat: <%- jsonForScript(t('styring.bekreftForlat')) %>,

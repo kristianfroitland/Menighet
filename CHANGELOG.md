@@ -2,6 +2,15 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.75.0 – 8. november 2026
+
+**Øvelsen kan kjøres live.** Har møtet en øvelse, får styringen og kontrollrommet en bryter øverst: «Møtet» eller «Øvelsen».
+Velger du øvelsen, viser styringen, live-visningen og sceneklokka øvelsens punkter med øvelsens klokkeslett, og live-visningen og
+sceneklokka er merket «Øvelse før møtet». «Neste», tidsjusteringen, kjapp endring og «Nytt punkt» gjelder øvelsen så lenge den
+kjøres. Å bytte stopper det som går (du blir spurt først), så det aktive punktet alltid hører til lista som vises. I kontrollrommet
+krever byttet nett, for den andre lista hentes fra serveren; alt annet virker uten nett som før. Fjernes øvelsen mens den kjøres,
+går live tilbake til møtet. Notestativet følger fortsatt bare møtet. **Migrering 074.**
+
 ## 1.74.0 – 8. november 2026
 
 **Øvelsen før møtet blir med i malene og de faste møtene.** Lagres en møteplan med øvelse som mal, tar malen med øvelsens punkter,

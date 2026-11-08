@@ -26,7 +26,9 @@ router.get('/:id/scene', kreverInnlogget, async (req, res) => {
         wsUrl: wsAdresse(brukerId, mote.id),
         tokenUrl: `${req.tenant.basePath}/live/${mote.id}/scene/token`,
         moteUrl: `${req.tenant.basePath}/mote/${mote.id}`,
-        moteStart: `${mote.dato}T${mote.tid}`,
+        // Møtet, eller øvelsen når den kjøres live (v1.75). Statusen over WebSocket oppdaterer den.
+        moteStart: (({ dato, tid }) => `${dato}T${tid}`)(meetingsRepo.liveStart(mote)),
+        liveDel: meetingsRepo.liveStart(mote).del,
         serverNaa: Date.now(),
     });
 });
@@ -69,7 +71,9 @@ router.get('/:id', kreverInnlogget, async (req, res) => {
         mittMoteNotat,
         // Planlagt starttidspunkt, brukt av live-visningen til å regne ut
         // forventet slutt og om møtet ligger foran eller på overtid.
-        moteStart: `${mote.dato}T${mote.tid}`,
+        // Møtet, eller øvelsen når den kjøres live (v1.75). Statusen over WebSocket oppdaterer den.
+        moteStart: (({ dato, tid }) => `${dato}T${tid}`)(meetingsRepo.liveStart(mote)),
+        liveDel: meetingsRepo.liveStart(mote).del,
         csrf: sikreCsrf(req),
     });
 });

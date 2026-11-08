@@ -58,6 +58,11 @@ async function lagOrganisasjon() {
         await meetingsRepo.leggTilPunkt(tenantId, o.mote, { tittel, type: 'annet', varighetMin });
     }
     o.punkter = (await meetingsRepo.finn(tenantId, o.mote)).kjoreplan.map((p) => p.id);
+    // Et møte med øvelse, for bryteren mellom møtet og øvelsen (v1.75).
+    o.ovMote = await meetingsRepo.opprett(tenantId, { dato: iDag(), tid: '11:00', tittel: 'Med øvelse', notat: '' });
+    await meetingsRepo.leggTilPunkt(tenantId, o.ovMote, { tittel: 'Møtepunkt', type: 'annet', varighetMin: 10 });
+    await meetingsRepo.settOvelse(tenantId, o.ovMote, { dato: iDag(), tid: '09:00' });
+    for (const tittel of ['Lydsjekk', 'Gjennomgang']) await meetingsRepo.leggTilPunkt(tenantId, o.ovMote, { tittel, type: 'annet', varighetMin: 15, erOvelse: true });
     return o;
 }
 
@@ -174,6 +179,50 @@ async function kjor(chromium, o) {
         sjekk('...med tiden trykket ble gjort, ikke da det ble sendt', Math.abs(fraUtc((await tilstand()).startet) - trykket) < 2500, true);
         const sendtMelding = await side.waitForFunction((t) => document.getElementById('kr-nett').textContent === t, nb['kontrollrom.sendt'], { timeout: 8000 }).then(() => true, () => false);
         sjekk('...og meldingen sier det', sendtMelding, true);
+
+        // ---------------------------------------------------------------
+        overskrift('Kontrollrommet: møtet eller øvelsen');
+        // ---------------------------------------------------------------
+        const ovTilstand = async () => (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [o.ovMote]))[0][0];
+        const listeTitler = () => side.$$eval('#kr-liste .styring-punkt-tittel', (el) => el.map((e) => e.textContent));
+        const delTrykket = async (del) => side.$eval(`#kr-del button[data-del="${del}"]`, (b) => b.getAttribute('aria-pressed'));
+        await side.goto(`${basis}${o.B}/kontrollrom/${o.ovMote}`);
+        await side.waitForFunction(() => { const k = document.getElementById('kr-kontroll'); return k && !k.hidden && !k.disabled; }, null, { timeout: 10000 });
+        sjekk('bryteren vises når møtet har en øvelse, og møtet er valgt',
+            [await side.$eval('#kr-del', (el) => el.hidden), await delTrykket('mote'), await listeTitler()], [false, 'true', ['Møtepunkt']]);
+        const ovScene = await kontekst.newPage();
+        ovScene.on('pageerror', (f) => konsollfeil.push(f.message));
+        await ovScene.goto(`${basis}${o.B}/kontrollrom/${o.ovMote}/scene`);
+        await side.click('#kr-del button[data-del="ovelse"]');
+        const delByttet = await ventPa(async () => (await ovTilstand()).ovelse === 1);
+        await side.waitForFunction(() => document.querySelector('#kr-del button[data-del="ovelse"]').getAttribute('aria-pressed') === 'true', null, { timeout: 8000 }).catch(() => {});
+        sjekk('«Øvelsen»: serveren kjører øvelsen, og lista er øvelsens', [delByttet, await delTrykket('ovelse'), await listeTitler()], [true, 'true', ['Lydsjekk', 'Gjennomgang']]);
+        const ovelsesPunkter = (await meetingsRepo.finn(o.tenantId, o.ovMote)).ovelse.punkter.map((p) => p.id);
+        await side.click('#kr-neste');
+        sjekk('«Neste» starter det første punktet i øvelsen', await ventPa(async () => (await ovTilstand()).punkt === ovelsesPunkter[0]), true);
+        const sceneMerket = await ovScene.waitForFunction(() => !document.getElementById('scene-del').hidden && document.getElementById('scene-punkt').textContent === 'Lydsjekk', null, { timeout: 8000 }).then(() => true, () => false);
+        sjekk('sceneklokka på samme maskin viser øvelsen og punktet', sceneMerket, true);
+        await kontekst.setOffline(true);
+        await side.waitForFunction((t) => { const el = document.getElementById('kr-nett'); return !el.hidden && el.textContent.startsWith(t); }, nb['kontrollrom.utenNett'], { timeout: 10000 });
+        await side.keyboard.press('ArrowRight');
+        const sceneUtenNett = await ovScene.waitForFunction(() => !document.getElementById('scene-del').hidden && document.getElementById('scene-punkt').textContent === 'Gjennomgang', null, { timeout: 8000 }).then(() => true, () => false);
+        sjekk('uten nett: «Neste» virker i øvelsen, og sceneklokka får øvelsen over kanalen', [await side.textContent('#kr-naa-tittel'), sceneUtenNett], ['Gjennomgang', true]);
+        sjekk('...men du kan ikke bytte (den andre lista må hentes), mens knappene ellers virker',
+            [await side.$eval('#kr-del button[data-del="mote"]', (b) => b.disabled), await side.$eval('#kr-kontroll', (k) => k.disabled)], [true, false]);
+        await kontekst.setOffline(false);
+        await ventPa(async () => (await ovTilstand()).punkt === ovelsesPunkter[1], 15000);
+        await side.waitForFunction(() => !document.querySelector('#kr-del button[data-del="mote"]').disabled, null, { timeout: 15000 });
+        let delSpurt = '';
+        side.once('dialog', (d) => { delSpurt = d.message(); d.accept(); });
+        await side.click('#kr-del button[data-del="mote"]');
+        const delTilbake = await ventPa(async () => (await ovTilstand()).ovelse === 0);
+        await side.waitForFunction(() => document.querySelector('#kr-del button[data-del="mote"]').getAttribute('aria-pressed') === 'true', null, { timeout: 8000 }).catch(() => {});
+        sjekk('delTilbake til møtet: spør først når noe går, stopper det, og viser møtet',
+            [delSpurt, delTilbake, (await ovTilstand()).punkt, await listeTitler()], [nb['styring.delBekreft'], true, null, ['Møtepunkt']]);
+        await ovScene.close();
+        await side.goto(KR);
+        await side.waitForFunction(() => !document.getElementById('kr-kontroll').disabled, null, { timeout: 10000 });
+        sjekk('et møte uten øvelse har ingen bryter', await side.$eval('#kr-del', (el) => el.hidden), true);
 
         // ---------------------------------------------------------------
         overskrift('Kontrollrommet åpnet på nytt mens serveren er nede');

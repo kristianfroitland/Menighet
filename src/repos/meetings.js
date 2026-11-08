@@ -84,6 +84,8 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         ovelse: m.ovelse_tid
             ? { dato: m.ovelse_dato, tid: m.ovelse_tid.slice(0, 5), punkter: egne.filter((p) => p.erOvelse) }
             : null,
+        // Hva som kjøres live (v1.75): øvelsen bare når det finnes en. Se `livePunkter`.
+        liveOvelse: !!(m.live_ovelse && m.ovelse_tid),
         tildelinger: tildelinger
             .filter((t) => t.meeting_id === m.id)
             .map((t) => ({ id: t.id, roleId: t.role_id, userId: t.user_id, svar: t.svar || 'venter', svarNotat: t.svar_notat || '' })),
@@ -93,6 +95,30 @@ function tilMoteObjekt(m, punkter, tildelinger) {
 /** Møtets punkter og øvelsens. */
 function allePunkter(mote) {
     return mote.ovelse ? [...mote.ovelse.punkter, ...mote.kjoreplan] : mote.kjoreplan;
+}
+
+/**
+ * Punktene som kjøres live (v1.75): øvelsens når styreren har valgt den, ellers møtets. Alt i styringen, live-visningen,
+ * sceneklokka og kontrollrommet bruker denne, så det aktive punktet alltid hører til lista som vises.
+ */
+function livePunkter(mote) {
+    return mote.liveOvelse && mote.ovelse ? mote.ovelse.punkter : mote.kjoreplan;
+}
+
+/** Når det som kjøres live, begynner: { del, dato, tid }. */
+function liveStart(mote) {
+    return mote.liveOvelse && mote.ovelse
+        ? { del: 'ovelse', dato: mote.ovelse.dato, tid: mote.ovelse.tid }
+        : { del: 'mote', dato: mote.dato, tid: mote.tid };
+}
+
+/** Bytter mellom møtet og øvelsen live. Det aktive punktet hører til den andre lista, så det nullstilles. */
+async function settLiveDel(tenantId, id, ovelse) {
+    await pool.query(
+        `UPDATE meetings SET live_ovelse = ?, aktivt_punkt_id = NULL, aktivt_punkt_startet_at = NULL
+          WHERE tenant_id = ? AND id = ? AND (? = FALSE OR ovelse_tid IS NOT NULL)`,
+        [!!ovelse, tenantId, id, !!ovelse]
+    );
 }
 
 async function hentPunkterOgTildelinger(moteIder) {
@@ -240,7 +266,12 @@ async function fjernOvelse(tenantId, id) {
     try {
         await tilkobling.beginTransaction();
         await tilkobling.query('DELETE FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = TRUE', [mote.id]);
-        await tilkobling.query('UPDATE meetings SET ovelse_dato = NULL, ovelse_tid = NULL, ovelse_slutt_tekst = NULL WHERE id = ?', [mote.id]);
+        // Kjørte øvelsen live, går live tilbake til møtet (det aktive punktet er slettet med øvelsen).
+        await tilkobling.query(
+            `UPDATE meetings SET ovelse_dato = NULL, ovelse_tid = NULL, ovelse_slutt_tekst = NULL,
+                    aktivt_punkt_id = IF(live_ovelse, NULL, aktivt_punkt_id),
+                    aktivt_punkt_startet_at = IF(live_ovelse, NULL, aktivt_punkt_startet_at), live_ovelse = FALSE
+              WHERE id = ?`, [mote.id]);
         await tilkobling.commit();
     } catch (feil) {
         await tilkobling.rollback();
@@ -525,7 +556,8 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
 async function oppdaterPunktKjapt(tenantId, meetingId, punktId, { tittel, varighetMin, notat }) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return null;
-    const punkt = mote.kjoreplan.find((p) => p.id === Number(punktId));
+    // Fra styringen: i lista som kjøres live (øvelsen fra 1.75).
+    const punkt = livePunkter(mote).find((p) => p.id === Number(punktId));
     if (!punkt) return null;
     await pool.query('UPDATE kjoreplan_items SET tittel = ?, varighet_min = ?, notat = ? WHERE id = ? AND meeting_id = ?', [
         punkt.sangId ? punkt.tittel : tittel, varighetMin || null, notat || null, punkt.id, mote.id,
@@ -535,9 +567,12 @@ async function oppdaterPunktKjapt(tenantId, meetingId, punktId, { tittel, varigh
 
 /** Legger et punkt rett etter det aktive, eller nederst hvis møtet ikke er i gang. */
 async function leggTilEtterAktivt(tenantId, meetingId, felter) {
-    await leggTilPunkt(tenantId, meetingId, felter);
+    const forst = await finn(tenantId, meetingId);
+    if (!forst) return;
+    // I lista som kjøres live: i øvelsen når den kjøres (v1.75).
+    await leggTilPunkt(tenantId, meetingId, { ...felter, erOvelse: forst.liveOvelse });
     const mote = await finn(tenantId, meetingId);
-    const ider = mote.kjoreplan.map((p) => p.id);
+    const ider = livePunkter(mote).map((p) => p.id);
     const aktiv = ider.indexOf(mote.aktivtPunktId);
     if (aktiv === -1) return;
     const ny = ider.pop();
@@ -548,19 +583,19 @@ async function leggTilEtterAktivt(tenantId, meetingId, felter) {
 /** Endrer varigheten på det aktive punktet. Aldri under ett minutt, og et punkt uten varighet kan bare få mer. */
 async function justerAktivtPunkt(tenantId, meetingId, endring) {
     const mote = await finn(tenantId, meetingId);
-    const punkt = mote && mote.kjoreplan.find((p) => p.id === mote.aktivtPunktId);
+    const punkt = mote && livePunkter(mote).find((p) => p.id === mote.aktivtPunktId);
     if (!punkt) return;
     const ny = (punkt.varighetMin || 0) + endring;
     if (ny < 1) return;
     await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [ny, punkt.id, mote.id]);
 }
 
-/** Varighetene på punkter i selve møtet (ikke øvelsen), fra kontrollrommet (v1.72). `endringer`: [[punktId, minutter]]. */
+/** Varighetene på punkter i lista som kjøres live, fra kontrollrommet (v1.72, øvelsen fra 1.75). `endringer`: [[punktId, minutter]]. */
 async function settVarigheter(tenantId, meetingId, endringer) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
     for (const [punktId, varighetMin] of endringer) {
-        if (!mote.kjoreplan.some((p) => p.id === punktId)) continue;
+        if (!livePunkter(mote).some((p) => p.id === punktId)) continue;
         await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [varighetMin, punktId, mote.id]);
     }
 }
@@ -624,7 +659,8 @@ async function settAktivtPunkt(tenantId, meetingId, punktId, startet = null) {
 /** Brukt av ws.js — trenger tenant sin live_nokkel uten å kjenne tenantId på forhånd. */
 async function hentForWs(meetingId) {
     const [rader] = await pool.query(
-        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel
+        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel,
+                m.dato, m.tid, m.ovelse_dato, m.ovelse_tid, (m.live_ovelse AND m.ovelse_tid IS NOT NULL) AS kjorer_ovelse
          FROM meetings m
          JOIN tenant_settings ts ON ts.tenant_id = m.tenant_id
          WHERE m.id = ?`,
@@ -632,9 +668,11 @@ async function hentForWs(meetingId) {
     );
     if (rader.length === 0) return null;
     const rad = rader[0];
+    // Lista som kjøres live: øvelsen når styreren har valgt den (v1.75), ellers selve møtet.
+    const ovelse = !!rad.kjorer_ovelse;
     const [punkter] = await pool.query(
-        'SELECT id, tittel, type, notat, varighet_min FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge',
-        [meetingId]
+        'SELECT id, tittel, type, notat, varighet_min FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge',
+        [meetingId, ovelse]
     );
     const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
 
@@ -659,6 +697,9 @@ async function hentForWs(meetingId) {
         aktivtPunktStartetAt: rad.aktivt_punkt_startet_at,
         tenantId: rad.tenant_id,
         liveNokkel: rad.live_nokkel,
+        // Hva som kjøres, og når det begynner (for «Ferdig ca.» i live-visningen).
+        del: ovelse ? 'ovelse' : 'mote',
+        start: ovelse ? { dato: rad.ovelse_dato, tid: String(rad.ovelse_tid).slice(0, 5) } : { dato: rad.dato, tid: String(rad.tid || '').slice(0, 5) },
         tildelinger: tildelinger.map((t) => ({ roleId: t.role_id, userId: t.user_id })),
         kjoreplan: punkter.map((p) => ({
             id: p.id, tittel: p.tittel, type: p.type, notat: p.notat,
@@ -699,6 +740,9 @@ module.exports = {
     hentForPerson,
     hentKopierbare,
     settOvelse,
+    livePunkter,
+    liveStart,
+    settLiveDel,
     fjernOvelse,
     settPlanbilde,
     settPlanSkjul,
