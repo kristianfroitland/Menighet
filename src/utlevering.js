@@ -57,9 +57,9 @@ const DATASETT = [
         FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id WHERE m.tenant_id = ? ORDER BY t.id`],
     ['bytteforesporsler', `SELECT id, meeting_id, role_id, fra_user_id, til_user_id, status, begrunnelse, opprettet,
         lost_tidspunkt FROM bytteforesporsler WHERE tenant_id = ? ORDER BY id`],
-    ['maler', 'SELECT id, navn, notat, opprettet FROM kjoreplan_maler WHERE tenant_id = ? ORDER BY id'],
+    ['maler', 'SELECT id, navn, notat, ovelse_tid, ovelse_dager, opprettet FROM kjoreplan_maler WHERE tenant_id = ? ORDER BY id'],
     ['mal_punkter', `SELECT i.id, i.mal_id, i.rekkefolge, i.tittel, i.type, i.sang_id, i.toneart, i.tempo_bpm, i.taktart,
-        i.varighet_min, i.notat FROM kjoreplan_mal_items i JOIN kjoreplan_maler m ON m.id = i.mal_id
+        i.varighet_min, i.notat, i.er_ovelse FROM kjoreplan_mal_items i JOIN kjoreplan_maler m ON m.id = i.mal_id
         WHERE m.tenant_id = ? ORDER BY i.mal_id, i.rekkefolge, i.id`],
     ['mal_punkt_roller', `SELECT r.mal_item_id, r.role_id FROM kjoreplan_mal_item_roller r
         JOIN kjoreplan_mal_items i ON i.id = r.mal_item_id JOIN kjoreplan_maler m ON m.id = i.mal_id WHERE m.tenant_id = ?`],

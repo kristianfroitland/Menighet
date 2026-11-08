@@ -2,6 +2,22 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.74.0 – 8. november 2026
+
+**Øvelsen før møtet blir med i malene og de faste møtene.** Lagres en møteplan med øvelse som mal, tar malen med øvelsens punkter,
+klokkeslett og hvor mange dager før møtet den er (samme dag, dagen før …). Settes malen inn i et møte uten øvelse, får møtet øvelsen;
+har det en fra før, beholder den tiden sin, og punktene legges nederst i den, som ved «Kopier fra et annet møte». Faste møter som bruker
+malen, får øvelsen på hvert møte. Malsiden viser øvelsen for seg. Stoppes en fast serie, regnes en øvelse som er lik malens ikke som en
+endring, så møtene ingen har rørt, slettes som før. **Migrering 073.**
+
+**Påminnelsen på e-post nevner øvelsen.** Gjelder øvelsen personen (samme regel som kalenderen: punktenes roller, eller alle når punktene
+ikke er merket), regnes dagene fra øvelsen, og e-posten sier når den er. Den som øvelsen ikke gjelder, får påminnelsen som før, regnet
+fra møtet. Fortsatt én påminnelse per møte.
+
+**Annet:** en ny testpakke, `test-bakgrunn`, for det som til nå bare var prøvd for hånd: påminnelsene (også uten e-post, når smtp2go
+svarer «failed» og uten modulen Bemanning), kalenderimporten mot en ekte kalenderfil (gjentakelser, strøkne datoer, UTC-tid, godtatte
+møter som følger kalenderen, avlysning, feil og to samtidige), og tofaktor (kodene fra RFC 6238 og reservekodene).
+
 ## 1.73.0 – 8. november 2026
 
 **Prøveperiode fra «Bestill en demo».** Skjemaet på salgssiden lagres i innboksen som før, og i tillegg får de en lenke på e-post.

@@ -152,14 +152,15 @@ async function hentFeed(url, valg = {}) {
 // kalender holdt mange tilkoblinger og mye minne samtidig.
 const synkPagar = new Set();
 
-async function synkroniserTenant(tenantId) {
+// `hentValg` sendes bare av testene (test-bakgrunn: `tillatPrivat` mot en lokal kalenderfil).
+async function synkroniserTenant(tenantId, { hentValg } = {}) {
     const feed = await kalenderRepo.hentFeed(tenantId);
     if (!feed || !feed.aktivert || !feed.url) return { hoppetOver: true };
     if (synkPagar.has(tenantId)) return { pagar: true };
     synkPagar.add(tenantId);
 
     try {
-        const data = await hentFeed(feed.url);
+        const data = await hentFeed(feed.url, hentValg);
 
         const naa = new Date();
         const fra = new Date(naa.getTime() - VINDU_BAKOVER_DAGER * 86400000);

@@ -92,12 +92,15 @@ async function opprett(tenantId, serie, opprettetAv) {
 async function brukMal(tenantId, moteId, malId) {
     if (!malId) return;
     const mal = await malerRepo.finn(tenantId, malId);
-    if (!mal || mal.punkter.length === 0) return;
-    const kilde = mal.punkter.map((p) => ({
-        tittel: p.tittel, type: p.type, sangId: p.sang_id, toneart: p.toneart,
-        tempoBpm: p.tempo_bpm, taktart: p.taktart, notat: p.notat,
-        varighetMin: p.varighet_min, rolleIder: p.rolleIder || [],
-    }));
+    if (!mal || (mal.punkter.length === 0 && !mal.ovelse_tid)) return;
+    // Øvelsen fra malen (v1.74). Et nytt møte i serien har ingen fra før. `urorteEtter` regner den ikke
+    // som en endring så lenge den er lik malens.
+    const mote = await meetingsRepo.finn(tenantId, moteId);
+    if (!mote) return;
+    const ovelse = !mote.ovelse ? malerRepo.ovelseForDato(mal, mote.dato) : null;
+    if (ovelse) await meetingsRepo.settOvelse(tenantId, moteId, ovelse);
+    const kilde = malerRepo.punkterFraMal(mal, !!(mote.ovelse || ovelse));
+    if (kilde.length === 0) return;
     const nyeIder = await meetingsRepo.leggTilPunkter(tenantId, moteId, kilde);
     if (!kilde.some((p) => p.rolleIder.length > 0)) return;
     const gyldige = (await staffingRepo.hentAlle(tenantId)).map((r) => r.id);
@@ -168,8 +171,12 @@ async function fyllFram(tenantId, serieId, { idag = iDag() } = {}) {
 async function urorteEtter(tilkobling, tenantId, serieId, etter) {
     const [rader] = await tilkobling.query(
         `SELECT m.id FROM meetings m
+           JOIN moteserier s ON s.id = m.serie_id
+           LEFT JOIN kjoreplan_maler mal ON mal.id = s.kjoreplan_mal_id
           WHERE m.tenant_id = ? AND m.serie_id = ? AND m.dato > ?
-            AND m.ovelse_tid IS NULL AND m.plan_toppbilde IS NULL AND m.plan_logo IS NULL AND m.plan_skjul IS NULL
+            AND (m.ovelse_tid IS NULL
+                 OR (m.ovelse_tid = mal.ovelse_tid AND m.ovelse_dato = DATE_ADD(m.dato, INTERVAL mal.ovelse_dager DAY)))
+            AND m.plan_toppbilde IS NULL AND m.plan_logo IS NULL AND m.plan_skjul IS NULL
             AND m.slutt_tekst IS NULL AND m.ovelse_slutt_tekst IS NULL
             AND NOT EXISTS (SELECT 1 FROM staffing_roles r WHERE r.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM mote_roller_av a WHERE a.meeting_id = m.id)

@@ -1,6 +1,6 @@
 {
   "name": "teknikerkalender",
-  "version": "1.73.0",
+  "version": "1.74.0",
   "description": "Vaktplan, møteplan og live-styring for møter/gudstjenester",
   "private": true,
   "type": "commonjs",
@@ -26,12 +26,13 @@
     "test-skjema": "node scripts/test-skjema.js",
     "test-nettleser": "node scripts/test-nettleser.js",
     "test-prove": "node scripts/test-prove.js",
-    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering && npm run test-moduler && npm run test-kontoer && npm run test-innboks && npm run test-skjema && npm run test-prove && npm run test-nettleser",
+    "test": "npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering && npm run test-moduler && npm run test-kontoer && npm run test-innboks && npm run test-skjema && npm run test-prove && npm run test-nettleser && npm run test-bakgrunn",
     "push-nokler": "node scripts/push-nokler.js",
     "lag-ikoner": "node scripts/lag-ikoner.js",
     "sjekk-vedlegg": "node scripts/sjekk-vedlegg.js",
     "prov-gjenoppretting": "node scripts/prov-gjenoppretting.js",
-    "installer-git-kroker": "git config core.hooksPath scripts/git-hooks"
+    "installer-git-kroker": "git config core.hooksPath scripts/git-hooks",
+    "test-bakgrunn": "node scripts/test-bakgrunn.js"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -63,22 +63,38 @@
                 <button type="submit" class="knapp liten" style="margin-top:0.9rem;"><%= t('felles.lagre') %></button>
             </form>
 
+            <% function punktListe(liste) { %>
+                <ul class="mote-liste">
+                    <% liste.forEach(function (p, i) { %>
+                        <li class="mote-rad">
+                            <div>
+                                <span class="tag"><%= kjoreplanTypeNavn(p.type, t) %></span>
+                                <% if (p.varighet_min) { %><span class="tag"><%= t('felles.antallMinutter', { n: p.varighet_min }) %></span><% } %>
+                                <div class="mote-dato" style="margin-top:0.3rem;"><%= i + 1 %>. <%= p.tittel %></div>
+                                <% if (p.notat) { %><div class="hjelpetekst"><%= p.notat %></div><% } %>
+                            </div>
+                        </li>
+                    <% }); %>
+                </ul>
+            <% } %>
+            <% if (apen.ovelse_tid) {
+                var ovTid = String(apen.ovelse_tid).slice(0, 5);
+                var ovDager = Number(apen.ovelse_dager || 0); %>
+                <h3 style="margin-top:1.5rem;"><%= t('ovelse.tittel') %></h3>
+                <p class="hjelpetekst">
+                    <% if (ovDager === 0) { %><%= t('maleradm.ovelseSammeDag', { tid: ovTid }) %><%
+                    } else if (ovDager === -1) { %><%= t('maleradm.ovelseDagenFor', { tid: ovTid }) %><%
+                    } else if (ovDager < 0) { %><%= t('maleradm.ovelseDagerFor', { tid: ovTid, n: -ovDager }) %><%
+                    } else { %><%= t('maleradm.ovelseDagerEtter', { tid: ovTid, n: ovDager }) %><% } %>
+                </p>
+                <% punktListe(apen.punkter.filter(function (p) { return p.er_ovelse; })); %>
+            <% } %>
+
             <h3 style="margin-top:1.5rem;"><%= t('maleradm.punkterIMalen') %></h3>
             <p class="hjelpetekst">
                 <%= t('mal.endres') %>
             </p>
-            <ul class="mote-liste">
-                <% apen.punkter.forEach(function (p, i) { %>
-                    <li class="mote-rad">
-                        <div>
-                            <span class="tag"><%= kjoreplanTypeNavn(p.type, t) %></span>
-                            <% if (p.varighet_min) { %><span class="tag"><%= t('felles.antallMinutter', { n: p.varighet_min }) %></span><% } %>
-                            <div class="mote-dato" style="margin-top:0.3rem;"><%= i + 1 %>. <%= p.tittel %></div>
-                            <% if (p.notat) { %><div class="hjelpetekst"><%= p.notat %></div><% } %>
-                        </div>
-                    </li>
-                <% }); %>
-            </ul>
+            <% punktListe(apen.punkter.filter(function (p) { return !p.er_ovelse; })); %>
         </div>
     <% } %>
 

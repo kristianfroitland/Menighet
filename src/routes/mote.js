@@ -470,11 +470,11 @@ router.post('/:id/importer-mal', async (req, res) => {
     const mal = await malerRepo.finn(req.tenant.id, req.body.malId || '');
     if (!mal) return res.redirect(tilbake);
 
-    const kilde = mal.punkter.map((p) => ({
-        tittel: p.tittel, type: p.type, sangId: p.sang_id, toneart: p.toneart,
-        tempoBpm: p.tempo_bpm, taktart: p.taktart, notat: p.notat,
-        varighetMin: p.varighet_min, rolleIder: p.rolleIder || [],
-    }));
+    // Øvelsen følger med, som ved «Kopier fra et annet møte»: har møtet ingen, får det malens klokkeslett og
+    // avstand til møtet; har det en, legges malens øvelsespunkter nederst i den.
+    const ovelse = !mote.ovelse ? malerRepo.ovelseForDato(mal, mote.dato) : null;
+    if (ovelse) await meetingsRepo.settOvelse(req.tenant.id, mote.id, ovelse);
+    const kilde = malerRepo.punkterFraMal(mal, !!(mote.ovelse || ovelse));
     const nyeIder = await meetingsRepo.leggTilPunkter(req.tenant.id, mote.id, kilde);
     await knyttRollerTilNye(req, mote, nyeIder, kilde);
     const antall = nyeIder.length;
@@ -523,9 +523,13 @@ router.post('/:id/lagre-som-mal', async (req, res) => {
     if (!mote) return;
 
     const navn = (req.body.malNavn || '').trim();
-    if (!navn || mote.kjoreplan.length === 0) return res.redirect(tilbake);
+    const punkter = meetingsRepo.allePunkter(mote);
+    if (!navn || (punkter.length === 0 && !mote.ovelse)) return res.redirect(tilbake);
 
-    await malerRepo.opprettMedPunkter(req.tenant.id, { navn, notat: (req.body.malNotat || '').trim() }, mote.kjoreplan);
+    // Med øvelsen: punktene, klokkeslettet og hvor mange dager før møtet (v1.74).
+    await malerRepo.opprettMedPunkter(req.tenant.id, {
+        navn, notat: (req.body.malNotat || '').trim(), ovelse: malerRepo.ovelseFraMote(mote),
+    }, punkter);
     res.redirect(`${tilbake}?malLagret=1`);
 });
 

@@ -140,7 +140,7 @@
 
         <%- include('partials/kjoreplanNyttPunkt', { delNavn: '', prefiks: '', omtalePersoner: omtalePersoner }) %>
 
-        <% if (mote.kjoreplan.length > 0) { %>
+        <% if (mote.kjoreplan.length > 0 || mote.ovelse) { %>
             <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/lagre-som-mal"
                   style="margin-top:1.25rem; border-top:1px solid var(--papir-mork); padding-top:1.1rem;">
                 <input type="hidden" name="csrf" value="<%= csrf %>">

@@ -753,6 +753,58 @@ async function kjor(basis, A, Bo) {
     sjekk('...har møtet en øvelse fra før, beholder den tiden, og punktene legges nederst',
         [kopiNa.ovelse.tid, kopiNa.ovelse.punkter.length, kopiNa.kjoreplan.length], ['08:00', 6, 6]);
 
+    // Malene og de faste møtene tar med øvelsen (v1.74)
+    await admin.post(OM + '/lagre-som-mal', { csrf: csrf.admin, malNavn: 'Fest med øvelse' });
+    const [[festMalRad]] = await pool.query('SELECT id FROM kjoreplan_maler WHERE tenant_id = ? AND navn = ?', [A.tenantId, 'Fest med øvelse']);
+    const festMal = await malerRepo.finn(A.tenantId, festMalRad.id);
+    sjekk('en mal fra et møte med øvelse tar med klokkeslettet, dagene før møtet og hvilke punkter som er øvelsen',
+        [festMal.ovelse_tid, festMal.ovelse_dager, festMal.punkter.filter((p) => p.er_ovelse).map((p) => p.tittel),
+            festMal.punkter.filter((p) => !p.er_ovelse).map((p) => p.tittel), festMal.punkter.find((p) => p.tittel === 'Lydsjekk').rolleIder],
+        ['18:00:00', -1, ['Lydsjekk', 'Gjennomgang', 'Kaffe'], ['Salme', 'Preken', 'Velsignelse'], [A.lyd]]);
+    vist = (await admin.hent(`${A.B}/admin-maler?vis=${festMal.id}`)).tekst;
+    sjekk('...og malsiden viser øvelsen for seg, med dagen før',
+        [vist.includes(nbTekst['ovelse.tittel']), vist.includes(nbTekst['maleradm.ovelseDagenFor'].replace('{tid}', '18:00')),
+            vist.indexOf('Kaffe') < vist.indexOf(nbTekst['maleradm.punkterIMalen'])], [true, true, true]);
+    const ovMalMote = await meetingsRepo.opprett(A.tenantId, { dato: '2099-08-02', tid: '11:00', tittel: 'Fra mal', notat: '' });
+    await admin.post(M(ovMalMote) + '/importer-mal', { csrf: csrf.admin, malId: festMal.id });
+    let fraMal = await meetingsRepo.finn(A.tenantId, ovMalMote);
+    sjekk('malen satt inn i et møte uten øvelse: øvelsen kommer dagen før, med punktene og rollene',
+        [fraMal.ovelse && fraMal.ovelse.dato, fraMal.ovelse && fraMal.ovelse.tid, fraMal.ovelse && fraMal.ovelse.punkter.map((p) => p.tittel),
+            fraMal.kjoreplan.map((p) => p.tittel), fraMal.ovelse && fraMal.ovelse.punkter[0].rolleIder],
+        ['2099-08-01', '18:00', ['Lydsjekk', 'Gjennomgang', 'Kaffe'], ['Salme', 'Preken', 'Velsignelse'], [A.lyd]]);
+    await admin.post(M(ovMalMote) + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-08-02', ovelseTid: '08:30' });
+    await admin.post(M(ovMalMote) + '/importer-mal', { csrf: csrf.admin, malId: festMal.id });
+    fraMal = await meetingsRepo.finn(A.tenantId, ovMalMote);
+    sjekk('...har møtet en øvelse fra før, beholder den tiden, og punktene legges nederst i hver sin del',
+        [fraMal.ovelse.dato, fraMal.ovelse.tid, fraMal.ovelse.punkter.length, fraMal.kjoreplan.length], ['2099-08-02', '08:30', 6, 6]);
+    const utenOvelseMote = await meetingsRepo.opprett(A.tenantId, { dato: '2099-08-09', tid: '11:00', tittel: 'Gammel mal', notat: '' });
+    await admin.post(M(utenOvelseMote) + '/importer-mal', { csrf: csrf.admin, malId: A.malId });
+    sjekk('...en mal uten øvelse gir ingen øvelse', (await meetingsRepo.finn(A.tenantId, utenOvelseMote)).ovelse, null);
+    await pool.query('UPDATE kjoreplan_mal_items SET er_ovelse = TRUE WHERE mal_id = ? ORDER BY rekkefolge LIMIT 1', [A.malId]);
+    const ovUtenTid = await meetingsRepo.opprett(A.tenantId, { dato: '2099-08-16', tid: '11:00', tittel: 'Uten tid', notat: '' });
+    await admin.post(M(ovUtenTid) + '/importer-mal', { csrf: csrf.admin, malId: A.malId });
+    const ovUtenTidNa = await meetingsRepo.finn(A.tenantId, ovUtenTid);
+    sjekk('...og et øvelsespunkt i en mal uten klokkeslett blir ikke usynlig i et møte uten øvelse',
+        [ovUtenTidNa.ovelse, (await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = TRUE', [ovUtenTid]))[0][0].n],
+        [null, 0]);
+    await pool.query('UPDATE kjoreplan_mal_items SET er_ovelse = FALSE WHERE mal_id = ?', [A.malId]);
+
+    const serierRepo = require('../src/repos/moteserier');
+    const { lesMonster } = require('../src/moteserie');
+    const serieId = await serierRepo.opprett(A.tenantId, {
+        ...lesMonster({ gjentas: 'uke1', startDato: '2099-09-06', sluttDato: '2099-09-27' }).serie,
+        tittel: 'Fast med øvelse', tid: '11:00', kjoreplanMalId: festMal.id,
+    });
+    const serieMoter = await serierRepo.fyllFram(A.tenantId, serieId, { idag: '2099-09-01' });
+    const serieForste = await meetingsRepo.finn(A.tenantId, serieMoter[0]);
+    sjekk('faste møter med malen får øvelsen dagen før hvert møte',
+        [serieMoter.length, serieForste.dato, serieForste.ovelse && serieForste.ovelse.dato, serieForste.ovelse && serieForste.ovelse.tid, serieForste.ovelse && serieForste.ovelse.punkter.length, serieForste.kjoreplan.length],
+        [4, '2099-09-06', '2099-09-05', '18:00', 3, 3]);
+    await meetingsRepo.settOvelse(A.tenantId, serieMoter[1], { dato: '2099-09-13', tid: '09:00' });
+    await serierRepo.stopp(A.tenantId, serieId, { idag: '2099-09-01' });
+    const serieIgjen = (await pool.query('SELECT id FROM meetings WHERE id IN (?) ORDER BY dato', [serieMoter]))[0].map((r) => r.id);
+    sjekk('...stoppes serien, er en øvelse som er lik malens ikke en endring, men en flyttet øvelse er det', serieIgjen, [serieMoter[1]]);
+
     // Sangene: en øvelse er ikke bruk av sangen
     const bruk = async () => {
         const [sang] = (await sangerRepo.hentAlle(A.tenantId)).filter((s) => s.id === A.s2);

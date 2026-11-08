@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 7. november 2026, v1.73.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 8. november 2026, v1.74.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -74,8 +74,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    (når hvert punkt begynner og «Ferdig ca.»; PDF-en følger språket, med en font som har polske og
    ukrainske tegn).
 10. ~~**Øvelse før møtet, toppbilde og logo, flere tilganger på samme person**~~ — **gjort i
-    1.67.0–1.68.0** (øvelsen med egne punkter og egen kalenderoppføring, og som egen PDF).
-    **Gjenstår for øvelsen:** maler, faste møter, påminnelser og live-visningen.
+    1.67.0–1.68.0** (øvelsen med egne punkter og egen kalenderoppføring, og som egen PDF). Maler, faste møter og
+    påminnelsen på e-post tar den med fra **1.74.0**. **Gjenstår for øvelsen:** live-visningen og styringen (i dag bare selve møtet).
 11. ~~**Livestyringen**~~ — **gjort i 1.69.0** (klokke og tid igjen, kjapp endring, bare én styrer
     om gangen, sceneklokke, roller på ett møte, «Informasjon til alle som er med», og kalendersynken
     skriver ikke lenger over det som er endret i appen).
@@ -198,8 +198,8 @@ databehandleravtale (Fase 3).
 - ~~**Flere sider henter ALLE møtene**~~ — **gjort i 1.73.0** (`hentKommende`, `hentForPerson`, `hentKopierbare`).
 - **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`); ~~personsiden, oppsettet og
   møtesiden~~ — **gjort i 1.73.0** (`test-skjema`); ~~skriptene i nettleseren~~ — **gjort i 1.73.0** (`test-nettleser`, Chrome via
-  playwright-core). Fortsatt uten egne tester: `ws`, `mailer`, `paaminnelser`, `kalenderimport` og `tofaktor`, og skjemaene for
-  søndagsskolen, roller, maler og design.
+  playwright-core); ~~påminnelsene, kalenderimporten og tofaktor~~ — **gjort i 1.74.0** (`test-bakgrunn`). Fortsatt uten egne
+  tester: skjemaene for søndagsskolen, roller, maler og design. (`ws` prøves av test-sikkerhet og test-redigering med ekte tilkoblinger.)
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til
   tester i `test-tilgang`/`test-sikkerhet` etter hvert som funnene ble rettet.
@@ -249,7 +249,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -273,10 +273,9 @@ kontrollrommet (skjerm 2 og uten nett).
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
-2. **Prøve for hånd:** PDF-arket på en ekte iPhone som app (1.73), kontrollrommet installert og med skjerm 2 på Windows
-   (Mac virket), og EasyWorship-fila i ekte EasyWorship. iOS-simulatoren krever full Xcode, som ikke er installert.
-3. **Teknisk gjeld:** sidene som henter alle møtene, JavaScript ut av malene (strengere
-   innholdssikkerhetspolicy), og de samme skjematestene for personer, oppsett og møtesiden.
+2. **Prøve for hånd:** prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
+   kontrollrommet på Windows (Mac virket), og EasyWorship-fila i ekte EasyWorship.
+3. **Øvelsen i live-visningen og styringen**, og å endre punkter fra kontrollrommet.
 4. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
    Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
 

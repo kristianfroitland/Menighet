@@ -173,4 +173,4 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
     return linjer.join('');
 }
 
-module.exports = { bygIcs, tilUtcDato, icsTidsstempel, icsLinje };
+module.exports = { bygIcs, tilUtcDato, icsTidsstempel, icsLinje, ovelsenGjelder };

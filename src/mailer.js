@@ -74,7 +74,7 @@ function byggEpostHtml(tenant, { t, mottakerNavn, lenke, innledning, knappetekst
  *   invitasjon   { mottakerNavn, lenke }
  *   passord      { mottakerNavn, lenke, selv } — selv: brukeren ba om det selv
  *                («Glemt passord»), ikke en administrator
- *   paaminnelse  { mottakerNavn, lenke, moteNavn, emneNavn, tidspunkt, roller }
+ *   paaminnelse  { mottakerNavn, lenke, moteNavn, emneNavn, tidspunkt, roller, ovelse }
  *   henvendelseSvar { mottakerNavn, svar, lenke } — svar fra innboksen hos MSP-admin (v1.70)
  *   proveStart   { mottakerNavn, kirke, lenke } — lenken som starter prøveperioden (v1.73)
  *   provePaaminnelse { mottakerNavn, kirke, dato, lenke } — prøveperioden går snart ut (v1.73)
@@ -126,13 +126,15 @@ function lagEpost(type, tenant, data = {}) {
     }
     if (type === 'paaminnelse') {
         const verdier = { roller: (data.roller || []).join(', '), mote: data.moteNavn, tidspunkt: data.tidspunkt };
+        // Øvelsen før møtet (v1.74), når den gjelder mottakeren.
+        const ovelse = data.ovelse ? { tidspunkt: data.ovelse } : null;
         return {
             subject: t('epost.paEmne', { mote: data.emneNavn || data.moteNavn }),
-            text: `${hei}\n\n${t('epost.paTekst', verdier)}\n\n${t('epost.paBe')}\n\n${data.lenke}\n`,
+            text: `${hei}\n\n${t('epost.paTekst', verdier)}${ovelse ? `\n\n${t('epost.paOvelse', ovelse)}` : ''}\n\n${t('epost.paBe')}\n\n${data.lenke}\n`,
             // Ingen «gyldig i 7 dager» her: lenken går til møtet og utløper ikke.
             html: byggEpostHtml(tenant, {
                 ...felles, utloper: false,
-                innledning: `${htmlMedFet(t, 'epost.paTekst', verdier)}<br><br>${escapeHtml(t('epost.paBe'))}`,
+                innledning: `${htmlMedFet(t, 'epost.paTekst', verdier)}${ovelse ? `<br><br>${htmlMedFet(t, 'epost.paOvelse', ovelse)}` : ''}<br><br>${escapeHtml(t('epost.paBe'))}`,
                 knappetekst: t('epost.paKnapp'),
             }),
         };
@@ -226,8 +228,8 @@ function sendPassordLenke(tenant, { til, mottakerNavn, lenke, t, selv }) {
     return sendFor(tenant, til, 'passord', { mottakerNavn, lenke, t, selv });
 }
 
-function sendPaaminnelse(tenant, { til, mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t }) {
-    return sendFor(tenant, til, 'paaminnelse', { mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, lenke, t });
+function sendPaaminnelse(tenant, { til, mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, ovelse, lenke, t }) {
+    return sendFor(tenant, til, 'paaminnelse', { mottakerNavn, moteNavn, emneNavn, tidspunkt, roller, ovelse, lenke, t });
 }
 
 /**
