@@ -22,7 +22,8 @@ const meetingsRepo = require('../repos/meetings');
 const styringRepo = require('../repos/styring');
 const styringHandling = require('../styringHandling');
 const { kringkastOppdatering } = require('../ws');
-const { punktTider, iDag } = require('../helpers');
+const { punktTider, iDag, jsonForScript } = require('../helpers');
+const { lagOversetter } = require('../i18n');
 
 const ROLLER = ['admin', 'ansatt', 'moteleder'];
 const TIDSJUSTERINGER = [-5, -1, 1, 5];
@@ -58,6 +59,7 @@ router.use(async (req, res, next) => {
     if (!ROLLER.includes(bruker.rolle)) return feil(res, 403, 'tilgang');
     if (forMange(`bruker:${bruker.id}`, MAKS_PER_MINUTT)) return feil(res, 429, 'for-mange');
     req.apiBruker = bruker;
+    req.apiNokkel = nokkel;
     next();
 });
 
@@ -133,6 +135,24 @@ async function status(req, mote) {
         kan_styre: !!styring.min,
     };
 }
+
+/**
+ * OBS-kilde (v1.80, views/obs.ejs): en side til en nettleserkilde i OBS, med nøkkelen i adressen siden OBS ikke kan logge inn.
+ * `?vis=` er en liste av punkt, tid, neste og klokke (hvitliste), `?plass=oppe` flytter feltet opp, og `?mote=` følger med.
+ */
+const OBS_VIS = ['punkt', 'tid', 'neste', 'klokke'];
+router.get('/obs', (req, res) => {
+    const vis = String(req.query.vis || 'punkt,tid').split(',').filter((v) => OBS_VIS.includes(v));
+    const mote = /^\d{1,10}$/.test(String(req.query.mote || '')) ? `?mote=${req.query.mote}` : '';
+    res.render('obs', {
+        t: lagOversetter(req.apiBruker.sprak),
+        vis,
+        plass: req.query.plass === 'oppe' ? 'oppe' : 'nede',
+        adresse: `${req.tenant.basePath}/api/v1/live${mote}`,
+        nokkel: req.apiNokkel,
+        jsonForScript,
+    });
+});
 
 router.get('/live', async (req, res) => {
     const mote = await velgMote(req);

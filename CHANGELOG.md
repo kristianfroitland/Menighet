@@ -2,6 +2,13 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.80.0 – 8. november 2026
+
+**OBS-kilde: punktet og tiden igjen i strømmen.** Med den samme personlige nøkkelen som for Companion (Min konto) kan du legge til en
+nettleserkilde i OBS med adressen `…/api/v1/obs?nokkel=<nøkkel>`. Den viser et felt nederst i bildet med punktet som går og tiden
+igjen, på gjennomsiktig bakgrunn, og feltet forsvinner når ingenting går. Med `&vis=punkt,tid,neste,klokke` velger du hva som vises,
+og med `&plass=oppe` flyttes det opp. Rett etter at nøkkelen er laget, står den ferdige adressen til OBS klar til å kopieres.
+
 ## 1.79.0 – 8. november 2026
 
 **Styringen og kontrollrommet er slått sammen.** De var blitt to sider for samme jobb. Nå er kontrollrommet den eneste styringen:

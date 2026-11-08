@@ -46,7 +46,7 @@ const UNNTAK = new Set([
     'light dark',
     'design-frist forsinket', 'target="_blank" rel="noopener"',
     // Oppskriften for Companion i Min konto (v1.77): HTTP-hodet, adressene og JSON-feltene i API-et er de samme på alle språk.
-    'Authorization: Bearer &lt; &gt;', 'POST live/neste', 'live/forrige', 'live/stopp', 'live/tid?endring=1', 'GET live', 'punkt', 'igjen', 'neste', 'ferdig_ca', 'klokke',
+    'Authorization: Bearer &lt; &gt;', 'POST live/neste', 'live/forrige', 'live/stopp', 'live/tid?endring=1', 'GET live', 'punkt', 'igjen', 'neste', 'ferdig_ca', 'klokke', '/obs?nokkel=&lt; &gt;',
 ]);
 const ER_URL = /^https?:\/\//;
 

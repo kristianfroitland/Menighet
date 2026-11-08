@@ -144,6 +144,29 @@ async function main() {
         sjekk('en ukjent knapp og en ukjent adresse', [(await api(A, 'live/hopp', { nokkel, metode: 'POST' })).status, (await api(A, 'noe-annet', { nokkel })).json.feil], [400, 'finnes-ikke']);
         sjekk('GET på en knapp gjør ingenting', [(await api(A, 'live/neste', { nokkel })).status, (await tilstand()).punkt], [404, null]);
 
+        overskrift('OBS-kilden');
+        const obs = async (sti, n = nokkel) => {
+            const svar = await fetch(`${basis}${A.B}/api/v1/obs${sti}${n ? (sti.includes('?') ? '&' : '?') + 'nokkel=' + n : ''}`, { redirect: 'manual' });
+            return { status: svar.status, tekst: await svar.text(), type: svar.headers.get('content-type') || '', cache: svar.headers.get('cache-control'), csp: svar.headers.get('content-security-policy') || '' };
+        };
+        r = await obs('', null);
+        sjekk('uten nøkkel: 401', r.status, 401);
+        r = await obs('');
+        const nonce = (r.csp.match(/'nonce-([^']+)'/) || [])[1];
+        sjekk('med nøkkelen: en side med skript bare med engangskoden, uten hurtigbuffer, som henter statusen',
+            [r.status, /text\/html/.test(r.type), r.cache, !!nonce && r.tekst.includes(`<script nonce="${nonce}">`), r.tekst.includes(`"${A.B}/api/v1/live"`)], [200, true, 'no-store', true, true]);
+        sjekk('...standard er punktet og tiden, nederst',
+            [/id="obs-punkt"(?! hidden)/.test(r.tekst), /id="obs-tid"(?! hidden)/.test(r.tekst), /id="obs-neste" hidden/.test(r.tekst), /id="obs-klokke" hidden/.test(r.tekst), r.tekst.includes('class="obs nede borte"')],
+            [true, true, true, true, true]);
+        r = await obs('?vis=neste,<script>,klokke&plass=oppe');
+        sjekk('?vis= er en hviteliste, og ?plass=oppe flytter feltet opp',
+            [/id="obs-punkt" hidden/.test(r.tekst), /id="obs-neste"(?! hidden)/.test(r.tekst), /id="obs-klokke"(?! hidden)/.test(r.tekst), r.tekst.includes('<script>,'), r.tekst.includes('class="obs oppe borte"')],
+            [true, true, true, false, true]);
+        sjekk('?mote= følger med bare som et tall', [(await obs(`?mote=${imorgen}`)).tekst.includes(`/api/v1/live?mote=${imorgen}"`), (await obs('?mote=1%22%3E')).tekst.includes('live?mote=')], [true, false]);
+        await pool.query("UPDATE users SET sprak = 'en' WHERE id = ?", [A.admin]);
+        sjekk('på språket til den som eier nøkkelen', (await obs('')).tekst.includes('<title>Showflow in OBS</title>'), true);
+        await pool.query("UPDATE users SET sprak = NULL WHERE id = ?", [A.admin]);
+
         overskrift('Øvelsen');
         await meetingsRepo.settLiveDel(A.tenantId, mote, true);
         r = await api(A, 'live/neste', { nokkel, metode: 'POST' });

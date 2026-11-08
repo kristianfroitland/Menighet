@@ -368,6 +368,24 @@ async function kjor(chromium, o) {
                 await side.evaluate(() => localStorage.getItem('showflow-scene-video'))], [false, true, null]);
 
         // ---------------------------------------------------------------
+        overskrift('OBS-kilden');
+        // ---------------------------------------------------------------
+        const obsNokkel = await usersRepo.lagApiNokkel(o.tenantId, o.admin);
+        await meetingsRepo.settLiveDel(o.tenantId, o.mote, false);
+        await meetingsRepo.settAktivtPunkt(o.tenantId, o.mote, p1);
+        const obsSide = await kontekst.newPage();
+        obsSide.on('pageerror', (f) => konsollfeil.push(f.message));
+        await obsSide.goto(`${basis}${o.B}/api/v1/obs?nokkel=${obsNokkel}&mote=${o.mote}&vis=punkt,tid,neste`);
+        const obsVist = await obsSide.waitForFunction(() => !document.getElementById('obs').classList.contains('borte') && document.getElementById('obs-punkt').textContent === 'Første', null, { timeout: 8000 }).then(() => true, () => false);
+        sjekk('OBS-kilden viser punktet, neste og tiden igjen, på gjennomsiktig bakgrunn',
+            [obsVist, await obsSide.textContent('#obs-neste'), /^\d+:\d\d$/.test(await obsSide.textContent('#obs-tid')), await obsSide.evaluate(() => getComputedStyle(document.body).backgroundColor)],
+            [true, nb['styring.neste'].replace('{tittel}', 'Andre'), true, 'rgba(0, 0, 0, 0)']);
+        await meetingsRepo.settAktivtPunkt(o.tenantId, o.mote, null);
+        const obsBorte = await obsSide.waitForFunction(() => document.getElementById('obs').classList.contains('borte'), null, { timeout: 5000 }).then(() => true, () => false);
+        sjekk('...og feltet forsvinner når ingenting går', obsBorte, true);
+        await obsSide.close();
+
+        // ---------------------------------------------------------------
         overskrift('Det felles skriptet (det som før sto i onclick, onsubmit, onchange og onerror)');
         // ---------------------------------------------------------------
         const feedNokkel = async () => (await pool.query('SELECT feed_nokkel FROM tenant_settings WHERE tenant_id = ?', [o.tenantId]))[0][0].feed_nokkel;

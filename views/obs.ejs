@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak || 'nb' %>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title><%= t('obs.tittel') %></title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@500;700;800&display=swap">
+<%# OBS-kilde (v1.80): en nettleserkilde i OBS med punktet som går og tiden igjen, på gjennomsiktig bakgrunn. Åpnes med
+    personens nøkkel i adressen (OBS kan ikke logge inn), og henter /api/v1/live hvert sekund. Uten noe i gang er feltet borte. %>
+<style>
+    html, body { margin: 0; background: transparent; overflow: hidden; }
+    body { font-family: 'Work Sans', system-ui, sans-serif; color: #fff; height: 100vh; }
+    .obs { position: absolute; left: 3vw; right: 3vw; display: flex; align-items: center; gap: 2vw; padding: 1.6vh 2.2vw; border-radius: 1.2vh;
+        background: rgba(0, 0, 0, 0.72); transition: opacity 0.4s; }
+    .obs.nede { bottom: 5vh; }
+    .obs.oppe { top: 5vh; }
+    .obs.borte { opacity: 0; }
+    .obs-tekst { flex: 1; min-width: 0; }
+    .obs-punkt { font-size: 4.6vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .obs-neste { font-size: 2.6vh; opacity: 0.8; margin-top: 0.4vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .obs-tid { font-size: 6.4vh; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .obs-tid.over { color: #ff5a4a; }
+    .obs-klokke { font-size: 3.2vh; opacity: 0.85; font-variant-numeric: tabular-nums; }
+    [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="innhold">
+    <div class="obs <%= plass %> borte" id="obs" role="status">
+        <div class="obs-tekst">
+            <div class="obs-punkt" id="obs-punkt"<% if (!vis.includes('punkt')) { %> hidden<% } %>></div>
+            <div class="obs-neste" id="obs-neste"<% if (!vis.includes('neste')) { %> hidden<% } %>></div>
+        </div>
+        <div class="obs-klokke" id="obs-klokke"<% if (!vis.includes('klokke')) { %> hidden<% } %>></div>
+        <div class="obs-tid" id="obs-tid"<% if (!vis.includes('tid')) { %> hidden<% } %>></div>
+    </div>
+</main>
+<script nonce="<%= locals.nonce %>">
+const OBS = {
+    adresse: <%- jsonForScript(adresse) %>,
+    nokkel: <%- jsonForScript(nokkel) %>,
+    neste: <%- jsonForScript(t('styring.neste')) %>,
+};
+const el = (id) => document.getElementById(id);
+async function oppdater() {
+    try {
+        const svar = await fetch(OBS.adresse, { headers: { Authorization: 'Bearer ' + OBS.nokkel, Accept: 'application/json' }, cache: 'no-store' });
+        const d = await svar.json();
+        if (!svar.ok || !d.ok) throw new Error();
+        el('obs').classList.toggle('borte', !d.punkt);
+        el('obs-punkt').textContent = d.punkt;
+        el('obs-neste').textContent = d.neste ? OBS.neste.replace('{tittel}', d.neste) : '';
+        el('obs-klokke').textContent = d.klokke.slice(0, 5);
+        el('obs-tid').textContent = d.igjen;
+        el('obs-tid').classList.toggle('over', !!d.over_tid);
+    } catch (e) {
+        // Ingen nøkkel, ingen møte eller ikke noe nett: feltet skjules, og neste forsøk kommer om et sekund.
+        el('obs').classList.add('borte');
+    }
+}
+oppdater();
+setInterval(oppdater, 1000);
+</script>
+</body>
+</html>

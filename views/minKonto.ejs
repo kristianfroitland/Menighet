@@ -146,6 +146,9 @@
                 <label for="api-nokkel"><%= t('companion.nokkel') %></label>
                 <input type="text" id="api-nokkel" value="<%= nyApiNokkel %>" readonly>
                 <button type="button" class="knapp liten" data-kopier="api-nokkel" data-kopiert="<%= t('moter.kopiert') %>"><%= t('felles.kopier') %></button>
+                <label for="obs-adresse"><%= t('companion.obsAdresse') %></label>
+                <input type="text" id="obs-adresse" value="<%= apiAdresse %>/obs?nokkel=<%= nyApiNokkel %>" readonly>
+                <button type="button" class="knapp liten" data-kopier="obs-adresse" data-kopiert="<%= t('moter.kopiert') %>"><%= t('felles.kopier') %></button>
             </div>
         <% } else if (apiNokkel) { %>
             <p class="hjelpetekst"><%= t('companion.laget', { dato: formaterDato(String(apiNokkel.laget).slice(0, 10), t) }) %><% if (apiNokkel.brukt) { %> <%= t('companion.brukt', { dato: formaterDato(String(apiNokkel.brukt).slice(0, 10), t) }) %><% } %></p>
@@ -158,6 +161,9 @@
             <li><%= t('companion.steg4') %> <code>POST live/neste</code> · <code>live/forrige</code> · <code>live/stopp</code> · <code>live/tid?endring=1</code></li>
             <li><%= t('companion.steg5') %> <code>GET live</code> → <code>punkt</code>, <code>igjen</code>, <code>neste</code>, <code>ferdig_ca</code>, <code>klokke</code></li>
         </ol>
+        <h3><%= t('companion.obsTittel') %></h3>
+        <p class="hjelpetekst"><%= t('companion.obsForklaring') %> <code><%= apiAdresse %>/obs?nokkel=&lt;<%= t('companion.nokkel') %>&gt;</code></p>
+        <p class="hjelpetekst"><%= t('companion.obsValg') %></p>
         <form method="post" action="<%= tenant.basePath %>/min-konto/api-nokkel"<% if (apiNokkel || nyApiNokkel) { %> data-bekreft="<%= t('companion.byttBekreft') %>"<% } %>>
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <button type="submit" class="knapp liten"><%= apiNokkel || nyApiNokkel ? t('companion.bytt') : t('companion.lag') %></button>
