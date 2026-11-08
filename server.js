@@ -291,6 +291,8 @@ tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/mote'));
 tenantRouter.use('/feed.ics', kreverModul('bemanning'), require('./src/routes/feed'));
 tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLive'));
 tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes/kontrollrom'));
+// Stream Deck / Companion (v1.77): bare med personens nøkkel, aldri økten. Se src/routes/api.js.
+tenantRouter.use('/api/v1', kreverModul('kjoreplan'), require('./src/routes/api'));
 tenantRouter.use('/oauth', require('./src/routes/oauthCallback'));
 tenantRouter.use('/invite', require('./src/routes/invite'));
 tenantRouter.use('/mine-datoer', kreverModul('bemanning'), require('./src/routes/mineDatoer'));

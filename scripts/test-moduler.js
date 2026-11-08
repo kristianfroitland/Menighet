@@ -100,7 +100,9 @@ async function kjor(basis, o) {
             ['POST', `/mote/${o.M}/styring/handling`], ['POST', `/mote/${o.M}/styring/puls`], ['POST', `/mote/${o.M}/styring/svar`], ['POST', `/mote/${o.M}/styring/slipp`],
             ['POST', `/mote/${o.M}/styring/tid`], ['POST', `/mote/${o.M}/styring/punkt`], ['POST', `/mote/${o.M}/styring/nytt-punkt`], ['POST', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/ovelse/fjern`],
             ['POST', `/mote/${o.M}/planbilde/logo`], ['POST', `/mote/${o.M}/planbilde/logo/fjern`], ['POST', `/mote/${o.M}/planbilde-visning`], ['POST', `/mote/${o.M}/slutt-tekst`], ['POST', '/admin-merkevare/bilde-visning'],
-            ['POST', '/admin-merkevare/bilde/logo'], ['POST', '/admin-merkevare/bilde/logo/fjern']],
+            ['POST', '/admin-merkevare/bilde/logo'], ['POST', '/admin-merkevare/bilde/logo/fjern'],
+            // API-et for Stream Deck/Companion (v1.77): uten nøkkel 401 når modulen er på, 404 når den er av.
+            ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste']],
         sanger: [['GET', '/admin-sanger'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
             ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`]],
         chat: [['GET', '/chat'], ['GET', `/mote/${o.M}/chat/meldinger`]],

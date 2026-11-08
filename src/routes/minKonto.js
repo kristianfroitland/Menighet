@@ -12,7 +12,12 @@ const push = require('../push');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverInnlogget } = require('../middleware/tenant');
 const { erGyldig } = require('../i18n');
-const { trygLokalSti } = require('../helpers');
+const { trygLokalSti, grunnUrlFraForesporsel, formaterDato } = require('../helpers');
+const { visFeil } = require('../feilside');
+
+// Nøkkel for Stream Deck / Companion (v1.77): de som kan styre et møte, når organisasjonen har kjøreplan, og aldri i en demo.
+const API_ROLLER = ['admin', 'ansatt', 'moteleder'];
+const kanHaApiNokkel = (req, bruker) => !!bruker && API_ROLLER.includes(bruker.rolle) && harModul(req.tenant, 'kjoreplan') && !req.tenant.demo;
 
 router.use(kreverInnlogget);
 
@@ -32,9 +37,19 @@ function egenBrukerId(res) {
 router.get('/', async (req, res) => {
     const brukerId = egenBrukerId(res);
     if (!brukerId) return res.redirect(`${req.tenant.basePath}/`);
+    await visSide(req, res, brukerId);
+});
 
+/** `nyApiNokkel` vises bare i svaret på «Lag nøkkel», én gang: den lagres bare som en hash. */
+async function visSide(req, res, brukerId, { nyApiNokkel = null } = {}) {
     const bruker = await usersRepo.finn(req.tenant.id, brukerId);
+    const kanApi = kanHaApiNokkel(req, bruker);
     res.render('minKonto', {
+        kanHaApiNokkel: kanApi,
+        apiNokkel: kanApi ? await usersRepo.apiNokkelInfo(req.tenant.id, brukerId) : null,
+        nyApiNokkel,
+        apiAdresse: `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/api/v1`,
+        formaterDato,
         bruker,
         harTofaktor: tofaktor.harTofaktor(bruker),
         // Kun SSO-brukere har ingen passord_hash. For dem gir tofaktor i vår
@@ -48,6 +63,21 @@ router.get('/', async (req, res) => {
         csrf: sikreCsrf(req),
         aktivFane: 'min-konto',
     });
+}
+
+router.post('/api-nokkel', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (!brukerId || !sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/min-konto#companion`);
+    if (!kanHaApiNokkel(req, await usersRepo.finn(req.tenant.id, brukerId))) return visFeil(res, 403);
+    const nokkel = await usersRepo.lagApiNokkel(req.tenant.id, brukerId);
+    res.set('Cache-Control', 'no-store');
+    await visSide(req, res, brukerId, { nyApiNokkel: nokkel });
+});
+
+router.post('/api-nokkel/slett', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (brukerId && sjekkCsrf(req)) await usersRepo.slettApiNokkel(req.tenant.id, brukerId);
+    res.redirect(`${req.tenant.basePath}/min-konto#companion`);
 });
 
 /**

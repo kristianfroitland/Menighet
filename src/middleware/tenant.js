@@ -65,7 +65,8 @@ function kreverModul(...moduler) {
  * adresser utenfra), push, og alle filopplastinger (disk). Menyen skjuler sidene
  * (src/innstillinger.js); denne sperren gjelder uansett hvordan man kommer dit.
  */
-const DEMO_SPERRET = ['/admin-sso', '/admin-url', '/admin-kalender', '/push', '/feilmelding'];
+// '/api' og nøkkelen til den (v1.77): en demo er åpen for alle, og en nøkkel derfra ville virket utenfor nettleseren.
+const DEMO_SPERRET = ['/admin-sso', '/admin-url', '/admin-kalender', '/push', '/feilmelding', '/api', '/min-konto/api-nokkel'];
 
 function demoSperre(req, res, next) {
     if (!req.tenant || !req.tenant.demo) return next();

@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 8. november 2026, v1.76.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 8. november 2026, v1.77.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -144,8 +144,9 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    fjernkontroll for presentasjoner virker). Installert og med sceneklokka på skjerm 2 virket det på Mac
    (7. november). **Gjenstår:** prøve det samme på Windows, og å endre punkter fra kontrollrommet (i dag i den vanlige styringen). Planen ligger i localStorage
    på maskinen til to dager etter møtet, også etter utlogging.
-3. **ProPresenter / OBS / Bitfocus Companion** (M) — live-status inn i strømmen, eller «neste punkt» fra en
-   Stream Deck. En Stream Deck som sender tastetrykk, virker allerede mot kontrollrommet.
+3. **ProPresenter / OBS / Bitfocus Companion** (M) — ~~Stream Deck via Companion~~ **gjort i 1.77.0** (personlig nøkkel
+   under Min konto, `/t/<navn>/api/v1/live`: status og Neste/Forrige/Stopp/±tid). **Gjenstår:** en side til OBS (nettleserkilde med
+   punktet og tiden, gjennomsiktig bakgrunn), og ProPresenter (via Companion, som har en egen modul for det). Ikke prøvd i ekte Companion.
 4. **API og webhooks** (L) — grunnlaget for alt av integrasjoner fra andre.
 5. **Varsler til Slack/Teams** (M).
 6. **SMS-varsler** (M) ⚑ — for dem som ikke bruker appen eller e-post. Koster per
@@ -250,7 +251,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -277,7 +278,7 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 2. **Prøve for hånd:** prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
    kontrollrommet på Windows (Mac virket), og EasyWorship-fila i ekte EasyWorship.
 3. **Endre punkter fra kontrollrommet** (i dag i den vanlige styringen), og notestativet under øvelsen.
-4. **Integrasjoner (Fase 4):** Bitfocus Companion/ProPresenter/OBS, API og webhooks,
+4. **Integrasjoner (Fase 4):** OBS-kilde og ProPresenter (Companion er gjort i 1.77), API og webhooks,
    Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
 
 Det neste store steget for salg er **priser og betaling** — det trenger en egen samtale (⚑).

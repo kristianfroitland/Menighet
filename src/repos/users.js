@@ -383,6 +383,55 @@ async function byttKalenderNokkel(tenantId, userId) {
     return res.affectedRows > 0 ? nokkel : null;
 }
 
+// ---------- Nøkkel for Stream Deck / Companion (v1.77, migrering 075) ----------
+// Bare en hash lagres; nøkkelen vises én gang. Den hører til raden i én organisasjon, og hva den får gjøre, avgjøres av
+// radens rolle og status ved HVER forespørsel (routes/api.js), som økten (revaliderBruker).
+
+const hashApiNokkel = (nokkel) => crypto.createHash('sha256').update(String(nokkel)).digest('hex');
+
+/** Lager (eller bytter) personens nøkkel. Svarer nøkkelen i klartekst, eller null hvis raden ikke finnes. */
+async function lagApiNokkel(tenantId, userId) {
+    const nokkel = crypto.randomBytes(32).toString('hex');
+    const [res] = await pool.query(
+        'UPDATE users SET api_nokkel_hash = ?, api_nokkel_laget = NOW(), api_nokkel_brukt = NULL WHERE tenant_id = ? AND id = ?',
+        [hashApiNokkel(nokkel), tenantId, userId]
+    );
+    return res.affectedRows > 0 ? nokkel : null;
+}
+
+async function slettApiNokkel(tenantId, userId) {
+    await pool.query(
+        'UPDATE users SET api_nokkel_hash = NULL, api_nokkel_laget = NULL, api_nokkel_brukt = NULL WHERE tenant_id = ? AND id = ?',
+        [tenantId, userId]
+    );
+}
+
+/** Når nøkkelen ble laget og sist brukt (til «Min konto»), aldri selve hashen. */
+async function apiNokkelInfo(tenantId, userId) {
+    const [rader] = await pool.query(
+        'SELECT api_nokkel_laget AS laget, api_nokkel_brukt AS brukt FROM users WHERE tenant_id = ? AND id = ? AND api_nokkel_hash IS NOT NULL',
+        [tenantId, userId]
+    );
+    return rader[0] || null;
+}
+
+/** Eieren av nøkkelen i DENNE organisasjonen, bare en aktiv, synlig rad. */
+async function finnVedApiNokkel(tenantId, nokkel) {
+    if (typeof nokkel !== 'string' || !/^[a-f0-9]{64}$/.test(nokkel)) return null;
+    const [rader] = await pool.query(
+        `SELECT id, tenant_id, navn, rolle, sprak FROM users
+          WHERE tenant_id = ? AND api_nokkel_hash = ? AND status = 'active' AND skjult = FALSE`,
+        [tenantId, hashApiNokkel(nokkel)]
+    );
+    if (!rader[0]) return null;
+    // «Sist brukt», høyst én skriving i minuttet: Companion spør hvert sekund.
+    await pool.query(
+        'UPDATE users SET api_nokkel_brukt = NOW() WHERE id = ? AND (api_nokkel_brukt IS NULL OR api_nokkel_brukt < NOW() - INTERVAL 1 MINUTE)',
+        [rader[0].id]
+    );
+    return rader[0];
+}
+
 /**
  * Hvem eier denne nøkkelen — i DENNE organisasjonen, og bare hvis kontoen er
  * aktiv? En deaktivert eller slettet persons kalender slutter å oppdatere seg.
@@ -633,6 +682,7 @@ async function settNavnPaaSkjultBruker(tenantId, id, navn) {
 }
 
 module.exports = {
+    lagApiNokkel, slettApiNokkel, apiNokkelInfo, finnVedApiNokkel,
     finnVedSso, ssoKobling, kobleSso, hentSsoKoblinger, fjernSsoKoblinger,
     finnKontoVedEpost, finnKonto, sikreKonto, kontoForRad, kontoIdFor, medlemskap, leggTilEksisterende,
     merkLenke, sjekkKontoPassord, ryddKontoer, aktiverRad, glemUbekreftetPassord, registrerFeiletKonto, nullstillKonto, settReservekoderKonto,

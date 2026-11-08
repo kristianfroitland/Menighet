@@ -2,6 +2,15 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.77.0 – 8. november 2026
+
+**Stream Deck via Bitfocus Companion.** Under Min konto kan den som styrer møter (admin, ansatt, møteleder), lage en personlig
+nøkkel. Med den kan Companion vise punktet som går, tiden igjen, neste punkt og «Ferdig ca.» på knappene, og trykke Neste,
+Forrige, Stopp og ±1/±5 minutter, med de samme reglene som i styringen: bare én styrer om gangen, og overgangen fra øvelse til
+møte virker også her. Oppskriften står på siden (modulen «Generic HTTP», adressen og headeren). Nøkkelen vises én gang og lagres
+bare som en hash; «Lag ny nøkkel» gjør den gamle ubrukelig, og en deaktivert eller nedgradert person mister tilgangen med én gang.
+Stengt i demoene. **Migrering 075.**
+
 ## 1.76.0 – 8. november 2026
 
 **Fra øvelse til show med ett trykk.** På det siste punktet i øvelsen heter «Neste» nå «Start <møtets tittel> →» (eller «Start møtet →»),

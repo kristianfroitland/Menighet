@@ -29,6 +29,7 @@ const vedlegg = require('../vedlegg');
 const { lagOversetter } = require('../i18n');
 const { visFeil } = require('../feilside');
 const aktivitet = require('../aktivitet');
+const styringHandling = require('../styringHandling');
 
 router.use(kreverMoteRedigering);
 
@@ -954,42 +955,9 @@ router.post('/:id/styring/handling', async (req, res) => {
     const mote = await hentMoteForStyrer(req, res);
     if (!mote) return;
 
-    const handling = req.body.handling || '';
-    const punktIder = meetingsRepo.livePunkter(mote).map((k) => k.id);
-    const naavaerendeIndeks = punktIder.indexOf(mote.aktivtPunktId);
-
-    let nyttAktivtPunktId = mote.aktivtPunktId;
-    if (handling === 'sett-aktiv') {
-        // Punktet MÅ tilhøre dette møtet. Uten sjekken kunne en id fra et
-        // annet møte (også en annen tenants) skrives rett inn — fremmednøkkelen
-        // peker mot kjoreplan_items generelt og ville godtatt den — og en
-        // ikke-numerisk verdi ble til NaN, som ga SQL-feil og en forespørsel
-        // som aldri svarte. Begge deler er verifiserte, reelle feil.
-        const onsket = Number(req.body.punktId);
-        if (!Number.isInteger(onsket) || !punktIder.includes(onsket)) {
-            return res.redirect(tilbake);
-        }
-        nyttAktivtPunktId = onsket;
-    } else if (handling === 'neste') {
-        if (naavaerendeIndeks === -1 && punktIder.length > 0) {
-            nyttAktivtPunktId = punktIder[0];
-        } else if (naavaerendeIndeks !== -1 && naavaerendeIndeks < punktIder.length - 1) {
-            nyttAktivtPunktId = punktIder[naavaerendeIndeks + 1];
-        } else if (mote.liveOvelse && mote.kjoreplan.length > 0) {
-            // Etter det siste punktet i øvelsen går «Neste» rett over til møtet og starter det første punktet (v1.75),
-            // så overgangen fra øvelse til show er ett trykk, også med fjernkontrollen.
-            await meetingsRepo.settLiveDel(req.tenant.id, mote.id, false);
-            nyttAktivtPunktId = mote.kjoreplan[0].id;
-        }
-    } else if (handling === 'forrige') {
-        if (naavaerendeIndeks > 0) {
-            nyttAktivtPunktId = punktIder[naavaerendeIndeks - 1];
-        }
-    } else if (handling === 'stopp') {
-        nyttAktivtPunktId = null;
-    }
-
-    await meetingsRepo.settAktivtPunkt(req.tenant.id, mote.id, nyttAktivtPunktId);
+    // Felles med API-et for Stream Deck/Companion (src/styringHandling.js). Ugyldig = ingenting endres.
+    const resultat = await styringHandling.utfor(req.tenant.id, mote, req.body.handling || '', req.body.punktId);
+    if (resultat === undefined) return res.redirect(tilbake);
     await kringkastOppdatering(mote.id);
     res.redirect(tilbake);
 });
