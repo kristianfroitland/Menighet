@@ -3,7 +3,9 @@ const router = lagRouter();
 
 const meetingsRepo = require('../repos/meetings');
 const { kreverMoteRedigering } = require('../middleware/tenant');
-const { formaterDato, iDag, KAMERA_TILLATT } = require('../helpers');
+const { formaterDato, iDag, KAMERA_TILLATT, MIKROFON_TILLATT } = require('../helpers');
+const { harModul } = require('../moduler');
+const intercomRepo = require('../repos/intercom');
 const { leggTilDager } = require('../moteserie');
 const { visFeil } = require('../feilside');
 
@@ -54,7 +56,10 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
-    res.render('kontrollrom', { mote, formaterDato });
+    // Intercom (v1.81) nederst, som i live-visningen. Krever nett; uten nett står bare kontrollrommet.
+    const intercomKanaler = harModul(req.tenant, 'intercom') ? await intercomRepo.hentKanaler(req.tenant.id) : [];
+    if (intercomKanaler.length) res.set('Permissions-Policy', MIKROFON_TILLATT);
+    res.render('kontrollrom', { mote, formaterDato, intercomKanaler });
 });
 
 // Sceneklokka, i kontrollrommets eget vindu. Den samme siden som /live/:id/scene, men innenfor appen, så den også

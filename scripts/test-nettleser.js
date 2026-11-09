@@ -100,6 +100,22 @@ async function ventPa(fn, ms = 10000) {
     return null;
 }
 
+/** En tone på 440 Hz i to sekunder (WAV, 48 kHz mono) i en midlertidig fil, til testmikrofonen. Chrome spiller den om igjen. */
+function lagToneFil() {
+    const fs = require('fs');
+    const os = require('os');
+    const sr = 48000;
+    const n = sr * 2;
+    const b = Buffer.alloc(44 + n * 2);
+    b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12); b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32);
+    b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(12000 * Math.sin((2 * Math.PI * 440 * i) / sr)), 44 + i * 2);
+    const fil = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'showflow-test-')), 'tone.wav');
+    fs.writeFileSync(fil, b);
+    return fil;
+}
+
 async function loggInn(side, basis, o, nokkel) {
     await side.goto(`${basis}${o.B}/logg-inn`);
     await side.fill('input[name="epost"]', `${nokkel}@${o.slug}.local`);
@@ -118,7 +134,10 @@ async function kjor(chromium, o) {
     const basis = server.basis;
     console.log(`(starter egen server på ${basis})`);
     // Chromes eget testkamera, uten spørsmål om lov: sceneklokkas video fra capture card (v1.78) prøves med det.
-    const nettleser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+    // Testmikrofonen spiller en tone fra en fil (intercomen, v1.81): Chromes innebygde testmikrofon brukte over fire
+    // sekunder på å starte første gang på en Mac, og en fast tone gjør målingene sikre.
+    const toneFil = lagToneFil();
+    const nettleser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${toneFil}`] });
     try {
         const kontekst = await nettleser.newContext();
         const side = await kontekst.newPage();
@@ -386,6 +405,169 @@ async function kjor(chromium, o) {
         await obsSide.close();
 
         // ---------------------------------------------------------------
+        overskrift('Intercom (v1.81): snakke, lytte, kall og basestasjonen, med Chromes testmikrofon');
+        // ---------------------------------------------------------------
+        // Testmikrofonen piper omtrent én gang i sekundet. Det som spilles av, måles med måleren på siden (toppnivået,
+        // omtrent ti ganger i sekundet); høyeste verdi over et tidsrom leses av et lite skript på siden.
+        const intercomRepo = require('../src/repos/intercom');
+        const prod = await intercomRepo.opprettKanal(o.tenantId, 'Produksjon');
+        const lyd = await intercomRepo.opprettKanal(o.tenantId, 'Lyd');
+        const IC = `${basis}${o.B}/intercom`;
+        const kobleTil = async (s) => {
+            await s.goto(IC);
+            await s.click('#ic-koble');
+            return s.waitForFunction(() => document.getElementById('ic-tilstand').dataset.tilstand === 'tilkoblet', null, { timeout: 8000 }).then(() => true, () => false);
+        };
+        const hoyesteNiva = (s, ms, sel = '#ic-ut-niva') => s.evaluate(([ms, sel]) => new Promise((ferdig) => {
+            let maks = 0;
+            const t = setInterval(() => { maks = Math.max(maks, Number(document.querySelector(sel).value) || 0); }, 20);
+            setTimeout(() => { clearInterval(t); ferdig(maks); }, ms);
+        }), [ms, sel]);
+        const snakkerPa = (s, kanal) => s.$eval(`.intercom-kanal[data-kanal="${kanal}"] [data-snakker]`, (e) => e.textContent);
+        const icA = await kontekst.newPage();
+        icA.on('pageerror', (f) => konsollfeil.push(f.message));
+        const lytterKontekst = await nettleser.newContext();
+        const icB = await lytterKontekst.newPage();
+        icB.on('pageerror', (f) => konsollfeil.push(f.message));
+        await loggInn(icB, basis, o, 'moteleder');
+        sjekk('to personer kobler til', [await kobleTil(icA), await kobleTil(icB)], [true, true]);
+        sjekk('første gang: lytt på alle kanalene, snakk på den første',
+            [await icB.$$eval('[data-lytt]', (b) => b.map((x) => x.checked)), await icB.$$eval('[data-snakk]', (b) => b.map((x) => x.checked))], [[true, true], [true, false]]);
+        // Knappen kan flytte seg (et kall vises over lista), så musa flyttes dit før hvert trykk.
+        const tilKnappen = async () => {
+            const boks = await (await icA.$('#ic-ptt')).boundingBox();
+            await icA.mouse.move(boks.x + boks.width / 2, boks.y + boks.height / 2);
+        };
+        await tilKnappen();
+        await icA.mouse.down();
+        const hort = await hoyesteNiva(icB, 2500);
+        const vist = await snakkerPa(icB, prod);
+        const egen = await hoyesteNiva(icA, 300, '#ic-mik-niva');
+        sjekk('holdt inne: den andre hører det, og ser hvem som snakker på hvilken kanal',
+            [hort > 0.02, vist.includes('Admin'), await snakkerPa(icB, lyd), await icA.getAttribute('#ic-ptt', 'aria-pressed'), egen > 0], [true, true, '', 'true', true]);
+        await icA.mouse.up();
+        const slapp = await icB.waitForFunction((k) => !document.querySelector(`.intercom-kanal[data-kanal="${k}"]`).classList.contains('noen-snakker'), prod, { timeout: 5000 }).then(() => true, () => false);
+        await vent(400);
+        sjekk('sluppet: stille, og «snakker» er borte', [slapp, await hoyesteNiva(icB, 1500) < 0.01, await icA.getAttribute('#ic-ptt', 'aria-pressed')], [true, true, 'false']);
+        await icA.mouse.down();
+        await vent(80);
+        await icA.mouse.up();
+        await vent(300);
+        sjekk('et kort trykk låser knappen (den snakker videre)', [await icA.getAttribute('#ic-ptt', 'aria-pressed'), (await icA.getAttribute('#ic-ptt', 'class')).includes('laast'), await hoyesteNiva(icB, 2000) > 0.02], ['true', true, true]);
+        await icA.mouse.down();
+        await icA.mouse.up();
+        sjekk('...og et nytt trykk slipper', await icA.getAttribute('#ic-ptt', 'aria-pressed'), 'false');
+        await icA.focus('body');
+        await icA.keyboard.down(' ');
+        const medTast = await icA.getAttribute('#ic-ptt', 'aria-pressed');
+        await icA.keyboard.up(' ');
+        sjekk('mellomrom: snakker mens den holdes', [medTast, await icA.getAttribute('#ic-ptt', 'aria-pressed')], ['true', 'false']);
+        await icB.click(`.intercom-kanal[data-kanal="${prod}"] [data-lytt]`);
+        await vent(300);
+        await tilKnappen();
+        await icA.mouse.down();
+        const ikkeLytt = await hoyesteNiva(icB, 2000);
+        await icA.mouse.up();
+        // Også hos serveren (siden filtrerer lyden selv, så lyden alene kunne ikke vist at beskjeden ikke gikk fram). «Inne» er
+        // dem som lytter ELLER snakker, så «Snakk» slås av en liten stund for sjekken.
+        await icB.click(`.intercom-kanal[data-kanal="${prod}"] [data-snakk]`);
+        await vent(400);
+        const inneProd = await icA.$eval(`.intercom-kanal[data-kanal="${prod}"] [data-inne]`, (e) => e.textContent);
+        await icB.click(`.intercom-kanal[data-kanal="${prod}"] [data-snakk]`);
+        sjekk('den som slår av «Lytt», hører ikke kanalen, og står ikke lenger som inne på den', [ikkeLytt < 0.01, inneProd.includes('Møteleder')], [true, false]);
+        await icB.click(`.intercom-kanal[data-kanal="${prod}"] [data-kall]`);
+        const kalt = await icA.waitForFunction(() => !document.getElementById('ic-kall').hidden, null, { timeout: 5000 }).then(() => true, () => false);
+        sjekk('«Kall» blinker hos de andre, med navnet', [kalt, (await icA.textContent('#ic-kall')).includes('Møteleder'), (await icA.getAttribute(`.intercom-kanal[data-kanal="${prod}"]`, 'class')).includes('kalt')], [true, true, true]);
+        await icB.reload();
+        await icB.click('#ic-koble');
+        await icB.waitForSelector('[data-lytt]');
+        sjekk('valgene huskes på maskinen', await icB.$$eval('[data-lytt]', (b) => b.map((x) => x.checked)), [false, true]);
+
+        // Basestasjonen er for admin og gruppen «Basestasjoner» (v1.81); møtelederen her er med i gruppen.
+        await usersRepo.settIntercomBase(o.tenantId, o.moteleder, true);
+        const baseSide = await lytterKontekst.newPage();
+        baseSide.on('pageerror', (f) => konsollfeil.push(f.message));
+        await baseSide.goto(`${IC}/base`);
+        await baseSide.click('#bs-tilgang');
+        await baseSide.waitForSelector('.intercom-port');
+        await baseSide.selectOption('.intercom-port select', String(lyd));
+        // Terskelen helt ned: porten sender alt (testmikrofonen piper, men er stille mellom).
+        await baseSide.$eval('.intercom-port input[type="range"]', (g) => { g.value = '-80'; g.dispatchEvent(new Event('input', { bubbles: true })); });
+        await baseSide.click('#bs-start');
+        const baseKoblet = await baseSide.waitForFunction(() => document.getElementById('bs-tilstand').dataset.tilstand === 'tilkoblet', null, { timeout: 8000 }).then(() => true, () => false);
+        const fraBase = await hoyesteNiva(icA, 2500);
+        await vent(200);
+        sjekk('basestasjonen: lyden fra lydkortet når appen på portens kanal, merket som kablet',
+            [baseKoblet, fraBase > 0.02, (await snakkerPa(icA, lyd)).includes(nb['intercom.kablet']), await snakkerPa(icA, prod)], [true, true, true, '']);
+        await icA.click(`.intercom-kanal[data-kanal="${lyd}"] [data-snakk]`);
+        await tilKnappen();
+        await icA.mouse.down();
+        const [tilBase, sett] = await baseSide.evaluate(() => new Promise((ferdig) => {
+            let maks = 0;
+            const tilstander = new Set();
+            const t = setInterval(() => {
+                maks = Math.max(maks, Number(document.querySelector('[data-ut]').value) || 0);
+                tilstander.add(document.querySelector('.intercom-port-tilstand').dataset.tilstand);
+            }, 20);
+            setTimeout(() => { clearInterval(t); ferdig([maks, [...tilstander]]); }, 2500);
+        }));
+        await icA.mouse.up();
+        sjekk('...lyd fra appen spilles ut på porten, og porten demper seg selv mens den gjør det', [tilBase > 0.02, sett.includes('dempet')], [true, true]);
+        await baseSide.click('#bs-stopp');
+        sjekk('stopp: basestasjonen kobler fra', await baseSide.$eval('#bs-tilstand', (e) => e.dataset.tilstand), 'ikkeTilkoblet');
+        // Live-visningen (v1.81): den som følger møtet, skal kunne snakke uten å gå fra siden.
+        const liveSide = await kontekst.newPage();
+        liveSide.on('pageerror', (f) => konsollfeil.push(f.message));
+        await liveSide.goto(`${basis}${o.B}/live/${o.mote}`);
+        await liveSide.click('#live-intercom-meny > summary');
+        await liveSide.click('#ic-koble');
+        const liveKoblet = await liveSide.waitForFunction(() => document.getElementById('ic-tilstand').dataset.tilstand === 'tilkoblet', null, { timeout: 8000 }).then(() => true, () => false);
+        await liveSide.click('#live-intercom-meny > summary');
+        const pttSynlig = await liveSide.isVisible('#ic-ptt');
+        const panelSkjult = !(await liveSide.isVisible('#ic-kanaler'));
+        const bKnapp = await (await icB.$('#ic-ptt')).boundingBox();
+        await icB.mouse.move(bKnapp.x + bKnapp.width / 2, bKnapp.y + bKnapp.height / 2);
+        await icB.mouse.down();
+        const hvemVist = await liveSide.waitForFunction(() => {
+            const el = document.getElementById('ic-hvem');
+            return !el.hidden && el.textContent.includes('Møteleder') && el.textContent.includes('Produksjon');
+        }, null, { timeout: 5000 }).then(() => true, () => false);
+        const hortLive = await hoyesteNiva(liveSide, 2000);
+        await icB.mouse.up();
+        sjekk('live-visningen: koblet til fra panelet, snakkeknappen står igjen når kanallista lukkes, og den ser og hører hvem som snakker',
+            [liveKoblet, pttSynlig, panelSkjult, hvemVist, hortLive > 0.02], [true, true, true, true, true]);
+        const lKnapp = await (await liveSide.$('#ic-ptt')).boundingBox();
+        await liveSide.mouse.move(lKnapp.x + lKnapp.width / 2, lKnapp.y + lKnapp.height / 2);
+        await liveSide.mouse.down();
+        const hortFraLive = await hoyesteNiva(icB, 2000);
+        await liveSide.mouse.up();
+        sjekk('...og kan snakke derfra, uten å gå fra siden', [hortFraLive > 0.02, liveSide.url().endsWith(`/live/${o.mote}`)], [true, true]);
+        await liveSide.close();
+
+        // Kontrollrommet (v1.81): den samme linja nederst, men mellomrom er fortsatt «Neste» og aldri snakkeknappen.
+        const krSide = await kontekst.newPage();
+        krSide.on('pageerror', (f) => konsollfeil.push(f.message));
+        await krSide.goto(`${basis}${o.B}/kontrollrom/${o.mote}`);
+        await krSide.click('#live-intercom-meny > summary');
+        await krSide.click('#ic-koble');
+        const krKoblet = await krSide.waitForFunction(() => document.getElementById('ic-tilstand').dataset.tilstand === 'tilkoblet', null, { timeout: 8000 }).then(() => true, () => false);
+        await krSide.click('#live-intercom-meny > summary');
+        // Fokus bort fra knappen som lukket panelet, så tasten går til siden (der intercomen ellers ville tatt den).
+        await krSide.evaluate(() => document.activeElement && document.activeElement.blur());
+        await krSide.keyboard.down(' ');
+        const mellomromSnakker = await krSide.getAttribute('#ic-ptt', 'aria-pressed');
+        await krSide.keyboard.up(' ');
+        const kKnapp = await (await krSide.$('#ic-ptt')).boundingBox();
+        await krSide.mouse.move(kKnapp.x + kKnapp.width / 2, kKnapp.y + kKnapp.height / 2);
+        await krSide.mouse.down();
+        const hortFraKr = await hoyesteNiva(icB, 2000);
+        await krSide.mouse.up();
+        sjekk('kontrollrommet: intercomen nederst, snakkeknappen virker, og mellomrom gjør den ikke til snakkeknapp', [krKoblet, mellomromSnakker, hortFraKr > 0.02], [true, 'false', true]);
+        await krSide.close();
+        await lytterKontekst.close();
+        await icA.close();
+
+        // ---------------------------------------------------------------
         overskrift('Det felles skriptet (det som før sto i onclick, onsubmit, onchange og onerror)');
         // ---------------------------------------------------------------
         const feedNokkel = async () => (await pool.query('SELECT feed_nokkel FROM tenant_settings WHERE tenant_id = ?', [o.tenantId]))[0][0].feed_nokkel;
@@ -451,6 +633,7 @@ async function kjor(chromium, o) {
         sjekk('ingen feil i skriptene på sidene', konsollfeil, []);
     } finally {
         await nettleser.close();
+        require('fs').rmSync(path.dirname(toneFil), { recursive: true, force: true });
         await server.stopp();
     }
 }

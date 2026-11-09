@@ -156,7 +156,7 @@ async function kjor(basis, A, Bo) {
 
     /** Alt i organisasjon A som et skjema i møteredigeringen kan endre, som én tekst. */
     async function tilstandMoter() {
-        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, aktivt_punkt_startet_at, ovelse_dato, ovelse_tid, live_ovelse, plan_toppbilde, plan_logo FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
+        const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, aktivt_punkt_startet_at, ovelse_dato, ovelse_tid, live_ovelse, plan_toppbilde, plan_logo, plan_publisert FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
         const [p] = await pool.query(
             `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse, k.varighet_min
                FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ? ORDER BY k.id`, [A.tenantId]);
@@ -200,6 +200,8 @@ async function kjor(basis, A, Bo) {
         ['/planbilde-visning', { skjul: 'tittel' }],
         ['/slutt-tekst', { del: 'mote', tekst: 'Kirkekaffe' }],
         ['/planbilde/logo/fjern', {}],
+        // Kjøreplanen som utkast (v1.82): møtet er publisert, så «gjør til utkast» endrer noe.
+        ['/publiser', { publisert: '0' }],
     ];
     // Øvelse og bilde på møtet under løkka: uten dem kunne ikke «fjern» endret noe, og testen ikke feilet.
     await meetingsRepo.settOvelse(A.tenantId, A.m1, { dato: '2099-03-01', tid: '09:00' });

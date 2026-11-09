@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('intercom.kanaler') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('intercom.kanaler') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (feil === 'tomt') { %><div class="melding feil" role="alert"><%= t('intercom.feilTomt') %></div><% } %>
+    <% if (feil === 'fullt') { %><div class="melding feil" role="alert"><%= t('intercom.feilFullt', { maks: maks }) %></div><% } %>
+
+    <div class="kort">
+        <h2><%= t('intercom.kanaler') %></h2>
+        <p class="forklaring"><%= t('intercom.kanalerForklaring') %></p>
+
+        <% if (kanaler.length < maks) { %>
+        <form method="post" action="<%= tenant.basePath %>/intercom/kanaler">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="ny-kanal"><%= t('intercom.nyKanal') %></label>
+            <input type="text" id="ny-kanal" name="navn" required maxlength="<%= maksNavn %>" placeholder="<%= t('intercom.kanalHint') %>">
+            <button type="submit" class="knapp intercom-legg-til"><%= t('intercom.leggTil') %></button>
+        </form>
+        <% } %>
+
+        <% if (kanaler.length > 0) { %>
+            <ul class="mote-liste intercom-kanalliste">
+                <% kanaler.forEach(function (k, i) { %>
+                    <li class="mote-rad">
+                        <form method="post" action="<%= tenant.basePath %>/intercom/kanaler/<%= k.id %>/endre" class="intercom-endre">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <input type="text" id="kanal-<%= k.id %>" name="navn" value="<%= k.navn %>" required maxlength="<%= maksNavn %>" aria-label="<%= t('intercom.kanalnavn') %>">
+                            <button type="submit" class="knapp liten"><%= t('felles.lagre') %></button>
+                        </form>
+                        <div class="rad-knapper">
+                            <% if (i > 0) { %>
+                            <form method="post" action="<%= tenant.basePath %>/intercom/kanaler/<%= k.id %>/flytt">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="retning" value="opp">
+                                <button type="submit" class="knapp liten" aria-label="<%= t('intercom.flyttOpp') %>" title="<%= t('intercom.flyttOpp') %>">↑</button>
+                            </form>
+                            <% } %>
+                            <% if (i < kanaler.length - 1) { %>
+                            <form method="post" action="<%= tenant.basePath %>/intercom/kanaler/<%= k.id %>/flytt">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="retning" value="ned">
+                                <button type="submit" class="knapp liten" aria-label="<%= t('intercom.flyttNed') %>" title="<%= t('intercom.flyttNed') %>">↓</button>
+                            </form>
+                            <% } %>
+                            <form method="post" action="<%= tenant.basePath %>/intercom/kanaler/<%= k.id %>/slett" data-bekreft="<%= t('intercom.bekreftSlett') %>">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('intercom.slett') %></button>
+                            </form>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+
+        <p class="intercom-lenker">
+            <a href="<%= tenant.basePath %>/intercom"><%= t('intercom.apne') %></a>
+            <% if (kanBase) { %><a href="<%= tenant.basePath %>/intercom/base"><%= t('intercom.basestasjon') %></a><% } %>
+        </p>
+    </div>
+
+    </main>
+</div>
+<%- include('partials/footer') %>
+</body>
+</html>

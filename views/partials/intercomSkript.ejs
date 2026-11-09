@@ -1,0 +1,38 @@
+<%# Intercom (v1.81): tekstene og oppsettet til public/intercom/side.js, og skriptene. Trenger `kanaler` og `tokenUrl`. %>
+<script nonce="<%= locals.nonce %>">
+window.INTERCOM = {
+    tokenUrl: <%- jsonForScript(tokenUrl) %>,
+    lagring: <%- jsonForScript('showflow-intercom-' + tenant.id) %>,
+    // Mellomrom som snakkeknapp; ikke i kontrollrommet, der det er «Neste».
+    mellomrom: <%- jsonForScript(typeof mellomrom === 'undefined' ? true : !!mellomrom) %>,
+    kanaler: <%- jsonForScript(kanaler.map((k) => ({ id: k.id, navn: k.navn }))) %>,
+    tekst: {
+        ikkeTilkoblet: <%- jsonForScript(t('intercom.ikkeTilkoblet')) %>,
+        kobler: <%- jsonForScript(t('intercom.kobler')) %>,
+        tilkoblet: <%- jsonForScript(t('intercom.tilkoblet')) %>,
+        borte: <%- jsonForScript(t('intercom.borte')) %>,
+        utlogget: <%- jsonForScript(t('intercom.utlogget')) %>,
+        tilgang: <%- jsonForScript(t('intercom.ingenTilgang')) %>,
+        stengt: <%- jsonForScript(t('intercom.stengt')) %>,
+        fullt: <%- jsonForScript(t('intercom.fullt')) %>,
+        lytt: <%- jsonForScript(t('intercom.lytt')) %>,
+        snakk: <%- jsonForScript(t('intercom.snakk')) %>,
+        volum: <%- jsonForScript(t('intercom.volum')) %>,
+        kall: <%- jsonForScript(t('intercom.kall')) %>,
+        kallFra: <%- jsonForScript(t('intercom.kallFra')) %>,
+        snakker: <%- jsonForScript(t('intercom.snakker')) %>,
+        inne: <%- jsonForScript(t('intercom.inne')) %>,
+        kablet: <%- jsonForScript(t('intercom.kablet')) %>,
+        hold: <%- jsonForScript(t('intercom.holdForASnakke')) %>,
+        duSnakker: <%- jsonForScript(t('intercom.duSnakker')) %>,
+        laast: <%- jsonForScript(t('intercom.laast')) %>,
+        velgKanal: <%- jsonForScript(t('intercom.velgKanal')) %>,
+        mikrofonNei: <%- jsonForScript(t('intercom.mikrofonNei')) %>,
+        starterMikrofon: <%- jsonForScript(t('intercom.starterMikrofon')) %>,
+        mikrofonNr: <%- jsonForScript(t('intercom.mikrofonNr')) %>,
+        utgangNr: <%- jsonForScript(t('intercom.utgangNr')) %>,
+    },
+};
+</script>
+<script src="<%= eiendel('/intercom/klient.js') %>" data-kodek="<%= eiendel('/intercom/kodek.js') %>" data-opptak="<%= eiendel('/intercom/opptak-worklet.js') %>" data-avspilling="<%= eiendel('/intercom/avspilling-worklet.js') %>"></script>
+<script src="<%= eiendel('/intercom/side.js') %>"></script>

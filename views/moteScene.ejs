@@ -49,6 +49,7 @@ const SCENE = {
 // En side fra kontrollrommets lager (åpnet uten nett) har en gammel servertid. Ingen ekte klokke går så mye feil.
 if (Math.abs(SCENE.avvik) > 10 * 60000) SCENE.avvik = 0;
 const TEKST = {
+    ikkePublisert: <%- jsonForScript(t('utkast.ikkePublisert')) %>,
     tidIgjen: <%- jsonForScript(t('live.tidIgjen')) %>,
     brukt: <%- jsonForScript(t('styring.brukt')) %>,
     klokka: <%- jsonForScript(t('styring.klokka')) %>,
@@ -127,7 +128,8 @@ function visStatus(data) {
     document.getElementById('scene-del').hidden = data.del !== 'ovelse';
     if (data.start) SCENE.moteStart = data.start.dato + 'T' + data.start.tid;
     aktivt = data.aktivt || null;
-    elPunkt.textContent = aktivt ? aktivt.tittel : '';
+    // Kjøreplanen er utkast (v1.82): ingen punkter, bare beskjeden.
+    elPunkt.textContent = aktivt ? aktivt.tittel : data.planSkjult ? TEKST.ikkePublisert : '';
     elNeste.textContent = data.neste ? TEKST.neste.replace('{tittel}', data.neste.tittel) : '';
     tegn();
 }

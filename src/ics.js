@@ -131,7 +131,9 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
         const liveUrl = `${baseUrl}${tenantBasePath}/live/${m.id}`;
 
         let beskrivelse = bemanningTekst;
-        if (m.kjoreplan.length > 0) {
+        // `planSkjult` (v1.82, src/planUtkast.js): kjøreplanen er utkast, og personen redigerer ikke møter. Da står ingen
+        // punkter i kalenderen; øvelsens oppføring vises (tiden og hvem den gjelder), men uten punktene.
+        if (m.kjoreplan.length > 0 && !m.planSkjult) {
             const punkter = m.kjoreplan.slice(0, 6);
             beskrivelse += '\n\nMøteplan:\n' + punkter.map((p) => '- ' + p.tittel).join('\n');
             if (m.kjoreplan.length > 6) {
@@ -164,7 +166,7 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
             push('DTSTART:' + icsTidsstempel(ovelseStart));
             push('DTEND:' + icsTidsstempel(ovelseSlutt));
             push('SUMMARY:' + ovelseTittel(moteNavn));
-            push('DESCRIPTION:' + m.ovelse.punkter.map((p, i) => (tider ? `${tider.starter[i]} ` : '- ') + p.tittel).join('\n'));
+            if (!m.planSkjult) push('DESCRIPTION:' + m.ovelse.punkter.map((p, i) => (tider ? `${tider.starter[i]} ` : '- ') + p.tittel).join('\n'));
             push('END:VEVENT');
         }
     }

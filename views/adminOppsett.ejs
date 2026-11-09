@@ -46,6 +46,22 @@
     </details>
     <% } %>
 
+    <%# Kjøreplanen som utkast (v1.82, src/planUtkast.js): starter en ny kjøreplan som utkast? %>
+    <% if (kanEndreVisning && harModul(tenant, 'kjoreplan')) { %>
+    <details class="kort sammenlagt-kort">
+        <summary><h2><%= t('utkast.oppsettTittel') %></h2></summary>
+        <form method="post" action="<%= tenant.basePath %>/admin-oppsett/plan-utkast">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label class="visning-valg">
+                <input type="checkbox" name="utkast" value="1"<% if (tenant.settings.nyePlanerUtkast) { %> checked<% } %>>
+                <%= t('utkast.oppsettValg') %>
+            </label>
+            <p class="hjelpetekst"><%= t('utkast.oppsettHjelp') %></p>
+            <button type="submit" class="knapp utvidet" style="margin-top:1rem;"><%= t('felles.lagre') %></button>
+        </form>
+    </details>
+    <% } %>
+
     <%# Funksjoner (v1.63, src/moduler.js): organisasjonen skjuler det den har, men ikke
         bruker. Det MSP-admin har slått av, står med, men kan ikke krysses av. %>
     <% if (kanEndreVisning) { %>

@@ -9,6 +9,8 @@ const { verifiserLiveToken, verifiserChatToken } = require('./liveAuth');
 const samtalerRepo = require('./repos/samtaler');
 const standSync = require('./standSync');
 const samtidig = require('./samtidig');
+const intercom = require('./intercom');
+const planUtkast = require('./planUtkast');
 
 // Hvilke websocket-klienter som følger med på hvilket møte
 const klienterPerMote = new Map(); // moteId -> Set<ws>
@@ -20,6 +22,7 @@ const chatKlienter = new Map(); // userId -> Set<ws>
 
 function settOpp(server) {
     const wss = new WebSocketServer({ noServer: true });
+    intercom.startTimere();
 
     // Cloudflare kutter en stille tilkobling etter 100 sekunder (v1.64.5). Live-visningen er stille lenge
     // mellom hvert punkt, og selv om sidene kobler til igjen, kan en oppdatering komme i det hullet.
@@ -40,6 +43,11 @@ function settOpp(server) {
             url = new URL(req.url, 'http://localhost');
         } catch {
             socket.destroy();
+            return;
+        }
+        // Intercom (v1.81) har sin egen WebSocket-server med lav grense på meldingsstørrelsen, se src/intercom.js.
+        if (url.pathname === '/ws/intercom') {
+            intercom.haandter(req, socket, head, url).catch(() => socket.destroy());
             return;
         }
         if (url.pathname === '/ws/chat') {
@@ -147,6 +155,8 @@ function settOpp(server) {
             ws.moteId = moteId;
             ws.userId = verifisert.userId;
             ws.sprak = bruker.sprak;
+            // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert.
+            ws.rolle = bruker.rolle;
             if (!klienterPerMote.has(moteId)) {
                 klienterPerMote.set(moteId, new Set());
             }
@@ -186,7 +196,7 @@ function settOpp(server) {
 
 async function sendStatusTil(ws, moteMedTenant) {
     if (ws.readyState !== 1 /* OPEN */) return;
-    const status = await byggStatus(moteMedTenant, ws.userId, ws.sprak);
+    const status = await byggStatus(moteMedTenant, ws.userId, ws.sprak, ws.rolle);
     ws.send(JSON.stringify(status));
 }
 
@@ -226,10 +236,17 @@ async function kringkastOppdatering(moteId) {
     }
 }
 
-async function byggStatus(mote, userId, sprak) {
+async function byggStatus(mote, userId, sprak, rolle) {
     const t = lagOversetter(sprak);
     if (!mote) {
         return { feil: t('feilside.mote') };
+    }
+    // Ikke publisert (v1.82, src/planUtkast.js): ingen punkter, bare beskjeden. Live-visningen og sceneklokka viser den.
+    if (planUtkast.erSkjult(mote, rolle)) {
+        return {
+            planSkjult: true, aktivtPunktId: null, del: mote.del || 'mote', start: mote.start || null, mineRolleIder: [],
+            kjoreplan: [], aktivt: null, neste: null, standSide: null,
+        };
     }
     const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
     const aktivt = indeks !== -1 ? mote.kjoreplan[indeks] : null;

@@ -2,6 +2,7 @@ const { lagRouter } = require('../ruter');
 const router = lagRouter();
 
 const sokRepo = require('../repos/sok');
+const planUtkast = require('../planUtkast');
 const { kreverInnlogget } = require('../middleware/tenant');
 const { tolkSok, markerTreff, utdrag, inneholderOrd } = require('../sok');
 const { formaterDato, iDag } = require('../helpers');
@@ -24,9 +25,11 @@ router.get('/', async (req, res) => {
     // Bare det organisasjonen har (v1.63): ingen møter uten møtemoduler, ingen sanger uten
     // Sanger, og verken vakter eller møteplan i treffene uten Bemanning/Kjøreplan.
     const har = (m) => harModul(req.tenant, m);
+    // Kjøreplaner som er utkast (v1.82), bare for møteredigerere.
+    const medUtkast = planUtkast.kanSeUtkast(...planUtkast.leser(res));
     const [kommende, tidligere, personer, sanger] = await Promise.all([
-        har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'kommende', grense: GRENSE }) : [],
-        har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'tidligere', grense: GRENSE }) : [],
+        har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'kommende', grense: GRENSE, medUtkast }) : [],
+        har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'tidligere', grense: GRENSE, medUtkast }) : [],
         sokRepo.personer(T, tolket.ord, { idag, grense: GRENSE }),
         har('sanger') ? sokRepo.sanger(T, tolket.ord, { idag, grense: GRENSE }) : [],
     ]);

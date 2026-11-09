@@ -33,10 +33,10 @@ const { lagZip, trygtFilnavn } = require('./zip');
 const DATASETT = [
     ['organisasjon', `SELECT t.id, t.slug, t.navn, t.opprettet, t.custom_domain, s.site_navn, s.site_undertekst,
         s.mote_varighet_min, s.kalender_domene, s.logo_url, s.logo_url_negativ, s.plan_toppbilde, s.plan_logo, s.plan_skjul, s.farge_primaer, s.farge_aksent,
-        s.paaminnelse_dager, s.krev_svar, s.ss_etikett_eldre, s.ss_etikett_yngre, s.ss_etikett_mat, s.ss_etikett_notat
+        s.paaminnelse_dager, s.krev_svar, s.nye_planer_utkast, s.ss_etikett_eldre, s.ss_etikett_yngre, s.ss_etikett_mat, s.ss_etikett_notat
         FROM tenants t JOIN tenant_settings s ON s.tenant_id = t.id WHERE t.id = ?`],
     // skjult = master-admins systembruker i organisasjonen, ikke en person hos kunden.
-    ['personer', `SELECT id, navn, epost, telefon, notat, rolle, ekstra_tilganger, status, sprak, kan_bestille_design, er_designer, opprettet
+    ['personer', `SELECT id, navn, epost, telefon, notat, rolle, ekstra_tilganger, status, sprak, kan_bestille_design, er_designer, intercom_base, opprettet
         FROM users WHERE tenant_id = ? AND skjult = FALSE ORDER BY id`],
     ['vanlige_roller', `SELECT v.user_id, v.role_id FROM user_vanlige_roller v JOIN users u ON u.id = v.user_id
         WHERE u.tenant_id = ? AND u.skjult = FALSE`],
@@ -44,7 +44,7 @@ const DATASETT = [
         JOIN users p ON p.id = u.user_id WHERE u.tenant_id = ? AND p.skjult = FALSE ORDER BY u.id`],
     ['roller', 'SELECT id, navn, gruppe, rekkefolge, er_matrolle, meeting_id FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge, id'],
     ['roller_fjernet_fra_moter', 'SELECT a.meeting_id, a.role_id FROM mote_roller_av a JOIN meetings m ON m.id = a.meeting_id WHERE m.tenant_id = ? ORDER BY a.meeting_id, a.role_id'],
-    ['moter', `SELECT id, dato, tid, tittel, notat, serie_id, kalender_avlyst, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo, plan_skjul, slutt_tekst, ovelse_slutt_tekst, opprettet FROM meetings
+    ['moter', `SELECT id, dato, tid, tittel, notat, serie_id, kalender_avlyst, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo, plan_skjul, slutt_tekst, ovelse_slutt_tekst, plan_publisert, opprettet FROM meetings
         WHERE tenant_id = ? ORDER BY dato, tid, id`],
     ['moteserier', `SELECT id, tittel, tid, notat, monster, intervall, uke_i_maaned, ukedag, start_dato, slutt_dato,
         kjoreplan_mal_id, opprettet FROM moteserier WHERE tenant_id = ? ORDER BY id`],
@@ -76,6 +76,8 @@ const DATASETT = [
     ['sondagsskole', `SELECT s.meeting_id, s.tema_eldre, s.tema_yngre, s.mat, s.notat FROM mote_sondagsskole s
         JOIN meetings m ON m.id = s.meeting_id WHERE m.tenant_id = ?`],
     ['mat_oppgavemal', 'SELECT id, tekst, rekkefolge FROM mat_oppgave_maler WHERE tenant_id = ? ORDER BY rekkefolge, id'],
+    // Intercom (v1.81): bare kanalene. Lyden lagres aldri.
+    ['intercom_kanaler', 'SELECT id, navn, rekkefolge, opprettet FROM intercom_kanaler WHERE tenant_id = ? ORDER BY rekkefolge, id'],
     ['mat_oppgaver', `SELECT o.id, o.meeting_id, o.tekst, o.rekkefolge, o.fullfort, o.fullfort_tid FROM mat_oppgaver o
         JOIN meetings m ON m.id = o.meeting_id WHERE m.tenant_id = ? ORDER BY o.id`],
     ['mat_moter', `SELECT a.meeting_id, a.meny, a.forventet_antall, a.oppdatert FROM mat_mote a

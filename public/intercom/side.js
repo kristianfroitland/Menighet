@@ -1,0 +1,443 @@
+/**
+ * Intercom (v1.81): siden for en person. Lytt og snakk på kanalene, med én knapp.
+ *
+ * Knappen: hold inne for å snakke, eller trykk kort for å låse den på (et nytt trykk slipper). Mellomrom på
+ * tastaturet: hold inne for å snakke. Mikrofonen åpnes første gang du snakker, ikke før; den som bare lytter, blir aldri spurt.
+ *
+ * Valgene (kanaler, volum, enheter) huskes i nettleseren, per organisasjon.
+ */
+(function () {
+    'use strict';
+    const C = window.INTERCOM;
+    // Uten kanaler, eller uten klient.js (kontrollrommet åpnet uten nett fra lageret: intercomen krever nett uansett).
+    if (!C || !window.IntercomForbindelse || !window.IntercomLyd) return;
+    const T = C.tekst;
+    const $ = (id) => document.getElementById(id);
+    const koble = $('ic-koble');
+    if (!koble) return; // ingen kanaler
+
+    const LAAS_MS = 350; // kortere trykk enn dette låser knappen
+
+    // ---------- Valgene ----------
+    function les() {
+        try { return JSON.parse(localStorage.getItem(C.lagring) || 'null'); } catch (e) { return null; }
+    }
+    function lagre() {
+        try {
+            localStorage.setItem(C.lagring, JSON.stringify({
+                lytt: [...valg.lytt], snakk: [...valg.snakk], volum: valg.volum, mik: valg.mik, utgang: valg.utgang,
+            }));
+        } catch (e) { /* privat vindu */ }
+    }
+    const lagret = les();
+    const valg = {
+        // Første gang: lytt på alle, snakk på den første.
+        lytt: new Set(lagret ? lagret.lytt : C.kanaler.map((k) => k.id)),
+        snakk: new Set(lagret ? lagret.snakk : C.kanaler.slice(0, 1).map((k) => k.id)),
+        volum: (lagret && lagret.volum) || {},
+        mik: (lagret && lagret.mik) || '',
+        utgang: (lagret && lagret.utgang) || '',
+    };
+
+    // ---------- Tilstand ----------
+    let kanaler = C.kanaler;
+    let personer = [];
+    let meg = null;
+    let ctx = null;
+    let avspilling = null;
+    let mikStrom = null;
+    let opptak = null;
+    let mikStarter = null;
+    let snakkerNa = false;
+    let laast = false;
+    let trykkStart = 0;
+    let vaken = null;
+    const kallTimere = new Map();
+
+    const forbindelse = new IntercomForbindelse({
+        tokenUrl: C.tokenUrl,
+        vedTilstand: visTilstand,
+        vedApen() {
+            forbindelse.sendJson({ type: 'lytt', kanaler: [...valg.lytt] });
+            forbindelse.sendJson({ type: 'snakk', kanaler: [...valg.snakk] });
+            if (snakkerNa) forbindelse.sendJson({ type: 'ptt', paa: true });
+        },
+        vedMelding(m) {
+            if (m.type === 'velkommen') meg = m.kilde;
+            else if (m.type === 'status') {
+                personer = Array.isArray(m.personer) ? m.personer : [];
+                if (Array.isArray(m.kanaler)) oppdaterKanaler(m.kanaler);
+                tegnStatus();
+            } else if (m.type === 'kall') visKall(m);
+        },
+        vedLyd({ kilde, kanaler: paa, ramme }) {
+            if (!avspilling) return;
+            let gain = 0;
+            for (const k of paa) {
+                if (valg.lytt.has(k)) gain = Math.max(gain, volum(k));
+            }
+            if (gain > 0) avspilling.spill(kilde, ramme, gain);
+        },
+    });
+
+    function visTilstand(tilstand) {
+        const el = $('ic-tilstand');
+        el.textContent = T[tilstand] || T.ikkeTilkoblet;
+        el.dataset.tilstand = tilstand;
+        if (['utlogget', 'tilgang', 'stengt', 'fullt'].includes(tilstand)) {
+            slippKnappen(true);
+            koble.hidden = false;
+            $('ic-start').hidden = false;
+        }
+    }
+
+    const volum = (k) => (valg.volum[k] === undefined ? 100 : Number(valg.volum[k])) / 100;
+
+    // ---------- Kanallista ----------
+    function oppdaterKanaler(nye) {
+        const ider = new Set(nye.map((k) => k.id));
+        const endret = nye.length !== kanaler.length || nye.some((k, i) => !kanaler[i] || kanaler[i].id !== k.id || kanaler[i].navn !== k.navn);
+        kanaler = nye;
+        for (const sett of [valg.lytt, valg.snakk]) for (const k of [...sett]) if (!ider.has(k)) sett.delete(k);
+        if (endret) tegnKanaler();
+    }
+
+    function lagBryter(tekst, pa, vedEndring) {
+        const label = document.createElement('label');
+        label.className = 'intercom-bryter';
+        const boks = document.createElement('input');
+        boks.type = 'checkbox';
+        boks.checked = pa;
+        boks.addEventListener('change', () => vedEndring(boks.checked));
+        label.append(boks, ' ', tekst);
+        return { label, boks };
+    }
+
+    function tegnKanaler() {
+        const liste = $('ic-kanaler');
+        liste.textContent = '';
+        for (const k of kanaler) {
+            const li = document.createElement('li');
+            li.className = 'intercom-kanal';
+            li.dataset.kanal = k.id;
+
+            const topp = document.createElement('div');
+            topp.className = 'intercom-kanal-topp';
+            const navn = document.createElement('span');
+            navn.className = 'intercom-kanal-navn';
+            navn.textContent = k.navn;
+            const snakker = document.createElement('span');
+            snakker.className = 'intercom-snakker';
+            snakker.dataset.snakker = '';
+            topp.append(navn, snakker);
+
+            const rad = document.createElement('div');
+            rad.className = 'intercom-kanal-valg';
+            const lytt = lagBryter(T.lytt, valg.lytt.has(k.id), (pa) => {
+                if (pa) valg.lytt.add(k.id); else valg.lytt.delete(k.id);
+                li.classList.toggle('lytter', pa);
+                forbindelse.sendJson({ type: 'lytt', kanaler: [...valg.lytt] });
+                lagre();
+            });
+            lytt.boks.dataset.lytt = '';
+            const snakk = lagBryter(T.snakk, valg.snakk.has(k.id), (pa) => {
+                if (pa) valg.snakk.add(k.id); else valg.snakk.delete(k.id);
+                li.classList.toggle('snakk-valgt', pa);
+                forbindelse.sendJson({ type: 'snakk', kanaler: [...valg.snakk] });
+                lagre();
+                tegnKnapp();
+            });
+            snakk.boks.dataset.snakk = '';
+
+            const volumLabel = document.createElement('label');
+            volumLabel.className = 'intercom-volum';
+            const glider = document.createElement('input');
+            glider.type = 'range';
+            glider.min = '0';
+            glider.max = '150';
+            glider.step = '5';
+            glider.value = String(Math.round(volum(k.id) * 100));
+            glider.dataset.volum = '';
+            glider.addEventListener('input', () => {
+                valg.volum[k.id] = Number(glider.value);
+                lagre();
+            });
+            volumLabel.append(T.volum, ' ', glider);
+
+            const kall = document.createElement('button');
+            kall.type = 'button';
+            kall.className = 'intercom-kall-knapp';
+            kall.textContent = T.kall;
+            kall.dataset.kall = '';
+            kall.addEventListener('click', () => forbindelse.sendJson({ type: 'kall', kanal: k.id }));
+
+            rad.append(lytt.label, snakk.label, volumLabel, kall);
+
+            const inne = document.createElement('p');
+            inne.className = 'intercom-inne';
+            inne.dataset.inne = '';
+
+            li.append(topp, rad, inne);
+            li.classList.toggle('lytter', valg.lytt.has(k.id));
+            li.classList.toggle('snakk-valgt', valg.snakk.has(k.id));
+            liste.append(li);
+        }
+        tegnStatus();
+        tegnKnapp();
+    }
+
+    const navnPa = (p) => (p.base ? `${p.navn} (${T.kablet})` : p.navn);
+
+    function tegnStatus() {
+        for (const li of document.querySelectorAll('.intercom-kanal')) {
+            const id = Number(li.dataset.kanal);
+            const snakkere = personer.filter((p) => p.ptt && p.kilde !== meg && p.snakker.includes(id)).map(navnPa);
+            const inne = personer.filter((p) => p.lytter.includes(id) || p.snakker.includes(id)).map(navnPa);
+            const s = li.querySelector('[data-snakker]');
+            s.textContent = snakkere.length ? `${T.snakker}: ${snakkere.join(', ')}` : '';
+            li.classList.toggle('noen-snakker', snakkere.length > 0);
+            li.querySelector('[data-inne]').textContent = inne.length ? `${T.inne}: ${inne.join(', ')}` : '';
+        }
+        // Over knappen: hvem som snakker på kanalene du lytter på (i live-visningen er kanallista ofte lukket).
+        const hvem = [];
+        for (const p of personer) {
+            if (!p.ptt || p.kilde === meg) continue;
+            const paa = kanaler.filter((k) => valg.lytt.has(k.id) && p.snakker.includes(k.id)).map((k) => k.navn);
+            if (paa.length) hvem.push(`${navnPa(p)} (${paa.join(', ')})`);
+        }
+        const el = $('ic-hvem');
+        el.textContent = hvem.length ? `${T.snakker}: ${hvem.join(' · ')}` : '';
+        el.hidden = !hvem.length;
+    }
+
+    // ---------- Knappen ----------
+    function tegnKnapp() {
+        const knapp = $('ic-ptt');
+        knapp.setAttribute('aria-pressed', snakkerNa ? 'true' : 'false');
+        knapp.classList.toggle('snakker', snakkerNa);
+        knapp.classList.toggle('laast', laast);
+        knapp.textContent = snakkerNa ? (laast ? T.laast : T.duSnakker) : mikStarter ? T.starterMikrofon : T.hold;
+        knapp.disabled = valg.snakk.size === 0;
+        visHjelp(valg.snakk.size === 0 ? T.velgKanal : null);
+    }
+
+    /** Teksten under knappen: hjelpen, eller en beskjed (`null` = hjelpen). En beskjed vises også i live-visningen, der hjelpen er skjult. */
+    function visHjelp(beskjed) {
+        const el = $('ic-ptt-hjelp');
+        el.textContent = beskjed || el.dataset.hjelp;
+        el.classList.toggle('viktig', !!beskjed);
+    }
+
+    async function apneMikrofon() {
+        if (opptak) return true;
+        if (!mikStarter) {
+            mikStarter = (async () => {
+                try {
+                    mikStrom = await navigator.mediaDevices.getUserMedia({
+                        audio: { deviceId: valg.mik ? { exact: valg.mik } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                    });
+                } catch (e) {
+                    // Den valgte mikrofonen kan være borte; prøv standarden før vi gir opp.
+                    try {
+                        mikStrom = valg.mik ? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }) : null;
+                    } catch (e2) { mikStrom = null; }
+                }
+                if (!mikStrom) return false;
+                const kilde = ctx.createMediaStreamSource(mikStrom);
+                opptak = IntercomLyd.lagOpptak(ctx, kilde, ({ ramme, niva }) => {
+                    $('ic-mik-niva').value = Math.min(1, niva * 4);
+                    if (snakkerNa) forbindelse.sendLyd(0, ramme);
+                });
+                fyllEnheter();
+                return true;
+            })();
+            tegnKnapp();
+        }
+        const ok = await mikStarter;
+        mikStarter = null;
+        tegnKnapp();
+        if (!ok) visHjelp(T.mikrofonNei);
+        return ok;
+    }
+
+    async function startSnakk() {
+        if (valg.snakk.size === 0 || snakkerNa) return;
+        snakkerNa = true;
+        tegnKnapp();
+        if (!(await apneMikrofon())) {
+            slippKnappen(true);
+            return;
+        }
+        if (!snakkerNa) return; // sluppet mens mikrofonen startet
+        forbindelse.sendJson({ type: 'ptt', paa: true });
+        tegnKnapp();
+    }
+
+    function slippKnappen(ogLaas) {
+        if (ogLaas) laast = false;
+        if (!snakkerNa) { tegnKnapp(); return; }
+        snakkerNa = false;
+        forbindelse.sendJson({ type: 'ptt', paa: false });
+        tegnKnapp();
+    }
+
+    function ned() {
+        if (laast) { slippKnappen(true); trykkStart = 0; return; }
+        trykkStart = Date.now();
+        startSnakk();
+    }
+    function opp() {
+        if (!trykkStart) return;
+        const kort = Date.now() - trykkStart < LAAS_MS;
+        trykkStart = 0;
+        if (kort && snakkerNa) { laast = true; tegnKnapp(); return; }
+        slippKnappen(false);
+    }
+
+    const knapp = $('ic-ptt');
+    $('ic-ptt-hjelp').dataset.hjelp = $('ic-ptt-hjelp').textContent;
+    knapp.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        try { knapp.setPointerCapture(e.pointerId); } catch (feil) { /* gammel nettleser */ }
+        ned();
+    });
+    knapp.addEventListener('pointerup', opp);
+    knapp.addEventListener('pointercancel', () => { trykkStart = 0; slippKnappen(false); });
+    knapp.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Tastaturet: Enter/mellomrom på selve knappen gir et klikk; det låser og slipper.
+    knapp.addEventListener('click', (e) => {
+        if (e.detail !== 0) return; // et ekte trykk er allerede tatt av pointer-hendelsene
+        if (snakkerNa) slippKnappen(true);
+        else { laast = true; startSnakk(); }
+    });
+
+    // Mellomrom: bare hold inne (ingen låsing), så et kort trykk på tastaturet aldri lar mikrofonen stå åpen.
+    // Er knappen låst, slipper et trykk den.
+    const iSkjema = (el) => el && (el.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'SUMMARY'].includes(el.tagName));
+    let tastHoldt = false;
+    document.addEventListener('keydown', (e) => {
+        if (C.mellomrom === false || e.code !== 'Space' || e.repeat || !ctx || iSkjema(e.target)) return;
+        e.preventDefault();
+        if (laast) { slippKnappen(true); return; }
+        tastHoldt = true;
+        startSnakk();
+    });
+    document.addEventListener('keyup', (e) => {
+        if (e.code !== 'Space' || !tastHoldt) return;
+        e.preventDefault();
+        tastHoldt = false;
+        slippKnappen(false);
+    });
+    // En knapp som er holdt inne når vinduet mister fokus, ville ellers aldri bli sluppet.
+    window.addEventListener('blur', () => { if (!laast) { trykkStart = 0; slippKnappen(false); } });
+
+    // ---------- Kall ----------
+    function visKall(m) {
+        const li = document.querySelector(`.intercom-kanal[data-kanal="${Number(m.kanal)}"]`);
+        const kanal = kanaler.find((k) => k.id === m.kanal);
+        const boks = $('ic-kall');
+        boks.textContent = T.kallFra.replace('{navn}', m.navn || '').replace('{kanal}', kanal ? kanal.navn : '');
+        boks.hidden = false;
+        if (li) li.classList.add('kalt');
+        IntercomLyd.pip(ctx);
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+        clearTimeout(kallTimere.get(m.kanal));
+        kallTimere.set(m.kanal, setTimeout(() => {
+            if (li) li.classList.remove('kalt');
+            boks.hidden = true;
+        }, 4000));
+    }
+
+    // ---------- Enhetene ----------
+    async function fyllEnheter() {
+        if (!navigator.mediaDevices.enumerateDevices) return;
+        const enheter = await navigator.mediaDevices.enumerateDevices();
+        const fyll = (select, type, merkelapp, valgt) => {
+            const liste = enheter.filter((d) => d.kind === type && d.deviceId && d.deviceId !== 'default');
+            while (select.options.length > 1) select.remove(1);
+            liste.forEach((d, i) => {
+                const o = document.createElement('option');
+                o.value = d.deviceId;
+                o.textContent = d.label || merkelapp.replace('{n}', i + 1);
+                select.append(o);
+            });
+            select.value = liste.some((d) => d.deviceId === valgt) ? valgt : '';
+        };
+        fyll($('ic-mik'), 'audioinput', T.mikrofonNr, valg.mik);
+        if (IntercomLyd.kanVelgeUtgang()) {
+            $('ic-utgang-rad').hidden = false;
+            fyll($('ic-utgang'), 'audiooutput', T.utgangNr, valg.utgang);
+        }
+    }
+
+    $('ic-mik').addEventListener('change', async (e) => {
+        valg.mik = e.target.value;
+        lagre();
+        // Neste gang du snakker, åpnes den nye.
+        if (opptak) { opptak.stopp(); opptak = null; }
+        if (mikStrom) { mikStrom.getTracks().forEach((s) => s.stop()); mikStrom = null; }
+        if (snakkerNa) { slippKnappen(true); }
+    });
+    $('ic-utgang').addEventListener('change', async (e) => {
+        valg.utgang = e.target.value;
+        lagre();
+        if (ctx && ctx.setSinkId) {
+            try { await ctx.setSinkId(valg.utgang || ''); } catch (feil) { /* beholder den gamle */ }
+        }
+    });
+
+    // ---------- Start og stopp ----------
+    koble.addEventListener('click', async () => {
+        if (!IntercomLyd.stottet()) {
+            $('ic-stotte').hidden = false;
+            return;
+        }
+        koble.disabled = true;
+        try {
+            if (!ctx) {
+                ctx = await IntercomLyd.lagKontekst(valg.utgang);
+                avspilling = IntercomLyd.lagAvspilling(ctx, (niva) => { $('ic-ut-niva').value = Math.min(1, niva); });
+                avspilling.node.connect(ctx.destination);
+            } else if (ctx.state === 'suspended') {
+                await ctx.resume();
+            }
+        } catch (e) {
+            koble.disabled = false;
+            $('ic-stotte').hidden = false;
+            return;
+        }
+        koble.disabled = false;
+        $('ic-start').hidden = true;
+        $('ic-kanaler').hidden = false;
+        $('ic-knapper').hidden = false;
+        $('ic-oppsett').hidden = false;
+        tegnKanaler();
+        fyllEnheter();
+        forbindelse.start();
+        vaken = await IntercomLyd.holdVaken();
+    });
+
+    $('ic-koble-fra').addEventListener('click', () => {
+        slippKnappen(true);
+        forbindelse.stopp();
+        if (opptak) { opptak.stopp(); opptak = null; }
+        if (mikStrom) { mikStrom.getTracks().forEach((s) => s.stop()); mikStrom = null; }
+        if (avspilling) avspilling.nullstill();
+        if (vaken) { vaken.release().catch(() => {}); vaken = null; }
+        personer = [];
+        visTilstand('ikkeTilkoblet');
+        $('ic-start').hidden = false;
+        $('ic-kanaler').hidden = true;
+        $('ic-knapper').hidden = true;
+        $('ic-oppsett').hidden = true;
+    });
+
+    document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState !== 'visible' || forbindelse.stoppet) return;
+        // Telefonen kan ha satt lyden på pause, og skjermlåsen slippes når siden skjules.
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+        if (!vaken || vaken.released) vaken = await IntercomLyd.holdVaken();
+        forbindelse.kobleNa();
+    });
+})();

@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 8. november 2026, v1.80.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 9. november 2026, v1.82.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -253,7 +253,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · kjøreplanen som utkast · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -277,7 +277,8 @@ kontrollrommet (skjerm 2 og uten nett).
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
-2. **Prøve for hånd:** prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
+2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
+   anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
    kontrollrommet på Windows (Mac virket), og EasyWorship-fila i ekte EasyWorship.
 3. **Notestativet under øvelsen** (følger i dag bare møtet).
 4. **Integrasjoner (Fase 4):** ProPresenter (Companion og OBS er gjort i 1.77 og 1.80), API og webhooks,

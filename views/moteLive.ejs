@@ -82,7 +82,13 @@
         <div class="live-notat-status" id="live-mote-notat-status"></div>
     </div>
     <% } %>
+
+    <% if (intercomKanaler.length) { %><%- include('partials/intercomLinje') %><% } %>
 </main>
+
+<% if (intercomKanaler.length) { %>
+<%- include('partials/intercomSkript', { kanaler: intercomKanaler, tokenUrl: tenant.basePath + '/intercom/token' }) %>
+<% } %>
 
 <script nonce="<%= locals.nonce %>">
 const wsPath = <%- jsonForScript(wsUrl) %>;
@@ -129,6 +135,7 @@ setInterval(oppdaterNedtelling, 1000);
 // oppdaterKlokke() kjører umiddelbart og leser dem via oppdaterSluttanslag().
 // Ligger de under, treffer man temporal dead zone og hele skriptet stopper.
 const TEKST = {
+    ikkePublisert: <%- jsonForScript(t('utkast.ikkePublisert')) %>,
     visListe: <%- jsonForScript(t('live.visListe')) %>,
     visNaa: <%- jsonForScript(t('live.visNaa')) %>,
     lysModus: <%- jsonForScript(t('live.lysModus')) %>,
@@ -380,7 +387,8 @@ function visStatus(data) {
     }
 
     if (!data.aktivt) {
-        innhold.innerHTML = '<p class="live-venter">' + escapeHtml(TEKST.venter) + '</p>';
+        // Kjøreplanen er utkast (v1.82): serveren sender ingen punkter, bare beskjeden.
+        innhold.innerHTML = '<p class="live-venter">' + escapeHtml(data.planSkjult ? TEKST.ikkePublisert : TEKST.venter) + '</p>';
         sisteVisteTittel = null;
         aktivtPunkt = null;
         aktivtPunktId = null;

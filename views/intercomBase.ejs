@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('intercom.basestasjon') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<%# Basestasjonen (v1.81): en PC med lydkort som kobler kanalene i appen til et kablet intercomanlegg. Portene tegnes
+    av public/intercom/base.js (enhetene finnes bare i nettleseren), og valgene huskes på maskinen. %>
+<body class="live-bakgrunn styring-side intercom-side">
+<main class="styring-ramme intercom-ramme intercom-base" id="innhold">
+
+    <div class="styring-topp">
+        <div class="styring-topp-venstre">
+            <div class="styring-merkerad">
+                <span class="styring-merke"><%= t('intercom.basestasjon') %></span>
+            </div>
+            <span class="styring-mote"><%= tenant.settings.siteNavn %></span>
+        </div>
+        <div class="styring-topp-hoyre">
+            <span class="intercom-tilstand" id="bs-tilstand" role="status"><%= t('intercom.ikkeTilkoblet') %></span>
+            <a href="<%= tenant.basePath %>/intercom" class="styring-lukk" data-tilbake aria-label="<%= t('felles.lukk') %>" title="<%= t('felles.lukk') %>">&times;</a>
+        </div>
+    </div>
+
+    <% if (!kanaler.length) { %>
+        <div class="intercom-tom">
+            <p><%= t('intercom.ingenKanaler') %></p>
+            <% if (kanSetteOpp) { %><p><a href="<%= tenant.basePath %>/intercom/kanaler" class="knapp"><%= t('intercom.lagKanaler') %></a></p><% } %>
+        </div>
+    <% } else { %>
+        <section class="intercom-start">
+            <p><%= t('intercom.baseForklaring') %></p>
+            <ul class="intercom-merk-liste">
+                <li><%= t('intercom.baseKrav') %></li>
+                <li><%= t('intercom.baseEkko') %></li>
+                <li><%= t('intercom.baseApen') %></li>
+            </ul>
+            <p class="intercom-merk" id="bs-stotte" hidden><%= t('intercom.baseIkkeStottet') %></p>
+            <button type="button" class="intercom-koble" id="bs-tilgang"><%= t('intercom.giTilgang') %></button>
+        </section>
+
+        <div id="bs-porter" class="intercom-porter" hidden></div>
+
+        <div class="intercom-base-knapper" id="bs-knapper" hidden>
+            <button type="button" class="knapp liten sekundaer" id="bs-ny-port"><%= t('intercom.nyPort') %></button>
+            <button type="button" class="intercom-koble" id="bs-start"><%= t('intercom.startBase') %></button>
+            <button type="button" class="intercom-koble stopp" id="bs-stopp" hidden><%= t('intercom.stoppBase') %></button>
+        </div>
+    <% } %>
+</main>
+
+<script nonce="<%= locals.nonce %>">
+window.INTERCOM_BASE = {
+    tokenUrl: <%- jsonForScript(tokenUrl) %>,
+    lagring: <%- jsonForScript('showflow-intercom-base-' + tenant.id) %>,
+    kanaler: <%- jsonForScript(kanaler.map((k) => ({ id: k.id, navn: k.navn }))) %>,
+    maksPorter: 8,
+    tekst: {
+        ikkeTilkoblet: <%- jsonForScript(t('intercom.ikkeTilkoblet')) %>,
+        kobler: <%- jsonForScript(t('intercom.kobler')) %>,
+        tilkoblet: <%- jsonForScript(t('intercom.tilkoblet')) %>,
+        borte: <%- jsonForScript(t('intercom.borte')) %>,
+        utlogget: <%- jsonForScript(t('intercom.utlogget')) %>,
+        tilgang: <%- jsonForScript(t('intercom.ingenTilgang')) %>,
+        stengt: <%- jsonForScript(t('intercom.stengt')) %>,
+        fullt: <%- jsonForScript(t('intercom.fullt')) %>,
+        port: <%- jsonForScript(t('intercom.port')) %>,
+        kanal: <%- jsonForScript(t('intercom.kanal')) %>,
+        ikkeIBruk: <%- jsonForScript(t('intercom.ikkeIBruk')) %>,
+        inngang: <%- jsonForScript(t('intercom.inngang')) %>,
+        utgang: <%- jsonForScript(t('intercom.utgang')) %>,
+        kanalPaKortet: <%- jsonForScript(t('intercom.kanalPaKortet')) %>,
+        standard: <%- jsonForScript(t('intercom.standard')) %>,
+        send: <%- jsonForScript(t('intercom.sendTilAppen')) %>,
+        motta: <%- jsonForScript(t('intercom.spillFraAppen')) %>,
+        terskel: <%- jsonForScript(t('intercom.terskel')) %>,
+        forsterkning: <%- jsonForScript(t('intercom.forsterkning')) %>,
+        volum: <%- jsonForScript(t('intercom.volum')) %>,
+        demp: <%- jsonForScript(t('intercom.demp')) %>,
+        lydInn: <%- jsonForScript(t('intercom.lydInn')) %>,
+        lydUt: <%- jsonForScript(t('intercom.lydUt')) %>,
+        sender: <%- jsonForScript(t('intercom.sender')) %>,
+        stille: <%- jsonForScript(t('intercom.stille')) %>,
+        dempet: <%- jsonForScript(t('intercom.dempet')) %>,
+        fjern: <%- jsonForScript(t('intercom.fjernPort')) %>,
+        inne: <%- jsonForScript(t('intercom.inne')) %>,
+        mikrofonNr: <%- jsonForScript(t('intercom.mikrofonNr')) %>,
+        utgangNr: <%- jsonForScript(t('intercom.utgangNr')) %>,
+        lydkortNei: <%- jsonForScript(t('intercom.lydkortNei')) %>,
+        forFaKanaler: <%- jsonForScript(t('intercom.forFaKanaler')) %>,
+        lukkAdvarsel: <%- jsonForScript(t('intercom.lukkAdvarsel')) %>,
+        sammeKanal: <%- jsonForScript(t('intercom.sammeKanal')) %>,
+    },
+};
+</script>
+<script src="<%= eiendel('/intercom/klient.js') %>" data-kodek="<%= eiendel('/intercom/kodek.js') %>" data-opptak="<%= eiendel('/intercom/opptak-worklet.js') %>" data-avspilling="<%= eiendel('/intercom/avspilling-worklet.js') %>"></script>
+<script src="<%= eiendel('/intercom/base.js') %>"></script>
+</body>
+</html>

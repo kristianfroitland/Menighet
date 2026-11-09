@@ -21,6 +21,7 @@
     }
     .endringsliste { margin: 0; padding-left: 1.2rem; }
     .endringsliste li { margin-bottom: 0.35rem; line-height: 1.5; }
+    .endringsavsnitt { margin: 0 0 0.6rem; line-height: 1.55; }
 </style>
 </head>
 <body>
@@ -51,11 +52,17 @@
                 </div>
                 <% u.seksjoner.forEach(function (s) { %>
                     <% if (s.tittel) { %><div class="seksjon-tittel"><%= s.tittel %></div><% } %>
+                    <%# Avsnitt og punkter er allerede escapet i src/endringslogg.js (bare **fet** og `kode` blir HTML). %>
+                    <% s.avsnitt.forEach(function (a) { %>
+                        <p class="endringsavsnitt"><%- a %></p>
+                    <% }); %>
+                    <% if (s.punkter.length) { %>
                     <ul class="endringsliste">
                         <% s.punkter.forEach(function (punkt) { %>
                             <li><%- punkt %></li>
                         <% }); %>
                     </ul>
+                    <% } %>
                 <% }); %>
             </div>
         <% }); %>

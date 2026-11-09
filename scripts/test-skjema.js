@@ -129,7 +129,7 @@ async function tilstand(o) {
     const q = async (sql, verdier = [o.tenantId]) => (await pool.query(sql, verdier))[0];
     return JSON.stringify({
         users: await q(`SELECT u.id, u.navn, u.epost, u.telefon, u.notat, u.rolle, u.status, u.ekstra_tilganger, u.kan_bestille_design,
-                               u.er_designer, u.invite_token, u.lenke_kun_epost, k.passord_hash, k.laast_ute_til, k.totp_aktivert
+                               u.er_designer, u.intercom_base, u.invite_token, u.lenke_kun_epost, k.passord_hash, k.laast_ute_til, k.totp_aktivert
                           FROM users u LEFT JOIN kontoer k ON k.id = u.konto_id WHERE u.tenant_id = ? ORDER BY u.id`),
         vanlige: await q('SELECT v.user_id, v.role_id FROM user_vanlige_roller v JOIN users u ON u.id = v.user_id WHERE u.tenant_id = ? ORDER BY 1, 2'),
         innstillinger: await q('SELECT * FROM tenant_settings WHERE tenant_id = ?'),
@@ -269,6 +269,7 @@ async function kjor(basis, A, Bo) {
         { sti: '/visning', felter: { vis: ['vis_merknader'], krevSvar: '' }, adminAlene: true },
         { sti: '/moduler', felter: { modul: ['kjoreplan', 'bemanning'] }, adminAlene: true },
         { sti: '/paaminnelse', felter: { paaminnelseDager: '5' }, adminAlene: true },
+        { sti: '/plan-utkast', felter: { utkast: '1' }, adminAlene: true },
         { sti: '/bytt-feed-nokkel', felter: {}, adminAlene: true },
         { sti: '/sondagsskole-etiketter', felter: { eldre: 'Store', yngre: 'Små', mat: 'Mat', notat: 'Notat' } },
         { sti: '/besok-kategori', felter: { navn: 'Ungdom' } },
@@ -288,9 +289,9 @@ async function kjor(basis, A, Bo) {
     await okter.admin.post(`${O}/visning`, { csrf: csrf.admin, vis: ['vis_merknader', 'vis_live_nedtelling', 'ikke_en_kolonne'], krevSvar: '1' });
     sjekk('visning: bare de avkryssede er på, og et oppdiktet felt treffer ingenting',
         [await innstilling('vis_merknader'), await innstilling('vis_autoscroll'), await innstilling('vis_live_nedtelling'), await innstilling('vis_live_notater'), await innstilling('krev_svar')].map(Number), [1, 0, 1, 0, 1]);
-    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat'] });
+    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'intercom'] });
     sjekk('funksjoner: det som ikke er krysset av, er av på organisasjonsnivå', (await pool.query("SELECT modul FROM tenant_moduler_av WHERE tenant_id = ? AND niva = 'org'", [A.tenantId]))[0].map((x) => x.modul), ['design']);
-    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'design'] });
+    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'design', 'intercom'] });
     await okter.admin.post(`${O}/paaminnelse`, { csrf: csrf.admin, paaminnelseDager: '7' });
     sjekk('påminnelse: dagene lagres', Number(await innstilling('paaminnelse_dager')), 7);
     await okter.admin.post(`${O}/paaminnelse`, { csrf: csrf.admin, paaminnelseDager: '6' });

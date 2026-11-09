@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="<%= t.sprak %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('intercom.tittel') + ' – ' + tenant.settings.siteNavn, manifest: tenant.basePath + '/intercom/manifest.webmanifest' }) %>
+</head>
+<%# Intercom (v1.81): lytt og snakk på kanalene. Kanallista tegnes av public/intercom/side.js, fra serverens status
+    (den kan endre seg mens siden står åpen). Lyden går over /ws/intercom, se src/intercom.js. %>
+<body class="live-bakgrunn styring-side intercom-side">
+<main class="styring-ramme intercom-ramme" id="innhold">
+
+    <div class="styring-topp">
+        <div class="styring-topp-venstre">
+            <div class="styring-merkerad">
+                <span class="styring-merke"><%= t('intercom.tittel') %></span>
+            </div>
+            <span class="styring-mote"><%= tenant.settings.siteNavn %></span>
+        </div>
+        <div class="styring-topp-hoyre">
+            <span class="intercom-tilstand" id="ic-tilstand" role="status"><%= t('intercom.ikkeTilkoblet') %></span>
+            <a href="<%= tenant.basePath %>/" class="styring-lukk" data-tilbake aria-label="<%= t('felles.lukk') %>" title="<%= t('felles.lukk') %>">&times;</a>
+        </div>
+    </div>
+
+    <% if (!kanaler.length) { %>
+        <div class="intercom-tom">
+            <p><%= t('intercom.ingenKanaler') %></p>
+            <% if (kanSetteOpp) { %>
+                <p><a href="<%= tenant.basePath %>/intercom/kanaler" class="knapp"><%= t('intercom.lagKanaler') %></a></p>
+            <% } else { %>
+                <p><%= t('intercom.beAdmin') %></p>
+            <% } %>
+        </div>
+    <% } else { %>
+        <%- include('partials/intercomPanel') %>
+        <%- include('partials/intercomKnapper') %>
+    <% } %>
+
+    <p class="intercom-lenker">
+        <% if (kanBase) { %><a href="<%= tenant.basePath %>/intercom/base"><%= t('intercom.basestasjon') %></a><% } %>
+        <% if (kanSetteOpp) { %><a href="<%= tenant.basePath %>/intercom/kanaler"><%= t('intercom.kanaler') %></a><% } %>
+    </p>
+</main>
+
+<%- include('partials/intercomSkript') %>
+</body>
+</html>

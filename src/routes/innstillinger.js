@@ -12,19 +12,19 @@ const { lagRouter } = require('../ruter');
 const router = lagRouter();
 
 const { innstillingssider } = require('../innstillinger');
-const { kreverMoteRedigering } = require('../middleware/tenant');
+const { kreverInnlogget } = require('../middleware/tenant');
+const { visFeil } = require('../feilside');
 
-// Møteredigerer og oppover: det er den svakeste rollen som har noe her i det
-// hele tatt (besøksrapporten). Er lista tom, har man ikke tilgang uansett.
-router.use(kreverMoteRedigering);
+// Åpen for den som har minst én side her: møteredigerer og oppover (besøksrapporten), og fra 1.81 også et medlem i
+// gruppen «Basestasjoner» (basestasjonen). En tom liste gir 403, som før.
+router.use(kreverInnlogget);
 
 router.get('/', (req, res) => {
     const bruker = res.locals.session.user || {};
-    res.render('innstillinger', {
-        sider: innstillingssider(req.tenant.basePath, res.locals.t, bruker.rolle,
-            !!res.locals.session.masterAdmin, !!req.tenant.demo, req.tenant.moduler, !!req.tenant.prove),
-        aktivFane: 'innstillinger',
-    });
+    const sider = innstillingssider(req.tenant.basePath, res.locals.t, bruker.rolle,
+        !!res.locals.session.masterAdmin, !!req.tenant.demo, req.tenant.moduler, !!req.tenant.prove, res.locals.kanIntercomBase === true);
+    if (!sider.length) return visFeil(res, 403);
+    res.render('innstillinger', { sider, aktivFane: 'innstillinger' });
 });
 
 module.exports = router;

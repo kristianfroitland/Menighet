@@ -1,0 +1,469 @@
+/**
+ * Intercomen (v1.81): lydformatet (public/intercom/kodek.js), tokenet, sidene og kanalene, og sentralbordet over
+ * WebSocket (src/intercom.js) med ekte klienter.
+ *
+ * Egen server og egne organisasjoner (`zz-ic-`). Sjekker at lyd bare går til dem som lytter på kanalen, bare mens
+ * avsenderen snakker, aldri til en annen organisasjon eller tilbake til avsenderen; at serveren setter hvem som
+ * snakker; basestasjonen og portene; kall; at kanalene kan endres mens folk er koblet til; at den som mister
+ * tilgangen (deaktivert, ny rolle, modulen av), kobles fra; og grensene.
+ *
+ *   npm run test-intercom
+ */
+require('dotenv').config();
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const WebSocket = require('ws');
+const { pool } = require('../src/db');
+const { config } = require('../src/config');
+const tenantsRepo = require('../src/repos/tenants');
+const usersRepo = require('../src/repos/users');
+const intercomRepo = require('../src/repos/intercom');
+const meetingsRepo = require('../src/repos/meetings');
+const { iDag } = require('../src/helpers');
+const intercom = require('../src/intercom');
+const { lagIntercomToken, verifiserIntercomToken, lagLiveToken } = require('../src/liveAuth');
+const K = require('../public/intercom/kodek.js');
+const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
+const { tilgjengelighetsfunn, navigasjonsfunn, skriptfunn } = require('./test-crawl');
+
+const PREFIKS = 'zz-ic-';
+const PASSORD = 'Testpassord123!';
+const teller = lagTeller();
+const sjekk = teller.sjekk.bind(teller);
+const { overskrift, oppsummer } = teller;
+const vent = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function ryddBort() {
+    const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
+    for (const r of rader) {
+        await pool.query('DELETE FROM feillogg WHERE siste_tenant_id = ?', [r.id]);
+        await pool.query('DELETE FROM tenants WHERE id = ?', [r.id]);
+    }
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%@${PREFIKS}%`]);
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
+    return rader.length;
+}
+
+async function lagOrganisasjon(navn, personer) {
+    const slug = `${PREFIKS}${navn}-${crypto.randomBytes(3).toString('hex')}`;
+    const tenantId = await tenantsRepo.opprett({ slug, navn: `Zz Ic ${navn}`, kalenderDomene: 'test.local', opprettetAv: null });
+    const o = { tenantId, slug, B: `/t/${slug}` };
+    const hash = bcrypt.hashSync(PASSORD, 4);
+    for (const [nokkel, rolle] of personer) {
+        const u = await usersRepo.opprettInvitasjon(tenantId, { navn: nokkel[0].toUpperCase() + nokkel.slice(1), epost: `${nokkel}@${slug}.local`, rolle });
+        await usersRepo.settPassordOgAktiver(u.id, hash);
+        o[nokkel] = u.id;
+    }
+    return o;
+}
+
+async function loggInn(basis, org, nokkel) {
+    const okt = lagOkt(basis);
+    const r = await okt.post(org.B + '/logg-inn', { epost: `${nokkel}@${org.slug}.local`, passord: PASSORD });
+    if (r.status !== 302) throw new Error(`innlogging som ${nokkel} feilet (${r.status})`);
+    return okt;
+}
+
+/** En tone på 320 prøver, kodet som én ramme. */
+function tone(frekvens = 440, nivaa = 0.5) {
+    const prover = new Float32Array(K.RAMME);
+    for (let i = 0; i < K.RAMME; i++) prover[i] = nivaa * Math.sin((2 * Math.PI * frekvens * i) / K.RATE);
+    return K.kod(K.lagKoder(), prover);
+}
+function lydPakke(ramme, { port = 0, seq = 1, type = 1 } = {}) {
+    const b = Buffer.alloc(4 + ramme.length);
+    b[0] = type;
+    b[1] = port;
+    b.writeUInt16BE(seq, 2);
+    Buffer.from(ramme).copy(b, 4);
+    return b;
+}
+function lesLyd(b) {
+    const antall = b[5];
+    const kanaler = [];
+    for (let i = 0; i < antall; i++) kanaler.push(b.readUInt32BE(6 + 4 * i));
+    return { kilde: b.readUInt16BE(1), seq: b.readUInt16BE(3), kanaler, ramme: b.subarray(6 + 4 * antall) };
+}
+
+/** En klient med det den har mottatt. `apen` er et løfte som avgjøres når den er koblet til (eller ikke). */
+function lagKlient(adresse) {
+    const k = { meldinger: [], lyd: [], lukket: null, ws: new WebSocket(adresse) };
+    k.apen = new Promise((r) => {
+        k.ws.on('open', () => r(true));
+        k.ws.on('error', () => r(false));
+        k.ws.on('close', (kode) => { k.lukket = kode; r(false); });
+    });
+    k.ws.on('message', (data, binaer) => {
+        if (binaer) k.lyd.push(lesLyd(data));
+        else k.meldinger.push(JSON.parse(data.toString()));
+    });
+    k.send = (m) => k.ws.send(JSON.stringify(m));
+    k.status = () => [...k.meldinger].reverse().find((m) => m.type === 'status');
+    k.velkommen = () => k.meldinger.find((m) => m.type === 'velkommen');
+    k.lukk = () => { try { k.ws.terminate(); } catch (e) { /* lukket */ } };
+    return k;
+}
+
+async function ventPaa(pred, ms = 2000) {
+    const slutt = Date.now() + ms;
+    while (Date.now() < slutt) {
+        if (pred()) return true;
+        await vent(20);
+    }
+    return pred();
+}
+
+async function main() {
+    const ryddet = await ryddBort();
+    if (ryddet) console.log(`(ryddet bort ${ryddet} gammel testorganisasjon(er))`);
+
+    // ---------- Uten server ----------
+    overskrift('Lydformatet');
+    {
+        const sr = 16000;
+        const prover = Array.from({ length: sr }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 440 * i) / sr));
+        const koder = K.lagKoder();
+        let signal = 0;
+        let stoy = 0;
+        let alene = null;
+        for (let i = 0; i + K.RAMME <= prover.length; i += K.RAMME) {
+            const r = prover.slice(i, i + K.RAMME);
+            const b = K.kod(koder, r);
+            const d = K.dekod(b);
+            if (i >= 10 * K.RAMME) for (let j = 0; j < K.RAMME; j++) { signal += r[j] ** 2; stoy += (d[j] - r[j]) ** 2; }
+            if (i === 20 * K.RAMME) alene = { b, r };
+        }
+        const snr = 10 * Math.log10(signal / stoy);
+        sjekk('en tone kommer ut nesten lik (signal/støy over 25 dB), rammen er 164 byte', [snr > 25, K.BYTES, intercom.RAMME_BYTES], [true, 164, 164]);
+        // Hodet gjør rammen selvstendig: den samme rammen pakket ut alene (uten de før) gir tonen.
+        const d = K.dekod(new Uint8Array(alene.b));
+        let s2 = 0;
+        let n2 = 0;
+        for (let j = 0; j < K.RAMME; j++) { s2 += alene.r[j] ** 2; n2 += (d[j] - alene.r[j]) ** 2; }
+        sjekk('én ramme kan pakkes ut alene (en kastet ramme ødelegger ikke de neste)', 10 * Math.log10(s2 / n2) > 25, true);
+        const ond = new Uint8Array(K.BYTES).fill(0xff);
+        const ut = K.dekod(ond);
+        sjekk('et ødelagt hode kaster ikke, og verdiene holder seg mellom -1 og 1', [ut.length, ut.every((v) => v >= -1 && v <= 1 && Number.isFinite(v))], [320, true]);
+        const nivaa = (fra, frekvens) => {
+            const ned = K.lagNedsampler(fra);
+            const inn = Float32Array.from({ length: fra }, (_, i) => 0.5 * Math.sin((2 * Math.PI * frekvens * i) / fra));
+            const nye = [];
+            for (let i = 0; i < inn.length; i += 128) nye.push(...ned.prosesser(inn.subarray(i, i + 128)));
+            return { antall: nye.length, rms: K.rms(nye.slice(4000, 12000)) };
+        };
+        const a = nivaa(48000, 1000);
+        const b = nivaa(44100, 1000);
+        const c = nivaa(48000, 12000);
+        sjekk('fra 48 og 44,1 kHz til 16 kHz: riktig antall prøver, og talen beholder styrken',
+            [Math.abs(a.antall - 16000) <= 1, Math.abs(b.antall - 16000) <= 1, a.rms > 0.32 && a.rms < 0.39, b.rms > 0.32 && b.rms < 0.39], [true, true, true, true]);
+        sjekk('...mens det over 8 kHz tas bort (ellers blir det forvrengt)', c.rms < 0.05, true);
+    }
+
+    overskrift('Tokenet');
+    {
+        const tok = lagIntercomToken(7, 3, 'base');
+        sjekk('et gyldig token gir person, organisasjon og modus', verifiserIntercomToken(tok), { userId: 7, tenantId: 3, base: true });
+        sjekk('alt annet enn «base» blir en vanlig bruker', verifiserIntercomToken(lagIntercomToken(7, 3, 'admin')).base, false);
+        const deler = Buffer.from(tok, 'base64url').toString().split('.');
+        const endret = Buffer.from([deler[0], '4', ...deler.slice(2)].join('.')).toString('base64url');
+        sjekk('et token med en annen organisasjon (samme signatur) avvises', verifiserIntercomToken(endret), null);
+        const gammel = `7.3.bruker.${Date.now() - 1000}`;
+        const sig = crypto.createHmac('sha256', config.sessionSecret).update('intercom:' + gammel).digest('hex');
+        sjekk('et utløpt token avvises', verifiserIntercomToken(Buffer.from(`${gammel}.${sig}`).toString('base64url')), null);
+        sjekk('et token til live-visningen gjelder ikke her', verifiserIntercomToken(lagLiveToken(7, 3)), null);
+    }
+
+    const A = await lagOrganisasjon('a', [['admin', 'admin'], ['ansatt', 'ansatt'], ['moteleder', 'moteleder'], ['medlem', 'member'], ['annen', 'member'], ['tredje', 'member']]);
+    const Bo = await lagOrganisasjon('b', [['admin', 'admin']]);
+    const C = await lagOrganisasjon('c', [['admin', 'admin'], ['medlem', 'member']]);
+    const kB = await intercomRepo.opprettKanal(Bo.tenantId, 'Annen menighet');
+
+    const server = await startServer({ INTERCOM_SJEKK_MS: '300', INTERCOM_MAKS_PER_ORG: '8' });
+    const { basis } = server;
+    const wsBasis = basis.replace('http', 'ws');
+    console.log(`(starter egen server på ${basis})`);
+    const klienter = [];
+    const koble = async (okt, org, base = false) => {
+        const r = await okt.hent(`${org.B}/intercom/${base ? 'base/' : ''}token`);
+        const k = lagKlient(wsBasis + JSON.parse(r.tekst).wsUrl);
+        klienter.push(k);
+        await k.apen;
+        await ventPaa(() => k.status());
+        return k;
+    };
+    try {
+        const admin = await loggInn(basis, A, 'admin');
+        const ansatt = await loggInn(basis, A, 'ansatt');
+        const moteleder = await loggInn(basis, A, 'moteleder');
+        const medlem = await loggInn(basis, A, 'medlem');
+        const annen = await loggInn(basis, A, 'annen');
+        const tredje = await loggInn(basis, A, 'tredje');
+        const adminB = await loggInn(basis, Bo, 'admin');
+
+        overskrift('Sidene');
+        let r = await lagOkt(basis).hent(A.B + '/intercom');
+        sjekk('uten innlogging: til innloggingen', [r.status, (r.sted || '').endsWith('/logg-inn')], [302, true]);
+        r = await medlem.hent(A.B + '/intercom');
+        sjekk('et medlem får siden, og mikrofonen er åpnet bare her', [r.status, r.headers.get('permissions-policy').includes('microphone=(self)'), r.tekst.includes(`${A.B}/intercom/base"`)], [200, true, false]);
+        sjekk('...resten av appen har fortsatt mikrofonen stengt', (await medlem.hent(A.B + '/')).headers.get('permissions-policy').includes('microphone=()'), true);
+        sjekk('uten kanaler: siden sier fra (og lenker til oppsettet for admin)', [r.tekst.includes('id="ic-koble"'), (await admin.hent(A.B + '/intercom')).tekst.includes(`${A.B}/intercom/kanaler"`)], [false, true]);
+        r = await medlem.hent(A.B + '/intercom/token');
+        sjekk('tokenet for en person', [r.status, /^\/ws\/intercom\?token=/.test(JSON.parse(r.tekst).wsUrl), verifiserIntercomToken(decodeURIComponent(JSON.parse(r.tekst).wsUrl.split('token=')[1])).base], [200, true, false]);
+        sjekk('et medlem får ikke basestasjonen eller tokenet til den', [(await medlem.hent(A.B + '/intercom/base')).status, (await medlem.hent(A.B + '/intercom/base/token')).status], [403, 403]);
+        // Basestasjonen (v1.81): admin, og gruppen «Basestasjoner» (avkrysning på personen). Ikke ansatt eller møteleder av seg selv.
+        sjekk('basestasjonen: ikke for møteleder eller ansatt som ikke er med i gruppen', [(await moteleder.hent(A.B + '/intercom/base')).status, (await moteleder.hent(A.B + '/intercom/base/token')).status,
+            (await ansatt.hent(A.B + '/intercom/base')).status, (await moteleder.hent(A.B + '/innstillinger')).tekst.includes(`${A.B}/intercom/base"`)], [403, 403, 403, false]);
+        sjekk('...admin får den alltid, og har den under Innstillinger', [(await admin.hent(A.B + '/intercom/base')).status, (await admin.hent(A.B + '/innstillinger')).tekst.includes(`${A.B}/intercom/base"`)], [200, true]);
+        const basePerson = async () => (await pool.query('SELECT intercom_base AS b FROM users WHERE id = ?', [A.moteleder]))[0][0].b;
+        const personSkjema = (csrf, ekstra) => Object.assign({ csrf, id: String(A.moteleder), navn: 'Moteleder', epost: `moteleder@${A.slug}.local`, rolle: 'moteleder', intercomSkjema: '1' }, ekstra);
+        const ansattCsrf = csrfFra((await ansatt.hent(`${A.B}/admin-personer?rediger=${A.moteleder}`)).tekst);
+        let personSide = await ansatt.hent(`${A.B}/admin-personer?rediger=${A.moteleder}`);
+        await ansatt.post(A.B + '/admin-personer/lagre', personSkjema(ansattCsrf, { intercomBase: '1' }));
+        sjekk('en ansatt ser ikke avkrysningen og kan ikke sette den', [personSide.tekst.includes('name="intercomBase"'), await basePerson()], [false, 0]);
+        personSide = await admin.hent(`${A.B}/admin-personer?rediger=${A.moteleder}`);
+        const adminPersonCsrf = csrfFra(personSide.tekst);
+        await admin.post(A.B + '/admin-personer/lagre', personSkjema('feil', { intercomBase: '1' }));
+        const utenCsrf = await basePerson();
+        await admin.post(A.B + '/admin-personer/lagre', personSkjema(adminPersonCsrf, { intercomBase: '1' }));
+        sjekk('admin krysser av «Basestasjoner» på personen (ikke uten CSRF)', [personSide.tekst.includes('name="intercomBase"'), utenCsrf, await basePerson()], [true, 0, 1]);
+        const { intercomSkjema: _utelatt, ...gammelSide } = personSkjema(adminPersonCsrf);
+        await admin.post(A.B + '/admin-personer/lagre', gammelSide);
+        sjekk('...et skjema uten avkrysningen (en gammel side) fjerner den ikke', await basePerson(), 1);
+        r = await moteleder.hent(A.B + '/intercom/base/token');
+        const iMenyen = (await moteleder.hent(A.B + '/innstillinger')).tekst;
+        sjekk('med i gruppen: basestasjonen åpner (med et basetoken), og står under Innstillinger', [(await moteleder.hent(A.B + '/intercom/base')).status,
+            verifiserIntercomToken(decodeURIComponent(JSON.parse(r.tekst).wsUrl.split('token=')[1])).base, iMenyen.includes(`${A.B}/intercom/base"`)], [200, true, true]);
+        await usersRepo.settIntercomBase(A.tenantId, A.medlem, true);
+        const medlemInnst = await medlem.hent(A.B + '/innstillinger');
+        const medlemForside = (await medlem.hent(A.B + '/')).tekst;
+        sjekk('...også et vanlig medlem, som da har Innstillinger (i menyen og på siden) med bare den',
+            [medlemInnst.status, medlemInnst.tekst.includes(`${A.B}/intercom/base"`), medlemInnst.tekst.includes('/admin-oppsett"'), (await medlem.hent(A.B + '/intercom/base')).status,
+                medlemForside.includes('class="nav-nedtrekk"'), medlemForside.includes(`${A.B}/intercom/base"`)],
+            [200, true, false, 200, true, true]);
+        await usersRepo.settIntercomBase(A.tenantId, A.medlem, false);
+        sjekk('...og uten gruppen igjen: stengt med én gang', [(await medlem.hent(A.B + '/intercom/base')).status, (await medlem.hent(A.B + '/innstillinger')).status], [403, 403]);
+        sjekk('kanalene: bare admin og ansatt', [(await medlem.hent(A.B + '/intercom/kanaler')).status, (await moteleder.hent(A.B + '/intercom/kanaler')).status, (await ansatt.hent(A.B + '/intercom/kanaler')).status], [403, 403, 200]);
+        sjekk('manifestet virker uten innlogging', JSON.parse((await lagOkt(basis).hent(A.B + '/intercom/manifest.webmanifest')).tekst).start_url, A.B + '/intercom');
+
+        overskrift('Kanalene');
+        let side = await admin.hent(A.B + '/intercom/kanaler');
+        const csrf = csrfFra(side.tekst);
+        const kanaler = async () => (await intercomRepo.hentKanaler(A.tenantId)).map((k) => k.navn);
+        await admin.post(A.B + '/intercom/kanaler', { csrf: 'feil', navn: 'Uten CSRF' });
+        await medlem.post(A.B + '/intercom/kanaler', { csrf: csrfFra((await medlem.hent(A.B + '/min-konto')).tekst), navn: 'Medlem' });
+        sjekk('uten CSRF, og som medlem: ingen kanal', await kanaler(), []);
+        for (const navn of ['Produksjon', '  Lyd   og  lys ', 'Kamera', '<script>alert(1)</script>']) await admin.post(A.B + '/intercom/kanaler', { csrf, navn });
+        r = await admin.post(A.B + '/intercom/kanaler', { csrf, navn: '   ' });
+        sjekk('fire kanaler i rekkefølge, mellomrom ryddet, og et tomt navn avvist', [await kanaler(), (r.sted || '').endsWith('?feil=tomt')],
+            [['Produksjon', 'Lyd og lys', 'Kamera', '<script>alert(1)</script>'], true]);
+        await admin.post(A.B + '/intercom/kanaler', { csrf, navn: 'x'.repeat(60) });
+        sjekk('et langt navn kortes til 40 tegn', (await kanaler())[4], 'x'.repeat(40));
+        side = await admin.hent(A.B + '/intercom/kanaler');
+        const iMal = (await admin.hent(A.B + '/intercom')).tekst;
+        sjekk('et navn med HTML vises som tekst på begge sidene', [side.tekst.includes('<script>alert(1)</script>'), iMal.includes('<script>alert(1)</script>'), side.tekst.includes('&lt;script&gt;')], [false, false, true]);
+        const ider = (await intercomRepo.hentKanaler(A.tenantId)).map((k) => k.id);
+        await admin.post(`${A.B}/intercom/kanaler/${ider[3]}/slett`, { csrf });
+        await admin.post(`${A.B}/intercom/kanaler/${ider[4]}/endre`, { csrf, navn: 'Scene' });
+        await admin.post(`${A.B}/intercom/kanaler/${ider[2]}/flytt`, { csrf, retning: 'opp' });
+        sjekk('slette, gi nytt navn og flytte', await kanaler(), ['Produksjon', 'Kamera', 'Lyd og lys', 'Scene']);
+        await admin.post(`${A.B}/intercom/kanaler/${kB}/endre`, { csrf, navn: 'Kapret' });
+        await admin.post(`${A.B}/intercom/kanaler/${kB}/slett`, { csrf });
+        sjekk('en annen organisasjons kanal kan verken endres eller slettes', (await intercomRepo.hentKanaler(Bo.tenantId)).map((k) => k.navn), ['Annen menighet']);
+        for (let i = 0; i < 14; i++) await intercomRepo.opprettKanal(C.tenantId, `C${i}`);
+        const cAdmin = await loggInn(basis, C, 'admin');
+        const cCsrf = csrfFra((await cAdmin.hent(C.B + '/intercom/kanaler')).tekst);
+        await cAdmin.post(C.B + '/intercom/kanaler', { csrf: cCsrf, navn: 'Nr 15' });
+        await cAdmin.post(C.B + '/intercom/kanaler', { csrf: cCsrf, navn: 'Nr 16' });
+        r = await cAdmin.post(C.B + '/intercom/kanaler', { csrf: cCsrf, navn: 'Nr 17' });
+        sjekk('høyst 16 kanaler', [(await intercomRepo.hentKanaler(C.tenantId)).length, (r.sted || '').endsWith('?feil=fullt')], [16, true]);
+        const [k1, k2, k3, k4] = (await intercomRepo.hentKanaler(A.tenantId)).map((k) => k.id);
+        // Live-visningen (v1.81): intercomen nederst, så den som følger møtet, kan snakke uten å gå fra siden.
+        const mote = await meetingsRepo.opprett(A.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Julecountry', notat: '' });
+        r = await medlem.hent(`${A.B}/live/${mote}`);
+        sjekk('live-visningen har intercomen (panel, snakkeknapp, skriptet) og åpner mikrofonen',
+            [r.status, r.tekst.includes('id="live-intercom"'), r.tekst.includes('id="ic-ptt"'), r.tekst.includes('/intercom/side.js'),
+                r.headers.get('permissions-policy').includes('microphone=(self)'), r.tekst.includes(`"${A.B}/intercom/token"`)], [200, true, true, true, true, true]);
+        const D = await lagOrganisasjon('d', [['admin', 'admin']]);
+        const adminD = await loggInn(basis, D, 'admin');
+        const moteD = await meetingsRepo.opprett(D.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Uten kanaler', notat: '' });
+        r = await adminD.hent(`${D.B}/live/${moteD}`);
+        sjekk('...uten kanaler: ingen intercom i live, og mikrofonen er stengt', [r.status, r.tekst.includes('id="live-intercom"'), r.headers.get('permissions-policy').includes('microphone=()')], [200, false, true]);
+        const moteB = await meetingsRepo.opprett(Bo.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Annen', notat: '' });
+        r = await adminB.hent(`${Bo.B}/live/${moteB}`);
+        sjekk('...i en annen organisasjon står bare dens egne kanaler', [r.tekst.includes('id="live-intercom"'), r.tekst.includes('Annen menighet'), r.tekst.includes('Produksjon')], [true, true, false]);
+        // test-crawl når sidene, men organisasjonen der har ingen kanaler (skjemaene for hver kanal tegnes ikke).
+        const sider = [];
+        r = await admin.hent(`${A.B}/kontrollrom/${mote}`);
+        sjekk('kontrollrommet har intercomen nederst, uten mellomrom som snakkeknapp (det er «Neste» der)',
+            [r.status, r.tekst.includes('id="live-intercom"'), r.tekst.includes('mellomrom: false'), r.headers.get('permissions-policy').includes('microphone=(self)')], [200, true, true, true]);
+        for (const [okt, sti] of [[admin, '/intercom'], [admin, '/intercom/kanaler'], [moteleder, '/intercom/base'], [medlem, `/live/${mote}`], [admin, `/kontrollrom/${mote}`]]) {
+            const res = await okt.hent(A.B + sti);
+            sider.push([sti, [...tilgjengelighetsfunn(res.tekst), ...navigasjonsfunn(res.tekst, basis, A.B + sti), ...skriptfunn(res.tekst, res.headers.get('content-security-policy'))]]);
+        }
+        sjekk('sidene med kanaler: tilgjengelighet, vei tilbake og skriptene (som i test-crawl)', sider.filter(([, funn]) => funn.length), []);
+
+        overskrift('Tilkoblingen');
+        const falsk = lagKlient(`${wsBasis}/ws/intercom?token=${lagIntercomToken(A.medlem, A.tenantId, 'bruker').slice(0, -4)}AAAA`);
+        const ingen = lagKlient(`${wsBasis}/ws/intercom`);
+        sjekk('uten token, eller med et forfalsket: ingen tilkobling', [await falsk.apen, await ingen.apen], [false, false]);
+        const tokB = lagKlient(`${wsBasis}/ws/intercom?token=${encodeURIComponent(lagIntercomToken(A.medlem, Bo.tenantId, 'bruker'))}`);
+        sjekk('et token med personen i en annen organisasjon: ingen tilkobling', await tokB.apen, false);
+        const baseMedlem = lagKlient(`${wsBasis}/ws/intercom?token=${encodeURIComponent(lagIntercomToken(A.medlem, A.tenantId, 'base'))}`);
+        sjekk('et medlem med et basetoken (laget utenom appen): ingen tilkobling', await baseMedlem.apen, false);
+
+        const m = await koble(medlem, A);
+        const an = await koble(ansatt, A);
+        const tr = await koble(tredje, A);
+        const b = await koble(adminB, Bo);
+        sjekk('velkommen med kanalene, og en kilde til hver', [m.velkommen().kanaler.map((k) => k.id), m.velkommen().kilde > 0, m.velkommen().kilde !== an.velkommen().kilde], [[k1, k2, k3, k4], true, true]);
+        sjekk('statusen viser dem i organisasjonen, ikke andre', m.status().personer.map((p) => p.navn).sort(), ['Ansatt', 'Medlem', 'Tredje']);
+
+        overskrift('Lyden');
+        const ramme = tone();
+        m.send({ type: 'lytt', kanaler: [k1, kB] });
+        tr.send({ type: 'lytt', kanaler: [k2] });
+        b.send({ type: 'lytt', kanaler: [kB] });
+        an.send({ type: 'lytt', kanaler: [k1] });
+        an.send({ type: 'snakk', kanaler: [k1] });
+        await ventPaa(() => (m.status().personer.find((p) => p.navn === 'Ansatt') || {}).snakker.length === 1);
+        sjekk('en kanal fra en annen organisasjon blir ikke med', m.status().personer.find((p) => p.navn === 'Medlem').lytter, [k1]);
+        an.ws.send(lydPakke(ramme, { seq: 1 }));
+        await vent(200);
+        sjekk('uten «snakker» går ingen lyd', m.lyd.length, 0);
+        an.send({ type: 'ptt', paa: true });
+        await ventPaa(() => (m.status().personer.find((p) => p.navn === 'Ansatt') || {}).ptt);
+        sjekk('...og når den snakker, vises det for de andre', m.status().personer.find((p) => p.navn === 'Ansatt').ptt, true);
+        for (let i = 2; i <= 6; i++) an.ws.send(lydPakke(ramme, { seq: i }));
+        await ventPaa(() => m.lyd.length >= 5);
+        const f = m.lyd[0];
+        sjekk('den som lytter, får lyden: fra rett kilde, på rett kanal, uendret', [m.lyd.length, f.kilde, f.kanaler, f.seq, Buffer.compare(f.ramme, Buffer.from(ramme))],
+            [5, an.velkommen().kilde, [k1], 2, 0]);
+        sjekk('ingen lyd til avsenderen selv, til en som lytter på en annen kanal, eller til en annen organisasjon', [an.lyd.length, tr.lyd.length, b.lyd.length], [0, 0, 0]);
+        an.send({ type: 'snakk', kanaler: [k1, k2] });
+        m.send({ type: 'lytt', kanaler: [k1, k2] });
+        await vent(150);
+        m.lyd.length = 0;
+        an.ws.send(lydPakke(ramme, { seq: 7 }));
+        await ventPaa(() => m.lyd.length && tr.lyd.length);
+        await vent(100);
+        sjekk('på to kanaler til en som lytter på begge: én gang, med begge kanalene', [m.lyd.length, m.lyd[0] && m.lyd[0].kanaler, tr.lyd.length, tr.lyd[0] && tr.lyd[0].kanaler], [1, [k1, k2], 1, [k2]]);
+        m.lyd.length = 0;
+        an.ws.send(lydPakke(ramme.slice(0, 100), { seq: 8 }));
+        an.ws.send(lydPakke(ramme, { seq: 9, type: 2 }));
+        const ondHode = new Uint8Array(ramme);
+        ondHode[2] = 89;
+        an.ws.send(lydPakke(ondHode, { seq: 10 }));
+        an.ws.send(lydPakke(ramme, { seq: 11, port: 1 }));
+        await vent(200);
+        sjekk('feil lengde, type, hode eller port: kastet', m.lyd.length, 0);
+        an.send({ type: 'ptt', paa: false });
+        await ventPaa(() => !(m.status().personer.find((p) => p.navn === 'Ansatt') || {}).ptt);
+        an.ws.send(lydPakke(ramme, { seq: 12 }));
+        await vent(200);
+        sjekk('etter at den slipper knappen, går ingen lyd', m.lyd.length, 0);
+        an.send({ type: 'ptt', paa: true });
+        for (let i = 0; i < 200; i++) an.ws.send(lydPakke(ramme, { seq: 100 + i }));
+        await vent(500);
+        sjekk('en som sender for fort, bremses (høyst omtrent 60 rammer i sekundet)', m.lyd.length > 40 && m.lyd.length <= 75, true);
+        an.send({ type: 'ptt', paa: false });
+
+        overskrift('Kall');
+        m.send({ type: 'lytt', kanaler: [k1] });
+        await vent(150);
+        an.send({ type: 'kall', kanal: k2 });
+        an.send({ type: 'kall', kanal: k2 });
+        await vent(300);
+        const kall = (k) => k.meldinger.filter((x) => x.type === 'kall');
+        sjekk('et kall går bare til dem som lytter på kanalen (ikke til en som lytter på en annen), med navnet, og ett om gangen',
+            [kall(tr).length, kall(tr)[0] && kall(tr)[0].navn, kall(m).length, kall(an).length, kall(b).length], [1, 'Ansatt', 0, 0, 0]);
+        an.send({ type: 'kall', kanal: kB });
+        await vent(2100);
+        an.send({ type: 'kall', kanal: kB });
+        await vent(200);
+        sjekk('et kall på en annen organisasjons kanal går ingen steder', kall(b).length, 0);
+
+        overskrift('Basestasjonen');
+        const base = await koble(moteleder, A, true);
+        sjekk('basestasjonen har ingen kilde før portene er satt opp', [base.velkommen().kilde, base.velkommen().base], [null, true]);
+        base.send({ type: 'porter', porter: [{ kanal: k1 }, { kanal: k1 }, { kanal: k3, send: false }, { kanal: kB }] });
+        m.send({ type: 'snakk', kanaler: [k1] });
+        // Lytter også på porten som ikke skal sende (k3), så en lekkasje derfra ville synes.
+        m.send({ type: 'lytt', kanaler: [k1, k3] });
+        await ventPaa(() => m.status().personer.filter((p) => p.base).length === 2);
+        const porter = m.status().personer.filter((p) => p.base);
+        sjekk('portene vises; samme kanal to ganger og en annen organisasjons kanal blir ikke med',
+            [porter.map((p) => [p.port, p.lytter, p.snakker]), porter[0].kilde !== porter[1].kilde], [[[0, [k1], [k1]], [2, [k3], []]], true]);
+        m.lyd.length = 0;
+        base.send({ type: 'ptt', port: 0, paa: true });
+        base.send({ type: 'ptt', port: 2, paa: true });
+        await vent(150);
+        base.ws.send(lydPakke(ramme, { port: 0, seq: 1 }));
+        base.ws.send(lydPakke(ramme, { port: 2, seq: 1 }));
+        base.ws.send(lydPakke(ramme, { port: 1, seq: 1 }));
+        await vent(250);
+        sjekk('lyden fra port 1 går til dem på kanalen, med portens kilde; en port som ikke sender, og en tom port, går ingen steder',
+            [m.lyd.length, m.lyd[0] && m.lyd[0].kilde, m.lyd[0] && m.lyd[0].kanaler], [1, porter[0].kilde, [k1]]);
+        m.send({ type: 'ptt', paa: true });
+        await vent(150);
+        m.ws.send(lydPakke(ramme, { seq: 50 }));
+        await ventPaa(() => base.lyd.length);
+        sjekk('lyd fra appen på kanalen når basestasjonen, merket med kanalen', [base.lyd.length, base.lyd[0].kanaler, base.lyd[0].kilde], [1, [k1], m.velkommen().kilde]);
+        m.send({ type: 'ptt', paa: false });
+        m.send({ type: 'lytt', kanaler: [k1] });
+        // (At en person ikke kan sette opp porter, sjekkes ikke her: porter på en vanlig tilkobling brukes aldri, så en
+        // test av det kunne ikke feile. Vernet i src/intercom.js står likevel.)
+
+        overskrift('Kanalene endres mens folk er koblet til');
+        const csrf2 = csrfFra((await admin.hent(A.B + '/intercom/kanaler')).tekst);
+        await admin.post(`${A.B}/intercom/kanaler/${k2}/slett`, { csrf: csrf2 });
+        await admin.post(`${A.B}/intercom/kanaler/${k1}/endre`, { csrf: csrf2, navn: 'Prod' });
+        await ventPaa(() => [m, an, tr].every((k) => k.status().kanaler.length === 3 && k.status().kanaler[0].navn === 'Prod'));
+        sjekk('alle får den nye lista med én gang, og den slettede kanalen er borte fra det de lytter og snakker på',
+            [m.status().kanaler.map((k) => k.navn), m.status().personer.find((p) => p.navn === 'Ansatt').snakker, tr.status().personer.find((p) => p.navn === 'Tredje').lytter],
+            [['Prod', 'Lyd og lys', 'Scene'], [k1], []]);
+
+        overskrift('Den som mister tilgangen, kobles fra');
+        await pool.query("UPDATE users SET status = 'disabled' WHERE id = ?", [A.tredje]);
+        await ventPaa(() => tr.lukket !== null, 3000);
+        sjekk('deaktivert: koblet fra med kode 4001', tr.lukket, 4001);
+        await usersRepo.settIntercomBase(A.tenantId, A.moteleder, false);
+        await ventPaa(() => base.lukket !== null, 3000);
+        sjekk('basestasjonen til en som er tatt ut av gruppen «Basestasjoner»: koblet fra (4001), de andre står', [base.lukket, m.lukket, an.lukket], [4001, null, null]);
+        await pool.query("UPDATE users SET navn = 'Nytt Navn' WHERE id = ?", [A.ansatt]);
+        await ventPaa(() => m.status().personer.some((p) => p.navn === 'Nytt Navn'), 3000);
+        sjekk('et nytt navn slår gjennom uten ny tilkobling', m.status().personer.some((p) => p.navn === 'Nytt Navn'), true);
+
+        overskrift('Grensene');
+        const flere = [];
+        for (let i = 0; i < 3; i++) flere.push(await koble(medlem, A));
+        const femte = await koble(medlem, A);
+        await ventPaa(() => femte.lukket !== null);
+        sjekk('høyst fire tilkoblinger per person', [flere.every((k) => k.lukket === null), femte.lukket], [true, 4009]);
+        // Koblet til nå: medlemmet og den ansatte, og medlemmets tre ekstra = fem. Tre til = åtte, den niende avvises.
+        const ekstra = [await koble(annen, A), await koble(admin, A), await koble(admin, A), await koble(admin, A)];
+        await ventPaa(() => ekstra[3].lukket !== null);
+        sjekk('høyst åtte i organisasjonen (INTERCOM_MAKS_PER_ORG i testen)', ekstra.map((k) => k.lukket), [null, null, null, 4009]);
+
+        overskrift('Modulen');
+        await pool.query("INSERT INTO tenant_moduler_av (tenant_id, niva, modul) VALUES (?, 'master', 'intercom')", [A.tenantId]);
+        await ventPaa(() => m.lukket !== null && an.lukket !== null, 3000);
+        sjekk('slått av: alle i organisasjonen kobles fra (4003), andre organisasjoner står', [m.lukket, an.lukket, b.lukket], [4003, 4003, null]);
+        sjekk('...og sidene, tokenet og kanalene gir 404', [(await medlem.hent(A.B + '/intercom')).status, (await medlem.hent(A.B + '/intercom/token')).status, (await admin.hent(A.B + '/intercom/kanaler')).status], [404, 404, 404]);
+        const etterpa = lagKlient(`${wsBasis}/ws/intercom?token=${encodeURIComponent(lagIntercomToken(A.medlem, A.tenantId, 'bruker'))}`);
+        sjekk('...og et token laget før det, kobler ikke til', await etterpa.apen, false);
+        sjekk('kanalene er der fortsatt', (await intercomRepo.hentKanaler(A.tenantId)).length, 3);
+        const liveAv = await medlem.hent(`${A.B}/live/${mote}`);
+        sjekk('...og live-visningen er uten intercom, med mikrofonen stengt', [liveAv.status, liveAv.tekst.includes('id="live-intercom"'), liveAv.headers.get('permissions-policy').includes('microphone=()')], [200, false, true]);
+    } finally {
+        for (const k of klienter) k.lukk();
+        await server.stopp();
+        await ryddBort();
+        await pool.end();
+    }
+    process.exitCode = oppsummer();
+}
+
+main().catch(async (feil) => {
+    console.error(feil);
+    process.exit(1);
+});

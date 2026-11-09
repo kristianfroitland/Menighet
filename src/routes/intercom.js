@@ -1,0 +1,129 @@
+/**
+ * Intercom (v1.81): sidene. Selve lyden går over WebSocket (src/intercom.js); her er siden, basestasjonen, tokenene
+ * og kanaloppsettet.
+ *
+ *  - `/intercom`            for alle innloggede: lytt og snakk på kanalene.
+ *  - `/intercom/base`       basestasjonen: en PC med lydkort koblet til et kablet anlegg (admin, og gruppen «Basestasjoner»).
+ *  - `/intercom/kanaler`    kanalene (admin og ansatt), også i Innstillinger.
+ *
+ * Mikrofonen er stengt for hele appen (Permissions-Policy i server.js) og åpnes bare her (`MIKROFON_TILLATT`).
+ */
+const { lagRouter } = require('../ruter');
+const router = lagRouter();
+
+const intercomRepo = require('../repos/intercom');
+const intercom = require('../intercom');
+const { sikreCsrf, sjekkCsrf } = require('../auth');
+const { kreverInnlogget, kreverIntercomBase, kreverAnsattEllerHoyere } = require('../middleware/tenant');
+const { lagIntercomToken } = require('../liveAuth');
+const { MIKROFON_TILLATT } = require('../helpers');
+
+// Nettleseren henter manifestet uten informasjonskapsler, så det står foran innloggingen (som kontrollrommet).
+router.get('/manifest.webmanifest', (req, res) => {
+    const t = res.locals.t;
+    const rot = `${req.tenant.basePath}/intercom`;
+    res.type('application/manifest+json').json({
+        id: rot,
+        name: `${t('intercom.tittel')} – ${req.tenant.settings.siteNavn}`,
+        short_name: t('intercom.tittel'),
+        start_url: rot,
+        scope: rot,
+        display: 'standalone',
+        background_color: '#111111',
+        theme_color: '#111111',
+        icons: [
+            { src: '/ikon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/ikon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/ikon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+            { src: '/ikon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+    });
+});
+
+router.use(kreverInnlogget);
+
+const egenId = (res) => (res.locals.session.user ? res.locals.session.user.id : null);
+const rolle = (res) => (res.locals.session.masterAdmin ? 'admin' : (res.locals.session.user || {}).rolle);
+// Basestasjonen: admin, eller med i gruppen «Basestasjoner» (krysses av på personen). Fylt av kreverInnlogget.
+const kanBase = (res) => res.locals.kanIntercomBase === true;
+const kanSetteOpp = (res) => ['admin', 'ansatt'].includes(rolle(res));
+const wsAdresse = (res, req, modus) => `/ws/intercom?token=${encodeURIComponent(lagIntercomToken(egenId(res), req.tenant.id, modus))}`;
+
+router.get('/', async (req, res) => {
+    res.set('Permissions-Policy', MIKROFON_TILLATT);
+    res.render('intercom', {
+        kanaler: await intercomRepo.hentKanaler(req.tenant.id),
+        tokenUrl: `${req.tenant.basePath}/intercom/token`,
+        kanBase: kanBase(res),
+        kanSetteOpp: kanSetteOpp(res),
+        aktivFane: 'intercom',
+    });
+});
+
+// Tokenet varer i ti minutter og brukes bare idet tilkoblingen åpnes. Siden henter et nytt før hvert forsøk.
+router.get('/token', (req, res) => {
+    if (!egenId(res)) return res.status(403).json({ ok: false });
+    res.json({ ok: true, wsUrl: wsAdresse(res, req, 'bruker') });
+});
+
+router.get('/base', kreverIntercomBase, async (req, res) => {
+    res.set('Permissions-Policy', MIKROFON_TILLATT);
+    res.render('intercomBase', {
+        kanaler: await intercomRepo.hentKanaler(req.tenant.id),
+        tokenUrl: `${req.tenant.basePath}/intercom/base/token`,
+        kanSetteOpp: kanSetteOpp(res),
+    });
+});
+
+router.get('/base/token', kreverIntercomBase, (req, res) => {
+    if (!egenId(res)) return res.status(403).json({ ok: false });
+    res.json({ ok: true, wsUrl: wsAdresse(res, req, 'base') });
+});
+
+// ---------- Kanalene (admin og ansatt) ----------
+
+const kanalSide = (req) => `${req.tenant.basePath}/intercom/kanaler`;
+
+router.get('/kanaler', kreverAnsattEllerHoyere, async (req, res) => {
+    res.render('intercomKanaler', {
+        kanaler: await intercomRepo.hentKanaler(req.tenant.id),
+        csrf: sikreCsrf(req),
+        kanBase: kanBase(res),
+        aktivFane: 'intercom-kanaler',
+        maks: intercomRepo.MAKS_KANALER,
+        maksNavn: intercomRepo.MAKS_NAVN,
+        feil: ['tomt', 'fullt'].includes(req.query.feil) ? req.query.feil : '',
+    });
+});
+
+/** Etter en endring: tilbake til lista, og alle som er koblet til, får de nye kanalene. */
+async function ferdig(req, res, feil) {
+    await intercom.oppdaterKanaler(req.tenant.id);
+    res.redirect(kanalSide(req) + (feil ? `?feil=${feil}` : ''));
+}
+
+router.post('/kanaler', kreverAnsattEllerHoyere, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
+    const id = await intercomRepo.opprettKanal(req.tenant.id, req.body.navn);
+    await ferdig(req, res, id === null ? 'tomt' : id === 'fullt' ? 'fullt' : '');
+});
+
+router.post('/kanaler/:id/endre', kreverAnsattEllerHoyere, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
+    const ok = await intercomRepo.endreKanal(req.tenant.id, req.params.id, req.body.navn);
+    await ferdig(req, res, ok || intercomRepo.rensNavn(req.body.navn) ? '' : 'tomt');
+});
+
+router.post('/kanaler/:id/flytt', kreverAnsattEllerHoyere, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
+    await intercomRepo.flyttKanal(req.tenant.id, req.params.id, req.body.retning === 'opp' ? 'opp' : 'ned');
+    await ferdig(req, res);
+});
+
+router.post('/kanaler/:id/slett', kreverAnsattEllerHoyere, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
+    await intercomRepo.slettKanal(req.tenant.id, req.params.id);
+    await ferdig(req, res);
+});
+
+module.exports = router;

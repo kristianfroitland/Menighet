@@ -495,6 +495,20 @@ async function hentDesignTilgang(tenantId, userId) {
     return { kanBestille: Boolean(r && r.kan_bestille_design), erDesigner: Boolean(r && r.er_designer) };
 }
 
+/** Intercom (v1.81): er personen med i gruppen «Basestasjoner»? Bare en aktiv rad teller. */
+async function hentIntercomBase(tenantId, userId) {
+    if (!userId) return false;
+    const [[r]] = await pool.query(
+        "SELECT intercom_base FROM users WHERE tenant_id = ? AND id = ? AND status = 'active'",
+        [tenantId, userId]
+    );
+    return Boolean(r && r.intercom_base);
+}
+
+async function settIntercomBase(tenantId, id, paa) {
+    await pool.query('UPDATE users SET intercom_base = ? WHERE tenant_id = ? AND id = ?', [paa ? 1 : 0, tenantId, id]);
+}
+
 async function settDesignTilgang(tenantId, id, { kanBestille, erDesigner }) {
     await pool.query(
         'UPDATE users SET kan_bestille_design = ?, er_designer = ? WHERE tenant_id = ? AND id = ?',
@@ -699,6 +713,8 @@ module.exports = {
     settPassordSomAdmin,
     hentGodkjennere,
     hentDesignTilgang,
+    hentIntercomBase,
+    settIntercomBase,
     settDesignTilgang,
     hentDesignere,
     settSprak,

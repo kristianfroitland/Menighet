@@ -21,6 +21,9 @@
     </div>
 
     <p class="kontrollrom-nett" id="kr-nett" role="status" hidden></p>
+    <%# Kjøreplanen som utkast (v1.82): vanlige brukere ser ingenting i live før den er publisert. Vises av kontrollrom.js. %>
+    <p class="kontrollrom-nett feil" id="kr-utkast" role="status" hidden><%= t('utkast.kontrollrom') %>
+        <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/rediger"><%= t('utkast.gaTilPublisering') %></a></p>
 
     <div class="styring-status" id="styring-status" role="status" hidden>
         <span id="styring-status-tekst"></span>
@@ -122,8 +125,13 @@
     </div>
     <p class="styring-hjelp kontrollrom-hjelp"><%= t('kontrollrom.taster') %></p>
 
+    <% if (intercomKanaler.length) { %><%- include('partials/intercomLinje') %><% } %>
 </main>
 
+<% if (intercomKanaler.length) { %>
+<%# Mellomrom er «Neste» i kontrollrommet, så intercomen bruker det ikke her (mellomrom: false). %>
+<%- include('partials/intercomSkript', { kanaler: intercomKanaler, tokenUrl: tenant.basePath + '/intercom/token', mellomrom: false }) %>
+<% } %>
 <script nonce="<%= locals.nonce %>">
 const KR = {
     base: <%- jsonForScript(tenant.basePath) %>,

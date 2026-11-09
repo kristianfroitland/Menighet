@@ -16,7 +16,7 @@ const TENANT_SELECT = `
            ts.vis_merknader, ts.vis_autoscroll, ts.vis_programpanel, ts.vis_presentasjon,
            ts.vis_live_sluttanslag, ts.vis_live_nedtelling, ts.vis_live_notater, ts.vis_live_fremdrift,
            ts.ss_etikett_eldre, ts.ss_etikett_yngre, ts.ss_etikett_mat, ts.ss_etikett_notat,
-           ts.krev_svar,
+           ts.krev_svar, ts.nye_planer_utkast,
            sso.google_aktivert, sso.google_client_id, sso.google_client_secret,
            sso.microsoft_aktivert, sso.microsoft_client_id, sso.microsoft_client_secret, sso.microsoft_tenant,
            (SELECT GROUP_CONCAT(CONCAT(m.niva, ':', m.modul)) FROM tenant_moduler_av m WHERE m.tenant_id = t.id) AS moduler_av
@@ -60,6 +60,8 @@ function tilTenantObjekt(rad, { viaCustomDomain } = {}) {
             // Om bemanning skal bekreftes av den enkelte i det hele tatt.
             // Av = tildelinger opprettes ferdig bekreftet, se settTildelinger.
             krevSvar: !!rad.krev_svar,
+            // En ny kjøreplan er utkast til den publiseres (v1.82, src/planUtkast.js).
+            nyePlanerUtkast: !!rad.nye_planer_utkast,
             logoUrl: rad.logo_url,
             logoUrlNegativ: rad.logo_url_negativ,
             planToppbilde: rad.plan_toppbilde || null,
@@ -459,6 +461,10 @@ async function opprettMedTilkobling(tilkobling, { slug, navn, kalenderDomene, op
 
 const HEX_FARGE_REGEX = /^#[0-9a-fA-F]{6}$/;
 
+async function settNyePlanerUtkast(tenantId, utkast) {
+    await pool.query('UPDATE tenant_settings SET nye_planer_utkast = ? WHERE tenant_id = ?', [utkast ? 1 : 0, tenantId]);
+}
+
 async function settPaaminnelseDager(tenantId, dager) {
     await pool.query('UPDATE tenant_settings SET paaminnelse_dager = ? WHERE tenant_id = ?', [dager, tenantId]);
 }
@@ -694,6 +700,7 @@ module.exports = {
     hentModulerForAlle,
     harModulIKart,
     settKrevSvar,
+    settNyePlanerUtkast,
     startsvarFor,
     VISNINGSVALG,
     hentTenantVedSlug,

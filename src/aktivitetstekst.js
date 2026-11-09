@@ -21,6 +21,8 @@ const HANDLINGER = {
     'mote.flyttet': { nokkel: 'aktivitet.moteFlyttet', kategori: 'moter' },
     'mote.slettet': { nokkel: 'aktivitet.moteSlettet', kategori: 'moter' },
     'mote.bemanning': { nokkel: 'aktivitet.moteBemanning', kategori: 'moter' },
+    'mote.planPublisert': { nokkel: 'aktivitet.planPublisert', kategori: 'kjoreplaner' },
+    'mote.planUtkast': { nokkel: 'aktivitet.planUtkast', kategori: 'kjoreplaner' },
     'serie.opprettet': { nokkel: 'aktivitet.serieOpprettet', kategori: 'moter' },
     'serie.endret': { nokkel: 'aktivitet.serieEndret', kategori: 'moter' },
     'serie.stoppet': { nokkel: 'aktivitet.serieStoppet', kategori: 'moter' },

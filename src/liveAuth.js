@@ -77,4 +77,41 @@ function verifiserChatToken(token) {
     }
 }
 
-module.exports = { lagLiveToken, verifiserLiveToken, lagChatToken, verifiserChatToken };
+/**
+ * Intercom (v1.81): bundet til person + organisasjon + modus («bruker» eller «base»). Kort levetid, for tokenet står
+ * i adressen og brukes bare idet tilkoblingen åpnes; siden henter et nytt før hvert nytt forsøk. Hva personen får
+ * gjøre etterpå, sjekkes mot databasen (src/intercom.js), ikke av tokenet.
+ */
+const INTERCOM_GYLDIGHET_MS = 10 * 60 * 1000;
+
+function lagIntercomToken(userId, tenantId, modus) {
+    const utlop = Date.now() + INTERCOM_GYLDIGHET_MS;
+    const m = modus === 'base' ? 'base' : 'bruker';
+    const nyttelast = `${userId}.${tenantId}.${m}.${utlop}`;
+    const sig = crypto.createHmac('sha256', config.sessionSecret).update('intercom:' + nyttelast).digest('hex');
+    return Buffer.from(`${nyttelast}.${sig}`).toString('base64url');
+}
+
+/** Returnerer { userId, tenantId, base } hvis tokenet er gyldig, ellers null. */
+function verifiserIntercomToken(token) {
+    try {
+        const deler = Buffer.from(token, 'base64url').toString('utf8').split('.');
+        if (deler.length !== 5) return null;
+        const [userIdStr, tenantIdStr, modus, utlopStr, sig] = deler;
+        if (modus !== 'base' && modus !== 'bruker') return null;
+        if (!(Date.now() <= Number(utlopStr))) return null;
+        const nyttelast = `${userIdStr}.${tenantIdStr}.${modus}.${utlopStr}`;
+        const forventet = crypto.createHmac('sha256', config.sessionSecret).update('intercom:' + nyttelast).digest('hex');
+        const a = Buffer.from(sig);
+        const b = Buffer.from(forventet);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+        const userId = Number(userIdStr);
+        const tenantId = Number(tenantIdStr);
+        if (!Number.isInteger(userId) || !Number.isInteger(tenantId)) return null;
+        return { userId, tenantId, base: modus === 'base' };
+    } catch {
+        return null;
+    }
+}
+
+module.exports = { lagLiveToken, verifiserLiveToken, lagChatToken, verifiserChatToken, lagIntercomToken, verifiserIntercomToken };

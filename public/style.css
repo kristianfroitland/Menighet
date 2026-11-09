@@ -704,6 +704,168 @@ h1 {
     .styring-naa-tittel { font-size: 1.5rem; }
 }
 
+/* ---------- Kjøreplanen som utkast (v1.82) ---------- */
+.plan-utkast {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem;
+    margin: 0 0 1rem; padding: 0.85rem 1rem; border-radius: 12px;
+    border-left: 3px solid var(--info-tekst); background: var(--info-bg); color: var(--info-tekst);
+}
+.plan-utkast p { margin: 0; flex: 1 1 18rem; }
+.plan-utkast form { margin: 0; }
+.plan-utkast.publisert { background: var(--flate); border: 1px solid var(--stein); color: var(--tekst-lys); }
+.plan-utkast-merke { background: var(--lampe); color: #2b1c04; font-weight: 700; }
+
+/* ---------- Intercom (v1.81): på de samme mørke flatene som kontrollrommet ---------- */
+.intercom-ramme { padding-bottom: max(3rem, env(safe-area-inset-bottom, 0px)); }
+.intercom-tilstand { font-size: 0.85rem; color: var(--live-tekst-75); text-align: right; }
+.intercom-tilstand[data-tilstand="tilkoblet"] { color: var(--live-ok); }
+.intercom-tilstand[data-tilstand="borte"], .intercom-tilstand[data-tilstand="tilgang"],
+.intercom-tilstand[data-tilstand="stengt"], .intercom-tilstand[data-tilstand="fullt"],
+.intercom-tilstand[data-tilstand="utlogget"] { color: var(--live-aksent); }
+.intercom-start, .intercom-tom { color: var(--live-tekst-85); line-height: 1.5; max-width: 40rem; }
+.intercom-start[hidden], .intercom-kanaler[hidden], .intercom-knapper[hidden], .intercom-oppsett[hidden],
+.intercom-porter[hidden], .intercom-base-knapper[hidden] { display: none; }
+.intercom-tom a.knapp, .intercom-start a { color: var(--live-aksent); }
+.intercom-merk { color: var(--live-tekst-60); font-size: 0.9rem; }
+.intercom-merk-liste { color: var(--live-tekst-75); padding-left: 1.2rem; }
+.intercom-merk-liste li { margin-bottom: 0.35rem; }
+.intercom-koble {
+    padding: 0.95rem 1.6rem; border-radius: 12px; border: 1px solid var(--lampe); background: var(--lampe);
+    color: #2b1c04; font-family: var(--skrift-body); font-size: 1.05rem; font-weight: 700; cursor: pointer;
+}
+.intercom-koble:hover { background: var(--lampe-lys); }
+.intercom-koble:disabled { opacity: 0.6; cursor: wait; }
+.intercom-koble.stopp { background: var(--live-flate); border-color: var(--live-kant); color: var(--live-tekst); }
+.intercom-kall-melding {
+    margin: 0 0 1rem; padding: 0.8rem 1rem; border-radius: 10px; font-weight: 700;
+    background: var(--lampe); color: #2b1c04;
+}
+.intercom-kanaler { list-style: none; margin: 0 0 1.25rem; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.intercom-kanal {
+    padding: 0.85rem 1rem; border-radius: 12px; border: 1px solid var(--live-kant-svak);
+    background: var(--live-flate-svak); color: var(--live-tekst);
+}
+.intercom-kanal.lytter { border-color: var(--live-kant); background: var(--live-flate); }
+.intercom-kanal.noen-snakker { border-color: var(--live-ok); box-shadow: 0 0 0 1px var(--live-ok) inset; }
+.intercom-kanal.kalt { animation: intercom-kall 0.5s ease-in-out 6 alternate; }
+/* Bare «to»: animasjonen går fra kanalens egen bakgrunn (live-variablene finnes ikke i en @keyframes-regel). */
+@keyframes intercom-kall { to { background: var(--lampe); color: #2b1c04; } }
+@media (prefers-reduced-motion: reduce) {
+    .intercom-kanal.kalt { animation: none; border-color: var(--lampe); box-shadow: 0 0 0 2px var(--lampe) inset; }
+}
+.intercom-kanal-topp { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
+.intercom-kanal-navn { font-family: var(--skrift-display); font-size: 1.2rem; font-weight: 700; }
+.intercom-snakker { color: var(--live-ok); font-weight: 700; font-size: 0.9rem; }
+.intercom-kanal-valg { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.6rem; }
+/* Appens generelle `label` er en blokk med luft over; her står ledetekstene på linje med feltene (også i live-visningen). */
+.intercom-kanal label, .intercom-maalere label, .intercom-port label { margin: 0; }
+.intercom-bryter { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 1rem; font-weight: 600; cursor: pointer; }
+.intercom-bryter input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--lampe); }
+.intercom-volum { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--live-tekst-75); font-size: 0.9rem; font-weight: 500; }
+.intercom-volum input { width: 7rem; accent-color: var(--lampe); }
+.intercom-kall-knapp {
+    margin-left: auto; padding: 0.45rem 0.9rem; border-radius: 999px; border: 1px solid var(--live-kant);
+    background: transparent; color: var(--live-tekst); font-weight: 600; cursor: pointer;
+}
+.intercom-kall-knapp:hover { background: var(--live-flate); }
+.intercom-inne { margin: 0.5rem 0 0; color: var(--live-tekst-60); font-size: 0.85rem; }
+.intercom-inne:empty { display: none; }
+.intercom-varsler p { margin: 0 0 0.5rem; }
+.intercom-hvem {
+    padding: 0.55rem 0.9rem; border-radius: 10px; font-weight: 700;
+    background: var(--live-flate-bunn); border: 1px solid var(--live-ok); color: var(--live-ok);
+}
+.intercom-knapper {
+    position: sticky; bottom: 0; padding: 0.6rem 0 max(0.5rem, env(safe-area-inset-bottom, 0px));
+    background: var(--live-bunn); border-top: 1px solid var(--live-kant-svakest);
+}
+.intercom-maalere { display: flex; gap: 0.4rem 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.intercom-maaler { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--live-tekst-60); font-size: 0.8rem; font-weight: 500; }
+.intercom-maaler meter { width: 4.5rem; height: 0.5rem; }
+.intercom-port-status meter { width: 7rem; height: 0.6rem; }
+.intercom-ptt {
+    display: block; width: 100%; min-height: 6.5rem; padding: 0.75rem 1rem; border-radius: 20px; border: 2px solid var(--live-kant);
+    background: var(--live-flate); color: var(--live-tekst); font-family: var(--skrift-body); font-size: 1.4rem; font-weight: 800;
+    cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.intercom-ptt:disabled { opacity: 0.5; cursor: not-allowed; }
+.intercom-ptt.snakker { background: var(--varsel); border-color: var(--varsel); color: #fff; }
+.intercom-ptt.laast { box-shadow: 0 0 0 4px var(--lampe); }
+.intercom-oppsett { margin-top: 1rem; color: var(--live-tekst-85); }
+.intercom-oppsett summary { cursor: pointer; font-weight: 600; }
+.intercom-oppsett label { display: block; margin: 0.75rem 0 0.25rem; }
+#ic-ptt-hjelp { margin: 0.4rem 0 0; font-size: 0.8rem; }
+.intercom-oppsett select, .intercom-port select {
+    max-width: 100%; padding: 0.5rem 0.6rem; border-radius: 8px;
+    border: 1px solid var(--live-kant); background: var(--live-flate-bunn); color: var(--live-tekst);
+}
+.intercom-oppsett select option, .intercom-port select option { background: var(--live-flate-bunn); color: var(--live-tekst); }
+.intercom-port input[type="checkbox"] { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--lampe); }
+.intercom-lenker { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 1.5rem; }
+.intercom-side .intercom-lenker a { color: var(--live-aksent); }
+.intercom-porter { display: flex; flex-direction: column; gap: 0.9rem; margin-bottom: 1rem; }
+.intercom-port {
+    border: 1px solid var(--live-kant); border-radius: 12px; padding: 0.9rem 1rem; margin: 0;
+    background: var(--live-flate-svak); color: var(--live-tekst); min-width: 0;
+}
+.intercom-port legend { padding: 0 0.4rem; font-weight: 700; color: var(--live-aksent); }
+.intercom-port-rad { display: flex; flex-wrap: wrap; gap: 0.6rem 1.25rem; margin-bottom: 0.6rem; }
+.intercom-felt { display: inline-flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--live-tekst-75); min-width: 0; }
+.intercom-port-bokser .intercom-felt { flex-direction: row-reverse; align-items: center; justify-content: flex-end; gap: 0.4rem; font-size: 0.95rem; color: var(--live-tekst); }
+.intercom-felt input[type="range"] { width: 9rem; accent-color: var(--lampe); }
+.intercom-felt output { color: var(--live-tekst-60); font-variant-numeric: tabular-nums; }
+.intercom-port-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; margin: 0.4rem 0; }
+.intercom-port-tilstand { font-weight: 700; color: var(--live-tekst-60); }
+.intercom-port-tilstand[data-tilstand="sender"] { color: var(--live-ok); }
+.intercom-port-tilstand[data-tilstand="dempet"] { color: var(--live-aksent); }
+.intercom-base-knapper { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+/* Intercom i live-visningen (v1.81): en knapp nede til høyre som åpner panelet; koblet til blir det en linje over hele
+   bredden med snakkeknappen, så programmet kan følges mens man snakker. */
+.live-intercom {
+    position: fixed; z-index: 40; right: max(1rem, env(safe-area-inset-right, 0px)); bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+    display: flex; align-items: center; gap: 0.6rem; color: var(--live-tekst);
+}
+.live-intercom-knapp {
+    list-style: none; display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; padding: 0 1rem;
+    border-radius: 999px; border: 1px solid var(--live-kant); background: var(--live-flate-bunn); color: var(--live-tekst);
+    font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.live-intercom-knapp::-webkit-details-marker { display: none; }
+.live-intercom-knapp .intercom-tilstand { font-size: 0.8rem; font-weight: 500; }
+.live-intercom-panel {
+    position: fixed; left: 0; right: 0; bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); max-height: 65vh; overflow-y: auto;
+    padding: 1rem max(1rem, env(safe-area-inset-right, 0px)) 1rem max(1rem, env(safe-area-inset-left, 0px));
+    background: var(--live-flate-bunn); border-top: 1px solid var(--live-kant); box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.35);
+}
+.live-intercom-panel > * { max-width: 780px; margin-left: auto; margin-right: auto; }
+/* Sidene og linja har samme bredde på en stor skjerm (innholdet er høyst 780 px). */
+.live-intercom:has(#ic-knapper:not([hidden])) {
+    left: 0; right: 0; bottom: 0;
+    padding: 0.6rem max(1rem, env(safe-area-inset-right, 0px), calc((100vw - 780px) / 2)) max(0.6rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px), calc((100vw - 780px) / 2));
+    background: var(--live-bunn); border-top: 1px solid var(--live-kant-svakest);
+}
+.live-intercom .intercom-knapper { position: static; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; }
+/* Hvem som snakker og kall: rett over linja, over hele bredden (.live-intercom er fast plassert, og dermed rammen). */
+.live-intercom .intercom-varsler {
+    position: absolute; bottom: calc(100% + 0.5rem);
+    left: max(1rem, env(safe-area-inset-left, 0px), calc((100vw - 780px) / 2)); right: max(1rem, env(safe-area-inset-right, 0px), calc((100vw - 780px) / 2));
+}
+.live-intercom .intercom-varsler p { margin: 0.4rem 0 0; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.live-intercom .intercom-maalere, .live-intercom #ic-ptt-hjelp:not(.viktig) { display: none; }
+.live-intercom #ic-ptt-hjelp.viktig { color: var(--live-aksent); }
+.live-intercom .intercom-ptt { min-height: 3.25rem; padding: 0.4rem 0.75rem; font-size: 1.05rem; border-radius: 14px; }
+@media (max-width: 600px) {
+    .live-intercom:has(#ic-knapper:not([hidden])) .live-intercom-knapp > span:not(.intercom-tilstand) { display: none; }
+}
+.live-bakgrunn:has(.live-intercom) .live-side, .live-bakgrunn:has(.live-intercom) .styring-ramme { padding-bottom: 7rem; }
+.intercom-legg-til { margin-top: 0.75rem; }
+.intercom-kanalliste { margin-top: 1.25rem; }
+.intercom-endre { display: flex; gap: 0.5rem; align-items: center; flex: 1; min-width: 0; margin: 0; }
+.intercom-endre input { flex: 1; min-width: 0; }
+.intercom-kanalliste .rad-knapper form { margin: 0; }
+/* Fast bredde, så navnefeltene står likt også der en pil mangler (første og siste kanal). */
+.intercom-kanalliste .rad-knapper { flex: none; width: 8.5rem; justify-content: flex-end; }
+
 /* ---------- Live-visning (mote-live.php) ---------- */
 
 /* ---------- Live-visning: fargetokens ---------- */

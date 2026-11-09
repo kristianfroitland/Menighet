@@ -4,7 +4,9 @@ const router = lagRouter();
 const meetingsRepo = require('../repos/meetings');
 const moteNotaterRepo = require('../repos/moteNotater');
 const { kreverInnlogget } = require('../middleware/tenant');
-const { formaterDato, kjoreplanTypeNavn, KAMERA_TILLATT } = require('../helpers');
+const { formaterDato, kjoreplanTypeNavn, KAMERA_TILLATT, MIKROFON_TILLATT } = require('../helpers');
+const { harModul } = require('../moduler');
+const intercomRepo = require('../repos/intercom');
 const { lagLiveToken } = require('../liveAuth');
 const { sikreCsrf } = require('../auth');
 const { visFeil } = require('../feilside');
@@ -57,6 +59,11 @@ router.get('/:id', kreverInnlogget, async (req, res) => {
         return visFeil(res, 403);
     }
 
+    // Intercom (v1.81) nederst i live-visningen, så den som følger møtet, kan snakke uten å gå fra siden. Bare med kanaler,
+    // og bare da åpnes mikrofonen for siden.
+    const intercomKanaler = harModul(req.tenant, 'intercom') ? await intercomRepo.hentKanaler(req.tenant.id) : [];
+    if (intercomKanaler.length) res.set('Permissions-Policy', MIKROFON_TILLATT);
+
     const token = lagLiveToken(brukerId, mote.id);
     // De private notatene per punkt hentes IKKE her lenger — listen bygges nå
     // fra WebSocket-meldingen (se byggStatus i src/ws.js), som har dem med.
@@ -76,6 +83,7 @@ router.get('/:id', kreverInnlogget, async (req, res) => {
         moteStart: (({ dato, tid }) => `${dato}T${tid}`)(meetingsRepo.liveStart(mote)),
         liveDel: meetingsRepo.liveStart(mote).del,
         csrf: sikreCsrf(req),
+        intercomKanaler,
     });
 });
 

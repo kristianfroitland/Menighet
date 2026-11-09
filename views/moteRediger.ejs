@@ -51,6 +51,7 @@
     <%# Kjøreplanen hører til modulen Kjøreplan, bemanningen til Bemanning (v1.63). Detaljene
         over hører til selve møtet og vises alltid. %>
     <% if (harModul(tenant, 'kjoreplan')) { %>
+    <%- include('partials/planUtkast', { tilbake: 'rediger' }) %>
     <%# Øvelsen før møtet (v1.67): egen starttid og egne punkter. Vises ikke i live-visningen. %>
     <div class="kort" id="ovelse">
         <% if (!mote.ovelse) { %>

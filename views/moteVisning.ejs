@@ -167,10 +167,14 @@
     <% } %>
 
     <% if (harModul(tenant, 'kjoreplan')) { %>
+    <%# Kjøreplanen som utkast (v1.82): møteredigerere ser den og kan publisere; andre ser beskjeden (mote.planSkjult). %>
+    <% if (kanRegistrere) { %><%- include('partials/planUtkast', { tilbake: 'mote' }) %><% } %>
     <% if (mote.ovelse) { %>
     <div class="kort" id="ovelse">
         <h2><%= t('ovelse.tittel') %> <span class="mote-tid"><%= mote.ovelse.dato !== mote.dato ? formaterDato(mote.ovelse.dato, t) + ' · ' : '' %><%= mote.ovelse.tid %></span></h2>
-        <% if (mote.ovelse.punkter.length === 0) { %>
+        <% if (mote.planSkjult) { %>
+            <div class="tom-tilstand"><%= t('utkast.ikkePublisert') %></div>
+        <% } else if (mote.ovelse.punkter.length === 0) { %>
             <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
         <% } else { %>
             <ul class="mote-liste">
@@ -192,7 +196,9 @@
     <% } %>
     <div class="kort">
         <h2><%= t('mote.kjoreplan') %></h2>
-        <% if (mote.kjoreplan.length === 0) { %>
+        <% if (mote.planSkjult) { %>
+            <div class="tom-tilstand"><%= t('utkast.ikkePublisert') %></div>
+        <% } else if (mote.kjoreplan.length === 0) { %>
             <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
         <% } else { %>
             <ul class="mote-liste">

@@ -104,6 +104,15 @@ function lesDesignTilgang(req) {
     };
 }
 
+/**
+ * Gruppen «Basestasjoner» (v1.81): kan sette opp intercomens basestasjon. Bare admin krysser av (en ansatt ser ikke
+ * avkrysningen og kan ikke endre den), og bare når skjemaet hadde den (`intercomSkjema`, samme grunn som designSkjema).
+ */
+function lesIntercomBase(req, res) {
+    if (req.body.intercomSkjema !== '1' || !harModul(req.tenant, 'intercom') || egenRolle(res) !== 'admin') return null;
+    return req.body.intercomBase === '1';
+}
+
 router.post('/inviter', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-personer`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
@@ -124,6 +133,8 @@ router.post('/inviter', async (req, res) => {
         if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
         const designTilgang = lesDesignTilgang(req);
         if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
+        const base = lesIntercomBase(req, res);
+        if (base !== null) await usersRepo.settIntercomBase(req.tenant.id, id, base);
     };
 
     // Master-adminen legger til seg selv (v1.64.4), for eksempel som designer hos en kunde: innloggingen
@@ -220,6 +231,8 @@ router.post('/lagre', async (req, res) => {
     if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
     const designTilgang = lesDesignTilgang(req);
     if (designTilgang) await usersRepo.settDesignTilgang(req.tenant.id, id, designTilgang);
+    const base = lesIntercomBase(req, res);
+    if (base !== null) await usersRepo.settIntercomBase(req.tenant.id, id, base);
 
     // Valgfritt: sett et passord direkte. Tomt felt betyr «ikke rør passordet»,
     // slik at vanlig redigering av navn/rolle ikke nullstiller innloggingen.

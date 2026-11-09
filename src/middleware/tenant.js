@@ -279,6 +279,16 @@ async function lastVarsler(req, res) {
             console.error('Klarte ikke hente designtilgang:', feil.message);
         }
 
+        // Intercom (v1.81): kan personen sette opp basestasjonen? Admin alltid, ellers den som er med i gruppen
+        // «Basestasjoner». Fra databasen hver gang, som designtilgangen; feiler oppslaget, er svaret nei.
+        try {
+            res.locals.kanIntercomBase = bruker.rolle === 'admin' || !!req.session.masterAdmin
+                || await usersRepo.hentIntercomBase(req.tenant.id, bruker.id);
+        } catch (feil) {
+            res.locals.kanIntercomBase = false;
+            console.error('Klarte ikke hente basestasjonstilgang:', feil.message);
+        }
+
         // Organisasjonens egne verdier tas vare på FØR sammenslåingen.
         // «Min konto» må kunne vise nøyaktig de valgene organisasjonen
         // faktisk tilbyr — leste den det sammenslåtte objektet, ville et valg
@@ -438,6 +448,12 @@ function kreverDesignTilgang(req, res, next) {
     next();
 }
 
+/** Basestasjonen (v1.81): admin, eller med i gruppen «Basestasjoner». MÅ stå ETTER kreverInnlogget (som fyller verdien). */
+function kreverIntercomBase(req, res, next) {
+    if (res.locals.kanIntercomBase !== true) return visFeil(res, 403);
+    next();
+}
+
 // Til /master, som viser innloggingen når man ikke er logget inn. Det sto
 // /master/logg-inn her — en side som bare finnes for POST, så en utløpt økt
 // endte på en 404 i stedet for innloggingen.
@@ -458,6 +474,7 @@ module.exports = {
     kreverMoteRedigering,
     kreverSondagsskole,
     kreverDesignTilgang,
+    kreverIntercomBase,
     kreverMasterAdmin,
     demoSperre,
     DEMO_SPERRET,

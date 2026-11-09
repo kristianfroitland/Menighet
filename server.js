@@ -123,7 +123,7 @@ app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
     // Ingenting i appen bruker kamera, mikrofon eller posisjon, unntatt sceneklokka (v1.78), som åpner for kamera selv
-    // (`helpers.KAMERA_TILLATT`) så et capture card kan vises der.
+    // (`helpers.KAMERA_TILLATT`) så et capture card kan vises der, og intercomen (v1.81, `MIKROFON_TILLATT`).
     res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
     // Kun over ekte HTTPS. Sendes den over http, ignorerer nettleseren den
     // uansett — men da er den også bare støy i loggen. Bevisst UTEN preload:
@@ -294,6 +294,8 @@ tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLi
 tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes/kontrollrom'));
 // Stream Deck / Companion (v1.77): bare med personens nøkkel, aldri økten. Se src/routes/api.js.
 tenantRouter.use('/api/v1', kreverModul('kjoreplan'), require('./src/routes/api'));
+// Intercom (v1.81): sidene og kanalene. Lyden går over /ws/intercom (src/intercom.js).
+tenantRouter.use('/intercom', kreverModul('intercom'), require('./src/routes/intercom'));
 tenantRouter.use('/oauth', require('./src/routes/oauthCallback'));
 tenantRouter.use('/invite', require('./src/routes/invite'));
 tenantRouter.use('/mine-datoer', kreverModul('bemanning'), require('./src/routes/mineDatoer'));

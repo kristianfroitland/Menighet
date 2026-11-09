@@ -1,0 +1,16 @@
+<%# Intercom (v1.81) nederst i live-visningen og kontrollrommet: knappen åpner kanallista; når du er koblet til, ligger
+    snakkeknappen fast ved siden av, så du kan følge (eller styre) møtet og snakke samtidig. Samme kode og valg som
+    intercomsiden (public/intercom/side.js). Trenger `intercomKanaler`. %>
+<div class="live-intercom" id="live-intercom">
+    <details class="live-intercom-meny" id="live-intercom-meny">
+        <summary class="live-intercom-knapp">
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v-1.5a6 6 0 0 1 12 0V12"/><rect x="3" y="11.5" width="3.2" height="5" rx="1"/><rect x="13.8" y="11.5" width="3.2" height="5" rx="1"/></svg>
+            <span><%= t('intercom.tittel') %></span>
+            <span class="intercom-tilstand" id="ic-tilstand" role="status"><%= t('intercom.ikkeTilkoblet') %></span>
+        </summary>
+        <div class="live-intercom-panel">
+            <%- include('intercomPanel') %>
+        </div>
+    </details>
+    <%- include('intercomKnapper') %>
+</div>

@@ -35,6 +35,7 @@ router.use('/paaminnelse', kreverModul('bemanning'));
 router.use('/sondagsskole-etiketter', kreverModul('sondagsskole'));
 router.use('/besok-kategori', kreverModul('besok'));
 router.use('/mat-oppgave', kreverModul('mat'));
+router.use('/plan-utkast', kreverModul('kjoreplan'));
 
 const erAdmin = (res) => (res.locals.session.user || {}).rolle === 'admin'
     || !!res.locals.session.masterAdmin;
@@ -110,6 +111,17 @@ router.post('/paaminnelse', async (req, res) => {
     if (!PAAMINNELSE_DAGER.includes(dager)) return res.redirect(tilbake);
     await tenantsRepo.settPaaminnelseDager(req.tenant.id, dager);
     await aktivitet.logg(req, res, 'innstillinger.paaminnelse');
+    res.redirect(`${tilbake}?lagret=1`);
+});
+
+// ---------- Kjøreplanen som utkast (admin, v1.82) ----------
+
+// Eget skjema med én avkrysning: et samleskjema ville slått det av når det ikke var vist (se «Moduler» i CLAUDE.md).
+router.post('/plan-utkast', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/admin-oppsett`;
+    if (!sjekkCsrf(req) || !erAdmin(res)) return res.redirect(tilbake);
+    await tenantsRepo.settNyePlanerUtkast(req.tenant.id, req.body.utkast === '1');
+    await aktivitet.logg(req, res, 'innstillinger.oppsett');
     res.redirect(`${tilbake}?lagret=1`);
 });
 

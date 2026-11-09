@@ -67,6 +67,9 @@ async function varsleOmOmtaler(tenant, mote, fraUserId, { nyTekst, gammelTekst, 
     if (omtalte.length === 0) return;
     const fra = personer.find((p) => Number(p.id) === Number(fraUserId));
     const punkt = hvor && typeof hvor === 'object' ? hvor.punkt : null;
+    // En omtale i kjøreplanen mens den er utkast (v1.82): den nevnte kan ikke se punktet ennå, så ingen varsel.
+    // Publiseringen varsler bemanningen.
+    if (punkt && mote.planPublisert === false) return;
 
     await varslerRepo.opprettFlere(tenant.id, omtalte, {
         fraUserId,
@@ -94,6 +97,24 @@ async function varsleOmKalenderforslag(tenant, godkjennere, antall) {
 }
 
 /** Møtet er borte fra kalenderfeeden — de som står oppført bør vite det. */
+/**
+ * Kjøreplanen er publisert (v1.82): til alle i bemanningen, unntatt den som publiserte (også varslerRepo.opprett hopper over
+ * den som utløste varselet). Kalles bare når publiseringen faktisk endret noe (betinget UPDATE), så et dobbeltklikk gir ikke
+ * to varsler.
+ */
+async function varsleOmPublisering(tenant, mote, fraUserId, mottakere) {
+    const varsel = {
+        type: 'plan-publisert',
+        nokkel: 'varseltekst.planPublisert',
+        verdier: { mote: mote_(mote) },
+        lenke: `${tenant.basePath}/mote/${mote.id}`,
+    };
+    for (const userId of new Set(mottakere)) {
+        if (userId === fraUserId) continue;
+        await varslerRepo.opprett(tenant.id, { ...varsel, userId, fraUserId });
+    }
+}
+
 async function varsleOmAvlysning(tenant, mote, berorteUserIder) {
     const varsel = {
         type: 'kalender-avlyst',
@@ -310,6 +331,7 @@ async function varsleOmDesign(tenant, bestilling, hendelse, fraUserId, fraNavn, 
 }
 
 module.exports = {
+    varsleOmPublisering,
     varsleOmDesign,
     varsleOmSamtale,
     varsleOmSamtaleOmtale,

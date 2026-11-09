@@ -54,6 +54,7 @@ m.tildelinger.forEach(function (til) {
             <% } %>
         </div>
         <% } %>
+        <% if (harModul(tenant, 'kjoreplan') && m.planPublisert === false) { %><span class="tag plan-utkast-merke"><%= t('utkast.merke') %></span><% } %>
         <% if (harModul(tenant, 'kjoreplan') && m.kjoreplan.length > 0) { %>
             <div class="hjelpetekst" style="margin-top:0.3rem;"><%= t('moter.antallPunkter').replace('{n}', m.kjoreplan.length) %></div>
         <% } %>

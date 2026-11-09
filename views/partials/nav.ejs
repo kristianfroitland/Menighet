@@ -32,7 +32,7 @@ const harMoter = har('moter');
 // ser hvor du er uten å måtte åpne menyen.
 // «sanger» står bevisst IKKE her: sangbiblioteket er innhold man er
 // innom hver uke, ikke en innstilling man setter én gang.
-const innstillingsFaner = ['roller', 'maler', 'kalender', 'personer', 'sso', 'smtp', 'merkevare', 'visning', 'url', 'eksport'];
+const innstillingsFaner = ['roller', 'maler', 'kalender', 'personer', 'sso', 'smtp', 'merkevare', 'visning', 'url', 'eksport', 'intercom-kanaler', 'intercom-base'];
 const iInnstillinger = innstillingsFaner.includes(fane) || fane === 'innstillinger';
 // Møteleder har ingen av sidene inni nedtrekket. Uten denne sjekken ville
 // de fått en «Innstillinger»-meny som åpner seg helt tom.
@@ -51,6 +51,7 @@ const IKON = {
     mer:    '<path d="M3.5 6h13M3.5 10h13M3.5 14h13"/>',
     barn:   '<circle cx="10" cy="5" r="2.4"/><path d="M10 7.6v5M6 10.5l4-1 4 1M7.5 17.5L10 12.6l2.5 4.9"/>',
     design: '<path d="M13.5 3.5l3 3M4 16l.8-3.6L14 3.2l2.8 2.8-9.2 9.2z"/>',
+    intercom: '<path d="M4 12v-1.5a6 6 0 0 1 12 0V12"/><rect x="3" y="11.5" width="3.2" height="5" rx="1"/><rect x="13.8" y="11.5" width="3.2" height="5" rx="1"/>',
 };
 function ikon(navn) {
     return '<svg class="nav-ikon" viewBox="0 0 20 20" width="22" height="22" aria-hidden="true" '
@@ -81,13 +82,16 @@ const punkter = [
     // trenger å finne det, og siden som forklarer oppsettet blir uendelig
     // utilgjengelig. For alle andre vises den først når menigheten faktisk
     // bruker søndagsskole.
+    // Intercom (v1.81): for alle innloggede. Åpnes i sitt eget, mørke vindu (som kontrollrommet).
+    { key: 'intercom', url: `${tenant.basePath}/intercom`, tekst: t('nav.intercom'), ikon: 'intercom', bunn: false, vis: har('intercom') },
     { key: 'sondagsskole', url: `${tenant.basePath}/sondagsskole`,   tekst: t('nav.sondagsskole'), kort: t('nav.kortBarn'), ikon: 'barn',    bunn: true,
       vis: har('sondagsskole') && (erAnsattEllerHoyere || (harSondagsskoletilgang && harSondagsskole)) },
 ].filter((p) => p.vis);
 
 // Lista bor i src/innstillinger.js, delt med selve innstillingssiden. To
 // kopier ville betydd at en ny side dukket opp ett sted og ikke det andre.
-const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo, tenant.moduler, !!tenant.prove);
+const kanBase = typeof kanIntercomBase !== 'undefined' && kanIntercomBase === true;
+const innstillingsPunkter = innstillingssider(tenant.basePath, t, rolle, !!session.masterAdmin, !!tenant.demo, tenant.moduler, !!tenant.prove, kanBase);
 
 // Høyst fire i bunnraden, pluss «Mer» = fem. Seks faner på 375 piksler ga
 // trykkflater på 62 px og etiketter som ble kuttet. Det som ikke får plass,
@@ -110,7 +114,8 @@ const harMer = merPunkter.length > 0 || innstillingsPunkter.length > 0 || sessio
         </a>
     <% }); %>
 
-    <% if (erMoteredigererEllerHoyere && harInnstillinger) { %>
+    <%# Et medlem i gruppen «Basestasjoner» (v1.81) har basestasjonen her, og ingenting annet. %>
+    <% if ((erMoteredigererEllerHoyere && harInnstillinger) || (kanBase && innstillingsPunkter.length > 0)) { %>
     <details class="nav-nedtrekk">
         <summary class="admin-nav-lenke <%= iInnstillinger ? 'aktiv' : '' %>">
             <%= t('nav.innstillinger') %>

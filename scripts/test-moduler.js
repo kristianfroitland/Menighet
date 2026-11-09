@@ -101,6 +101,8 @@ async function kjor(basis, o) {
             ['POST', `/mote/${o.M}/styring/punkt`], ['POST', `/mote/${o.M}/styring/nytt-punkt`], ['POST', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/ovelse/fjern`],
             ['POST', `/mote/${o.M}/planbilde/logo`], ['POST', `/mote/${o.M}/planbilde/logo/fjern`], ['POST', `/mote/${o.M}/planbilde-visning`], ['POST', `/mote/${o.M}/slutt-tekst`], ['POST', '/admin-merkevare/bilde-visning'],
             ['POST', '/admin-merkevare/bilde/logo'], ['POST', '/admin-merkevare/bilde/logo/fjern'],
+            // Kjøreplanen som utkast (v1.82).
+            ['POST', `/mote/${o.M}/publiser`], ['POST', '/admin-oppsett/plan-utkast'],
             // API-et for Stream Deck/Companion (v1.77): uten nøkkel 401 når modulen er på, 404 når den er av.
             ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste']],
         sanger: [['GET', '/admin-sanger'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
@@ -110,6 +112,9 @@ async function kjor(basis, o) {
         besok: [['GET', '/admin-besok'], ['POST', `/mote/${o.M}/besokstall`], ['POST', '/admin-oppsett/besok-kategori']],
         mat: [['POST', `/mote/${o.M}/mat/detaljer`], ['POST', '/admin-oppsett/mat-oppgave']],
         design: [['GET', '/design'], ['GET', '/design/ny']],
+        // Intercom (v1.81): sidene, tokenene og kanalene. WebSocket-en stenges av src/intercom.js (test-intercom).
+        intercom: [['GET', '/intercom'], ['GET', '/intercom/token'], ['GET', '/intercom/base'], ['GET', '/intercom/base/token'],
+            ['GET', '/intercom/kanaler'], ['GET', '/intercom/manifest.webmanifest'], ['POST', '/intercom/kanaler']],
     };
     const kall = (metode, sti, medCsrf) => (metode === 'GET' ? admin.hent(o.B + sti)
         : admin.post(o.B + sti, medCsrf ? { csrf: csrf.admin } : {}));

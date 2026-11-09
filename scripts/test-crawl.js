@@ -650,6 +650,12 @@ async function kjor(basis, org, serverlogg) {
         }
     }
 
+    // Endringsloggen (v1.81): avsnittene i CHANGELOG.md vises på siden, ikke bare punktlistene.
+    const { hentUtgivelser } = require('../src/endringslogg');
+    const forsteAvsnitt = hentUtgivelser().flatMap((u) => u.seksjoner.flatMap((x) => x.avsnitt))[0] || '';
+    const endringer = await (await logginn('medlem')).hent(`${B}/endringslogg`);
+    sjekk('endringsloggen i appen viser avsnittene fra CHANGELOG.md', [endringer.status, !!forsteAvsnitt && endringer.tekst.includes(forsteAvsnitt)], [200, true]);
+
     console.log('\nProgram-PDF (starter en nettleser)');
     const pdf = await (await logginn('admin')).hent(`${B}/mote/${org.kommende}/program.pdf`);
     sjekk('programmet lastes ned som PDF', [pdf.status, pdf.type.split(';')[0]], [200, 'application/pdf']);

@@ -68,6 +68,8 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         notat: m.notat || '',
         aktivtPunktId: m.aktivt_punkt_id,
         aktivtPunktStartetAt: m.aktivt_punkt_startet_at,
+        // Kjøreplanen som utkast (v1.82, src/planUtkast.js). Mangler kolonnen i en spørring, regnes planen som publisert.
+        planPublisert: m.plan_publisert === undefined ? true : !!m.plan_publisert,
         kalenderAvlyst: !!m.kalender_avlyst,
         serieId: m.serie_id || null,
         planToppbilde: m.plan_toppbilde || null,
@@ -234,11 +236,32 @@ async function finn(tenantId, id) {
 }
 
 async function opprett(tenantId, { dato, tid, tittel, notat }) {
+    // Menighetens valg (Oppsett, v1.82): en ny kjøreplan er utkast til den publiseres. Gjelder alle veier inn (nytt møte,
+    // kalenderen, faste møter), siden alle går hit.
     const [resultat] = await pool.query(
-        'INSERT INTO meetings (tenant_id, dato, tid, tittel, notat) VALUES (?, ?, ?, ?, ?)',
-        [tenantId, dato, tid, tittel || null, notat || null]
+        `INSERT INTO meetings (tenant_id, dato, tid, tittel, notat, plan_publisert)
+         VALUES (?, ?, ?, ?, ?, NOT COALESCE((SELECT nye_planer_utkast FROM tenant_settings WHERE tenant_id = ?), FALSE))`,
+        [tenantId, dato, tid, tittel || null, notat || null, tenantId]
     );
     return resultat.insertId;
+}
+
+/**
+ * Publiser kjøreplanen eller gjør den til utkast. Betinget: gir true bare når noe faktisk ble endret, så et dobbeltklikk
+ * ikke varsler to ganger.
+ */
+async function settPlanPublisert(tenantId, id, publisert) {
+    const [res] = await pool.query(
+        'UPDATE meetings SET plan_publisert = ? WHERE tenant_id = ? AND id = ? AND plan_publisert = ?',
+        [publisert ? 1 : 0, tenantId, id, publisert ? 0 : 1]
+    );
+    return res.affectedRows > 0;
+}
+
+/** For rutene som bare trenger å vite om planen er publisert (null = møtet finnes ikke i organisasjonen). */
+async function erPlanPublisert(tenantId, id) {
+    const [[rad]] = await pool.query('SELECT plan_publisert FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    return rad ? !!rad.plan_publisert : null;
 }
 
 /**
@@ -659,7 +682,7 @@ async function settAktivtPunkt(tenantId, meetingId, punktId, startet = null) {
 /** Brukt av ws.js — trenger tenant sin live_nokkel uten å kjenne tenantId på forhånd. */
 async function hentForWs(meetingId) {
     const [rader] = await pool.query(
-        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel,
+        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel, m.plan_publisert,
                 m.dato, m.tid, m.ovelse_dato, m.ovelse_tid, (m.live_ovelse AND m.ovelse_tid IS NOT NULL) AS kjorer_ovelse
          FROM meetings m
          JOIN tenant_settings ts ON ts.tenant_id = m.tenant_id
@@ -701,6 +724,7 @@ async function hentForWs(meetingId) {
         aktivtPunktStartetAt: rad.aktivt_punkt_startet_at,
         tenantId: rad.tenant_id,
         liveNokkel: rad.live_nokkel,
+        planPublisert: !!rad.plan_publisert,
         // Hva som kjøres, og når det begynner (for «Ferdig ca.» i live-visningen).
         del: ovelse ? 'ovelse' : 'mote',
         forsteIMotet: forsteIMotet || null,
@@ -716,6 +740,8 @@ async function hentForWs(meetingId) {
 }
 
 module.exports = {
+    settPlanPublisert,
+    erPlanPublisert,
     hentAlle,
     hentForListe,
     finn,

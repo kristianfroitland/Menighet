@@ -54,6 +54,7 @@ for (const [sti, modul] of [
     ['/:id/planbilde', 'kjoreplan'],
     ['/:id/planbilde-visning', 'kjoreplan'],
     ['/:id/slutt-tekst', 'kjoreplan'],
+    ['/:id/publiser', 'kjoreplan'],
     ['/:id/program', 'kjoreplan'],
     ['/:id/program.pdf', 'kjoreplan'],
     ['/:id/easyworship.ewsx', 'sanger'],
@@ -435,6 +436,25 @@ router.post('/:id/planbilde/:type/fjern', async (req, res) => {
     res.redirect(`${tilbake}#planbilder`);
 });
 
+// Kjøreplanen som utkast (v1.82, src/planUtkast.js): publiser, eller gjør til utkast igjen. Publiseringen varsler alle i
+// bemanningen (ikke den som publiserte), og live-visningen oppdateres med én gang. Fra møtesiden eller redigeringen.
+router.post('/:id/publiser', async (req, res) => {
+    const tilbake = (req.body.tilbake === 'mote' ? `${req.tenant.basePath}/mote/${req.params.id}` : `${req.tenant.basePath}/mote/${req.params.id}/rediger`);
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const publisert = req.body.publisert === '1';
+    if (await meetingsRepo.settPlanPublisert(req.tenant.id, mote.id, publisert)) {
+        if (publisert) {
+            const mottakere = (mote.tildelinger || []).map((t) => t.userId);
+            await varsling.varsleOmPublisering(req.tenant, mote, res.locals.session.user.id, mottakere);
+        }
+        await aktivitet.logg(req, res, publisert ? 'mote.planPublisert' : 'mote.planUtkast', { mote: aktivitet.moteVerdi(mote) });
+        await kringkastOppdatering(mote.id);
+    }
+    res.redirect(tilbake);
+});
+
 // Teksten på siste linje under punktene (v1.71), for møtet eller øvelsen. Tomt felt = «Ferdig ca.».
 const MAKS_SLUTT_TEKST = 80;
 router.post('/:id/slutt-tekst', async (req, res) => {
@@ -770,6 +790,8 @@ function styringData(req, res, mote) {
         // Møtet eller øvelsen (v1.75). `harOvelse`: kontrollrommet viser bryteren.
         del: start.del,
         harOvelse: !!mote.ovelse,
+        // Kjøreplanen som utkast (v1.82): kontrollrommet sier fra, for vanlige brukere ser ingenting i live før den er publisert.
+        planPublisert: mote.planPublisert !== false,
         start: { dato: start.dato, tid: start.tid },
         punkter: liste.map((p) => ({
             id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',

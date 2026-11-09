@@ -2,6 +2,49 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.82.0 – 9. november 2026
+
+**Kjøreplanen som utkast.** Nå kan du jobbe med kjøreplanen i fred og publisere den når den er klar.
+
+- **Utkast:** til den publiseres, ser bare admin, ansatt og møteleder kjøreplanen. Alle andre ser møtet, tiden og bemanningen som
+  vanlig, men ikke punktene (heller ikke øvelsens), og får beskjeden «Kjøreplanen er ikke publisert ennå». Det gjelder møtesiden,
+  notestativet, live-visningen, sceneklokka, kalenderen (øvelsen står der fortsatt, men uten punktene) og søket.
+- **«Publiser kjøreplanen»** står øverst på redigeringssiden og på møtesiden (for admin, ansatt og møteleder). Alle i bemanningen
+  får et varsel, i appen og på telefonen, og den som står i live-visningen, får planen med én gang. «Gjør til utkast» tar den tilbake.
+  Møtelista viser «Utkast» ved møtene som ikke er publisert, og kontrollrommet sier fra.
+- **Under Innstillinger → Oppsett** velger admin om nye kjøreplaner skal starte som utkast (også møter fra kalenderen og faste
+  møter). Av som standard, og møtene som finnes, er publisert, så ingenting forsvinner for noen.
+- Nevner du noen i et punkt mens planen er utkast, får de ikke varsel (de kan ikke se punktet ennå).
+
+**Migrering 078.**
+
+## 1.81.0 – 9. november 2026
+
+**Intercom: walkie-talkie med kanaler, og basestasjon mot kablet intercom.** Ny modul (kan slås av og på per organisasjon som de
+andre). Admin og ansatt lager kanalene under Innstillinger → Intercom (for eksempel Produksjon, Lyd, Lys og Kamera, høyst 16).
+
+- **For alle innloggede** (Intercom i menyen, eller på telefonen som egen app fra hjemskjermen): velg «Lytt» (med eget volum) og
+  «Snakk» per kanal. Hold den store knappen inne for å snakke, eller trykk kort for å låse den på; et nytt trykk slipper. På PC:
+  hold inne mellomrom. Du ser hvem som er inne på hver kanal og hvem som snakker. «Kall» får kanalen til å blinke og pipe hos dem
+  som lytter. Mikrofonen åpnes først når du snakker første gang; den som bare lytter, blir aldri spurt. Valgene huskes på maskinen.
+- **I live-visningen og kontrollrommet:** knappen «Intercom» nede til høyre åpner kanallista. Når du er koblet til, ligger
+  snakkeknappen fast nederst, og rett over den står hvem som snakker (og på hvilken kanal) og kall, også når kanallista er lukket.
+  Du følger (eller styrer) møtet og snakker uten å gå fra siden. Samme valg som på intercomsiden. I kontrollrommet er mellomrom
+  fortsatt «Neste»; der snakker du med knappen.
+- **Basestasjonen** er en egen knapp under Innstillinger, for admin og dem admin har krysset av i den nye gruppen
+  **«Basestasjoner»** på personsiden (også et vanlig medlem). Den kobler appen til et kablet intercomanlegg gjennom et lydkort, i Chrome eller Edge.
+  Hver port er én kanal med én inngang og én utgang på lydkortet (kanal 1–8). Lyden fra anlegget sendes bare når det er lyd over
+  terskelen, og «Demp mens appen snakker» stenger porten mens noen snakker fra appen, så de ikke hører seg selv igjen gjennom anlegget.
+  Forsterkning inn, volum ut og målere per port.
+- **Lyden** går gjennom serveren i sanntid (16 kHz, 64 kbit/s) og lagres aldri. Lyd sendes bare videre mens den som snakker, har
+  knappen inne, så det som vises som «snakker», er nøyaktig det som går ut. Den som blir deaktivert, tas ut av gruppen
+  «Basestasjoner» eller er i en organisasjon der modulen slås av, kobles fra innen et minutt.
+
+Prøvd i Chrome med en testmikrofon. Ikke prøvd ennå: et ekte lydkort mot et kablet anlegg, og iPhone/Android. **Migrering 076 og 077.**
+
+**Endringsloggen i appen viser alt igjen.** Avsnitt ble hoppet over (bare punktlister ble vist), så 1.73–1.80 og flere eldre
+versjoner sto tomme under «Hva er nytt». Nå vises hele teksten for hver versjon.
+
 ## 1.80.0 – 8. november 2026
 
 **OBS-kilde: punktet og tiden igjen i strømmen.** Med den samme personlige nøkkelen som for Companion (Min konto) kan du legge til en

@@ -28,6 +28,7 @@ const designRepo = require('../repos/design');
 const matRepo = require('../repos/mat');
 const { visFeil } = require('../feilside');
 const { harModul } = require('../moduler');
+const planUtkast = require('../planUtkast');
 
 router.use(kreverInnlogget);
 
@@ -49,6 +50,20 @@ for (const [sti, modul] of [
     ['/:id/punkt/:punktId/vedlegg/:vedleggId/merknad', 'sanger'],
 ]) router.use(sti, kreverModul(modul));
 
+// Kjøreplanen som utkast (v1.82, src/planUtkast.js): det som hører til punktene (vedlegg, egne notater, toneart, notestativets
+// side), er stengt for andre enn møteredigerere til planen er publisert. Sidene selv viser møtet uten punktene (`forLeser`).
+async function stengUtkast(req, res, next) {
+    if (planUtkast.kanSeUtkast(...planUtkast.leser(res))) return next();
+    if ((await meetingsRepo.erPlanPublisert(req.tenant.id, req.params.id)) === false) return visFeil(res, 404);
+    next();
+}
+for (const sti of ['/:id/punkt', '/:id/notat']) router.use(sti, stengUtkast);
+
+/** Møtet slik denne leseren skal se det (uten punktene når planen er utkast og leseren ikke redigerer møter). */
+async function finnForLeser(req, res) {
+    return planUtkast.forLeser(await meetingsRepo.finn(req.tenant.id, req.params.id), ...planUtkast.leser(res));
+}
+
 function finnPerson(personer, id) {
     return personer.find((p) => p.id === Number(id)) || null;
 }
@@ -56,7 +71,7 @@ function finnPerson(personer, id) {
 // Lesbar møtevisning for vanlige medlemmer (i motsetning til /mote/:id/rediger
 // i mote.js, som er admin-only) — samme data, pluss egne private notater.
 router.get('/:id', async (req, res) => {
-    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    const mote = await finnForLeser(req, res);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
 
     const bruker = res.locals.session.user;
@@ -273,7 +288,7 @@ router.post('/:id/mat/oppgave/:oppgaveId/flytt', async (req, res) => {
  * redigeringstilgang til selve kjøreplanen.
  */
 router.get('/:id/stand', async (req, res) => {
-    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    const mote = await finnForLeser(req, res);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
 
     const bruker = res.locals.session.user;
@@ -348,7 +363,7 @@ router.get('/:id/stand', async (req, res) => {
  * kanskje står og går hele kvelden.
  */
 router.get('/:id/stand-presentasjon', async (req, res) => {
-    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    const mote = await finnForLeser(req, res);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
 
     const bruker = res.locals.session.user;

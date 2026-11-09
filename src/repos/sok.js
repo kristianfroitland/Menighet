@@ -17,15 +17,19 @@ const { likeMonster } = require('../sok');
  * først). Returnerer høyst `grense` + 1 rader, så kallstedet vet om det finnes
  * flere.
  */
-async function moter(tenantId, { ord, dato }, { idag, retning, grense = 30 }) {
+/**
+ * `medUtkast`: også kjøreplaner som ikke er publisert (v1.82). Bare for møteredigerere; for andre treffer et søk aldri et
+ * punkt i et utkast, og punktene vises ikke.
+ */
+async function moter(tenantId, { ord, dato }, { idag, retning, grense = 30, medUtkast = false }) {
     if (ord.length === 0 && !dato) return [];
     const vilkar = ['m.tenant_id = ?', retning === 'kommende' ? 'm.dato >= ?' : 'm.dato < ?'];
     const verdier = [tenantId, idag];
     for (const o of ord) {
         const l = likeMonster(o);
         vilkar.push(`(m.tittel LIKE ? OR m.notat LIKE ?
-            OR EXISTS (SELECT 1 FROM kjoreplan_items k LEFT JOIN sanger s ON s.id = k.sang_id
-                        WHERE k.meeting_id = m.id AND (k.tittel LIKE ? OR k.notat LIKE ? OR s.tittel LIKE ? OR s.artist LIKE ?))
+            OR (${medUtkast ? 'TRUE' : 'm.plan_publisert'} AND EXISTS (SELECT 1 FROM kjoreplan_items k LEFT JOIN sanger s ON s.id = k.sang_id
+                        WHERE k.meeting_id = m.id AND (k.tittel LIKE ? OR k.notat LIKE ? OR s.tittel LIKE ? OR s.artist LIKE ?)))
             OR EXISTS (SELECT 1 FROM tildelinger t JOIN users u ON u.id = t.user_id JOIN staffing_roles r ON r.id = t.role_id
                         WHERE t.meeting_id = m.id AND (u.navn LIKE ? OR r.navn LIKE ?)))`);
         verdier.push(l, l, l, l, l, l, l, l);
@@ -35,7 +39,7 @@ async function moter(tenantId, { ord, dato }, { idag, retning, grense = 30 }) {
     if (dato && dato.dag) { vilkar.push('DAY(m.dato) = ?'); verdier.push(dato.dag); }
     const rekkefolge = retning === 'kommende' ? 'm.dato ASC, m.tid ASC' : 'm.dato DESC, m.tid DESC';
     const [rader] = await pool.query(
-        `SELECT m.id, m.dato, m.tid, m.tittel, m.notat, m.serie_id FROM meetings m
+        `SELECT m.id, m.dato, m.tid, m.tittel, m.notat, m.serie_id, m.plan_publisert FROM meetings m
           WHERE ${vilkar.join(' AND ')} ORDER BY ${rekkefolge} LIMIT ?`,
         [...verdier, grense + 1]
     );
@@ -52,7 +56,7 @@ async function moter(tenantId, { ord, dato }, { idag, retning, grense = 30 }) {
           WHERE t.meeting_id IN (?) ORDER BY r.navn, u.navn`, [ider]);
     for (const r of rader) {
         r.tid = String(r.tid || '').slice(0, 5);
-        r.punkter = punkter.filter((p) => p.meeting_id === r.id).map((p) => p.tittel);
+        r.punkter = medUtkast || r.plan_publisert ? punkter.filter((p) => p.meeting_id === r.id).map((p) => p.tittel) : [];
         r.bemanning = bemanning.filter((b) => b.meeting_id === r.id).map((b) => `${b.rolle}: ${b.navn}`);
     }
     return rader;

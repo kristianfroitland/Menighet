@@ -264,13 +264,33 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Endringsloggen i appen (CHANGELOG.md)');
+    // ---------------------------------------------------------------
+    {
+        const { hentUtgivelser, lesUtgivelser } = require('../src/endringslogg');
+        const tomme = hentUtgivelser().filter((u) => !u.seksjoner.some((x) => x.avsnitt.length || x.punkter.length)).map((u) => u.versjon);
+        // Før 1.81 ble avsnitt hoppet over, og 1.73–1.80 sto tomme i appen. Hver versjon skal ha noe å vise.
+        sjekk('hver versjon i CHANGELOG.md har tekst som vises i appen', tomme, []);
+        const [u] = lesUtgivelser([
+            '## 9.9.9 – 1. januar 2030', '', '**Ny ting.** Første linje', 'fortsetter her <script>.', '', '- Et punkt', '  som går over to linjer',
+            '- `kode`', '', 'Til slutt et avsnitt.', '', '**Overskrift**', '- Under',
+        ].join('\n'));
+        sjekk('avsnitt (med fet innledning, over flere linjer), lister, avsnitt etter lista og overskrifter; HTML escapes', u.seksjoner,
+            [{ tittel: '', avsnitt: ['<strong>Ny ting.</strong> Første linje fortsetter her &lt;script&gt;.'], punkter: ['Et punkt som går over to linjer', '<code>kode</code>'] },
+                { tittel: '', avsnitt: ['Til slutt et avsnitt.'], punkter: [] },
+                { tittel: 'Overskrift', avsnitt: [], punkter: ['Under'] }]);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Innstillingssidene');
     // ---------------------------------------------------------------
 
     {
         const t2 = (n) => n;
         const antall = (rolle, master) => innstillingssider('/t/x', t2, rolle, master).length;
-        sjekk('admin ser alle innstillingssidene', antall('admin'), 11); // 12 fra 1.54 (aktivitetsloggen)
+        sjekk('admin ser alle innstillingssidene', antall('admin'), 13); // 13 fra 1.81 (intercom-kanalene og basestasjonen)
+        sjekk('et medlem i gruppen «Basestasjoner» ser bare basestasjonen',
+            innstillingssider('/t/x', t2, 'member', false, false, null, false, true).map((p) => p.key), ['intercom-base']);
         sjekk('ansatt ser færre enn admin', antall('ansatt') < antall('admin'), true);
         sjekk('møteleder ser kun besøkstall',
             innstillingssider('/t/x', t2, 'moteleder').map((p) => p.key), ['besok']);

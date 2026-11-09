@@ -324,9 +324,11 @@ function ovelseOverlapp(mote) {
 
 // Sceneklokka (v1.78) viser video fra et capture card: bare der åpnes kameraet, og bare for appens egen adresse.
 const KAMERA_TILLATT = 'camera=(self), microphone=(), geolocation=(), interest-cohort=()';
+// Intercomen (v1.81) trenger mikrofonen: bare der åpnes den.
+const MIKROFON_TILLATT = 'camera=(), microphone=(self), geolocation=(), interest-cohort=()';
 
 module.exports = {
-    KAMERA_TILLATT,
+    KAMERA_TILLATT, MIKROFON_TILLATT,
     gyldigDato, gyldigTid, punktTider, ovelseOverlapp,
     iDag, lagKortDato, lagTidspunkt, lagStorrelse, datoISetning,
     formaterVarselTid,

@@ -73,7 +73,7 @@
     const NOKKEL = PREFIKS + KR.base + ':' + KR.moteId;
     const $ = (id) => document.getElementById(id);
     const el = {
-        nett: $('kr-nett'), tom: $('kr-tom'), kontroll: $('kr-kontroll'),
+        nett: $('kr-nett'), utkast: $('kr-utkast'), tom: $('kr-tom'), kontroll: $('kr-kontroll'),
         klokke: $('kr-klokke'), igjen: $('kr-igjen'), igjenEtikett: $('kr-igjen-etikett'), ferdig: $('kr-ferdig'),
         naaEtikett: $('kr-naa-etikett'), naaTittel: $('kr-naa-tittel'), naaNeste: $('kr-naa-neste'), notat: $('kr-notat'),
         juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'), del: $('kr-del'), neste: $('kr-neste'),
@@ -130,6 +130,8 @@
 
     function tegn() {
         if (!data) return;
+        // Kjøreplanen som utkast (v1.82). Et møte lagret før 1.82 har ikke feltet: da er den publisert.
+        if (el.utkast) el.utkast.hidden = data.planPublisert !== false;
         el.tom.hidden = punkter().length > 0;
         if (punkter().length === 0) el.tom.textContent = TEKST.ingenPunkter;
         el.kontroll.hidden = punkter().length === 0;

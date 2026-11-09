@@ -107,6 +107,19 @@
                 <input type="hidden" name="designSkjema" value="1">
                 <% } %>
 
+                <%# Gruppen «Basestasjoner» (v1.81): bare admin krysser av. Markøren av samme grunn som designSkjema. %>
+                <% if (harModul(tenant, 'intercom') && (session.masterAdmin || (session.user && session.user.rolle === 'admin'))) { %>
+                <label><%= t('pers.intercom') %></label>
+                <div class="sjekkboks-gruppe">
+                    <label class="sjekkboks-rad">
+                        <input type="checkbox" name="intercomBase" value="1" <%= redigerPerson.intercom_base ? 'checked' : '' %>>
+                        <%= t('pers.intercomBase') %>
+                    </label>
+                </div>
+                <p class="hjelpetekst"><%= t('pers.intercomBaseHint') %></p>
+                <input type="hidden" name="intercomSkjema" value="1">
+                <% } %>
+
                 <label for="notat"><%= t('felles.notatValgfritt') %></label>
                 <input type="text" id="notat" name="notat" value="<%= redigerPerson.notat || '' %>">
 
@@ -170,6 +183,19 @@
                 <input type="hidden" name="designSkjema" value="1">
                 <% } %>
 
+                <%# Gruppen «Basestasjoner» (v1.81): bare admin krysser av. Markøren av samme grunn som designSkjema. %>
+                <% if (harModul(tenant, 'intercom') && (session.masterAdmin || (session.user && session.user.rolle === 'admin'))) { %>
+                <label><%= t('pers.intercom') %></label>
+                <div class="sjekkboks-gruppe">
+                    <label class="sjekkboks-rad">
+                        <input type="checkbox" name="intercomBase" value="1">
+                        <%= t('pers.intercomBase') %>
+                    </label>
+                </div>
+                <p class="hjelpetekst"><%= t('pers.intercomBaseHint') %></p>
+                <input type="hidden" name="intercomSkjema" value="1">
+                <% } %>
+
                 <label for="notat"><%= t('felles.notatValgfritt') %></label>
                 <input type="text" id="notat" name="notat" placeholder="<%= t('persadm.fEksKanIkkeTirsdager') %>">
 
@@ -202,6 +228,7 @@
                                 <% if (p.totp_aktivert) { %><span class="tag"><%= t('persadm.tofaktor') %></span><% } %>
                                 <% if (harModul(tenant, 'design') && p.kan_bestille_design) { %><span class="tag"><%= t('pers.tagBestiller') %></span><% } %>
                                 <% if (harModul(tenant, 'design') && p.er_designer) { %><span class="tag"><%= t('pers.tagDesigner') %></span><% } %>
+                                <% if (harModul(tenant, 'intercom') && p.intercom_base) { %><span class="tag"><%= t('pers.tagBase') %></span><% } %>
                             </div>
                             <% if (p.epost || p.telefon) { %>
                                 <div class="hjelpetekst"><%= [p.epost, p.telefon].filter(Boolean).join(' · ') %></div>

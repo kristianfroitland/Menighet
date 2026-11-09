@@ -1,0 +1,20 @@
+<%# Intercom (v1.81): start, kanallista og lydoppsettet. Delt av intercomsiden og live-visningen; public/intercom/side.js
+    finner feltene på id-ene (de to sidene vises aldri samtidig). %>
+<section class="intercom-start" id="ic-start">
+    <p><%= t('intercom.forklaring') %></p>
+    <button type="button" class="intercom-koble" id="ic-koble"><%= t('intercom.kobleTil') %></button>
+    <p class="intercom-merk" id="ic-stotte" hidden><%= t('intercom.ikkeStottet') %></p>
+    <p class="intercom-merk"><%= t('intercom.hodetelefoner') %></p>
+</section>
+
+<ul class="intercom-kanaler" id="ic-kanaler" hidden></ul>
+<details class="intercom-oppsett" id="ic-oppsett" hidden>
+    <summary><%= t('intercom.lydoppsett') %></summary>
+    <label for="ic-mik"><%= t('intercom.velgMikrofon') %></label>
+    <select id="ic-mik"><option value=""><%= t('intercom.standard') %></option></select>
+    <div id="ic-utgang-rad" hidden>
+        <label for="ic-utgang"><%= t('intercom.velgUtgang') %></label>
+        <select id="ic-utgang"><option value=""><%= t('intercom.standard') %></option></select>
+    </div>
+    <p><button type="button" class="knapp liten sekundaer" id="ic-koble-fra"><%= t('intercom.kobleFra') %></button></p>
+</details>

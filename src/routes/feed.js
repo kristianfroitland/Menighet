@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { lagRouter } = require('../ruter');
 const router = lagRouter();
+const planUtkast = require('../planUtkast');
 
 const meetingsRepo = require('../repos/meetings');
 const staffingRolesRepo = require('../repos/staffingRoles');
@@ -54,6 +55,8 @@ router.get('/', async (req, res) => {
     ]);
 
     const t = lagOversetter(person.sprak);
+    // Kjøreplanen som utkast (v1.82): merket, ikke fjernet, så øvelsens oppføring fortsatt går til dem den gjelder.
+    for (const m of moter) m.planSkjult = planUtkast.erSkjult(m, person.rolle);
     const ics = bygIcs({
         moter,
         ovelseTittel: harModul(req.tenant, 'kjoreplan') ? (mote) => t('ovelse.iKalender', { mote }) : null,
