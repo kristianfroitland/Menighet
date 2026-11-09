@@ -23,6 +23,49 @@
     <% if (tenant.settings.krevSvar && bekreftetAntall > 0) { %>
         <div class="melding"><%= t('svar.bekreftetAlle', { n: bekreftetAntall }) %></div>
     <% } %>
+    <% if (svartFraLista) { %>
+        <div class="melding" role="status"><%= svartFraLista === 'ja' ? t('forside.svarJaLagret') : t('forside.svarNeiLagret') %></div>
+    <% } %>
+
+    <%# «I dag» (v1.84): på møtedagen står møtet øverst med rollen din og knappene du trenger. Musikere får notestativet
+        først; den som styrer, får kontrollrommet. %>
+    <% iDagMoter.forEach(function (m) { %>
+        <section class="kort idag-kort" aria-labelledby="idag-<%= m.id %>">
+            <span class="idag-merke"><%= t('forside.idag') %></span>
+            <h2 id="idag-<%= m.id %>"><a href="<%= tenant.basePath %>/mote/<%= m.id %>"><%= m.tittel || formaterDato(m.dato, t) %></a>
+                <% if (!m.ovelseIDag) { %><span class="mote-tid"><%= m.tid %></span><% } %></h2>
+            <%# Øvelse i dag: øvelsens tid først, så møtets (med dato når møtet er en annen dag). %>
+            <% if (m.ovelseIDag) { %>
+                <p class="idag-linje"><%= t('forside.ovelseKl', { tid: m.ovelseIDag }) %> ·
+                    <%= m.dato === m.ovelse.dato ? t('forside.moteKl', { tid: m.tid }) : t('forside.moteDatoKl', { dato: formaterDato(m.dato, t), tid: m.tid }) %></p>
+            <% } %>
+            <% if (m.mine.length) { %><p class="idag-linje"><%= t('forside.duEr', { roller: m.mine.map(function (r) { return r.navn; }).join(', ') }) %></p><% } %>
+            <div class="idag-knapper">
+                <% if (m.musiker) { %><a href="<%= tenant.basePath %>/mote/<%= m.id %>/stand" class="knapp lampe" target="_blank" rel="noopener"><%= t('stand.apneKnapp') %></a><% } %>
+                <% if (harModul(tenant, 'kjoreplan')) { %><a href="<%= tenant.basePath %>/live/<%= m.id %>" class="knapp <%= m.musiker ? '' : 'lampe' %>"><%= t('mote.folgLive') %></a><% } %>
+                <% if (harIntercom) { %><a href="<%= tenant.basePath %>/intercom" class="knapp"><%= t('nav.intercom') %></a><% } %>
+                <% if (kanStyre) { %><a href="<%= tenant.basePath %>/kontrollrom/<%= m.id %>" class="knapp"><%= t('kontrollrom.tittel') %></a><% } %>
+            </div>
+        </section>
+    <% }); %>
+
+    <%# Kalenderen (v1.84): øverst til kalenderen har hentet vaktene første gang (users.kalender_hentet), så nederst.
+        «Ikke nå» skjuler kortet i denne nettleseren; lenken står alltid nederst også. %>
+    <% if (kalender && kalenderKort) { %>
+        <section class="kort kalender-kort" data-skjulbar="kalenderkort" aria-labelledby="kalender-kort-tittel">
+            <h2 id="kalender-kort-tittel"><%= t('forside.kalenderTittel') %></h2>
+            <p class="forklaring"><%= t('forside.kalenderTekst') %></p>
+            <div class="kalender-knapper">
+                <a href="<%= kalender.google %>" class="knapp" target="_blank" rel="noopener"><%= t('abonner.google') %></a>
+                <a href="<%= kalender.apple %>" class="knapp"><%= t('abonner.apple') %></a>
+                <a href="<%= kalender.outlook365 %>" class="knapp" target="_blank" rel="noopener"><%= t('abonner.outlook365') %></a>
+            </div>
+            <div class="kalender-bunn">
+                <a href="#din-lenke" class="hjelpetekst"><%= t('forside.kalenderFlere') %></a>
+                <button type="button" class="knapp liten sekundaer" data-skjul-husk="kalenderkort"><%= t('forside.ikkeNa') %></button>
+            </div>
+        </section>
+    <% } %>
 
     <%# Én knapp for hele sesongen. En frivillig som settes opp på et halvt år
         om gangen fikk ellers tjue møter å bekrefte ett og ett. %>
@@ -81,6 +124,25 @@
                                 </div>
                             <% } %>
                             <%- include('partials/ovelseMerke', { m: m }) %>
+                            <%# Din rolle og ditt svar (v1.84), og ja/nei rett her når du ikke har svart. %>
+                            <% if (harBemanning && m.mine && m.mine.length) { %>
+                                <div class="mote-mine">
+                                    <% m.mine.forEach(function (r) { %>
+                                        <span class="tag <%= !tenant.settings.krevSvar ? '' : r.svar === 'bekreftet' ? 'svar-ja' : r.svar === 'avslatt' ? 'svar-nei' : 'svar-venter' %>"><%= r.navn %><% if (tenant.settings.krevSvar) { %> · <%= r.svar === 'bekreftet' ? t('svar.tagBekreftet') : r.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter') %><% } %></span>
+                                    <% }); %>
+                                </div>
+                                <% if (tenant.settings.krevSvar) { m.mine.filter(function (r) { return r.svar === 'venter'; }).forEach(function (r) { %>
+                                    <form method="post" action="<%= tenant.basePath %>/mote/<%= m.id %>/svar" class="svar-rad">
+                                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                                        <input type="hidden" name="roleId" value="<%= r.roleId %>">
+                                        <input type="hidden" name="tilbake" value="forside">
+                                        <% if (m.mine.length > 1) { %><span class="hjelpetekst"><%= r.navn %>:</span><% } %>
+                                        <button type="submit" name="svar" value="bekreftet" class="knapp liten lampe"><%= t('forside.ja') %></button>
+                                        <button type="submit" name="svar" value="avslatt" class="knapp liten faresone"
+                                                data-bekreft="<%= t('forside.bekreftAvbud', { rolle: r.navn }) %>"><%= t('forside.kanIkke') %></button>
+                                    </form>
+                                <% }); } %>
+                            <% } %>
                         </div>
                         <% /* Livestyringen er bare synlig for dem som faktisk får bruke den —
                               samme rollekrav som selve styringssiden håndhever (kreverMoteRedigering). */ %>
@@ -124,7 +186,7 @@
             <p class="hjelpetekst"><%= t('abonner.oppdateres') %></p>
             <div class="lenke-boks">
                 <input type="text" readonly value="<%= kalender.https %>" id="lenke-personlig" aria-label="<%= t('felles.kopierbarLenke') %>">
-                <button type="button" class="knapp liten" data-kopier="lenke-personlig" data-kopiert="<%= t('moter.kopiert') %>\"><%= t('moter.kopier') %></button>
+                <button type="button" class="knapp liten" data-kopier="lenke-personlig" data-kopiert="<%= t('moter.kopiert') %>"><%= t('moter.kopier') %></button>
             </div>
             <details class="instruks">
                 <summary><%= t('moter.slikAbonnerer') %></summary>

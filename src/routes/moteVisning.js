@@ -736,7 +736,9 @@ router.post('/:id/mote-notat', async (req, res) => {
  * skjemaet — ellers kunne hvem som helst meldt avbud på andres vegne.
  */
 router.post('/:id/svar', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}`;
+    // Fra forsiden (v1.84): ja/nei rett i lista, og tilbake dit.
+    const fraForsiden = req.body.tilbake === 'forside';
+    const tilbake = fraForsiden ? `${req.tenant.basePath}/` : `${req.tenant.basePath}/mote/${req.params.id}`;
     const bruker = res.locals.session.user;
     if (!bruker || !sjekkCsrf(req)) return res.redirect(tilbake);
 
@@ -771,7 +773,7 @@ router.post('/:id/svar', async (req, res) => {
             console.error('Klarte ikke varsle om avbud:', feil.message);
         }
     }
-    res.redirect(`${tilbake}?svart=1`);
+    res.redirect(fraForsiden ? `${tilbake}?svart=${svar === 'bekreftet' ? 'ja' : 'nei'}` : `${tilbake}?svart=1`);
 });
 
 module.exports = router;

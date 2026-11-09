@@ -47,6 +47,8 @@ router.get('/', async (req, res) => {
         person = rad && rad.status === 'active' ? rad : null;
     }
     if (!person) return nekt();
+    // Kalenderen har hentet vaktene (v1.84): kalenderkortet flytter seg ned på forsiden. Feiler det, går feeden likevel ut.
+    usersRepo.merkKalenderHentet(req.tenant.id, person.id).catch((feil) => console.error('Klarte ikke merke kalenderhenting:', feil.message));
 
     const [moter, roller, personer] = await Promise.all([
         meetingsRepo.hentForPerson(req.tenant.id, person.id),

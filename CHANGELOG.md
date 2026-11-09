@@ -2,6 +2,25 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.84.0 – 9. november 2026
+
+**Forsiden og møtesiden for den frivillige.** Det du trenger, der du ser først.
+
+- **Rollen din og svaret ditt rett i lista:** under hvert møte i «Dine kommende møter» står hva du er satt opp som (Lyd, Vokal …)
+  og om du har svart. Har du ikke svart, er «Ja» og «Kan ikke» rett der, uten å åpne møtet. «Kan ikke» spør først, så ingen melder
+  avbud ved et uhell.
+- **«I dag» på møtedagen:** øverst på forsiden står dagens møte (eller øvelse) med rollen din, tiden og store knapper: «Følg møtet
+  live», notestativet for musikere, intercomen når organisasjonen har en kanal du kan bruke, og kontrollrommet for den som styrer.
+- **Kalenderen først:** til kalenderen din har hentet vaktene første gang, står «Få vaktene inn i kalenderen din» øverst med
+  knapper for Google, Apple og Outlook. «Ikke nå» skjuler kortet; lenken står fortsatt nederst på siden.
+- **Musikerroller:** under Innstillinger → Roller kan admin krysse av «Musikerrolle» (for dem som spiller eller synger). For dem er
+  «Åpne notestativ» den store knappen på møtesiden; alle andre får «Følg møtet live» først. Demoen har det på bandrollene.
+- **Kortere møteside på mobil:** ditt eget notat på hvert punkt ligger bak «Mitt notat», og står åpent når det står noe der.
+- **Svarene i bemanningen står som ord** («Ikke svart», «Avbud») i stedet for et spørsmålstegn. Bekreftet er fortsatt ✓.
+- **«Datoer» heter nå «Fravær»** i menyen, for det er der du melder dagene du ikke kan.
+
+**Migrering 080.**
+
 ## 1.83.1 – 9. november 2026
 
 **Rettelser fra en full gjennomgang av appen.**

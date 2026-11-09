@@ -509,6 +509,23 @@ async function settIntercomBase(tenantId, id, paa) {
     await pool.query('UPDATE users SET intercom_base = ? WHERE tenant_id = ? AND id = ?', [paa ? 1 : 0, tenantId, id]);
 }
 
+/**
+ * Kalenderkortet på forsiden (v1.84): når personens kalender sist hentet den personlige feeden. Skrives høyst én gang i døgnet
+ * (kalendere henter ofte), og leses av forsiden: før første henting står kortet øverst.
+ */
+async function merkKalenderHentet(tenantId, userId) {
+    await pool.query(
+        `UPDATE users SET kalender_hentet = NOW()
+          WHERE tenant_id = ? AND id = ? AND (kalender_hentet IS NULL OR kalender_hentet < NOW() - INTERVAL 1 DAY)`,
+        [tenantId, userId]
+    );
+}
+
+async function harHentetKalender(tenantId, userId) {
+    const [[r]] = await pool.query('SELECT kalender_hentet FROM users WHERE tenant_id = ? AND id = ?', [tenantId, userId]);
+    return !!(r && r.kalender_hentet);
+}
+
 async function settDesignTilgang(tenantId, id, { kanBestille, erDesigner }) {
     await pool.query(
         'UPDATE users SET kan_bestille_design = ?, er_designer = ? WHERE tenant_id = ? AND id = ?',
@@ -715,6 +732,8 @@ module.exports = {
     hentDesignTilgang,
     hentIntercomBase,
     settIntercomBase,
+    merkKalenderHentet,
+    harHentetKalender,
     settDesignTilgang,
     hentDesignere,
     settSprak,

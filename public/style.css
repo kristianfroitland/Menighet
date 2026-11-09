@@ -704,6 +704,27 @@ h1 {
     .styring-naa-tittel { font-size: 1.5rem; }
 }
 
+/* ---------- Den frivillige (v1.84): «I dag», rolle og svar i lista, kalenderkortet, notatet per punkt ---------- */
+.idag-kort { border: 2px solid var(--lampe); }
+.idag-merke {
+    display: inline-block; margin-bottom: 0.35rem; padding: 0.15rem 0.6rem; border-radius: 999px;
+    background: var(--lampe); color: #2b1c04; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.idag-kort h2 { margin: 0 0 0.35rem; }
+.idag-linje { margin: 0 0 0.35rem; color: var(--tekst-lys); }
+.idag-knapper { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.mote-mine { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+.svar-rad { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0 0; }
+.kalender-kort[hidden] { display: none; }
+.kalender-bunn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; margin-top: 0.9rem; }
+.punkt-notat { margin-top: 0.4rem; }
+.punkt-notat > summary { cursor: pointer; font-size: 0.85rem; color: var(--lenke); width: max-content; list-style: none; }
+.punkt-notat > summary::-webkit-details-marker { display: none; }
+/* En generell regel gjør summary i kjøreplanen til flex, og da forsvinner trekanten: eget tegn. */
+.punkt-notat > summary::before { content: '+'; display: inline-block; width: 1em; font-weight: 700; }
+.punkt-notat[open] > summary::before { content: '–'; }
+.svar-ord { font-weight: 500; }
+
 /* ---------- Kjøreplanen som utkast (v1.82) ---------- */
 .plan-utkast {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem;

@@ -25,14 +25,24 @@
         <% if (mote.tittel) { %><p class="undertekst" style="margin:0 0 0.75rem;"><%= formaterDato(mote.dato, t) %></p><% } %>
         <%- include('partials/planInfo', { tekst: mote.notat }) %>
         <%
-            /* Notestativet får fortsatt en egen tydelig knapp her, i tillegg
-               til menyen over: det er inngangen musikerne skal finne, og de
-               fleste av dem er ikke vant til å lete i en meny. */
+            /* Hovedknappen etter rolle (v1.84): den som står i en musikerrolle (Innstillinger → Roller), får notestativet
+               først; alle andre «Følg møtet live», og notestativet som en vanlig knapp under (når møtet har sanger). */
+            const _harSanger = harModul(tenant, 'sanger') && mote.kjoreplan.some(function (p) { return p.type === 'sang'; });
+            const _minIdTopp = session.user ? session.user.id : null;
+            const _mineRolleIder = mote.tildelinger.filter(function (x) { return x.userId === _minIdTopp; }).map(function (x) { return x.roleId; });
+            const _erMusiker = _harSanger && roller.some(function (r) { return r.er_musikerrolle && _mineRolleIder.includes(r.id); });
         %>
-        <% if (harModul(tenant, 'sanger') && mote.kjoreplan.some(function (p) { return p.type === 'sang'; })) { %>
-            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank"
+        <% if (_erMusiker) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank" rel="noopener"
                class="knapp lampe utvidet"><%= t('stand.apneKnapp') %></a>
             <p class="knapp-hint"><%= t('stand.apneKnappHint') %></p>
+        <% } %>
+        <% if (harModul(tenant, 'kjoreplan')) { %>
+            <a href="<%= tenant.basePath %>/live/<%= mote.id %>" class="knapp utvidet <%= _erMusiker ? '' : 'lampe' %>"<% if (_erMusiker) { %> style="margin-top:0.6rem;"<% } %>><%= t('mote.folgLive') %></a>
+        <% } %>
+        <% if (_harSanger && !_erMusiker) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank" rel="noopener"
+               class="knapp utvidet" style="margin-top:0.6rem;"><%= t('stand.apneKnapp') %></a>
         <% } %>
         <%
             /* Møteplanen redigeres herfra av dem som har lov. Lenken finnes
@@ -211,13 +221,17 @@
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
                         </div>
+                        <%# Ditt eget notat (v1.84): bak en liten knapp, så siden ikke blir lang på telefon. Åpent når det står noe. %>
                         <% if (session.user && session.user.id) { %>
-                            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" style="display:flex; gap:0.4rem; margin-top:0.5rem;">
-                                <input type="hidden" name="csrf" value="<%= csrf %>">
-                                <input type="hidden" name="punktId" value="<%= punkt.id %>">
-                                <input type="text" name="notat" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>" value="<%= mineNotater[punkt.id] || '' %>" style="flex:1;">
-                                <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
-                            </form>
+                            <details class="punkt-notat"<% if (mineNotater[punkt.id]) { %> open<% } %>>
+                                <summary><%= t('mote.mittNotat') %></summary>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" style="display:flex; gap:0.4rem; margin-top:0.4rem;">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="punktId" value="<%= punkt.id %>">
+                                    <input type="text" name="notat" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>" value="<%= mineNotater[punkt.id] || '' %>" style="flex:1;">
+                                    <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
+                                </form>
+                            </details>
                         <% } %>
                     </li>
                 <% }); %>
@@ -250,13 +264,14 @@
                                const merke = !visSvar ? ''
                                            : til.svar === 'bekreftet' ? 'svar-ja'
                                            : til.svar === 'avslatt' ? 'svar-nei' : 'svar-venter';
+                               /* Bekreftet er det vanlige og får et ✓; resten står som ord (v1.84), så ingen må gjette hva «?» er. */
                                const merkeTekst = til.svar === 'bekreftet' ? '✓'
-                                                : til.svar === 'avslatt' ? '✕' : '?';
+                                                : til.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter');
                                const merkeTittel = til.svar === 'bekreftet' ? t('svar.tagBekreftet')
                                                  : til.svar === 'avslatt' ? t('svar.tagAvslatt') : t('svar.tagVenter');
                             %>
                             <span class="tag bemanning-navn <%= merke %>" title="<%= visSvar ? merkeTittel + (til.svarNotat ? ' — ' + til.svarNotat : '') : (p ? p.navn : '') %>">
-                                <%= p ? p.navn : t('motevisning.ikkeSatt') %><% if (visSvar) { %><span class="svar-merke" role="img" aria-label="<%= merkeTittel %>"><%= merkeTekst %></span><% } %>
+                                <%= p ? p.navn : t('motevisning.ikkeSatt') %><% if (visSvar && til.svar === 'bekreftet') { %><span class="svar-merke" role="img" aria-label="<%= merkeTittel %>"><%= merkeTekst %></span><% } else if (visSvar) { %><span class="svar-merke svar-ord"> · <%= merkeTekst %></span><% } %>
                             </span>
                         <% }); %>
                     </div>
@@ -264,7 +279,7 @@
             <% }); %>
             <%# Forklaringen på ✓ ✕ ? — på telefon finnes ingen musepeker å holde over navnet med. %>
             <% if (tenant.settings.krevSvar) { %>
-                <p class="hjelpetekst svar-forklaring">✓ <%= t('svar.tagBekreftet') %> · ✕ <%= t('svar.tagAvslatt') %> · ? <%= t('svar.tagVenter') %></p>
+                <p class="hjelpetekst svar-forklaring">✓ <%= t('svar.tagBekreftet') %></p>
             <% } %>
         <% } %>
     </div>

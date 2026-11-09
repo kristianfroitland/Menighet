@@ -1387,14 +1387,17 @@ async function kjor(basis, org, annen, epostStub) {
     // hentes, UTEN innlogging (feeden er nøkkelbeskyttet, ikke sesjonsbeskyttet
     // — det er slik Google/Outlook/Apple henter den).
     {
-        const knapperFra = (html) => {
-            const blokk = (html.match(/<div class="kalender-knapper">([\s\S]*?)<\/div>/) || [])[1] || '';
-            return [...blokk.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
-        };
+        // Fra 1.84 står kalenderkortet (tre knapper) øverst til kalenderen har hentet vaktene; den fulle lista står alltid nederst.
+        const alleKnapper = (html) => [...html.matchAll(/<div class="kalender-knapper">([\s\S]*?)<\/div>/g)]
+            .map((b) => [...b[1].matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&')));
+        const knapperFra = (html) => alleKnapper(html).pop() || [];
         const feedStiFra = (adresse) => { const u = new URL(adresse.replace(/^webcal:\/\//, 'http://')); return u.pathname + u.search; };
 
-        const hrefs = knapperFra((await okt.hent(B + '/')).tekst);
+        const forsideHtml = (await okt.hent(B + '/')).tekst;
+        const hrefs = knapperFra(forsideHtml);
         sjekk('forsiden har fire kalenderknapper (ikke lenger én webcal-knapp)', hrefs.length, 4);
+        const kortKnapper = alleKnapper(forsideHtml).length > 1 ? alleKnapper(forsideHtml)[0] : [];
+        sjekk('kalenderkortet øverst (1.84): tre av de samme adressene som den fulle lista', [kortKnapper.length, kortKnapper.every((h) => hrefs.includes(h))], [3, true]);
         const google = hrefs.find((h) => h.startsWith('https://calendar.google.com/'));
         const apple = hrefs.find((h) => h.startsWith('webcal://'));
         const o365 = hrefs.find((h) => h.startsWith('https://outlook.office.com/'));

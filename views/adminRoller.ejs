@@ -42,6 +42,14 @@
                 <%= t('rol.erMatrolle') %>
             </label>
             <p class="hjelpetekst"><%= t('rol.erMatrolleHint') %></p>
+            <%# Musikerrolle (v1.84): notestativet er hovedknappen for dem. Bare med modulen Sanger. %>
+            <% if (harModul(tenant, 'sanger')) { %>
+            <label class="visning-valg" style="margin-top:0.5rem;">
+                <input type="checkbox" name="erMusiker"<% if (redigerRolle && redigerRolle.er_musikerrolle) { %> checked<% } %>>
+                <%= t('rol.erMusiker') %>
+            </label>
+            <p class="hjelpetekst"><%= t('rol.erMusikerHint') %></p>
+            <% } %>
             <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t(redigerRolle ? 'pers.lagreEndringer' : 'rolleradm.leggTilRolle') %></button>
             <% if (redigerRolle) { %>
                 <a href="<%= tenant.basePath %>/admin-roller" class="knapp liten" style="margin-top:0.75rem; background:transparent; color:var(--tekst-lys); border:1px solid var(--stein);"><%= t('felles.avbryt') %></a>
@@ -57,7 +65,7 @@
             <ul class="mote-liste">
                 <% roller.forEach(function(r, i) { %>
                     <li class="mote-rad">
-                        <div class="mote-dato"><a href="<%= tenant.basePath %>/admin-roller?rediger=<%= encodeURIComponent(r.id) %>" class="rad-tittel-lenke"><%= r.navn %></a><% if (r.gruppe === 'sondagsskole') { %> <span class="tag"><%= t('nav.sondagsskole') %></span><% } %><% if (r.er_matrolle) { %> <span class="tag">🍽 <%= t('mat.tittel') %></span><% } %></div>
+                        <div class="mote-dato"><a href="<%= tenant.basePath %>/admin-roller?rediger=<%= encodeURIComponent(r.id) %>" class="rad-tittel-lenke"><%= r.navn %></a><% if (r.gruppe === 'sondagsskole') { %> <span class="tag"><%= t('nav.sondagsskole') %></span><% } %><% if (r.er_matrolle) { %> <span class="tag">🍽 <%= t('mat.tittel') %></span><% } %><% if (r.er_musikerrolle && harModul(tenant, 'sanger')) { %> <span class="tag">♪ <%= t('rol.musiker') %></span><% } %></div>
                         <div class="rad-knapper">
                             <form method="post" action="<%= tenant.basePath %>/admin-roller/flytt" style="margin:0;">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">

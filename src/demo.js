@@ -59,7 +59,7 @@ async function lagDemo({ dataSprak, uiSprak, persona }) {
         await tenantsRepo.settDemo(tenantId, VARIGHET_TIMER);
         await tenantsRepo.lagreVisningsnavn(tenantId, { siteNavn: tekst.kirke, siteUndertekst: tekst.undertekst });
 
-        for (const r of tekst.roller) await staffingRepo.opprett(tenantId, r.navn, r.gruppe || null, !!r.mat);
+        for (const r of tekst.roller) await staffingRepo.opprett(tenantId, r.navn, r.gruppe || null, !!r.mat, !!r.musiker);
         const alleRoller = await staffingRepo.hentAlle(tenantId);
         const rolleId = Object.fromEntries(tekst.roller.map((r) => [r.key, alleRoller.find((x) => x.navn === r.navn).id]));
 

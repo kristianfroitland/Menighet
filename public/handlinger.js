@@ -3,7 +3,8 @@
  * lenger skript i attributter (bare filer fra appen og skript med sidens engangskode, se server.js), så malene
  * bruker data-attributter, og dette skriptet gjør det samme for hele appen:
  *
- *   data-bekreft="tekst"     på et skjema: spør før det sendes
+ *   data-bekreft="tekst"     på et skjema (eller en knapp i det): spør før det sendes
+ *   data-skjulbar="nøkkel"   et kort som kan skjules for godt, med en knapp data-skjul-husk="nøkkel" inni
  *   data-send-ved-endring    på et felt: sender skjemaet når valget endres
  *   data-skriv-ut            på en knapp: skriver ut siden
  *   data-kopier="felt-id"    på en knapp: kopierer feltets verdi, med data-kopiert som kvittering
@@ -24,13 +25,33 @@
     try { TEKST = JSON.parse((document.currentScript && document.currentScript.dataset.tekster) || '{}'); } catch (feil) { TEKST = {}; }
 
     // Fanges før sidens egne lyttere: sier personen nei, skal ingenting annet skje med skjemaet.
+    // `data-bekreft` kan også stå på selve knappen (v1.84): da spør bare den knappen («Kan ikke», ikke «Ja»).
     document.addEventListener('submit', function (e) {
         var skjema = e.target;
-        if (skjema && skjema.dataset && skjema.dataset.bekreft && !window.confirm(skjema.dataset.bekreft)) {
+        var knapp = e.submitter;
+        var tekst = (knapp && knapp.dataset && knapp.dataset.bekreft) || (skjema && skjema.dataset && skjema.dataset.bekreft);
+        if (tekst && !window.confirm(tekst)) {
             e.preventDefault();
             e.stopImmediatePropagation();
         }
     }, true);
+
+    // `data-skjul-husk="nøkkel"` på en knapp (v1.84): skjuler nærmeste `[data-skjulbar]` og husker det i nettleseren, så
+    // kortet ikke kommer tilbake («Ikke nå»). Det som står bak, finnes alltid også et annet sted på siden.
+    function skjulNokkel(n) { return 'showflow-skjult-' + n; }
+    document.addEventListener('click', function (e) {
+        var knapp = e.target && e.target.closest && e.target.closest('[data-skjul-husk]');
+        if (!knapp) return;
+        var boks = knapp.closest('[data-skjulbar]');
+        if (boks) boks.hidden = true;
+        try { localStorage.setItem(skjulNokkel(knapp.dataset.skjulHusk), '1'); } catch (feil) { /* privat vindu */ }
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+        var bokser = document.querySelectorAll('[data-skjulbar]');
+        for (var i = 0; i < bokser.length; i++) {
+            try { if (localStorage.getItem(skjulNokkel(bokser[i].dataset.skjulbar))) bokser[i].hidden = true; } catch (feil) { /* privat vindu */ }
+        }
+    });
 
     document.addEventListener('change', function (e) {
         var felt = e.target;

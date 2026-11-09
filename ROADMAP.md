@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 9. november 2026, v1.83.1. Erstatter `MANGLER.md` (sist oppdatert
+Status per 9. november 2026, v1.84.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -212,21 +212,18 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
    minutt). Gjennomgangen fant også at live og chat ikke sjekket om personen fortsatt var aktiv: en deaktivert person kunne
    koble til igjen med et token som varer i seks timer. Rettet samtidig.
 
-**B. Det den frivillige merker (størst verdi)**
+**B. Det den frivillige merker (størst verdi)** — **gjort i 1.84.0** (migrering 080):
 
-5. **Forsiden: rolle og svar rett i lista** (M) — «Dine kommende møter» viser bare tittel og dato. Vis hva du er satt opp som
-   (Lyd, Lys …) og om du har svart, med Ja/Nei på raden. I dag står «Du har 1 møte du ikke har svart på» uten å si hvilket.
-6. **«I dag»-kort på møtedagen** (M) — øverst på forsiden: møtet, din rolle, tiden, og store knapper til live-visningen og
-   intercomen (og notestativet for musikere).
-7. **Hovedknappen etter rolle** (S) — «Åpne notestativet» er den store knappen på møtesiden for alle, også lydteknikeren.
-   Vis den for musikere (sang-/bandroller), og «Følg møtet live» for de andre.
-8. **Møtesiden er lang på mobil** (S) — et notatfelt med «Lagre» under hvert punkt. Skjul det bak en liten «Notat»-knapp
-   per punkt (vis det åpent når det står noe der).
-9. **Svarstatus som ord** (S) — «?» ved navnene i bemanningen på møtesiden. Skriv «venter», «ja», «nei» (som i matrisen).
-10. **«Datoer» er fravær, men høres ut som «mine vakter»** (S) — fanen i bunnmenyen åpner «Meld dager du ikke kan». Kall den
-    «Fravær», eller vis dine kommende vakter øverst på siden og fraværet under.
-11. **Kalenderlenken er gjemt nederst** (S) — «Din personlige lenke» er det mest nyttige for en frivillig. Vis den som et
-    kort første gang («Få vaktene inn i kalenderen din»), og skjul det når de har brukt den.
+5. ~~**Forsiden: rolle og svar rett i lista**~~ — rollen og svaret på hver rad, «Ja» og «Kan ikke» (spør først) rett der
+   (`POST /mote/:id/svar` med `tilbake=forside`).
+6. ~~**«I dag»-kort på møtedagen**~~ — møtet eller øvelsen i dag, rollen, og knapper til live, notestativet (musikere),
+   intercomen (når personen har en kanal) og kontrollrommet (den som styrer).
+7. ~~**Hovedknappen etter rolle**~~ — `staffing_roles.er_musikerrolle`, krysses av under Roller (med modulen Sanger).
+8. ~~**Møtesiden er lang på mobil**~~ — notatet per punkt bak «Mitt notat», åpent når det står noe der.
+9. ~~**Svarstatus som ord**~~ — «Ikke svart» og «Avbud» ved navnene; bekreftet er fortsatt ✓.
+10. ~~**«Datoer» er fravær**~~ — heter nå «Fravær». (Kommende vakter øverst på den siden er ikke gjort; de står på forsiden.)
+11. ~~**Kalenderlenken er gjemt nederst**~~ — kortet står øverst til kalenderen har hentet feeden (`users.kalender_hentet`),
+    med «Ikke nå» (huskes i nettleseren).
 
 **C. Den som planlegger og styrer**
 
@@ -320,7 +317,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · tilgang per intercomkanal, varsler og direkte samtale · kjøreplanen som utkast · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · tilgang per intercomkanal, varsler og direkte samtale · kjøreplanen som utkast · forsiden for den frivillige («I dag», rolle og svar i lista, kalenderkortet, musikerroller) · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -343,7 +340,8 @@ kontrollrommet (skjerm 2 og uten nett).
 
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
-0. **Fase 6 B** (forsiden og møtesiden for den frivillige), som gir mest for flest. Fase 6 A er gjort i 1.83.1.
+0. **Fase 6 C** (den som planlegger og styrer: kjøreplanen og matrisen på mobil, live før start). Fase 6 A og B er gjort
+   i 1.83.1 og 1.84.0.
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
 2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
    anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),

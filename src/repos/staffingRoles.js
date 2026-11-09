@@ -124,22 +124,26 @@ function gyldigGruppe(gruppe) {
     return GRUPPER.includes(gruppe) ? gruppe : null;
 }
 
-async function opprett(tenantId, navn, gruppe, erMatrolle) {
+async function opprett(tenantId, navn, gruppe, erMatrolle, erMusiker = false) {
     const [[{ storste }]] = await pool.query(
         'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM staffing_roles WHERE tenant_id = ?',
         [tenantId]
     );
     await pool.query(
-        'INSERT INTO staffing_roles (tenant_id, navn, gruppe, er_matrolle, rekkefolge) VALUES (?, ?, ?, ?, ?)',
-        [tenantId, navn, gyldigGruppe(gruppe), !!erMatrolle, storste + 1]
+        'INSERT INTO staffing_roles (tenant_id, navn, gruppe, er_matrolle, er_musikerrolle, rekkefolge) VALUES (?, ?, ?, ?, ?, ?)',
+        [tenantId, navn, gyldigGruppe(gruppe), !!erMatrolle, !!erMusiker, storste + 1]
     );
 }
 
-async function oppdaterNavn(tenantId, id, navn, gruppe, erMatrolle) {
+/**
+ * `erMusiker` (v1.84): musikerrolle, notestativet er hovedknappen for dem. undefined = ikke oppgitt (modulen Sanger er av, og
+ * skjemaet viste ikke valget), og da røres den ikke.
+ */
+async function oppdaterNavn(tenantId, id, navn, gruppe, erMatrolle, erMusiker) {
     // `gruppe`/`erMatrolle` === undefined betyr «ikke oppgitt» — da røres de
     // ikke. Det skiller et skjema som bare endrer navnet fra ett som også
     // flytter rollen ut av søndagsskolen eller av/på som matrolle.
-    if (gruppe === undefined && erMatrolle === undefined) {
+    if (gruppe === undefined && erMatrolle === undefined && erMusiker === undefined) {
         await pool.query('UPDATE staffing_roles SET navn = ? WHERE tenant_id = ? AND id = ?', [navn, tenantId, id]);
         return;
     }
@@ -147,6 +151,7 @@ async function oppdaterNavn(tenantId, id, navn, gruppe, erMatrolle) {
     const verdier = [navn];
     if (gruppe !== undefined) { felter.push('gruppe = ?'); verdier.push(gyldigGruppe(gruppe)); }
     if (erMatrolle !== undefined) { felter.push('er_matrolle = ?'); verdier.push(!!erMatrolle); }
+    if (erMusiker !== undefined) { felter.push('er_musikerrolle = ?'); verdier.push(!!erMusiker); }
     verdier.push(tenantId, id);
     await pool.query(`UPDATE staffing_roles SET ${felter.join(', ')} WHERE tenant_id = ? AND id = ?`, verdier);
 }

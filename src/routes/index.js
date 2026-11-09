@@ -3,6 +3,9 @@ const router = lagRouter();
 
 const meetingsRepo = require('../repos/meetings');
 const designRepo = require('../repos/design');
+const staffingRolesRepo = require('../repos/staffingRoles');
+const intercomRepo = require('../repos/intercom');
+const planUtkast = require('../planUtkast');
 const usersRepo = require('../repos/users');
 const { kreverInnlogget, kreverModul } = require('../middleware/tenant');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
@@ -14,7 +17,8 @@ router.get('/', kreverInnlogget, async (req, res) => {
     // Bemanning finnes det ingen vakter — da er «mine» meningsløst og alle vises.
     const harMoter = harModul(req.tenant, 'moter');
     const harBemanning = harModul(req.tenant, 'bemanning');
-    const idag = new Date().toISOString().slice(0, 10);
+    // Norsk dato (v1.84): toISOString() gir UTC, og like etter midnatt var «i dag» i går.
+    const idag = iDag();
     const kommende = harMoter ? await meetingsRepo.hentKommende(req.tenant.id, idag) : [];
 
     const bruker = res.locals.session.user;
@@ -46,6 +50,32 @@ router.get('/', kreverInnlogget, async (req, res) => {
     // «Ja på alle» vises bare når det faktisk er noe å svare på.
     const antallVentende = harBemanning ? await meetingsRepo.antallVentende(req.tenant.id, bruker.id) : 0;
 
+    // Fase 6 B (v1.84): hva du er satt opp som på hvert møte, med svaret ditt, så lista kan vise det og ta imot ja/nei.
+    // `musiker`: en musikerrolle (notestativet er hovedknappen for dem).
+    const roller = harBemanning ? await staffingRolesRepo.hentMedMoteRoller(req.tenant.id) : [];
+    const rolleKart = new Map(roller.map((r) => [r.id, r]));
+    for (const m of kommende) {
+        m.mine = m.tildelinger
+            .filter((t) => t.userId === bruker.id && rolleKart.has(t.roleId))
+            .map((t) => ({ roleId: t.roleId, navn: rolleKart.get(t.roleId).navn, svar: t.svar, musiker: !!rolleKart.get(t.roleId).er_musikerrolle }));
+    }
+
+    // «I dag» (v1.84): møtene i dag (eller med øvelse i dag) du er satt opp på; den som styrer, får alle dagens møter.
+    const harSanger = harModul(req.tenant, 'sanger');
+    const iDagMoter = kommende
+        .filter((m) => (m.dato === idag || (m.ovelse && m.ovelse.dato === idag)) && (m.mine.length > 0 || kanStyre))
+        .map((m) => ({
+            ...m,
+            ovelseIDag: m.ovelse && m.ovelse.dato === idag ? m.ovelse.tid : null,
+            // En kjøreplan som er utkast, røper ikke engang at den har sanger (v1.82).
+            musiker: harSanger && m.mine.some((r) => r.musiker) && !planUtkast.erSkjult(m, ...planUtkast.leser(res))
+                && m.kjoreplan.some((p) => p.type === 'sang'),
+        }));
+    const harIntercom = iDagMoter.length > 0 && harModul(req.tenant, 'intercom')
+        && (await intercomRepo.kanalerFor(req.tenant.id, bruker.id, { admin: bruker.rolle === 'admin' || !!res.locals.session.masterAdmin })).length > 0;
+    // Kalenderkortet står øverst til kalenderen har hentet vaktene første gang (users.kalender_hentet).
+    const kalenderKort = !!kalender && !(await usersRepo.harHentetKalender(req.tenant.id, bruker.id));
+
     // Design-kortet: bare for dem som er bestiller eller designer, og bare tall for
     // bestillinger de selv får se. `erDesigner` kommer fra databasen via
     // middlewaren, aldri fra sesjonskaken. Andre slipper spørringen helt.
@@ -60,6 +90,8 @@ router.get('/', kreverInnlogget, async (req, res) => {
         antallVentende,
         csrf: sikreCsrf(req),
         bekreftetAntall: Number(req.query.bekreftet) || 0,
+        // Etter ja/nei fra lista (v1.84).
+        svartFraLista: ['ja', 'nei'].includes(req.query.svart) ? req.query.svart : null,
         visAlle,
         antallMine: mine.length,
         antallAlle: kommende.length,
@@ -68,6 +100,9 @@ router.get('/', kreverInnlogget, async (req, res) => {
         kanStyre,
         harMoter,
         harBemanning,
+        iDagMoter,
+        harIntercom,
+        kalenderKort,
         erAdmin: (bruker && bruker.rolle === 'admin') || !!res.locals.session.masterAdmin,
         formaterDato,
     });

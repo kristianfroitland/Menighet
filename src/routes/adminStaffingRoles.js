@@ -1,6 +1,7 @@
 const { lagRouter } = require('../ruter');
 const aktivitet = require('../aktivitet');
 const router = lagRouter();
+const { harModul } = require('../moduler');
 
 const staffingRolesRepo = require('../repos/staffingRoles');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
@@ -21,13 +22,15 @@ router.post('/lagre', async (req, res) => {
     // ikke «ikke oppgitt».
     const gruppe = req.body.gruppe === 'sondagsskole' ? 'sondagsskole' : null;
     const erMatrolle = req.body.erMatrolle === 'on';
+    // Musikerrolle (v1.84): bare når skjemaet viste valget (modulen Sanger), ellers blir den stående.
+    const erMusiker = harModul(req.tenant, 'sanger') ? req.body.erMusiker === 'on' : undefined;
 
     if (id) {
         const rolle = await staffingRolesRepo.finn(req.tenant.id, id);
-        await staffingRolesRepo.oppdaterNavn(req.tenant.id, id, navn, gruppe, erMatrolle);
+        await staffingRolesRepo.oppdaterNavn(req.tenant.id, id, navn, gruppe, erMatrolle, erMusiker);
         if (rolle) await aktivitet.logg(req, res, 'rolle.endret', { navn });
     } else {
-        await staffingRolesRepo.opprett(req.tenant.id, navn, gruppe, erMatrolle);
+        await staffingRolesRepo.opprett(req.tenant.id, navn, gruppe, erMatrolle, !!erMusiker);
         await aktivitet.logg(req, res, 'rolle.opprettet', { navn });
     }
     res.redirect(tilbake);

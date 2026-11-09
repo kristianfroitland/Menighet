@@ -29,6 +29,7 @@ const matRepo = require('../src/repos/mat');
 const sangerRepo = require('../src/repos/sanger');
 const bytteRepo = require('../src/repos/bytteforesporsler');
 const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
+const intercomRepo = require('../src/repos/intercom');
 const vedlegg = require('../src/vedlegg');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
 
@@ -441,6 +442,110 @@ async function kjor(basis, A, Bo) {
     sjekk('...og trekkes av den som la den ut', (await bytte(kokkBytte.id)).status, 'trukket');
 
     sjekkSant('ingenting i den andre organisasjonen er endret', (await tilstand(Bo)) === Bo.tilstandFor);
+
+    // ---------------------------------------------------------------
+    overskrift('Forsiden og møtesiden for den frivillige (v1.84)');
+    // ---------------------------------------------------------------
+    {
+        const { iDag } = require('../src/helpers');
+        const nb = require('../locales/nb.json');
+        const { tilgjengelighetsfunn } = require('./test-crawl');
+        // Et eget møte: de andre testene over har endret bemanningen på møtene i organisasjonen.
+        const fm = await meetingsRepo.opprett(A.tenantId, { dato: '2099-06-07', tid: '11:00', tittel: 'Frivilligmøte', notat: '' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, fm, { tittel: 'Velkommen', type: 'annet' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, fm, { tittel: 'Amazing Grace', type: 'sang', sangId: A.s1 });
+        const fmVelkommen = (await meetingsRepo.finn(A.tenantId, fm)).kjoreplan[0].id;
+        await meetingsRepo.settTildelinger(A.tenantId, fm, [{ roleId: A.lyd, userId: A.medlem }, { roleId: A.kjokken, userId: A.kokk }]);
+        const FM = `${A.B}/mote/${fm}`;
+        const svarNa = async () => (await pool.query('SELECT svar FROM tildelinger WHERE meeting_id = ? AND user_id = ? AND role_id = ?', [fm, A.medlem, A.lyd]))[0][0].svar;
+        const idagKort = (html) => (html.match(/<section class="kort idag-kort"[\s\S]*?<\/section>/) || [''])[0];
+        await pool.query("UPDATE tildelinger SET svar = 'venter' WHERE meeting_id = ? AND user_id = ?", [fm, A.medlem]);
+        let side = (await okter.medlem.hent(`${A.B}/`)).tekst;
+        sjekk('forsiden: rollen og «Ikke svart» på raden, med «Ja» og «Kan ikke» (som spør først) rett der',
+            [side.includes(`Lyd · ${nb['svar.tagVenter']}`), side.includes('name="tilbake" value="forside"'), side.includes(`data-bekreft="${nb['forside.bekreftAvbud'].replace('{rolle}', 'Lyd')}"`)],
+            [true, true, true]);
+        sjekk('...bare dine egne roller, ikke de andres på samme møte', /<span class="tag[^"]*">Kjøkken/.test(side), false);
+        sjekk('«Datoer» heter nå «Fravær» i menyen', side.includes(`>${nb['nav.kortDatoer']}<`), true);
+        await pool.query('UPDATE tenant_settings SET krev_svar = 0 WHERE tenant_id = ?', [A.tenantId]);
+        side = (await okter.medlem.hent(`${A.B}/`)).tekst;
+        sjekk('en menighet uten ja/nei: rollen står, uten svar og uten knappene', [side.includes('<span class="tag ">Lyd</span>'), side.includes('name="tilbake" value="forside"')], [true, false]);
+        await pool.query('UPDATE tenant_settings SET krev_svar = 1 WHERE tenant_id = ?', [A.tenantId]);
+        let r = await okter.medlem.post(`${FM}/svar`, { csrf: csrf.medlem, roleId: A.lyd, svar: 'bekreftet', tilbake: 'forside' });
+        sjekk('«Ja» fra forsiden: lagret, og tilbake til forsiden med en takk', [await svarNa(), r.sted, (await okter.medlem.hent(`${A.B}/?svart=ja`)).tekst.includes(nb['forside.svarJaLagret'])],
+            ['bekreftet', `${A.B}/?svart=ja`, true]);
+        side = (await okter.medlem.hent(`${A.B}/`)).tekst;
+        sjekk('...raden viser «Bekreftet», uten knappene', [side.includes(`Lyd · ${nb['svar.tagBekreftet']}`), side.includes('name="tilbake" value="forside"')], [true, false]);
+        r = await okter.medlem.post(`${FM}/svar`, { csrf: csrf.medlem, roleId: A.lyd, svar: 'avslatt', tilbake: 'forside' });
+        sjekk('«Kan ikke» fra forsiden: avbud lagret, tilbake til forsiden', [await svarNa(), r.sted], ['avslatt', `${A.B}/?svart=nei`]);
+        const fraMotesiden = await okter.medlem.post(`${FM}/svar`, { csrf: csrf.medlem, roleId: A.lyd, svar: 'bekreftet' });
+        sjekk('...uten «tilbake» går svaret til møtesiden som før', fraMotesiden.sted, `${FM}?svart=1`);
+
+        // I dag: et møte i dag med medlemmet på Lyd og en sang.
+        const idag = await meetingsRepo.opprett(A.tenantId, { dato: iDag(), tid: '23:59', tittel: 'Kveldsmøte', notat: '' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, idag, { tittel: 'Amazing Grace', type: 'sang', sangId: A.s1 });
+        await meetingsRepo.settTildelinger(A.tenantId, idag, [{ roleId: A.lyd, userId: A.medlem }]);
+        side = (await okter.medlem.hent(`${A.B}/`)).tekst;
+        const kort = idagKort(side);
+        sjekk('«I dag»: møtet, rollen og «Følg møtet live» — ikke kontrollrommet eller notestativet for en som ikke er musiker',
+            [kort.includes('Kveldsmøte'), kort.includes(nb['forside.duEr'].replace('{roller}', 'Lyd')), kort.includes(`/live/${idag}`), kort.includes(`/kontrollrom/${idag}`), kort.includes(`/mote/${idag}/stand`)],
+            [true, true, true, false, false]);
+        sjekk('...og siden består tilgjengelighetssjekken fra test-crawl', tilgjengelighetsfunn(side), []);
+        sjekk('...ingen «I dag» for et medlem som ikke er satt opp på møtet', idagKort((await okter.fri.hent(`${A.B}/`)).tekst), '');
+        const kanal = await intercomRepo.opprettKanal(A.tenantId, 'Scene');
+        sjekk('...intercom-knappen bare når organisasjonen har en kanal personen kan bruke',
+            [kort.includes(`${A.B}/intercom"`), idagKort((await okter.medlem.hent(`${A.B}/`)).tekst).includes(`${A.B}/intercom"`)], [false, true]);
+        await intercomRepo.slettKanal(A.tenantId, kanal);
+        sjekk('...den som styrer, får kortet for dagens møter med kontrollrommet, også uten å stå i bemanningen',
+            idagKort((await okter.admin.hent(`${A.B}/`)).tekst).includes(`/kontrollrom/${idag}`), true);
+
+        // Hovedknappen etter rolle: Lyd er ikke en musikerrolle ennå.
+        let mote = (await okter.medlem.hent(FM)).tekst;
+        sjekk('møtesiden for en som ikke er musiker: «Følg møtet live» er hovedknappen, notestativet en vanlig knapp under',
+            [mote.includes(`href="${A.B}/live/${fm}" class="knapp utvidet lampe"`), /\/stand" target="_blank" rel="noopener"\s+class="knapp utvidet" style/.test(mote)], [true, true]);
+        const musiker = async () => (await pool.query('SELECT er_musikerrolle AS m FROM staffing_roles WHERE id = ?', [A.lyd]))[0][0].m;
+        const rolleCsrf = async () => csrfFra((await okter.admin.hent(`${A.B}/admin-roller?rediger=${A.lyd}`)).tekst);
+        await okter.admin.post(`${A.B}/admin-roller/lagre`, { csrf: await rolleCsrf(), id: String(A.lyd), navn: 'Lyd', erMusiker: 'on' });
+        sjekk('admin krysser av «Musikerrolle» på rollen', await musiker(), 1);
+        mote = (await okter.medlem.hent(FM)).tekst;
+        sjekk('...da er notestativet hovedknappen (først), og live en vanlig knapp',
+            [/\/stand" target="_blank" rel="noopener"\s+class="knapp lampe utvidet"/.test(mote), mote.includes(`href="${A.B}/live/${fm}" class="knapp utvidet "`),
+                // Møtemenyen over har begge lenkene også, så rekkefølgen måles på knappene selv.
+                mote.search(/\/stand" target="_blank" rel="noopener"\s+class="knapp lampe utvidet"/) < mote.indexOf(`href="${A.B}/live/${fm}" class="knapp utvidet "`)], [true, true, true]);
+        sjekk('...men ikke for admin, som ser møtet uten å stå i bemanningen', (await okter.admin.hent(FM)).tekst.includes(`href="${A.B}/live/${fm}" class="knapp utvidet lampe"`), true);
+        const utenSang = await meetingsRepo.opprett(A.tenantId, { dato: '2099-06-14', tid: '11:00', tittel: 'Uten sang', notat: '' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, utenSang, { tittel: 'Bønn', type: 'annet' });
+        await meetingsRepo.settTildelinger(A.tenantId, utenSang, [{ roleId: A.lyd, userId: A.medlem }]);
+        const utenSide = (await okter.medlem.hent(`${A.B}/mote/${utenSang}`)).tekst;
+        sjekk('...og ikke på et møte uten sanger: der er det ingenting å åpne notestativet for',
+            [utenSide.includes(`href="${A.B}/live/${utenSang}" class="knapp utvidet lampe"`), /\/stand" target="_blank" rel="noopener"\s+class="knapp/.test(utenSide)], [true, false]);
+        sjekk('...og «I dag»-kortet har notestativet', idagKort((await okter.medlem.hent(`${A.B}/`)).tekst).includes(`/mote/${idag}/stand`), true);
+        await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [idag]);
+        sjekk('...men ikke når kjøreplanen er et utkast: knappen ville røpet at planen har sanger',
+            [idagKort((await okter.medlem.hent(`${A.B}/`)).tekst).includes(`/mote/${idag}/stand`), idagKort((await okter.medlem.hent(`${A.B}/`)).tekst).includes(`/live/${idag}`)], [false, true]);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [idag]);
+        await pool.query("INSERT INTO tenant_moduler_av (tenant_id, niva, modul) VALUES (?, 'org', 'sanger')", [A.tenantId]);
+        await okter.admin.post(`${A.B}/admin-roller/lagre`, { csrf: await rolleCsrf(), id: String(A.lyd), navn: 'Lyd' });
+        sjekk('uten Sanger viser skjemaet ikke valget, og en lagring tar det ikke bort', await musiker(), 1);
+        await pool.query("DELETE FROM tenant_moduler_av WHERE tenant_id = ? AND modul = 'sanger'", [A.tenantId]);
+
+        // Svarstatus som ord, og notatet bak en knapp.
+        await pool.query("UPDATE tildelinger SET svar = 'venter' WHERE meeting_id = ? AND user_id = ?", [fm, A.medlem]);
+        mote = (await okter.admin.hent(FM)).tekst;
+        sjekk('bemanningen på møtesiden: «Ikke svart» står som ord ved navnet', mote.includes(`<span class="svar-merke svar-ord"> · ${nb['svar.tagVenter']}</span>`), true);
+        sjekk('notatet per punkt står bak «Mitt notat», lukket når det er tomt', [mote.includes('<details class="punkt-notat">'), mote.includes(`<summary>${nb['mote.mittNotat']}</summary>`)], [true, true]);
+        await okter.medlem.post(`${FM}/notat`, { csrf: csrf.medlem, punktId: fmVelkommen, notat: 'Husk kabel' });
+        sjekk('...og åpent når det står noe der', (await okter.medlem.hent(FM)).tekst.includes('<details class="punkt-notat" open>'), true);
+
+        // Kalenderkortet: øverst til kalenderen har hentet vaktene.
+        side = (await okter.fri.hent(`${A.B}/`)).tekst;
+        sjekk('kalenderkortet står øverst for den som ikke har abonnert ennå', [side.includes('data-skjulbar="kalenderkort"'), side.includes('data-skjul-husk="kalenderkort"')], [true, true]);
+        const nokkel = await usersRepo.hentEllerLagKalenderNokkel(A.tenantId, A.fri);
+        const feed = await lagOkt(basis).hent(`${A.B}/feed.ics?k=${encodeURIComponent(nokkel)}`);
+        await new Promise((ok) => setTimeout(ok, 200));
+        side = (await okter.fri.hent(`${A.B}/`)).tekst;
+        sjekk('...når kalenderen har hentet vaktene, er kortet borte, og lenken står nederst som før',
+            [feed.status, side.includes('data-skjulbar="kalenderkort"'), side.includes('id="din-lenke"')], [200, false, true]);
+    }
 
     // Express 5 (v1.73) lar req.body være undefined når ingen parser tok imot forespørselen; rutene leser req.body.x.
     const annenType = await Promise.all([`${A.B}/logg-inn`, `${A.B}/admin-oppsett/paaminnelse`, `/logg-inn`].map((sti) =>

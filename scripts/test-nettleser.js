@@ -20,6 +20,7 @@ const { pool } = require('../src/db');
 const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
 const meetingsRepo = require('../src/repos/meetings');
+const staffingRolesRepo = require('../src/repos/staffingRoles');
 const { iDag } = require('../src/helpers');
 const nb = require('../locales/nb.json');
 const { lagTeller, ventPaaServer, startServer } = require('./testhjelp');
@@ -612,6 +613,29 @@ async function kjor(chromium, o) {
         }, null, { timeout: 8000 }).then(() => true, () => false);
         sjekk('data-reserve: en logo som ikke kan vises, byttes med reservemerket', logo, true);
         await pool.query('UPDATE tenant_settings SET logo_url = NULL WHERE tenant_id = ?', [o.tenantId]);
+
+        // Forsiden (v1.84): data-bekreft på én knapp i skjemaet («Kan ikke» spør, «Ja» gjør det ikke), og «Ikke nå» som huskes.
+        await staffingRolesRepo.opprett(o.tenantId, 'Lyd', null, false);
+        const lydRolle = (await staffingRolesRepo.hentAlle(o.tenantId)).find((r) => r.navn === 'Lyd').id;
+        await meetingsRepo.settTildelinger(o.tenantId, o.mote, [{ roleId: lydRolle, userId: o.admin }]);
+        const svaret = async () => (await pool.query('SELECT svar FROM tildelinger WHERE meeting_id = ? AND user_id = ?', [o.mote, o.admin]))[0][0].svar;
+        await side.goto(`${basis}${o.B}/`);
+        let sporsmal = 0;
+        const avvis = (d) => { sporsmal++; d.dismiss(); };
+        side.on('dialog', avvis);
+        await side.click('.svar-rad button[value="avslatt"]');
+        await vent(800);
+        const etterAvbrutt = await svaret();
+        await Promise.all([side.waitForNavigation(), side.click('.svar-rad button[value="bekreftet"]')]);
+        side.off('dialog', avvis);
+        sjekk('forsiden: «Kan ikke» spør først (og «Avbryt» sender ikke), «Ja» sender uten å spørre',
+            [sporsmal, etterAvbrutt, await svaret(), side.url().endsWith('/?svart=ja')], [1, 'venter', 'bekreftet', true]);
+        const synligKort = () => side.evaluate(() => { const k = document.querySelector('[data-skjulbar="kalenderkort"]'); return !!k && !k.hidden && k.offsetHeight > 0; });
+        const forKlikk = await synligKort();
+        await side.click('[data-skjul-husk="kalenderkort"]');
+        const etterKlikk = await synligKort();
+        await side.goto(`${basis}${o.B}/`);
+        sjekk('«Ikke nå» skjuler kalenderkortet, og det holder seg borte når siden lastes på nytt', [forKlikk, etterKlikk, await synligKort()], [true, false, false]);
 
         // ---------------------------------------------------------------
         overskrift('Filer på iPhone som app på hjemskjermen');
