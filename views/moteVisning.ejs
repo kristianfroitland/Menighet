@@ -287,7 +287,7 @@
                    data-omtale data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>">
             <button type="submit" class="knapp liten"><%= t('chat.send') %></button>
         </form>
-        <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('mote.omtaleHale') %></p>
+        <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong><%= t('mote.omtaleEksempel') %></strong> <%= t('mote.omtaleHale') %></p>
         <p class="hjelpetekst" id="chat-status"></p>
     </div>
     <% } %>

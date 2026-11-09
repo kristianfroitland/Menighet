@@ -90,7 +90,7 @@
             <textarea id="notat" name="notat" rows="3" data-omtale
                       data-personer="<%= jsonForScript(personer.map(function (p) { return { navn: p.navn }; })) %>"
                       placeholder="<%= t('moter.beskrivHint') %>"></textarea>
-            <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('moter.omtaleHjelp') %></p>
+            <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong><%= t('mote.omtaleEksempel') %></strong> <%= t('moter.omtaleHjelp') %></p>
             <p class="hjelpetekst"><%= t('moter.notatHjelp') %></p>
             <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('moter.leggTil') %></button>
             <p class="hjelpetekst"><%= t('moter.nesteSteg') %></p>
@@ -101,7 +101,7 @@
         <div class="melding"><%= t('moter.antallSlettet').replace('{n}', antallSlettet) %></div>
     <% } %>
     <% if (serieMelding.laget !== null) { %>
-        <div class="melding"><%= t('serie.laget').replace('{n}', serieMelding.laget) %></div>
+        <div class="melding"><%= t('serie.laget', { n: serieMelding.laget }) %></div>
     <% } %>
     <% if (serieMelding.feil) { %>
         <div class="melding feil"><%= ({ dato: t('serie.feil_dato'), slutt: t('serie.feil_slutt'), monster: t('serie.feil_monster'), tid: t('serie.feil_tid'), motedato: t('moter.feil_dato') })[serieMelding.feil] %></div>

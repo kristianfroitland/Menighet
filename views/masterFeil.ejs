@@ -26,7 +26,7 @@
                     <strong class="feillogg-melding"><%= String(f.melding).split('\n')[0] %></strong>
                 </div>
                 <div class="hjelpetekst">
-                    <%= t('feillogg.antall').replace('{n}', f.antall) %>
+                    <%= t('feillogg.antall', { n: f.antall }) %>
                     · <%= t('feillogg.sist').replace('{tid}', tid(f.sist_sett)) %>
                     · <%= t('feillogg.forst').replace('{tid}', tid(f.forste_gang)) %>
                     <% if (lost) { %> · <%= t('feillogg.lostTid').replace('{tid}', tid(f.lost_tid)) %><% } %>

@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 9. november 2026, v1.83.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 9. november 2026, v1.83.1. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -193,6 +193,73 @@ databehandleravtale (Fase 3).
 
 ---
 
+## Fase 6 — Fra bug- og UX-testen 9. november 2026 (v1.83.0)
+
+Funnet ved å gå gjennom appen i nettleseren som admin og som frivillig, på mobil (375 px) og PC, i en demo med
+realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som over (S/M/L).
+
+**A. Feil som bør rettes nå**
+
+1. ~~**«Prøv som …» på den engelske demosiden ga en feilside**~~ — **rettet i 1.83.1:** språklista
+   (`tilgjengeligeSprak()` gir `{kode, navn}`) gikk inn i `acceptsLanguages` som objekter. Gjaldt alle som ikke kom fra den
+   norske siden, **siden 1.58** (18. okt). Ny test i test-sikkerhet (engelsk demo, tysk nettleser). Sjekk /master/feil i
+   produksjonen for hvor mange som har truffet den. (S)
+2. ~~**«@navn» står på norsk i alle språk**~~ — **rettet i 1.83.1** (`mote.omtaleEksempel`, og test-oversettelser feiler på et
+   hardkodet «@navn»).
+3. ~~**Flertall**~~ — **rettet i 1.83.1:** `t(nøkkel, { n })` velger `<nøkkel>En` når n er 1 (ni tekster har fått entall).
+   **Gjenstår:** polsk og ukrainsk har egne former for 2–4 og 5+ («3 spotkania»), og flere tekster har fortsatt «(er)».
+4. ~~**En åpen live-tilkobling får ikke vite om en ny rolle**~~ — **rettet i 1.83.1** (`sjekkTilkoblede` i ws.js hvert
+   minutt). Gjennomgangen fant også at live og chat ikke sjekket om personen fortsatt var aktiv: en deaktivert person kunne
+   koble til igjen med et token som varer i seks timer. Rettet samtidig.
+
+**B. Det den frivillige merker (størst verdi)**
+
+5. **Forsiden: rolle og svar rett i lista** (M) — «Dine kommende møter» viser bare tittel og dato. Vis hva du er satt opp som
+   (Lyd, Lys …) og om du har svart, med Ja/Nei på raden. I dag står «Du har 1 møte du ikke har svart på» uten å si hvilket.
+6. **«I dag»-kort på møtedagen** (M) — øverst på forsiden: møtet, din rolle, tiden, og store knapper til live-visningen og
+   intercomen (og notestativet for musikere).
+7. **Hovedknappen etter rolle** (S) — «Åpne notestativet» er den store knappen på møtesiden for alle, også lydteknikeren.
+   Vis den for musikere (sang-/bandroller), og «Følg møtet live» for de andre.
+8. **Møtesiden er lang på mobil** (S) — et notatfelt med «Lagre» under hvert punkt. Skjul det bak en liten «Notat»-knapp
+   per punkt (vis det åpent når det står noe der).
+9. **Svarstatus som ord** (S) — «?» ved navnene i bemanningen på møtesiden. Skriv «venter», «ja», «nei» (som i matrisen).
+10. **«Datoer» er fravær, men høres ut som «mine vakter»** (S) — fanen i bunnmenyen åpner «Meld dager du ikke kan». Kall den
+    «Fravær», eller vis dine kommende vakter øverst på siden og fraværet under.
+11. **Kalenderlenken er gjemt nederst** (S) — «Din personlige lenke» er det mest nyttige for en frivillig. Vis den som et
+    kort første gang («Få vaktene inn i kalenderen din»), og skjul det når de har brukt den.
+
+**C. Den som planlegger og styrer**
+
+12. **Kjøreplanen på mobil** (M) — hvert punkt tar nesten en halv skjerm, med en stor rød «Slett». Gjør lista kompakt, og
+    legg «Slett» inn under «Endre», så den ikke trykkes ved et uhell.
+13. **Møtemenyen bryter over to linjer på mobil** (S) — «Oversikt · Rediger · Program · Under møtet ▾».
+14. **Overskriften på redigeringssiden er «Admin»** (S) — vis møtets navn (eller organisasjonens), ikke tilgangsnivået.
+15. **Matrisen på telefon** (M) — tabellen må dras sidelengs. På smal skjerm: ett kort per møte med rollene under hverandre.
+16. **Live før start** (S) — viser bare «Venter på at møtet skal starte». Vis første punkt, starttiden og nedtelling, eller
+    hele planen (som «Vis liste»).
+
+**D. Intercom videre**
+
+17. **Prøv på ekte utstyr** — telefoner (iPhone og Android, med skjermen låst og ulåst), push-varsel ved aktivitet, og
+    basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen.
+18. **iPhone: lyden stopper når skjermen låses** (M) — Safari stopper nettsider i bakgrunnen. Si det tydelig på siden
+    («Hold skjermen på»), og vurder en enkel app-innpakning hvis det blir et problem i praksis.
+19. **Basestasjonens oppsett lagres bare i nettleseren** (S–M) — porter, lydkort og terskler er borte hvis PC-en byttes eller
+    nettleseren tømmes. Lagre oppsettet på organisasjonen (navngitte basestasjoner).
+
+**E. Salg og demo**
+
+20. **Demoen har ingen intercomkanaler** (S) — de som prøver, ser aldri intercomen. Legg inn kanaler (Produksjon, Lyd, Lys),
+    noen lagt til, og et møte med kjøreplanen som utkast, og nevn det i rollebeskrivelsene på /demo.
+21. **Knappene på /demo står skjevt** (S) — «Prøv som møteleder» bryter over to linjer mens de andre ikke gjør det.
+
+**F. Teknisk**
+
+22. **Søkets «sist brukt» på sanger kan avsløre en sang i en kjøreplan som er utkast** (S) — teller med møter som ikke er
+    publisert. Tell bare publiserte for dem som ikke redigerer møter.
+23. **Test hele salgssiden og demoen på flere språk** (S) — demofeilen slapp gjennom fordi alle testene brukte norsk.
+    test-crawl går alt innlogget på åtte språk, men ikke /demo og /prov.
+
 ## Teknisk gjeld (flettes inn underveis)
 
 - **`tenant_smtp_config` er ubrukt fra 1.65** og har kundenes gamle innstillinger, også krypterte passord. Fjern
@@ -276,6 +343,7 @@ kontrollrommet (skjerm 2 og uten nett).
 
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
+0. **Fase 6 B** (forsiden og møtesiden for den frivillige), som gir mest for flest. Fase 6 A er gjort i 1.83.1.
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
 2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
    anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),

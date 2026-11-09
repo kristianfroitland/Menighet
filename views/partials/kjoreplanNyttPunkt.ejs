@@ -32,6 +32,6 @@
             <input type="number" id="<%= prefiks %>varighetMin" name="varighetMin" min="1" placeholder="<%= t('rediger.fEks4') %>">
             <label for="<%= prefiks %>punktNotat"><%= t('felles.notatValgfritt') %></label>
             <input type="text" id="<%= prefiks %>punktNotat" name="punktNotat" data-omtale data-personer="<%= omtalePersoner %>" placeholder="<%= t('rediger.fEksToneartHvemSom') %>">
-            <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong>@navn</strong> <%= t('red.omtalePunkt') %></p>
+            <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong><%= t('mote.omtaleEksempel') %></strong> <%= t('red.omtalePunkt') %></p>
             <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('red.leggTilPunkt') %></button>
         </form>

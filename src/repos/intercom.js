@@ -138,7 +138,8 @@ async function flyttKanal(tenantId, id, retning) {
 }
 
 /**
- * Til den periodiske sjekken av dem som er koblet til: navn, status, rolle og basetilgang, for de oppgitte personene i
+ * Til den periodiske sjekken av dem som er koblet til (intercom, og fra 1.83.1 live og chat i src/ws.js): navn, status,
+ * rolle og basetilgang, for de oppgitte personene i
  * én organisasjon. Personer som ikke finnes (slettet), står ikke i kartet.
  */
 async function hentPersoner(tenantId, brukerIder) {

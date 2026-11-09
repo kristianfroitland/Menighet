@@ -10,6 +10,7 @@ const samtalerRepo = require('./repos/samtaler');
 const standSync = require('./standSync');
 const samtidig = require('./samtidig');
 const intercom = require('./intercom');
+const intercomRepo = require('./repos/intercom');
 const planUtkast = require('./planUtkast');
 
 // Hvilke websocket-klienter som følger med på hvilket møte
@@ -23,6 +24,11 @@ const chatKlienter = new Map(); // userId -> Set<ws>
 function settOpp(server) {
     const wss = new WebSocketServer({ noServer: true });
     intercom.startTimere();
+    // Rollen og statusen til dem som er koblet til live og chat (v1.83.1), som intercomen gjør: en som blir møteleder, ser en
+    // kjøreplan som er utkast uten å laste siden på nytt, og en som deaktiveres, kobles fra. Før ble de lest bare ved oppkobling.
+    setInterval(() => {
+        sjekkTilkoblede().catch((feil) => console.error('Live: sjekken av tilkoblede feilet:', feil.message));
+    }, Number(process.env.LIVE_SJEKK_MS) || 60000).unref();
 
     // Cloudflare kutter en stille tilkobling etter 100 sekunder (v1.64.5). Live-visningen er stille lenge
     // mellom hvert punkt, og selv om sidene kobler til igjen, kan en oppdatering komme i det hullet.
@@ -59,6 +65,7 @@ function settOpp(server) {
             wss.handleUpgrade(req, socket, head, (ws) => {
                 ws.userId = verifisertChat.userId;
                 ws.tenantId = verifisertChat.tenantId;
+                ws.chat = true;
                 if (!chatKlienter.has(ws.userId)) chatKlienter.set(ws.userId, new Set());
                 chatKlienter.get(ws.userId).add(ws);
                 // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
@@ -146,13 +153,15 @@ function settOpp(server) {
             socket.destroy();
             return;
         }
-        if (!bruker) {
+        // Også statusen (v1.83.1): tokenet varer i seks timer, så en deaktivert person kunne ellers koblet til igjen.
+        if (!bruker || bruker.status !== 'active') {
             socket.destroy();
             return;
         }
 
         wss.handleUpgrade(req, socket, head, (ws) => {
             ws.moteId = moteId;
+            ws.tenantId = moteMedTenant.tenantId;
             ws.userId = verifisert.userId;
             ws.sprak = bruker.sprak;
             // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert.
@@ -192,6 +201,39 @@ function settOpp(server) {
     });
 
     return wss;
+}
+
+/** Se setInterval i settOpp. Eksportert for testene. */
+async function sjekkTilkoblede() {
+    const alle = [];
+    for (const settet of klienterPerMote.values()) for (const ws of settet) alle.push(ws);
+    for (const settet of chatKlienter.values()) for (const ws of settet) alle.push(ws);
+    const perTenant = new Map();
+    for (const ws of alle) {
+        if (!ws.tenantId) continue;
+        if (!perTenant.has(ws.tenantId)) perTenant.set(ws.tenantId, new Set());
+        perTenant.get(ws.tenantId).add(ws.userId);
+    }
+    const endrede = new Set();
+    for (const [tenantId, ider] of perTenant) {
+        const personer = await intercomRepo.hentPersoner(tenantId, [...ider]);
+        for (const ws of alle) {
+            if (ws.tenantId !== tenantId) continue;
+            const p = personer.get(ws.userId);
+            if (!p || p.status !== 'active') {
+                try { ws.close(4001); } catch { /* lukket */ }
+            } else if (!ws.chat && p.rolle !== ws.rolle) {
+                ws.rolle = p.rolle;
+                endrede.add(ws);
+            }
+        }
+    }
+    const perMote = new Map();
+    for (const ws of endrede) {
+        if (!perMote.has(ws.moteId)) perMote.set(ws.moteId, await meetingsRepo.hentForWs(ws.moteId));
+        const mote = perMote.get(ws.moteId);
+        if (mote) sendStatusTil(ws, mote).catch(() => {});
+    }
 }
 
 async function sendStatusTil(ws, moteMedTenant) {
@@ -348,4 +390,4 @@ async function kringkastSamtale(samtaleId, melding, utenomUserId) {
     }
 }
 
-module.exports = { settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale, byggStatus };
+module.exports = { settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale, byggStatus, sjekkTilkoblede };

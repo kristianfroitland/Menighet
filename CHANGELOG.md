@@ -2,6 +2,19 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.83.1 – 9. november 2026
+
+**Rettelser fra en full gjennomgang av appen.**
+
+- **«Prøv som …» på den engelske demosiden virker igjen.** Siden 1.58 fikk alle som ikke kom fra den norske siden, en
+  feilside i stedet for demoen.
+- **«@navn» står nå på ditt språk** («@name», «@namn» …) i hjelpeteksten om å nevne noen. Det sto på norsk i alle språk.
+- **Entall der det bare er ett:** «Du har 1 møte du ikke har svart på» (ikke «1 møter»), «1 punkt i møteplanen», «1 ubemannet
+  rolle» og flere, på alle språkene.
+- **Live-visningen følger rollen din:** blir du møteleder mens live-visningen står åpen, ser du en kjøreplan som er utkast
+  uten å laste siden på nytt. Blir en person deaktivert, kobles de fra live-visningen og chatten innen et minutt, og kommer ikke
+  inn igjen.
+
 ## 1.83.0 – 9. november 2026
 
 **Intercom: tilgang per kanal, varsel når det skjer noe, og direkte til én person.**

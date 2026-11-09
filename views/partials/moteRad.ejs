@@ -56,7 +56,7 @@ m.tildelinger.forEach(function (til) {
         <% } %>
         <% if (harModul(tenant, 'kjoreplan') && m.planPublisert === false) { %><span class="tag plan-utkast-merke"><%= t('utkast.merke') %></span><% } %>
         <% if (harModul(tenant, 'kjoreplan') && m.kjoreplan.length > 0) { %>
-            <div class="hjelpetekst" style="margin-top:0.3rem;"><%= t('moter.antallPunkter').replace('{n}', m.kjoreplan.length) %></div>
+            <div class="hjelpetekst" style="margin-top:0.3rem;"><%= t('moter.antallPunkter', { n: m.kjoreplan.length }) %></div>
         <% } %>
         <% if (m.notat) { %>
             <div class="hjelpetekst" style="margin-top:0.2rem;"><%= m.notat %></div>

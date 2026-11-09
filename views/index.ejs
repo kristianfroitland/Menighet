@@ -21,7 +21,7 @@
     <%# Hele svar-delen forsvinner for menigheter som har slått av ja/nei.
         Der er alt bekreftet i det øyeblikket noen settes opp. %>
     <% if (tenant.settings.krevSvar && bekreftetAntall > 0) { %>
-        <div class="melding"><%= t('svar.bekreftetAlle').replace('{n}', bekreftetAntall) %></div>
+        <div class="melding"><%= t('svar.bekreftetAlle', { n: bekreftetAntall }) %></div>
     <% } %>
 
     <%# Én knapp for hele sesongen. En frivillig som settes opp på et halvt år
@@ -29,7 +29,7 @@
     <% if (tenant.settings.krevSvar && antallVentende > 0) { %>
         <div class="kort ventende-kort">
             <div>
-                <strong><%= t('svar.ventendeTittel').replace('{n}', antallVentende) %></strong>
+                <strong><%= t('svar.ventendeTittel', { n: antallVentende }) %></strong>
                 <p class="hjelpetekst"><%= t('svar.ventendeHjelp') %></p>
             </div>
             <form method="post" action="<%= tenant.basePath %>/bekreft-alle" style="margin:0;">

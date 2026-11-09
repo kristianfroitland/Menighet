@@ -34,7 +34,7 @@
             </p>
 
             <% if (antallHull > 0) { %>
-                <div class="melding feil"><%= t('matrise.antallHull').replace('{n}', antallHull) %></div>
+                <div class="melding feil"><%= t('matrise.antallHull', { n: antallHull }) %></div>
             <% } %>
 
             <div class="tabell-omslag">

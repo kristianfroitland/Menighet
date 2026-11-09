@@ -177,8 +177,10 @@ router.post('/demo', async (req, res, next) => {
         return visDemo(req, res, sprak, 'opptatt', 503);
     }
 
-    // Innholdet er norsk eller engelsk; appen selv får besøkerens språk av de åtte.
-    const uiSprak = sprak === 'nb' ? 'nb' : (req.acceptsLanguages(...tilgjengeligeSprak().filter((k) => k !== 'nb')) || 'en');
+    // Innholdet er norsk eller engelsk; appen selv får besøkerens språk av de åtte. tilgjengeligeSprak() gir { kode, navn }:
+    // før 1.84 gikk objektene rett inn her, og alle som ikke kom fra den norske siden, fikk en feilside i stedet for demoen.
+    const koder = tilgjengeligeSprak().map((s) => s.kode).filter((k) => k !== 'nb');
+    const uiSprak = sprak === 'nb' ? 'nb' : (req.acceptsLanguages(...koder) || 'en');
     let laget;
     try {
         laget = await demo.lagDemo({ dataSprak: sprak, uiSprak, persona });

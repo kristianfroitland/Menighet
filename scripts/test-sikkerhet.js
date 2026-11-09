@@ -2227,6 +2227,16 @@ async function kjor(basis, org, annen, epostStub) {
             [forste.status, !!forste.slug, inne.status, inne.tekst.includes('class="demo-linje"'), /<option value="frivillig" selected>/.test(inne.tekst)],
             [302, true, 200, true, true]);
 
+        // Den engelske demoen med en tysk nettleser (v1.84): før ga den en feilside (språkene gikk inn som objekter, ikke koder).
+        const engelsk = lagOkt(basis);
+        const csrfEngelsk = csrfFra((await engelsk.hent('/demo?lang=en')).tekst);
+        const rEngelsk = await engelsk.post('/demo', { csrf: csrfEngelsk, persona: 'admin', lang: 'en' },
+            { headers: { 'X-Forwarded-For': '9.9.9.2, 10.9.8.8', 'Accept-Language': 'de-DE,de;q=0.9,en;q=0.8' } });
+        const engelskSlug = (/^\/t\/(demo-[0-9a-f]+)\/$/.exec(rEngelsk.sted || '') || [])[1];
+        if (engelskSlug) demoSlugger.push(engelskSlug);
+        const engelskInne = engelskSlug ? await engelsk.hent(`/t/${engelskSlug}/`) : { tekst: '' };
+        sjekk('den engelske demoen virker, og appen står på nettleserens språk (tysk)', [rEngelsk.status, !!engelskSlug, /<html lang="de"/.test(engelskInne.tekst)], [302, true, true]);
+
         const csrfInne = csrfFra(inne.tekst);
         const byttUten = await besok.post(D + '/demo/bytt', { persona: 'admin' });
         const bytt = await besok.post(D + '/demo/bytt', { csrf: csrfInne, persona: 'admin' });

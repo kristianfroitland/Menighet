@@ -43,7 +43,7 @@
             <input type="text" id="tittel" name="tittel" value="<%= mote.tittel %>" placeholder="<%= t('moter.tittelHint') %>">
             <label for="notat"><%= t('rediger.generellBeskrivelse') %></label>
             <textarea id="notat" name="notat" rows="3" data-omtale data-personer="<%= omtalePersoner %>" placeholder="<%= t('moter.beskrivHint') %>"><%= mote.notat %></textarea>
-            <p class="hjelpetekst"><%= t('red.notatHjelp') %> <strong>@navn</strong> <%= t('moter.omtaleHjelp') %></p>
+            <p class="hjelpetekst"><%= t('red.notatHjelp') %> <strong><%= t('mote.omtaleEksempel') %></strong> <%= t('moter.omtaleHjelp') %></p>
             <button type="submit" class="knapp liten" style="margin-top:0.9rem;"><%= t('red.lagreDetaljer') %></button>
         </form>
     </div>
@@ -91,7 +91,7 @@
         <p class="forklaring"><%= t('red.kjoreplanForklaring') %></p>
 
         <% if (lagtTil > 0) { %>
-            <div class="melding"><%= t('red.lagtTil').replace('{n}', lagtTil) %></div>
+            <div class="melding"><%= t('red.lagtTil', { n: lagtTil }) %></div>
         <% } %>
         <% if (malLagret) { %>
             <div class="melding"><%= t('rediger.malenErLagretDuFinner') %></div>

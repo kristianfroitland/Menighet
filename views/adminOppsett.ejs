@@ -18,7 +18,7 @@
     <% if (lagret) { %><div class="melding"><%= t('visning.lagret') %></div><% } %>
     <% if (feedByttet) { %><div class="melding"><%= t('oppsett.gamleLenkerAv') %></div><% } %>
     <% if (ryddet > 0) { %>
-        <div class="melding"><%= t('visning.krevSvarRyddet').replace('{n}', ryddet) %></div>
+        <div class="melding"><%= t('visning.krevSvarRyddet', { n: ryddet }) %></div>
     <% } %>
 
     <p class="forklaring"><%= t('oppsett.forklaring') %></p>

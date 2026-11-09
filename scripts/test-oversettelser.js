@@ -39,7 +39,7 @@ const SPRAK = ['nb', 'da', 'sv', 'en', 'de', 'es', 'pl', 'uk'];
 // Bokstavelig tekst som SKAL stå uoversatt: produktnavn, tekniske ord som leverandørene
 // selv bruker, eksempeladresser i placeholder, HTML-entiteter og CSS-klasser i uttrykk.
 const UNNTAK = new Set([
-    'Admin', '@navn', '&times;', 'BPM', 'Port', 'SMTP-host', 'Client ID', 'Client secret',
+    'Admin', '&times;', 'BPM', 'Port', 'SMTP-host', 'Client ID', 'Client secret',
     'Client ID (Application ID)', 'Redirect-URI', 'Outlook:', 'WLG Media', 'Møteplanlegger', 'Showflow',
     'kirken-din.no', 'post@wlg.no', 'navn@epost.no', 'kari@epost.no', 'din@epost.no', 'common',
     // Verdien i <meta name="color-scheme"> (head.ejs, v1.55) — et CSS-nøkkelord, ikke tekst.
@@ -94,6 +94,26 @@ for (const k of SPRAK.slice(1)) {
 for (const k of SPRAK) {
     const tomme = Object.entries(L[k]).filter(([n, v]) => !String(v).trim() || v === n).map(([n]) => n);
     sjekk(`${k}: ingen tomme verdier og ingen verdi lik nøkkelen`, tomme.slice(0, 5), []);
+}
+
+// Entall (v1.83.1): `<nøkkel>En` velges av t() når n er 1. Det virker bare når tallet går inn i t(nøkkel, { n }):
+// et kall med .replace('{n}', …) får aldri entallet («Du har 1 møter»).
+console.log('Entall og flertall');
+{
+    const medEntall = Object.keys(nb).filter((k) => k.endsWith('En') && (k.slice(0, -2) in nb)).map((k) => k.slice(0, -2));
+    sjekk('hver tekst med entall har {n} i både entall og flertall', medEntall.filter((k) => !nb[k].includes('{n}') && !nb[k + 'En'].includes('{n}')), []);
+    const replaceKall = [];
+    for (const fil of [...maler, ...kode]) {
+        const src = les(fil);
+        for (const k of medEntall) {
+            if (src.includes(`t('${k}').replace(`) || src.includes(`t('${k}En')`)) replaceKall.push(`${rel(fil)}: ${k}`);
+        }
+    }
+    sjekk('tekster med entall kalles med t(nøkkel, { n }), ikke .replace eller En direkte', replaceKall, []);
+    const { lagOversetter } = require('../src/i18n');
+    const tNb = lagOversetter('nb');
+    sjekk('t() velger entall for 1 og flertall ellers', [tNb('svar.ventendeTittel', { n: 1 }), tNb('svar.ventendeTittel', { n: 2 })],
+        [nb['svar.ventendeTittelEn'].replace('{n}', '1'), nb['svar.ventendeTittel'].replace('{n}', '2')]);
 }
 
 // ---------------------------------------------------------------- 4: hver nøkkel som brukes finnes

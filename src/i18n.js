@@ -89,6 +89,11 @@ function erGyldig(kode) {
 function oversett(sprak, nokkel, vars) {
     sikreOppdatert();
     const valgt = sprakene[sprak] || sprakene[STANDARD] || {};
+    // Entall (v1.83.1): med { n: 1 } brukes `<nøkkel>En` når den finnes («Du har 1 møte …», ikke «1 møter»).
+    // Kall t(nøkkel, { n }) — ikke .replace('{n}', …) — ellers velges aldri entallet.
+    if (vars && Number(vars.n) === 1 && (valgt[nokkel + 'En'] !== undefined || (sprakene[STANDARD] || {})[nokkel + 'En'] !== undefined)) {
+        nokkel += 'En';
+    }
     let tekst = valgt[nokkel];
     if (tekst === undefined) tekst = (sprakene[STANDARD] || {})[nokkel];
     if (tekst === undefined) return nokkel; // synlig i UI = lett å oppdage i test

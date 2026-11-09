@@ -87,7 +87,7 @@
                                 <% if (s.antallGanger === 0) { %>
                                     <%= t('sang.aldriBrukt') %>
                                 <% } else { %>
-                                    <%= s.antallGanger === 1 ? t('sang.bruktEn') : t('sang.brukt').replace('{n}', s.antallGanger) %>
+                                    <%= t('sang.brukt', { n: s.antallGanger }) %>
                                     <% if (s.sistBrukt) { %> · <%= t('sang.sistBrukt') %>: <%= formaterDato(s.sistBrukt, t) %><% } %>
                                 <% } %>
                             </div>

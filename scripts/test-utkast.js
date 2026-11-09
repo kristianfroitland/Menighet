@@ -99,7 +99,7 @@ async function main() {
     const varsler = async (userId) => (await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND nokkel = 'varseltekst.planPublisert'", [userId]))[0][0].n;
     const logg = async (handling) => (await pool.query('SELECT COUNT(*) AS n FROM aktivitetslogg WHERE tenant_id = ? AND handling = ?', [A.tenantId, handling]))[0][0].n;
 
-    const server = await startServer({ SMTP2GO_API_KEY: '' });
+    const server = await startServer({ SMTP2GO_API_KEY: '', LIVE_SJEKK_MS: '300' });
     const { basis } = server;
     const wsBasis = basis.replace('http', 'ws');
     console.log(`(starter egen server på ${basis})`);
@@ -195,6 +195,21 @@ async function main() {
         r = await medlem.post(`${A.B}/mote/${M}/notat`, { csrf: medlemCsrf, punktId: punkt, notat: 'mitt' });
         sjekk('...og kan skrive sitt eget notat på et punkt', r.status, 302);
         sjekk('redigeringssiden: «Gjør til utkast» når planen er publisert', (await leder.hent(`${A.B}/mote/${M}/rediger`)).tekst.includes(nb['utkast.tilUtkast']), true);
+
+        overskrift('Rollen og statusen i en åpen live-visning (v1.83.1)');
+        await admin.post(`${A.B}/mote/${M}/publiser`, { csrf: csrfAdmin, publisert: '0' });
+        await ventPaa(() => liveM.siste() && liveM.siste().planSkjult === true);
+        await pool.query("UPDATE users SET rolle = 'moteleder' WHERE id = ?", [A.medlem]);
+        const ser = await ventPaa(() => liveM.siste() && !liveM.siste().planSkjult && liveM.siste().kjoreplan.length === 1);
+        await pool.query("UPDATE users SET rolle = 'member' WHERE id = ?", [A.medlem]);
+        const serIkke = await ventPaa(() => liveM.siste() && liveM.siste().planSkjult === true);
+        sjekk('blir medlemmet møteleder, ser det utkastet uten å laste siden på nytt, og omvendt', [ser, serIkke], [true, true]);
+        const lukket = new Promise((r) => liveM.ws.on('close', (kode) => r(kode)));
+        await pool.query("UPDATE users SET status = 'disabled' WHERE id = ?", [A.medlem]);
+        const kode = await Promise.race([lukket, vent(3000).then(() => 'tidsavbrudd')]);
+        const igjen = liveKlient(wsBasis, A.medlem, M);
+        klienter.push(igjen);
+        sjekk('deaktivert: koblet fra (4001), og kommer ikke inn igjen med det samme tokenet', [kode, await igjen.apen], [4001, false]);
     } finally {
         for (const k of klienter) { try { k.ws.terminate(); } catch (e) { /* lukket */ } }
         await server.stopp();
