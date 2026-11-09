@@ -1374,6 +1374,8 @@
   "intercom.laast": "Talking (latched) – tap to release",
   "intercom.velgKanal": "Choose at least one channel to talk on.",
   "intercom.mikrofonNei": "Could not use the microphone. Check the browser permission.",
+  "intercom.mikrofonStille": "The microphone gives no sound. Reload the page. On iPhone: close the app completely and open it again, or use the intercom in Safari.",
+  "intercom.lydstatus": "Audio status (for troubleshooting)",
   "intercom.starterMikrofon": "Starting the microphone …",
   "intercom.lydoppsett": "Audio settings",
   "intercom.velgMikrofon": "Microphone",

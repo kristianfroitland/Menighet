@@ -48,6 +48,14 @@
     let mikStrom = null;
     let opptak = null;
     let mikStarter = null;
+    // Opptakets egen lydmotor, laget etter at mikrofonen er åpnet (v1.84.1), og tellere til vakten og lydstatusen.
+    let mikCtx = null;
+    let opptakModus = '';
+    let rammerInn = 0;
+    let rammerSendt = 0;
+    let rammerMottatt = 0;
+    // Hvorfor mikrofonen ikke virket sist (v1.84.1): står under knappen til neste forsøk, også etter at knappen er sluppet.
+    let mikMelding = null;
     let snakkerNa = false;
     let laast = false;
     let trykkStart = 0;
@@ -78,6 +86,7 @@
             } else if (m.type === 'kall') visKall(m);
         },
         vedLyd({ kilde, kanaler: paa, ramme }) {
+            rammerMottatt++;
             if (!avspilling) return;
             // Direkte til deg (v1.83): ingen kanaler, full styrke.
             if (paa.length === 0) { avspilling.spill(kilde, ramme, 1); return; }
@@ -297,7 +306,7 @@
             : direkteTil ? T.holdDirekte.replace(/\{navn\}/g, tilNavn) : T.hold;
         const sperre = sperreGrunn();
         knapp.disabled = !!sperre && !snakkerNa;
-        visHjelp(sperre);
+        visHjelp(sperre || mikMelding);
     }
 
     /** Hvorfor knappen ikke kan brukes nå (en tekst), eller null. */
@@ -313,8 +322,35 @@
         el.classList.toggle('viktig', !!beskjed);
     }
 
+    /** Venter til opptaket har levert en ny ramme (true), eller til tiden er ute (false). */
+    function kommerRammer(ms) {
+        const start = rammerInn;
+        const slutt = Date.now() + ms;
+        return new Promise((ferdig) => {
+            const t = setInterval(() => {
+                if (rammerInn > start) { clearInterval(t); ferdig(true); }
+                else if (Date.now() > slutt) { clearInterval(t); ferdig(false); }
+            }, 20);
+        });
+    }
+
+    function lukkMikrofon() {
+        if (opptak) { opptak.stopp(); opptak = null; }
+        if (mikStrom) { mikStrom.getTracks().forEach((s) => s.stop()); mikStrom = null; }
+        if (mikCtx) { mikCtx.close().catch(() => {}); mikCtx = null; }
+        opptakModus = '';
+    }
+
+    /**
+     * Mikrofonen, første gang du snakker: 'ok', 'nei' (ikke tillatt) eller 'stille' (åpnet, men ingen lyd kom).
+     *
+     * Opptaket har sin egen lydmotor, laget ETTER at mikrofonen er åpnet (v1.84.1). På iPhone, særlig som app på
+     * hjemskjermen, kan en motor som fantes fra før, stoppe eller gi stillhet når mikrofonen åpnes (lyden byttes til
+     * «opptak og avspilling»). Kommer det ingen rammer, startes motoren igjen, og så prøves opptak uten lydtråd
+     * (ScriptProcessor) før vi gir opp: AudioWorklet har hatt feil på iPhone.
+     */
     async function apneMikrofon() {
-        if (opptak) return true;
+        if (opptak) return 'ok';
         if (!mikStarter) {
             mikStarter = (async () => {
                 try {
@@ -327,29 +363,50 @@
                         mikStrom = valg.mik ? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }) : null;
                     } catch (e2) { mikStrom = null; }
                 }
-                if (!mikStrom) return false;
-                const kilde = ctx.createMediaStreamSource(mikStrom);
-                opptak = IntercomLyd.lagOpptak(ctx, kilde, ({ ramme, niva }) => {
-                    $('ic-mik-niva').value = Math.min(1, niva * 4);
-                    if (snakkerNa) forbindelse.sendLyd(0, ramme);
-                });
+                if (!mikStrom) return 'nei';
+                try {
+                    // Avspillingen kan ha stoppet da mikrofonen ble åpnet (iOS).
+                    IntercomLyd.vekk(ctx);
+                    mikCtx = await IntercomLyd.lagKontekst('');
+                    await IntercomLyd.vekk(mikCtx);
+                    const kilde = mikCtx.createMediaStreamSource(mikStrom);
+                    const vedRamme = ({ ramme, niva }) => {
+                        rammerInn++;
+                        $('ic-mik-niva').value = Math.min(1, niva * 4);
+                        if (snakkerNa) { rammerSendt++; forbindelse.sendLyd(0, ramme); }
+                    };
+                    opptak = IntercomLyd.lagOpptak(mikCtx, kilde, vedRamme);
+                    opptakModus = 'aw';
+                    if (!(await kommerRammer(1000))) {
+                        await IntercomLyd.vekk(mikCtx);
+                        if (!(await kommerRammer(800))) {
+                            opptak.stopp();
+                            opptak = IntercomLyd.lagOpptakSkript(mikCtx, kilde, vedRamme);
+                            opptakModus = 'sp';
+                            if (!(await kommerRammer(1200))) { lukkMikrofon(); return 'stille'; }
+                        }
+                    }
+                } catch (e) {
+                    lukkMikrofon();
+                    return 'stille';
+                }
                 fyllEnheter();
-                return true;
+                return 'ok';
             })();
             tegnKnapp();
         }
-        const ok = await mikStarter;
+        const svar = await mikStarter;
         mikStarter = null;
+        mikMelding = svar === 'ok' ? null : svar === 'nei' ? T.mikrofonNei : T.mikrofonStille;
         tegnKnapp();
-        if (!ok) visHjelp(T.mikrofonNei);
-        return ok;
+        return svar;
     }
 
     async function startSnakk() {
         if (sperreGrunn() || snakkerNa) return;
         snakkerNa = true;
         tegnKnapp();
-        if (!(await apneMikrofon())) {
+        if ((await apneMikrofon()) !== 'ok') {
             slippKnappen(true);
             return;
         }
@@ -367,6 +424,7 @@
     }
 
     function ned() {
+        vekkLyden();
         if (laast) { slippKnappen(true); trykkStart = 0; return; }
         trykkStart = Date.now();
         startSnakk();
@@ -472,8 +530,7 @@
         valg.mik = e.target.value;
         lagre();
         // Neste gang du snakker, åpnes den nye.
-        if (opptak) { opptak.stopp(); opptak = null; }
-        if (mikStrom) { mikStrom.getTracks().forEach((s) => s.stop()); mikStrom = null; }
+        lukkMikrofon();
         if (snakkerNa) { slippKnappen(true); }
     });
     $('ic-utgang').addEventListener('change', async (e) => {
@@ -483,6 +540,35 @@
             try { await ctx.setSinkId(valg.utgang || ''); } catch (feil) { /* beholder den gamle */ }
         }
     });
+
+    // ---------- Lyden som stopper (iOS), og lydstatusen ----------
+    // iOS stopper lydmotorene når appen har vært i bakgrunnen, ved en telefonsamtale eller når lyden byttes, og noen ganger
+    // starter de ikke igjen av seg selv (v1.84.1). Et trykk hvor som helst på siden starter dem.
+    function vekkLyden() {
+        IntercomLyd.vekk(ctx);
+        IntercomLyd.vekk(mikCtx);
+    }
+    ['pointerdown', 'touchend', 'click', 'keydown'].forEach((h) => document.addEventListener(h, () => {
+        if (ctx && !forbindelse.stoppet) vekkLyden();
+    }, true));
+
+    // Lydoppsett → Lydstatus: motorene (tilstand og rate), opptaket (aw = lydtråd, sp = reserven), mikrofonsporet, og
+    // rammer per sekund fra mikrofonen, sendt og mottatt. Bare tekniske verdier, til feilsøking på en telefon.
+    let forrigeTall = [0, 0, 0];
+    setInterval(() => {
+        const el = $('ic-lydstatus');
+        if (!el || !ctx) return;
+        const spor = mikStrom && mikStrom.getAudioTracks()[0];
+        const tall = [rammerInn, rammerSendt, rammerMottatt];
+        const per = tall.map((v, i) => v - forrigeTall[i]);
+        forrigeTall = tall;
+        el.textContent = [
+            `${ctx.state} ${ctx.sampleRate}`,
+            mikCtx ? `${mikCtx.state} ${mikCtx.sampleRate} ${opptakModus}` : '–',
+            spor ? spor.readyState + (spor.muted ? ' muted' : '') : '–',
+            `${per[0]} ↑${per[1]} ↓${per[2]}`,
+        ].join(' · ');
+    }, 1000);
 
     // ---------- Start og stopp ----------
     koble.addEventListener('click', async () => {
@@ -524,8 +610,7 @@
     $('ic-koble-fra').addEventListener('click', () => {
         slippKnappen(true);
         forbindelse.stopp();
-        if (opptak) { opptak.stopp(); opptak = null; }
-        if (mikStrom) { mikStrom.getTracks().forEach((s) => s.stop()); mikStrom = null; }
+        lukkMikrofon();
         if (avspilling) avspilling.nullstill();
         if (vaken) { vaken.release().catch(() => {}); vaken = null; }
         personer = [];
@@ -543,7 +628,7 @@
     document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState !== 'visible' || forbindelse.stoppet) return;
         // Telefonen kan ha satt lyden på pause, og skjermlåsen slippes når siden skjules.
-        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+        vekkLyden();
         if (!vaken || vaken.released) vaken = await IntercomLyd.holdVaken();
         forbindelse.kobleNa();
     });

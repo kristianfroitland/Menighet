@@ -205,6 +205,57 @@
             };
         },
 
+        /**
+         * Starter en lydmotor som står stille (v1.84.1). iOS stopper den når mikrofonen åpnes, når appen har vært i
+         * bakgrunnen, eller ved et avbrudd («interrupted», ikke en standard tilstand). Kaster aldri.
+         */
+        async vekk(ctx) {
+            if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+            try { await ctx.resume(); } catch (e) { /* krever et trykk; prøves igjen ved neste */ }
+        },
+
+        /**
+         * Opptak uten lydtråd (ScriptProcessorNode, på hovedtråden), som reserve når AudioWorklet-en ikke gir noe (v1.84.1:
+         * iPhone som app på hjemskjermen). Samme rammer og samme `vedRamme` som lagOpptak. Trenger kodek.js lastet på siden.
+         */
+        lagOpptakSkript(ctx, kilde, vedRamme) {
+            const K = window.IntercomKodek;
+            const node = ctx.createScriptProcessor(1024, 1, 1);
+            const ned = K.lagNedsampler(ctx.sampleRate);
+            const koder = K.lagKoder();
+            const ramme = new Float32Array(K.RAMME);
+            let n = 0;
+            let forsterkning = 1;
+            node.onaudioprocess = (e) => {
+                const nye = ned.prosesser(e.inputBuffer.getChannelData(0));
+                for (let i = 0; i < nye.length; i++) {
+                    ramme[n++] = nye[i] * forsterkning;
+                    if (n === K.RAMME) {
+                        n = 0;
+                        let topp = 0;
+                        for (let j = 0; j < K.RAMME; j++) {
+                            const a = Math.abs(ramme[j]);
+                            if (a > topp) topp = a;
+                        }
+                        vedRamme({ ramme: K.kod(koder, ramme), niva: K.rms(ramme), topp });
+                    }
+                }
+            };
+            kilde.connect(node);
+            const stum = ctx.createGain();
+            stum.gain.value = 0;
+            node.connect(stum).connect(ctx.destination);
+            return {
+                node,
+                forsterkning(v) { forsterkning = Math.max(0, Math.min(Number(v) || 0, 16)); },
+                stopp() {
+                    node.onaudioprocess = null;
+                    try { kilde.disconnect(node); } catch (e) { /* frakoblet */ }
+                    try { node.disconnect(); } catch (e) { /* frakoblet */ }
+                },
+            };
+        },
+
         /** Et kort pip (kall), laget her, uten lydfil. */
         pip(ctx) {
             if (!ctx) return;

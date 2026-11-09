@@ -26,4 +26,6 @@
         <select id="ic-utgang"><option value=""><%= t('intercom.standard') %></option></select>
     </div>
     <p><button type="button" class="knapp liten sekundaer" id="ic-koble-fra"><%= t('intercom.kobleFra') %></button></p>
+    <%# Lydstatus (v1.84.1): lydmotorene, mikrofonen og rammene per sekund, til feilsøking. Bare tekniske verdier. %>
+    <p class="intercom-merk"><%= t('intercom.lydstatus') %>: <span id="ic-lydstatus">–</span></p>
 </details>

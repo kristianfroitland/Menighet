@@ -1374,6 +1374,8 @@
   "intercom.laast": "Du sprichst (eingerastet) – tippen zum Lösen",
   "intercom.velgKanal": "Wähle mindestens einen Kanal zum Sprechen.",
   "intercom.mikrofonNei": "Mikrofon konnte nicht verwendet werden. Prüfe die Berechtigung im Browser.",
+  "intercom.mikrofonStille": "Das Mikrofon liefert keinen Ton. Lade die Seite neu. Auf dem iPhone: App ganz schließen und neu öffnen oder die Gegensprechanlage in Safari nutzen.",
+  "intercom.lydstatus": "Audiostatus (zur Fehlersuche)",
   "intercom.starterMikrofon": "Mikrofon wird gestartet …",
   "intercom.lydoppsett": "Audio-Einstellungen",
   "intercom.velgMikrofon": "Mikrofon",

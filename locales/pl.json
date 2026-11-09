@@ -1374,6 +1374,8 @@
   "intercom.laast": "Mówisz (zablokowane) – dotknij, aby zwolnić",
   "intercom.velgKanal": "Wybierz co najmniej jeden kanał do mówienia.",
   "intercom.mikrofonNei": "Nie można użyć mikrofonu. Sprawdź uprawnienia w przeglądarce.",
+  "intercom.mikrofonStille": "Mikrofon nie daje dźwięku. Odśwież stronę. Na iPhonie: zamknij aplikację całkowicie i otwórz ją ponownie albo użyj interkomu w Safari.",
+  "intercom.lydstatus": "Stan dźwięku (do diagnostyki)",
   "intercom.starterMikrofon": "Uruchamianie mikrofonu …",
   "intercom.lydoppsett": "Ustawienia dźwięku",
   "intercom.velgMikrofon": "Mikrofon",

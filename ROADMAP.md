@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 9. november 2026, v1.84.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 9. november 2026, v1.84.1. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -237,7 +237,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 
 **D. Intercom videre**
 
-17. **Prøv på ekte utstyr** — telefoner (iPhone og Android, med skjermen låst og ulåst), push-varsel ved aktivitet, og
+17. **Prøv på ekte utstyr** — første prøve på iPhone som app (9. nov) ga ingen lyd fra mikrofonen; 1.84.1 tar opp på en måte iPhone
+    tåler, med reserve, beskjed og lydstatus. Prøv igjen, også i Safari-fanen. — telefoner (iPhone og Android, med skjermen låst og ulåst), push-varsel ved aktivitet, og
     basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen.
 18. **iPhone: lyden stopper når skjermen låses** (M) — Safari stopper nettsider i bakgrunnen. Si det tydelig på siden
     («Hold skjermen på»), og vurder en enkel app-innpakning hvis det blir et problem i praksis.

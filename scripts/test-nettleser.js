@@ -581,6 +581,56 @@ async function kjor(chromium, o) {
         await krSide.mouse.up();
         sjekk('kontrollrommet: intercomen nederst, snakkeknappen virker, og mellomrom gjør den ikke til snakkeknapp', [krKoblet, mellomromSnakker, hortFraKr > 0.02], [true, 'false', true]);
         await krSide.close();
+        // iPhone (v1.84.1): lydtråden i opptaket (AudioWorklet) gir ingenting, slik den har gjort på iPhone som app på
+        // hjemskjermen. Etterlignet ved at opptakets meldinger aldri kommer fram. Vakten skal bytte til opptak uten lydtråd
+        // (ScriptProcessor), og den andre hører det likevel. Gir heller ikke reserven noe, skal personen få beskjed.
+        const medBruttOpptak = async (ogReserven) => {
+            const k = await nettleser.newContext();
+            // Snakk på «Lyd»: lytteren har slått av Produksjon over.
+            await k.addInitScript(([nokkel, valg]) => {
+                try { localStorage.setItem(nokkel, valg); } catch (e) { /* ingen lagring */ }
+            }, [`showflow-intercom-${o.tenantId}`, JSON.stringify({ lytt: [prod, lyd], snakk: [lyd], volum: {}, mik: '', utgang: '' })]);
+            await k.addInitScript((ogReserven) => {
+                const Ekte = window.AudioWorkletNode;
+                window.AudioWorkletNode = function (c, navn, valg) {
+                    const node = new Ekte(c, navn, valg);
+                    if (navn === 'intercom-opptak') Object.defineProperty(node.port, 'onmessage', { configurable: true, set() {}, get() { return null; } });
+                    return node;
+                };
+                window.AudioWorkletNode.prototype = Ekte.prototype;
+                if (ogReserven) AudioContext.prototype.createScriptProcessor = function () { return this.createGain(); };
+            }, ogReserven);
+            const s = await k.newPage();
+            s.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(s, basis, o, 'admin');
+            return { k, s };
+        };
+        const holdInne = async (s) => {
+            const boks = await (await s.$('#ic-ptt')).boundingBox();
+            await s.mouse.move(boks.x + boks.width / 2, boks.y + boks.height / 2);
+            await s.mouse.down();
+        };
+        const reserve = await medBruttOpptak(false);
+        const reserveKoblet = await kobleTil(reserve.s);
+        await holdInne(reserve.s);
+        const byttet = await reserve.s.waitForFunction(() => / sp( |$)/.test(document.getElementById('ic-lydstatus').textContent), null, { timeout: 8000 }).then(() => true, () => false);
+        const hortReserve = await hoyesteNiva(icB, 2500);
+        const egenReserve = await hoyesteNiva(reserve.s, 300, '#ic-mik-niva');
+        await reserve.s.mouse.up();
+        sjekk('opptaket uten lydtråd når lydtråden ikke gir noe (iPhone): den andre hører det, og måleren viser mikrofonen',
+            [reserveKoblet, byttet, hortReserve > 0.02, egenReserve > 0], [true, true, true, true]);
+        await reserve.k.close();
+
+        const stille = await medBruttOpptak(true);
+        await kobleTil(stille.s);
+        await holdInne(stille.s);
+        const meldingKom = await stille.s.waitForFunction((tekst) => document.getElementById('ic-ptt-hjelp').textContent === tekst, nb['intercom.mikrofonStille'], { timeout: 8000 }).then(() => true, () => false);
+        await stille.s.mouse.up();
+        await vent(300);
+        sjekk('...gir heller ikke den noe: beskjed under knappen, som står også etter at knappen er sluppet',
+            [meldingKom, await stille.s.textContent('#ic-ptt-hjelp'), await stille.s.getAttribute('#ic-ptt', 'aria-pressed')], [true, nb['intercom.mikrofonStille'], 'false']);
+        await stille.k.close();
+
         await lytterKontekst.close();
         await icA.close();
 

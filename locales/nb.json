@@ -1374,6 +1374,8 @@
   "intercom.laast": "Du snakker (låst) – trykk for å slippe",
   "intercom.velgKanal": "Velg minst én kanal å snakke på.",
   "intercom.mikrofonNei": "Fikk ikke bruke mikrofonen. Sjekk tillatelsen i nettleseren.",
+  "intercom.mikrofonStille": "Mikrofonen gir ingen lyd. Last inn siden på nytt. På iPhone: lukk appen helt og åpne den igjen, eller bruk intercomen i Safari.",
+  "intercom.lydstatus": "Lydstatus (til feilsøking)",
   "intercom.starterMikrofon": "Starter mikrofonen …",
   "intercom.lydoppsett": "Lydoppsett",
   "intercom.velgMikrofon": "Mikrofon",

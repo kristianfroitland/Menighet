@@ -1374,6 +1374,8 @@
   "intercom.laast": "Hablando (bloqueado): toca para soltar",
   "intercom.velgKanal": "Elige al menos un canal para hablar.",
   "intercom.mikrofonNei": "No se pudo usar el micrófono. Revisa el permiso del navegador.",
+  "intercom.mikrofonStille": "El micrófono no da sonido. Recarga la página. En iPhone: cierra la app por completo y ábrela de nuevo, o usa el intercom en Safari.",
+  "intercom.lydstatus": "Estado del audio (para diagnóstico)",
   "intercom.starterMikrofon": "Iniciando el micrófono …",
   "intercom.lydoppsett": "Ajustes de audio",
   "intercom.velgMikrofon": "Micrófono",

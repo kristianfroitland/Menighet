@@ -2,6 +2,20 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.84.1 – 9. november 2026
+
+**Intercomen på iPhone.** På iPhone, særlig som app på hjemskjermen, kunne mikrofonen åpnes uten at det kom lyd: måleren sto
+stille, og den andre hørte ingenting. Prøvd mot showflow.church i Chrome virket alt, så feilen lå i hvordan iPhone starter lyden.
+
+- **Opptaket startes på en måte iPhone tåler:** lyden fra mikrofonen får sin egen lydmotor, startet etter at mikrofonen er åpnet,
+  og avspillingen startes igjen hvis iPhone stoppet den. Kommer det likevel ingen lyd innen et sekund, prøves en annen opptaksmåte
+  før appen gir opp.
+- **Et trykk hvor som helst starter lyden igjen** når iPhone har stoppet den (etter en telefonsamtale, eller når appen har vært i
+  bakgrunnen).
+- **Du får beskjed når mikrofonen ikke virker.** Meldingen («Mikrofonen er ikke tillatt», eller at den ikke gir lyd, med hva du kan
+  gjøre) forsvant før med én gang du slapp knappen, og kunne derfor aldri leses. Nå står den til neste forsøk.
+- **Lydstatus** nederst under «Lydoppsett»: hvordan lyden står akkurat nå, i tekniske verdier. Virker det ikke, send et bilde av den.
+
 ## 1.84.0 – 9. november 2026
 
 **Forsiden og møtesiden for den frivillige.** Det du trenger, der du ser først.

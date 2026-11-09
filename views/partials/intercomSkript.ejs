@@ -42,8 +42,11 @@ window.INTERCOM = {
         snakkerTilDeg: <%- jsonForScript(t('intercom.snakkerTilDeg')) %>,
         vilSnakke: <%- jsonForScript(t('intercom.vilSnakke')) %>,
         svar: <%- jsonForScript(t('intercom.svar')) %>,
+        mikrofonStille: <%- jsonForScript(t('intercom.mikrofonStille')) %>,
     },
 };
 </script>
+<%# kodek.js også her (v1.84.1): reserveopptaket uten lydtråd (IntercomLyd.lagOpptakSkript) koder på hovedtråden. %>
+<script src="<%= eiendel('/intercom/kodek.js') %>"></script>
 <script src="<%= eiendel('/intercom/klient.js') %>" data-kodek="<%= eiendel('/intercom/kodek.js') %>" data-opptak="<%= eiendel('/intercom/opptak-worklet.js') %>" data-avspilling="<%= eiendel('/intercom/avspilling-worklet.js') %>"></script>
 <script src="<%= eiendel('/intercom/side.js') %>"></script>
