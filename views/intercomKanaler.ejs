@@ -60,6 +60,26 @@
                                 <button type="submit" class="knapp liten faresone"><%= t('intercom.slett') %></button>
                             </form>
                         </div>
+                        <%# Tilgang (v1.83): hvem som får bruke kanalen, og hvem som er lagt til (de får varsel ved aktivitet). %>
+                        <details class="intercom-tilgang">
+                            <summary><%= t('intercom.tilgang') %>: <strong><%= k.tilgang === 'medlemmer' ? t('intercom.tilgangMedlemmerKort') : t('intercom.tilgangAlleKort') %></strong>
+                                · <%= t('intercom.antallLagtTil', { n: k.medlemmer.length }) %></summary>
+                            <form method="post" action="<%= tenant.basePath %>/intercom/kanaler/<%= k.id %>/tilgang">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <fieldset class="visning-gruppe">
+                                    <legend><%= t('intercom.tilgangHvem') %></legend>
+                                    <label class="visning-valg"><input type="radio" name="tilgang" value="alle"<% if (k.tilgang !== 'medlemmer') { %> checked<% } %>> <%= t('intercom.tilgangAlle') %></label>
+                                    <label class="visning-valg"><input type="radio" name="tilgang" value="medlemmer"<% if (k.tilgang === 'medlemmer') { %> checked<% } %>> <%= t('intercom.tilgangMedlemmer') %></label>
+                                </fieldset>
+                                <fieldset class="visning-gruppe">
+                                    <legend><%= t('intercom.lagtTil') %></legend>
+                                    <% personer.forEach(function (p) { %>
+                                        <label class="visning-valg"><input type="checkbox" name="medlem" value="<%= p.id %>"<% if (k.medlemmer.includes(p.id)) { %> checked<% } %>> <%= p.navn %></label>
+                                    <% }); %>
+                                </fieldset>
+                                <button type="submit" class="knapp liten"><%= t('intercom.lagreTilgang') %></button>
+                            </form>
+                        </details>
                     </li>
                 <% }); %>
             </ul>

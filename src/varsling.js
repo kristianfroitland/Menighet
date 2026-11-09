@@ -115,6 +115,22 @@ async function varsleOmPublisering(tenant, mote, fraUserId, mottakere) {
     }
 }
 
+/**
+ * Intercom (v1.83): noen snakker eller kaller på en kanal personen er lagt til i, eller vil snakke direkte med dem. Lenken
+ * åpner intercomen (med kanalen valgt). Hvor ofte styres av src/intercom.js; her lages bare varselet.
+ */
+const INTERCOM_NOKKEL = { aktivitet: 'varseltekst.intercomAktivitet', kall: 'varseltekst.intercomKall', direkte: 'varseltekst.intercomDirekte' };
+async function varsleOmIntercom(tenantId, basePath, userId, fraUserId, hva, verdier, kanalId) {
+    await varslerRepo.opprett(tenantId, {
+        userId,
+        fraUserId,
+        type: 'intercom',
+        nokkel: INTERCOM_NOKKEL[hva],
+        verdier,
+        lenke: `${basePath}/intercom${kanalId ? `?kanal=${kanalId}` : ''}`,
+    });
+}
+
 async function varsleOmAvlysning(tenant, mote, berorteUserIder) {
     const varsel = {
         type: 'kalender-avlyst',
@@ -332,6 +348,7 @@ async function varsleOmDesign(tenant, bestilling, hendelse, fraUserId, fraNavn, 
 
 module.exports = {
     varsleOmPublisering,
+    varsleOmIntercom,
     varsleOmDesign,
     varsleOmSamtale,
     varsleOmSamtaleOmtale,

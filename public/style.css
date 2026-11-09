@@ -864,7 +864,22 @@ h1 {
 .intercom-endre input { flex: 1; min-width: 0; }
 .intercom-kanalliste .rad-knapper form { margin: 0; }
 /* Fast bredde, så navnefeltene står likt også der en pil mangler (første og siste kanal). */
-.intercom-kanalliste .rad-knapper { flex: none; width: 8.5rem; justify-content: flex-end; }
+.intercom-kanalliste .rad-knapper { flex: none; width: 10rem; flex-wrap: nowrap; justify-content: flex-end; }
+.intercom-kanalliste .mote-rad { flex-wrap: wrap; }
+.intercom-tilgang { flex: 1 1 100%; margin-top: 0.25rem; }
+.intercom-tilgang summary { cursor: pointer; color: var(--tekst-lys); font-size: 0.9rem; }
+.intercom-tilgang form { margin-top: 0.6rem; }
+/* Direkte (v1.83) og «Varsle meg» på kanalene */
+.intercom-direkte { margin: 0 0 1.25rem; padding: 0.85rem 1rem; border-radius: 12px; border: 1px solid var(--live-kant-svak); background: var(--live-flate-svak); color: var(--live-tekst); }
+.intercom-direkte[hidden] { display: none; }
+.intercom-direkte-tittel { margin: 0 0 0.5rem; font-family: var(--skrift-display); font-size: 1.1rem; }
+.intercom-direkte label { display: block; margin: 0 0 0.3rem; font-size: 0.85rem; color: var(--live-tekst-75); }
+.intercom-direkte select { max-width: 100%; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid var(--live-kant); background: var(--live-flate-bunn); color: var(--live-tekst); }
+.intercom-direkte select option { background: var(--live-flate-bunn); color: var(--live-tekst); }
+.intercom-direkte.aktiv { border-color: var(--lampe); box-shadow: 0 0 0 1px var(--lampe) inset; }
+.intercom-direkte .intercom-merk { margin: 0.5rem 0 0; }
+.intercom-varsle { font-size: 0.85rem; font-weight: 500; color: var(--live-tekst-75); }
+.intercom-kall-svar { margin-left: 0.6rem; padding: 0.3rem 0.8rem; border-radius: 999px; border: 1px solid #2b1c04; background: transparent; color: #2b1c04; font-weight: 700; cursor: pointer; }
 
 /* ---------- Live-visning (mote-live.php) ---------- */
 

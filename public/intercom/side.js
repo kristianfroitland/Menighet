@@ -52,6 +52,9 @@
     let laast = false;
     let trykkStart = 0;
     let vaken = null;
+    // Direkte (v1.83): personen du snakker med alene (bare denne økta), og hvem som er inne nå.
+    let direkteTil = null;
+    let inneNa = new Set();
     const kallTimere = new Map();
 
     const forbindelse = new IntercomForbindelse({
@@ -60,18 +63,24 @@
         vedApen() {
             forbindelse.sendJson({ type: 'lytt', kanaler: [...valg.lytt] });
             forbindelse.sendJson({ type: 'snakk', kanaler: [...valg.snakk] });
+            // Serveren slipper knappen når direkte settes, så den sendes etter.
+            if (direkteTil) forbindelse.sendJson({ type: 'direkte', til: direkteTil });
             if (snakkerNa) forbindelse.sendJson({ type: 'ptt', paa: true });
         },
         vedMelding(m) {
             if (m.type === 'velkommen') meg = m.kilde;
             else if (m.type === 'status') {
                 personer = Array.isArray(m.personer) ? m.personer : [];
+                inneNa = new Set(personer.filter((p) => !p.base && p.userId).map((p) => p.userId));
                 if (Array.isArray(m.kanaler)) oppdaterKanaler(m.kanaler);
                 tegnStatus();
+                tegnDirekte();
             } else if (m.type === 'kall') visKall(m);
         },
         vedLyd({ kilde, kanaler: paa, ramme }) {
             if (!avspilling) return;
+            // Direkte til deg (v1.83): ingen kanaler, full styrke.
+            if (paa.length === 0) { avspilling.spill(kilde, ramme, 1); return; }
             let gain = 0;
             for (const k of paa) {
                 if (valg.lytt.has(k)) gain = Math.max(gain, volum(k));
@@ -96,7 +105,8 @@
     // ---------- Kanallista ----------
     function oppdaterKanaler(nye) {
         const ider = new Set(nye.map((k) => k.id));
-        const endret = nye.length !== kanaler.length || nye.some((k, i) => !kanaler[i] || kanaler[i].id !== k.id || kanaler[i].navn !== k.navn);
+        const endret = nye.length !== kanaler.length || nye.some((k, i) => !kanaler[i] || kanaler[i].id !== k.id || kanaler[i].navn !== k.navn
+            || !!kanaler[i].medlem !== !!k.medlem || !!kanaler[i].varsle !== !!k.varsle);
         kanaler = nye;
         for (const sett of [valg.lytt, valg.snakk]) for (const k of [...sett]) if (!ider.has(k)) sett.delete(k);
         if (endret) tegnKanaler();
@@ -172,6 +182,16 @@
             kall.addEventListener('click', () => forbindelse.sendJson({ type: 'kall', kanal: k.id }));
 
             rad.append(lytt.label, snakk.label, volumLabel, kall);
+            // Lagt til i kanalen (v1.83): varsel når noen snakker eller kaller der og du ikke er inne. Ditt eget valg.
+            if (k.medlem) {
+                const varsle = lagBryter(T.varsleMeg, !!k.varsle, (pa) => {
+                    k.varsle = pa;
+                    forbindelse.sendJson({ type: 'varsle', kanal: k.id, paa: pa });
+                });
+                varsle.label.classList.add('intercom-varsle');
+                varsle.boks.dataset.varsle = '';
+                rad.append(varsle.label);
+            }
 
             const inne = document.createElement('p');
             inne.className = 'intercom-inne';
@@ -205,10 +225,66 @@
             const paa = kanaler.filter((k) => valg.lytt.has(k.id) && p.snakker.includes(k.id)).map((k) => k.navn);
             if (paa.length) hvem.push(`${navnPa(p)} (${paa.join(', ')})`);
         }
+        // Direkte til deg (v1.83): bare du ser det.
+        const tilDeg = personer.filter((p) => p.direkte && p.kilde !== meg).map((p) => T.snakkerTilDeg.replace(/\{navn\}/g, navnPa(p)));
+        const deler = [...(hvem.length ? [`${T.snakker}: ${hvem.join(' · ')}`] : []), ...tilDeg];
         const el = $('ic-hvem');
-        el.textContent = hvem.length ? `${T.snakker}: ${hvem.join(' · ')}` : '';
-        el.hidden = !hvem.length;
+        el.textContent = deler.join(' · ');
+        el.hidden = !deler.length;
     }
+
+    // ---------- Direkte (v1.83) ----------
+    const personNavn = (id) => (C.personer.find((p) => p.id === id) || {}).navn || '';
+
+    function tegnDirekte() {
+        const boks = $('ic-direkte');
+        if (!boks || !C.personer.length) return;
+        const velg = $('ic-direkte-velg');
+        // Hvem som er inne, står foran navnet (● = inne i intercomen nå).
+        for (const o of velg.options) {
+            if (!o.value) continue;
+            const id = Number(o.value);
+            o.textContent = (inneNa.has(id) ? '● ' : '') + personNavn(id);
+        }
+        boks.classList.toggle('aktiv', !!direkteTil);
+        const status = $('ic-direkte-status');
+        const kall = $('ic-direkte-kall');
+        if (!direkteTil) {
+            status.textContent = '';
+            kall.hidden = true;
+        } else {
+            const navn = personNavn(direkteTil);
+            status.textContent = (inneNa.has(direkteTil) ? T.erInne : T.ikkeInne).replace(/\{navn\}/g, navn);
+            kall.hidden = false;
+        }
+        tegnKnapp();
+    }
+
+    function velgDirekte(id) {
+        direkteTil = id || null;
+        $('ic-direkte-velg').value = direkteTil ? String(direkteTil) : '';
+        slippKnappen(true);
+        forbindelse.sendJson({ type: 'direkte', til: direkteTil });
+        tegnDirekte();
+    }
+
+    function byggDirekte() {
+        const velg = $('ic-direkte-velg');
+        if (!velg || !C.personer.length) return;
+        for (const p of C.personer) {
+            const o = document.createElement('option');
+            o.value = String(p.id);
+            o.textContent = p.navn;
+            velg.append(o);
+        }
+        velg.addEventListener('change', () => velgDirekte(Number(velg.value) || null));
+        $('ic-direkte-kall').addEventListener('click', () => {
+            if (!direkteTil) return;
+            forbindelse.sendJson({ type: 'kall', til: direkteTil });
+            if (!inneNa.has(direkteTil)) $('ic-direkte-status').textContent = T.varselSendt.replace(/\{navn\}/g, personNavn(direkteTil));
+        });
+    }
+    byggDirekte();
 
     // ---------- Knappen ----------
     function tegnKnapp() {
@@ -216,9 +292,18 @@
         knapp.setAttribute('aria-pressed', snakkerNa ? 'true' : 'false');
         knapp.classList.toggle('snakker', snakkerNa);
         knapp.classList.toggle('laast', laast);
-        knapp.textContent = snakkerNa ? (laast ? T.laast : T.duSnakker) : mikStarter ? T.starterMikrofon : T.hold;
-        knapp.disabled = valg.snakk.size === 0;
-        visHjelp(valg.snakk.size === 0 ? T.velgKanal : null);
+        const tilNavn = direkteTil ? personNavn(direkteTil) : '';
+        knapp.textContent = snakkerNa ? (laast ? T.laast : T.duSnakker) : mikStarter ? T.starterMikrofon
+            : direkteTil ? T.holdDirekte.replace(/\{navn\}/g, tilNavn) : T.hold;
+        const sperre = sperreGrunn();
+        knapp.disabled = !!sperre && !snakkerNa;
+        visHjelp(sperre);
+    }
+
+    /** Hvorfor knappen ikke kan brukes nå (en tekst), eller null. */
+    function sperreGrunn() {
+        if (direkteTil) return inneNa.has(direkteTil) ? null : T.ikkeInne.replace(/\{navn\}/g, personNavn(direkteTil));
+        return valg.snakk.size === 0 ? T.velgKanal : null;
     }
 
     /** Teksten under knappen: hjelpen, eller en beskjed (`null` = hjelpen). En beskjed vises også i live-visningen, der hjelpen er skjult. */
@@ -261,7 +346,7 @@
     }
 
     async function startSnakk() {
-        if (valg.snakk.size === 0 || snakkerNa) return;
+        if (sperreGrunn() || snakkerNa) return;
         snakkerNa = true;
         tegnKnapp();
         if (!(await apneMikrofon())) {
@@ -334,19 +419,31 @@
 
     // ---------- Kall ----------
     function visKall(m) {
-        const li = document.querySelector(`.intercom-kanal[data-kanal="${Number(m.kanal)}"]`);
+        const li = m.direkte ? null : document.querySelector(`.intercom-kanal[data-kanal="${Number(m.kanal)}"]`);
         const kanal = kanaler.find((k) => k.id === m.kanal);
         const boks = $('ic-kall');
-        boks.textContent = T.kallFra.replace('{navn}', m.navn || '').replace('{kanal}', kanal ? kanal.navn : '');
+        if (m.direkte) {
+            // Direkte kall (v1.83): «Svar» gjør knappen din til en direkte samtale med den som kalte.
+            boks.textContent = T.vilSnakke.replace(/\{navn\}/g, m.navn || '') + ' ';
+            const svar = document.createElement('button');
+            svar.type = 'button';
+            svar.className = 'intercom-kall-svar';
+            svar.textContent = T.svar;
+            svar.addEventListener('click', () => { velgDirekte(Number(m.userId)); boks.hidden = true; });
+            boks.append(svar);
+        } else {
+            boks.textContent = T.kallFra.replace(/\{navn\}/g, m.navn || '').replace('{kanal}', kanal ? kanal.navn : '');
+        }
         boks.hidden = false;
         if (li) li.classList.add('kalt');
         IntercomLyd.pip(ctx);
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
-        clearTimeout(kallTimere.get(m.kanal));
-        kallTimere.set(m.kanal, setTimeout(() => {
+        const nokkel = m.direkte ? 'direkte' : m.kanal;
+        clearTimeout(kallTimere.get(nokkel));
+        kallTimere.set(nokkel, setTimeout(() => {
             if (li) li.classList.remove('kalt');
             boks.hidden = true;
-        }, 4000));
+        }, m.direkte ? 10000 : 4000));
     }
 
     // ---------- Enhetene ----------
@@ -412,6 +509,12 @@
         $('ic-kanaler').hidden = false;
         $('ic-knapper').hidden = false;
         $('ic-oppsett').hidden = false;
+        if (C.personer.length) $('ic-direkte').hidden = false;
+        // Fra et varsel (`?kanal=`): den kanalen lyttes det på.
+        if (C.valgtKanal && kanaler.some((k) => k.id === C.valgtKanal) && !valg.lytt.has(C.valgtKanal)) {
+            valg.lytt.add(C.valgtKanal);
+            lagre();
+        }
         tegnKanaler();
         fyllEnheter();
         forbindelse.start();
@@ -431,6 +534,10 @@
         $('ic-kanaler').hidden = true;
         $('ic-knapper').hidden = true;
         $('ic-oppsett').hidden = true;
+        $('ic-direkte').hidden = true;
+        direkteTil = null;
+        $('ic-direkte-velg').value = '';
+        tegnDirekte();
     });
 
     document.addEventListener('visibilitychange', async () => {

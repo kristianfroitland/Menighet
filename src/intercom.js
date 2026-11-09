@@ -20,6 +20,12 @@
  *     slått av, organisasjonen stengt eller prøveperioden ute → koblet fra. Ellers kunne en som ble fjernet,
  *     fortsatt lytte så lenge tilkoblingen sto.
  *
+ *  6. Tilgang per kanal (v1.83): «alle» eller bare de som er lagt til (admin og basestasjonen alltid), `ws.tilgang`.
+ *     Hver person får sin EGEN status (`statusFor`): bare kanalene de får bruke, og ingen direkte samtaler mellom andre.
+ *  7. Varsel (bjella og push) til dem som er lagt til i en kanal når noen begynner å snakke eller kaller der, og de ikke er
+ *     inne i intercomen (høyst én gang per AKTIVITET_PAUSE_MS per kanal og person). Direkte (`direkteTil`): lyden går bare
+ *     til den ene personens tilkoblinger; er de ikke inne, kan et kall sende «X vil snakke med deg».
+ *
  * Lukkekoder klienten forstår: 4001 ingen tilgang, 4003 stengt (modul/organisasjon), 4009 for mange tilkoblet.
  */
 const { WebSocketServer } = require('ws');
@@ -27,6 +33,7 @@ const intercomRepo = require('./repos/intercom');
 const usersRepo = require('./repos/users');
 const tenantsRepo = require('./repos/tenants');
 const samtidig = require('./samtidig');
+const varsling = require('./varsling');
 const { verifiserIntercomToken } = require('./liveAuth');
 
 const RAMME_BYTES = 164; // = IntercomKodek.BYTES
@@ -36,13 +43,19 @@ const MAKS_PORTER = 8;
 const kanBase = (p) => !!p && (p.rolle === 'admin' || !!p.intercom_base);
 const BUFFER_GRENSE = 32 * 1024;
 const KALL_PAUSE_MS = 2000;
+// Varsel til dem som er lagt til i en kanal (v1.83): høyst så ofte per kanal og person. Et kall og et direkte kall oftere.
+const AKTIVITET_PAUSE_MS = () => Number(process.env.INTERCOM_VARSEL_MS) || 10 * 60 * 1000;
+const KALL_VARSEL_PAUSE_MS = 60 * 1000;
+const sistVarslet = new Map(); // `${userId}:${hva}` -> tid
 const STATUS_FORSINKELSE_MS = 50;
 const KODE = { tilgang: 4001, stengt: 4003, fullt: 4009 };
 
 const maksPerOrg = () => Number(process.env.INTERCOM_MAKS_PER_ORG) || 40;
 const MAKS_PER_PERSON = 4;
 
-const rom = new Map(); // tenantId -> { klienter: Set<ws>, kanaler: Map<id, navn>, nesteKilde, statusTimer }
+// tenantId -> { klienter: Set<ws>, kanaler: Map<id, {id, navn, tilgang}>, medlemmer: Map<kanalId, Map<userId, varsle>>,
+//              basePath, nesteKilde, statusTimer }
+const rom = new Map();
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 
@@ -72,33 +85,58 @@ function nyKilde(r) {
     return r.nesteKilde;
 }
 
-function kanalListe(r) {
-    return [...r.kanaler].map(([id, navn]) => ({ id, navn }));
+/** Kanalene denne tilkoblingen får bruke, med om personen er lagt til og vil ha varsel. */
+function kanalListe(r, ws) {
+    return [...r.kanaler.values()].filter((k) => ws.tilgang.has(k.id)).map((k) => {
+        const m = r.medlemmer.get(k.id);
+        return { id: k.id, navn: k.navn, medlem: !!m && m.has(ws.userId), varsle: !!m && m.get(ws.userId) === true };
+    });
 }
 
-/** De oppgitte id-ene som er kanaler i rommet, unike, i rekkefølgen kanalene har. */
-function gyldigeKanaler(r, raa) {
+/** Hvilke kanaler tilkoblingen får bruke (regelen står i intercomRepo.harTilgang), og det den ikke lenger får, tas bort. */
+function beregnTilgang(r, ws) {
+    ws.tilgang = new Set([...r.kanaler.values()]
+        .filter((k) => intercomRepo.harTilgang(k, r.medlemmer, ws.userId, { admin: ws.admin, base: ws.base }))
+        .map((k) => k.id));
+    ws.lytter = new Set([...ws.lytter].filter((k) => ws.tilgang.has(k)));
+    ws.snakker = new Set([...ws.snakker].filter((k) => ws.tilgang.has(k)));
+    ws.porter = ws.porter.map((p) => (p && ws.tilgang.has(p.kanal) ? p : null));
+}
+
+/** De oppgitte id-ene som er kanaler tilkoblingen får bruke, unike, i rekkefølgen kanalene har. */
+function gyldigeKanaler(r, raa, ws) {
     if (!Array.isArray(raa)) return [];
     const onsket = new Set(raa.slice(0, 64).map(Number));
-    return [...r.kanaler.keys()].filter((id) => onsket.has(id));
+    return [...r.kanaler.keys()].filter((id) => onsket.has(id) && ws.tilgang.has(id));
 }
 
-function status(r) {
+/**
+ * Statusen slik `seer` skal se den: bare kanalene seeren får bruke, og ingen direkte samtale mellom andre. Den som får
+ * en direkte samtale, ser `direkte: true` på den som snakker (og ikke at den snakker på en kanal).
+ */
+function statusFor(r, seer) {
+    const synlig = (k) => seer.tilgang.has(k);
     const personer = [];
     for (const c of r.klienter) {
         if (c.base) {
             c.porter.forEach((p, i) => {
-                if (!p) return;
+                if (!p || !synlig(p.kanal)) return;
                 personer.push({
                     kilde: p.kilde, navn: c.navn, base: true, port: i,
                     lytter: p.motta ? [p.kanal] : [], snakker: p.send ? [p.kanal] : [], ptt: p.ptt,
                 });
             });
         } else {
-            personer.push({ kilde: c.kilde, navn: c.navn, base: false, lytter: [...c.lytter], snakker: [...c.snakker], ptt: c.ptt });
+            const direkte = !!c.direkteTil;
+            personer.push({
+                kilde: c.kilde, userId: c.userId, navn: c.navn, base: false,
+                lytter: [...c.lytter].filter(synlig), snakker: direkte ? [] : [...c.snakker].filter(synlig),
+                ptt: c.ptt && !direkte,
+                direkte: direkte && c.ptt && c.direkteTil === seer.userId ? true : undefined,
+            });
         }
     }
-    return { type: 'status', kanaler: kanalListe(r), personer };
+    return { type: 'status', kanaler: kanalListe(r, seer), personer };
 }
 
 function sendJson(ws, melding) {
@@ -110,10 +148,9 @@ function planStatus(r) {
     if (r.statusTimer) return;
     r.statusTimer = setTimeout(() => {
         r.statusTimer = null;
-        const tekst = JSON.stringify(status(r));
         for (const c of r.klienter) {
             if (c.readyState === 1) {
-                try { c.send(tekst); } catch { /* på vei ned */ }
+                try { c.send(JSON.stringify(statusFor(r, c))); } catch { /* på vei ned */ }
             }
         }
     }, STATUS_FORSINKELSE_MS);
@@ -145,12 +182,29 @@ function lyd(ws, data) {
         kilde = p.kilde;
         kanaler = [p.kanal];
     } else {
-        if (port !== 0 || !ws.ptt || ws.snakker.size === 0) return;
+        if (port !== 0 || !ws.ptt) return;
         kilde = ws.kilde;
-        kanaler = [...ws.snakker];
+        if (ws.direkteTil) kanaler = null;
+        else if (ws.snakker.size === 0) return;
+        else kanaler = [...ws.snakker];
     }
     const botte = ws.lydBotter[port] || (ws.lydBotter[port] = lagBotte(60, 60));
     if (!ta(botte)) return;
+    if (!kanaler) {
+        // Direkte (v1.83): bare til den ene personens tilkoblinger (ingen kanaler i hodet, n = 0).
+        for (const c of r.klienter) {
+            if (c === ws || c.base || c.userId !== ws.direkteTil || c.readyState !== 1 || c.bufferedAmount > BUFFER_GRENSE) continue;
+            const ut = Buffer.allocUnsafe(6 + RAMME_BYTES);
+            ut[0] = 1;
+            ut.writeUInt16BE(kilde, 1);
+            ut[3] = data[2];
+            ut[4] = data[3];
+            ut[5] = 0;
+            data.copy(ut, 6, 4);
+            try { c.send(ut, { binary: true }); } catch { /* på vei ned */ }
+        }
+        return;
+    }
     for (const c of r.klienter) {
         if (c === ws || c.readyState !== 1) continue;
         const treff = mottarPa(c, kanaler);
@@ -173,11 +227,11 @@ function melding(ws, m) {
     switch (m.type) {
         case 'lytt':
             if (ws.base) return;
-            ws.lytter = new Set(gyldigeKanaler(r, m.kanaler));
+            ws.lytter = new Set(gyldigeKanaler(r, m.kanaler, ws));
             break;
         case 'snakk':
             if (ws.base) return;
-            ws.snakker = new Set(gyldigeKanaler(r, m.kanaler));
+            ws.snakker = new Set(gyldigeKanaler(r, m.kanaler, ws));
             break;
         case 'ptt': {
             const paa = m.paa === true;
@@ -187,11 +241,29 @@ function melding(ws, m) {
                 const ny = paa && p.send;
                 if (p.ptt === ny) return;
                 p.ptt = ny;
+                if (ny) varsleAktivitet(r, ws, [p.kanal], 'aktivitet');
             } else {
                 if (ws.ptt === paa) return;
                 ws.ptt = paa;
+                if (paa && !ws.direkteTil) varsleAktivitet(r, ws, [...ws.snakker], 'aktivitet');
             }
             break;
+        }
+        case 'direkte':
+            // Til én person (v1.83). Sjekkes mot databasen (aktiv, i organisasjonen); knappen slippes ved bytte.
+            if (ws.base) return;
+            settDirekte(r, ws, m.til).catch(() => {});
+            return;
+        case 'varsle': {
+            // Personens eget valg om varsel på en kanal de er lagt til i (v1.83).
+            const kanal = Number(m.kanal);
+            const medl = r.medlemmer.get(kanal);
+            if (ws.base || !medl || !medl.has(ws.userId)) return;
+            const paa = m.paa === true;
+            intercomRepo.settVarsle(ws.tenantId, kanal, ws.userId, paa)
+                .then((ok) => { if (ok) { medl.set(ws.userId, paa); planStatus(r); } })
+                .catch(() => {});
+            return;
         }
         case 'porter': {
             if (!ws.base || !Array.isArray(m.porter)) return;
@@ -216,21 +288,88 @@ function melding(ws, m) {
             break;
         }
         case 'kall': {
-            const kanal = Number(m.kanal);
-            if (!r.kanaler.has(kanal)) return;
             const naa = Date.now();
             if (naa - (ws.sistKall || 0) < KALL_PAUSE_MS) return;
+            if (m.til !== undefined) {
+                // Direkte kall (v1.83): blinker hos personen hvis de er inne, ellers et varsel.
+                const til = Number(m.til);
+                if (ws.base || !Number.isInteger(til) || til === ws.userId) return;
+                ws.sistKall = naa;
+                kallDirekte(r, ws, til).catch(() => {});
+                return;
+            }
+            const kanal = Number(m.kanal);
+            if (!r.kanaler.has(kanal) || !ws.tilgang.has(kanal)) return;
             ws.sistKall = naa;
             const ut = { type: 'kall', kanal, navn: ws.navn, kilde: ws.base ? null : ws.kilde };
             for (const c of r.klienter) {
                 if (c !== ws && !c.base && c.lytter.has(kanal)) sendJson(c, ut);
             }
+            varsleAktivitet(r, ws, [kanal], 'kall');
             return;
         }
         default:
             return;
     }
     planStatus(r);
+}
+
+/** Er personen inne i intercomen (en vanlig tilkobling, ikke en basestasjon)? */
+function erInne(r, userId) {
+    for (const c of r.klienter) if (!c.base && c.userId === userId && c.readyState === 1) return true;
+    return false;
+}
+
+/** Ikke oftere enn `pause` per nøkkel. Gir true når det er lov nå (og merker det). */
+function slipperGjennom(nokkel, pause) {
+    const naa = Date.now();
+    if (naa - (sistVarslet.get(nokkel) || 0) < pause) return false;
+    sistVarslet.set(nokkel, naa);
+    return true;
+}
+
+/**
+ * Varsel til dem som er lagt til i kanalene og vil ha varsel, men ikke er inne (se 7 øverst). `hva`: 'aktivitet' (noen
+ * begynte å snakke) eller 'kall'. Kaster aldri: et varsel som ikke kom fram, skal ikke stoppe lyden.
+ */
+function varsleAktivitet(r, ws, kanaler, hva) {
+    for (const kanal of kanaler) {
+        const medl = r.medlemmer.get(kanal);
+        const k = r.kanaler.get(kanal);
+        if (!medl || !k) continue;
+        for (const [userId, varsle] of medl) {
+            if (!varsle || userId === ws.userId || erInne(r, userId)) continue;
+            if (!slipperGjennom(`${userId}:${kanal}:${hva}`, hva === 'kall' ? KALL_VARSEL_PAUSE_MS : AKTIVITET_PAUSE_MS())) continue;
+            varsling.varsleOmIntercom(ws.tenantId, r.basePath, userId, ws.userId, hva, { navn: ws.navn, kanal: k.navn }, kanal)
+                .catch((feil) => console.error('Intercom: varselet feilet:', feil.message));
+        }
+    }
+}
+
+async function personIOrg(tenantId, userId) {
+    const p = await usersRepo.finn(tenantId, userId);
+    return p && p.status === 'active' && !p.skjult ? p : null;
+}
+
+async function settDirekte(r, ws, raa) {
+    const til = raa === null || raa === undefined || raa === '' ? null : Number(raa);
+    if (til !== null && (!Number.isInteger(til) || til === ws.userId || !(await personIOrg(ws.tenantId, til)))) return;
+    if (ws.direkteTil === til) return;
+    ws.direkteTil = til;
+    ws.ptt = false;
+    planStatus(r);
+}
+
+async function kallDirekte(r, ws, til) {
+    if (!(await personIOrg(ws.tenantId, til))) return;
+    const ut = { type: 'kall', direkte: true, navn: ws.navn, kilde: ws.kilde, userId: ws.userId };
+    let inne = false;
+    for (const c of r.klienter) {
+        if (!c.base && c.userId === til && c.readyState === 1) { sendJson(c, ut); inne = true; }
+    }
+    if (!inne && slipperGjennom(`${til}:direkte:${ws.userId}`, KALL_VARSEL_PAUSE_MS)) {
+        await varsling.varsleOmIntercom(ws.tenantId, r.basePath, til, ws.userId, 'direkte', { navn: ws.navn }, null);
+    }
 }
 
 /** Lukker med en kode klienten forstår. `terminate` etter et sekund, i tilfelle den andre siden aldri svarer. */
@@ -248,11 +387,13 @@ async function haandter(req, socket, head, url) {
     let bruker;
     let tenant;
     let kanaler;
+    let medlemmer;
     try {
-        [bruker, tenant, kanaler] = await Promise.all([
+        [bruker, tenant, kanaler, medlemmer] = await Promise.all([
             usersRepo.finn(v.tenantId, v.userId),
             tenantsRepo.hentTenantVedId(v.tenantId),
             intercomRepo.hentKanaler(v.tenantId),
+            intercomRepo.hentMedlemmer(v.tenantId),
         ]);
     } catch {
         socket.destroy();
@@ -266,9 +407,13 @@ async function haandter(req, socket, head, url) {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
-        if (!rom.has(v.tenantId)) rom.set(v.tenantId, { klienter: new Set(), kanaler: new Map(), nesteKilde: 0, statusTimer: null });
+        if (!rom.has(v.tenantId)) rom.set(v.tenantId, { klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), nesteKilde: 0, statusTimer: null });
         const r = rom.get(v.tenantId);
-        r.kanaler = new Map(kanaler.map((k) => [k.id, k.navn]));
+        r.kanaler = new Map(kanaler.map((k) => [k.id, k]));
+        r.medlemmer = medlemmer;
+        r.basePath = tenant.basePath;
+        // De andre i rommet kan ha fått eller mistet kanaler siden sist (ruten varsler bare når noen er koblet til).
+        for (const c of r.klienter) beregnTilgang(r, c);
 
         let antallPerson = 0;
         for (const c of r.klienter) if (c.userId === v.userId) antallPerson++;
@@ -283,6 +428,9 @@ async function haandter(req, socket, head, url) {
             userId: v.userId,
             navn: String(bruker.navn || '').slice(0, 80),
             base: v.base,
+            admin: bruker.rolle === 'admin',
+            direkteTil: null,
+            tilgang: new Set(),
             lytter: new Set(),
             snakker: new Set(),
             ptt: false,
@@ -293,6 +441,7 @@ async function haandter(req, socket, head, url) {
             lever: true,
         });
         if (!v.base) ws.kilde = nyKilde(r);
+        beregnTilgang(r, ws);
         r.klienter.add(ws);
         const frakoble = samtidig.koble(v.tenantId);
 
@@ -316,22 +465,22 @@ async function haandter(req, socket, head, url) {
             melding(ws, m);
         });
 
-        sendJson(ws, { type: 'velkommen', kilde: ws.kilde || null, base: ws.base, navn: ws.navn, kanaler: kanalListe(r), maksPorter: MAKS_PORTER });
+        sendJson(ws, { type: 'velkommen', kilde: ws.kilde || null, userId: ws.userId, base: ws.base, navn: ws.navn, kanaler: kanalListe(r, ws), maksPorter: MAKS_PORTER });
         planStatus(r);
     });
 }
 
-/** Kalles fra ruten når admin har endret kanalene: alle som er koblet til, får den nye lista med én gang. */
+/**
+ * Kalles fra ruten når kanalene eller tilgangen er endret: alle som er koblet til, får den nye lista (og mister det de
+ * ikke lenger får bruke) med én gang.
+ */
 async function oppdaterKanaler(tenantId) {
     const r = rom.get(Number(tenantId));
     if (!r) return;
-    const kanaler = await intercomRepo.hentKanaler(tenantId);
-    r.kanaler = new Map(kanaler.map((k) => [k.id, k.navn]));
-    for (const c of r.klienter) {
-        c.lytter = new Set([...c.lytter].filter((k) => r.kanaler.has(k)));
-        c.snakker = new Set([...c.snakker].filter((k) => r.kanaler.has(k)));
-        c.porter = c.porter.map((p) => (p && r.kanaler.has(p.kanal) ? p : null));
-    }
+    const [kanaler, medlemmer] = await Promise.all([intercomRepo.hentKanaler(tenantId), intercomRepo.hentMedlemmer(tenantId)]);
+    r.kanaler = new Map(kanaler.map((k) => [k.id, k]));
+    r.medlemmer = medlemmer;
+    for (const c of r.klienter) beregnTilgang(r, c);
     planStatus(r);
 }
 
@@ -352,13 +501,24 @@ async function sjekkAlle() {
             const p = personer.get(c.userId);
             if (stengt) kast(c, KODE.stengt);
             else if (!p || p.status !== 'active' || (c.base && !kanBase(p))) kast(c, KODE.tilgang);
-            else if (p.navn !== c.navn) {
-                c.navn = String(p.navn || '').slice(0, 80);
-                endret = true;
+            else {
+                if (p.navn !== c.navn) {
+                    c.navn = String(p.navn || '').slice(0, 80);
+                    endret = true;
+                }
+                // Ny rolle (admin får alle kanalene, en som ikke lenger er admin, mister de lukkede).
+                if ((p.rolle === 'admin') !== c.admin) {
+                    c.admin = p.rolle === 'admin';
+                    beregnTilgang(r, c);
+                    endret = true;
+                }
             }
         }
         if (endret) planStatus(r);
     }
+    // Gamle merker for varsler (se slipperGjennom) ryddes, så kartet ikke vokser.
+    const grense = Date.now() - 2 * AKTIVITET_PAUSE_MS();
+    for (const [n, tid] of sistVarslet) if (tid < grense) sistVarslet.delete(n);
 }
 
 let startet = false;

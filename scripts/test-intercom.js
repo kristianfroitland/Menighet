@@ -107,10 +107,10 @@ function lagKlient(adresse) {
 async function ventPaa(pred, ms = 2000) {
     const slutt = Date.now() + ms;
     while (Date.now() < slutt) {
-        if (pred()) return true;
+        if (await pred()) return true;
         await vent(20);
     }
-    return pred();
+    return !!(await pred());
 }
 
 async function main() {
@@ -421,6 +421,135 @@ async function main() {
         sjekk('alle får den nye lista med én gang, og den slettede kanalen er borte fra det de lytter og snakker på',
             [m.status().kanaler.map((k) => k.navn), m.status().personer.find((p) => p.navn === 'Ansatt').snakker, tr.status().personer.find((p) => p.navn === 'Tredje').lytter],
             [['Prod', 'Lyd og lys', 'Scene'], [k1], []]);
+
+        overskrift('Tilgang per kanal (v1.83)');
+        const csrf3 = csrfFra((await admin.hent(A.B + '/intercom/kanaler')).tekst);
+        const tilgang = (kanal, felter, okt = admin) => okt.post(`${A.B}/intercom/kanaler/${kanal}/tilgang`, Object.assign({ csrf: csrf3 }, felter));
+        const kanalerI = (k) => k.status().kanaler.map((x) => x.id);
+        await tilgang(k4, { csrf: 'feil', tilgang: 'medlemmer', medlem: [String(A.tredje)] });
+        await tilgang(k4, { csrf: csrfFra((await medlem.hent(A.B + '/min-konto')).tekst), tilgang: 'medlemmer' }, medlem);
+        sjekk('ikke uten CSRF, og ikke et medlem', (await intercomRepo.hentKanaler(A.tenantId)).find((k) => k.id === k4).tilgang, 'alle');
+        tr.send({ type: 'lytt', kanaler: [k4] });
+        await tilgang(k4, { tilgang: 'medlemmer', medlem: [String(A.tredje), String(Bo.admin)] });
+        await ventPaa(() => !kanalerI(m).includes(k4) && kanalerI(tr).includes(k4));
+        const scene = tr.status().kanaler.find((k) => k.id === k4);
+        sjekk('«bare de som er lagt til»: den som er lagt til, har kanalen (med varsel på), de andre mister den med én gang; en fra en annen organisasjon blir ikke med',
+            [kanalerI(m), kanalerI(an), scene && [scene.medlem, scene.varsle], (await pool.query('SELECT user_id FROM intercom_medlemmer WHERE kanal_id = ?', [k4]))[0].map((x) => x.user_id)],
+            [[k1, k3], [k1, k3], [true, true], [A.tredje]]);
+        sjekk('...basestasjonen kobler fortsatt alle kanalene', kanalerI(base), [k1, k3, k4]);
+        m.send({ type: 'lytt', kanaler: [k1, k4] });
+        await vent(200);
+        sjekk('et medlem som ikke er lagt til, kan ikke lytte på den', m.status().personer.find((p) => p.navn === 'Medlem').lytter, [k1]);
+        sjekk('...og ser ikke at andre lytter der', m.status().personer.find((p) => p.navn === 'Tredje').lytter, []);
+        sjekk('...mens den som er lagt til, ser seg selv der', tr.status().personer.find((p) => p.navn === 'Tredje').lytter, [k4]);
+        const sideMedlem = (await medlem.hent(A.B + '/intercom')).tekst;
+        const sideAdmin = (await admin.hent(A.B + '/intercom')).tekst;
+        sjekk('siden: kanalen står ikke for medlemmet, men for admin (som alltid har tilgang)', [sideMedlem.includes('"Scene"'), sideAdmin.includes('"Scene"')], [false, true]);
+        const trKallFor = tr.meldinger.length;
+        await vent(2100);
+        m.send({ type: 'kall', kanal: k4 });
+        await vent(200);
+        sjekk('et kall på en kanal man ikke har tilgang til, går ingen steder', tr.meldinger.slice(trKallFor).filter((x) => x.type === 'kall').length, 0);
+        // Lyd på den lukkede kanalen fra admin (som alltid har tilgang): når den som er lagt til, men ikke medlemmet.
+        const ad = await koble(admin, A);
+        ad.send({ type: 'snakk', kanaler: [k4] });
+        await vent(150);
+        ad.send({ type: 'ptt', paa: true });
+        await vent(150);
+        tr.lyd.length = 0;
+        m.lyd.length = 0;
+        ad.ws.send(lydPakke(ramme, { seq: 700 }));
+        await ventPaa(() => tr.lyd.length > 0);
+        await vent(100);
+        sjekk('lyd på den lukkede kanalen når den som er lagt til, ikke de andre', [tr.lyd.length, m.lyd.length], [1, 0]);
+        await tilgang(k4, { tilgang: 'medlemmer' });
+        await ventPaa(() => !kanalerI(tr).includes(k4));
+        tr.lyd.length = 0;
+        ad.ws.send(lydPakke(ramme, { seq: 701 }));
+        await vent(300);
+        sjekk('tatt ut av kanalen: borte med én gang, også fra det man lytter på (og lyden når dem ikke lenger)',
+            [kanalerI(tr), tr.status().personer.find((p) => p.navn === 'Tredje').lytter, tr.lyd.length], [[k1, k3], [], 0]);
+        ad.send({ type: 'ptt', paa: false });
+        ad.lukk();
+        await ventPaa(() => !m.status().personer.some((p) => p.navn === 'Admin'));
+        await tilgang(kB, { tilgang: 'medlemmer', medlem: [String(A.medlem)] });
+        sjekk('en annen organisasjons kanal kan ikke endres', [(await intercomRepo.hentKanaler(Bo.tenantId))[0].tilgang, (await intercomRepo.hentMedlemmer(Bo.tenantId)).size], ['alle', 0]);
+
+        overskrift('Varsel når det skjer noe på en kanal (v1.83)');
+        const varslerFor = async (id, nokkel) => (await pool.query('SELECT lenke, verdier FROM varsler WHERE user_id = ? AND nokkel = ? ORDER BY id', [id, nokkel]))[0];
+        // Annen er lagt til i Prod og Lyd og lys, men ikke inne. Medlemmet er lagt til i Prod og inne.
+        await tilgang(k1, { tilgang: 'alle', medlem: [String(A.annen), String(A.medlem)] });
+        await tilgang(k3, { tilgang: 'alle', medlem: [String(A.annen)] });
+        an.send({ type: 'snakk', kanaler: [k1] });
+        await vent(150);
+        an.send({ type: 'ptt', paa: true });
+        await ventPaa(async () => (await varslerFor(A.annen, 'varseltekst.intercomAktivitet')).length > 0);
+        an.send({ type: 'ptt', paa: false });
+        await vent(150);
+        an.send({ type: 'ptt', paa: true });
+        await vent(300);
+        an.send({ type: 'ptt', paa: false });
+        const aktivitet = await varslerFor(A.annen, 'varseltekst.intercomAktivitet');
+        sjekk('noen begynner å snakke: varsel til den som er lagt til og ikke inne, én gang (ikke for hvert trykk), med lenke til kanalen',
+            [aktivitet.length, aktivitet[0] && aktivitet[0].lenke, aktivitet[0] && JSON.parse(aktivitet[0].verdier)], [1, `${A.B}/intercom?kanal=${k1}`, { navn: 'Ansatt', kanal: 'Prod' }]);
+        sjekk('...ikke til den som er inne, eller den som snakket', [(await varslerFor(A.medlem, 'varseltekst.intercomAktivitet')).length, (await varslerFor(A.ansatt, 'varseltekst.intercomAktivitet')).length], [0, 0]);
+        await vent(2100);
+        an.send({ type: 'kall', kanal: k1 });
+        await ventPaa(async () => (await varslerFor(A.annen, 'varseltekst.intercomKall')).length > 0);
+        sjekk('et kall varsles også', (await varslerFor(A.annen, 'varseltekst.intercomKall')).length, 1);
+        const annenKlient = await koble(annen, A);
+        annenKlient.send({ type: 'varsle', kanal: k3, paa: false });
+        const varsleAv = await ventPaa(async () => (await pool.query('SELECT varsle FROM intercom_medlemmer WHERE kanal_id = ? AND user_id = ?', [k3, A.annen]))[0][0].varsle === 0);
+        annenKlient.send({ type: 'varsle', kanal: k4, paa: false });
+        annenKlient.lukk();
+        await ventPaa(() => !m.status().personer.some((p) => p.navn === 'Annen'));
+        await vent(2100);
+        an.send({ type: 'kall', kanal: k3 });
+        await vent(400);
+        sjekk('«Varsle meg» av (personens eget valg, lagret): ingen varsel fra den kanalen', [varsleAv, (await varslerFor(A.annen, 'varseltekst.intercomKall')).length], [true, 1]);
+
+        overskrift('Direkte til én person (v1.83)');
+        m.send({ type: 'lytt', kanaler: [k1] });
+        tr.send({ type: 'lytt', kanaler: [] });
+        an.send({ type: 'lytt', kanaler: [k1] });
+        m.send({ type: 'snakk', kanaler: [k1] });
+        m.send({ type: 'direkte', til: A.tredje });
+        await vent(300);
+        m.send({ type: 'ptt', paa: true });
+        await ventPaa(() => tr.status().personer.some((p) => p.navn === 'Medlem' && p.direkte));
+        [tr, an, base].forEach((k) => { k.lyd.length = 0; });
+        m.ws.send(lydPakke(ramme, { seq: 900 }));
+        await ventPaa(() => tr.lyd.length > 0);
+        await vent(150);
+        sjekk('lyden går bare til den ene (uten kanaler), ikke til dem på kanalen eller basestasjonen',
+            [tr.lyd.length, tr.lyd[0] && tr.lyd[0].kanaler, tr.lyd[0] && tr.lyd[0].kilde, an.lyd.length, base.lyd.length], [1, [], m.velkommen().kilde, 0, 0]);
+        const sett = (k) => k.status().personer.find((p) => p.navn === 'Medlem');
+        sjekk('den ene ser «snakker til deg»; de andre ser ikke at det skjer, heller ikke på kanalen',
+            [sett(tr).direkte, sett(tr).ptt, sett(an).direkte, sett(an).ptt, sett(an).snakker], [true, false, undefined, false, []]);
+        m.send({ type: 'ptt', paa: false });
+        m.send({ type: 'direkte', til: null });
+        await vent(150);
+        m.send({ type: 'direkte', til: Bo.admin });
+        m.send({ type: 'direkte', til: A.medlem });
+        await vent(300);
+        m.send({ type: 'ptt', paa: true });
+        await vent(150);
+        an.lyd.length = 0;
+        m.ws.send(lydPakke(ramme, { seq: 901 }));
+        await ventPaa(() => an.lyd.length > 0);
+        sjekk('direkte til en i en annen organisasjon, eller til seg selv, avvises (lyden går til kanalen som før)', [an.lyd.length, an.lyd[0] && an.lyd[0].kanaler], [1, [k1]]);
+        m.send({ type: 'ptt', paa: false });
+        const trKall = tr.meldinger.length;
+        await vent(2100);
+        m.send({ type: 'kall', til: A.tredje });
+        await ventPaa(() => tr.meldinger.slice(trKall).some((x) => x.type === 'kall'));
+        const direkteKall = tr.meldinger.slice(trKall).find((x) => x.type === 'kall');
+        sjekk('direkte kall til en som er inne: blinker hos dem, med hvem som kaller', direkteKall && [direkteKall.direkte, direkteKall.navn, direkteKall.userId], [true, 'Medlem', A.medlem]);
+        await vent(2100);
+        m.send({ type: 'kall', til: A.annen });
+        await ventPaa(async () => (await varslerFor(A.annen, 'varseltekst.intercomDirekte')).length > 0);
+        const direkteVarsel = await varslerFor(A.annen, 'varseltekst.intercomDirekte');
+        sjekk('...til en som ikke er inne: et varsel «vil snakke med deg», med lenke til intercomen', [direkteVarsel.length, direkteVarsel[0] && direkteVarsel[0].lenke], [1, `${A.B}/intercom`]);
 
         overskrift('Den som mister tilgangen, kobles fra');
         await pool.query("UPDATE users SET status = 'disabled' WHERE id = ?", [A.tredje]);

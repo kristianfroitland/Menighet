@@ -49,10 +49,28 @@ const kanBase = (res) => res.locals.kanIntercomBase === true;
 const kanSetteOpp = (res) => ['admin', 'ansatt'].includes(rolle(res));
 const wsAdresse = (res, req, modus) => `/ws/intercom?token=${encodeURIComponent(lagIntercomToken(egenId(res), req.tenant.id, modus))}`;
 
+/**
+ * Det intercomsiden, live-visningen og kontrollrommet trenger (v1.83): kanalene personen får bruke (med om de er lagt til
+ * og vil ha varsel), og de andre i organisasjonen til «Direkte». Eksportert, så alle tre bruker det samme.
+ */
+async function forSiden(req, res) {
+    const id = egenId(res);
+    const [kanaler, personer] = await Promise.all([
+        intercomRepo.kanalerFor(req.tenant.id, id, { admin: rolle(res) === 'admin' }),
+        intercomRepo.hentPersonerIOrg(req.tenant.id),
+    ]);
+    return { kanaler, personer: personer.filter((p) => p.id !== id) };
+}
+
 router.get('/', async (req, res) => {
     res.set('Permissions-Policy', MIKROFON_TILLATT);
+    const { kanaler, personer } = await forSiden(req, res);
+    // Fra et varsel (`?kanal=`): kanalen slås på for lytting når siden kobler til.
+    const valgt = Number(req.query.kanal);
     res.render('intercom', {
-        kanaler: await intercomRepo.hentKanaler(req.tenant.id),
+        kanaler,
+        intercomPersoner: personer,
+        valgtKanal: kanaler.some((k) => k.id === valgt) ? valgt : null,
         tokenUrl: `${req.tenant.basePath}/intercom/token`,
         kanBase: kanBase(res),
         kanSetteOpp: kanSetteOpp(res),
@@ -85,8 +103,14 @@ router.get('/base/token', kreverIntercomBase, (req, res) => {
 const kanalSide = (req) => `${req.tenant.basePath}/intercom/kanaler`;
 
 router.get('/kanaler', kreverAnsattEllerHoyere, async (req, res) => {
+    const [kanaler, medlemmer, personer] = await Promise.all([
+        intercomRepo.hentKanaler(req.tenant.id),
+        intercomRepo.hentMedlemmer(req.tenant.id),
+        intercomRepo.hentPersonerIOrg(req.tenant.id),
+    ]);
     res.render('intercomKanaler', {
-        kanaler: await intercomRepo.hentKanaler(req.tenant.id),
+        kanaler: kanaler.map((k) => ({ ...k, medlemmer: [...(medlemmer.get(k.id) || new Map()).keys()] })),
+        personer,
         csrf: sikreCsrf(req),
         kanBase: kanBase(res),
         aktivFane: 'intercom-kanaler',
@@ -114,6 +138,14 @@ router.post('/kanaler/:id/endre', kreverAnsattEllerHoyere, async (req, res) => {
     await ferdig(req, res, ok || intercomRepo.rensNavn(req.body.navn) ? '' : 'tomt');
 });
 
+// Tilgang per kanal (v1.83): «alle» eller bare de som er lagt til, og hvem som er lagt til (og får varsel ved aktivitet).
+router.post('/kanaler/:id/tilgang', kreverAnsattEllerHoyere, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
+    const medlemmer = [].concat(req.body.medlem || []);
+    await intercomRepo.settTilgang(req.tenant.id, req.params.id, { tilgang: req.body.tilgang === 'medlemmer' ? 'medlemmer' : 'alle', userIder: medlemmer });
+    await ferdig(req, res);
+});
+
 router.post('/kanaler/:id/flytt', kreverAnsattEllerHoyere, async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
     await intercomRepo.flyttKanal(req.tenant.id, req.params.id, req.body.retning === 'opp' ? 'opp' : 'ned');
@@ -126,4 +158,5 @@ router.post('/kanaler/:id/slett', kreverAnsattEllerHoyere, async (req, res) => {
     await ferdig(req, res);
 });
 
+router.forSiden = forSiden;
 module.exports = router;

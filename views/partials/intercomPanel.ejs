@@ -1,4 +1,4 @@
-<%# Intercom (v1.81): start, kanallista og lydoppsettet. Delt av intercomsiden og live-visningen; public/intercom/side.js
+<%# Intercom (v1.81): start, kanallista, direkte (v1.83) og lydoppsettet. Delt av intercomsiden og live-visningen; public/intercom/side.js
     finner feltene på id-ene (de to sidene vises aldri samtidig). %>
 <section class="intercom-start" id="ic-start">
     <p><%= t('intercom.forklaring') %></p>
@@ -8,6 +8,15 @@
 </section>
 
 <ul class="intercom-kanaler" id="ic-kanaler" hidden></ul>
+
+<%# Direkte til én person (v1.83): bare den personen hører deg. Fylles og holdes oppdatert av side.js. %>
+<section class="intercom-direkte" id="ic-direkte" hidden>
+    <h3 class="intercom-direkte-tittel"><%= t('intercom.direkte') %></h3>
+    <label for="ic-direkte-velg"><%= t('intercom.direkteVelg') %></label>
+    <select id="ic-direkte-velg"><option value=""><%= t('intercom.direkteIngen') %></option></select>
+    <p class="intercom-merk" id="ic-direkte-status" role="status"></p>
+    <button type="button" class="intercom-kall-knapp" id="ic-direkte-kall" hidden><%= t('intercom.sendVarsel') %></button>
+</section>
 <details class="intercom-oppsett" id="ic-oppsett" hidden>
     <summary><%= t('intercom.lydoppsett') %></summary>
     <label for="ic-mik"><%= t('intercom.velgMikrofon') %></label>

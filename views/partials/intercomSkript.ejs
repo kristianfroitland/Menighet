@@ -5,7 +5,10 @@ window.INTERCOM = {
     lagring: <%- jsonForScript('showflow-intercom-' + tenant.id) %>,
     // Mellomrom som snakkeknapp; ikke i kontrollrommet, der det er «Neste».
     mellomrom: <%- jsonForScript(typeof mellomrom === 'undefined' ? true : !!mellomrom) %>,
-    kanaler: <%- jsonForScript(kanaler.map((k) => ({ id: k.id, navn: k.navn }))) %>,
+    kanaler: <%- jsonForScript(kanaler.map((k) => ({ id: k.id, navn: k.navn, medlem: !!k.medlem, varsle: !!k.varsle }))) %>,
+    // De andre i organisasjonen, til «Direkte» (v1.83), og kanalen fra et varsel (`?kanal=`).
+    personer: <%- jsonForScript((typeof intercomPersoner === 'undefined' ? [] : intercomPersoner).map((p) => ({ id: p.id, navn: p.navn }))) %>,
+    valgtKanal: <%- jsonForScript(typeof valgtKanal === 'undefined' ? null : valgtKanal) %>,
     tekst: {
         ikkeTilkoblet: <%- jsonForScript(t('intercom.ikkeTilkoblet')) %>,
         kobler: <%- jsonForScript(t('intercom.kobler')) %>,
@@ -31,6 +34,14 @@ window.INTERCOM = {
         starterMikrofon: <%- jsonForScript(t('intercom.starterMikrofon')) %>,
         mikrofonNr: <%- jsonForScript(t('intercom.mikrofonNr')) %>,
         utgangNr: <%- jsonForScript(t('intercom.utgangNr')) %>,
+        varsleMeg: <%- jsonForScript(t('intercom.varsleMeg')) %>,
+        holdDirekte: <%- jsonForScript(t('intercom.holdDirekte')) %>,
+        ikkeInne: <%- jsonForScript(t('intercom.ikkeInne')) %>,
+        erInne: <%- jsonForScript(t('intercom.erInne')) %>,
+        varselSendt: <%- jsonForScript(t('intercom.varselSendt')) %>,
+        snakkerTilDeg: <%- jsonForScript(t('intercom.snakkerTilDeg')) %>,
+        vilSnakke: <%- jsonForScript(t('intercom.vilSnakke')) %>,
+        svar: <%- jsonForScript(t('intercom.svar')) %>,
     },
 };
 </script>

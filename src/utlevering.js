@@ -77,7 +77,9 @@ const DATASETT = [
         JOIN meetings m ON m.id = s.meeting_id WHERE m.tenant_id = ?`],
     ['mat_oppgavemal', 'SELECT id, tekst, rekkefolge FROM mat_oppgave_maler WHERE tenant_id = ? ORDER BY rekkefolge, id'],
     // Intercom (v1.81): bare kanalene. Lyden lagres aldri.
-    ['intercom_kanaler', 'SELECT id, navn, rekkefolge, opprettet FROM intercom_kanaler WHERE tenant_id = ? ORDER BY rekkefolge, id'],
+    ['intercom_kanaler', 'SELECT id, navn, rekkefolge, tilgang, opprettet FROM intercom_kanaler WHERE tenant_id = ? ORDER BY rekkefolge, id'],
+    ['intercom_medlemmer', `SELECT m.kanal_id, m.user_id, m.varsle FROM intercom_medlemmer m
+        JOIN intercom_kanaler k ON k.id = m.kanal_id WHERE k.tenant_id = ? ORDER BY m.kanal_id, m.user_id`],
     ['mat_oppgaver', `SELECT o.id, o.meeting_id, o.tekst, o.rekkefolge, o.fullfort, o.fullfort_tid FROM mat_oppgaver o
         JOIN meetings m ON m.id = o.meeting_id WHERE m.tenant_id = ? ORDER BY o.id`],
     ['mat_moter', `SELECT a.meeting_id, a.meny, a.forventet_antall, a.oppdatert FROM mat_mote a

@@ -2,6 +2,22 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.83.0 – 9. november 2026
+
+**Intercom: tilgang per kanal, varsel når det skjer noe, og direkte til én person.**
+
+- **Tilgang:** under Innstillinger → Intercom-kanaler har hver kanal nå «Tilgang». Velg «Alle som er logget inn» (som før) eller
+  «Bare de som er lagt til», og kryss av personene. Admin har alltid tilgang. En kanal du ikke har tilgang til, ser du ikke, og verken
+  lyd eller kall kommer fram dit. Endringer gjelder med én gang, også for dem som er inne.
+- **Varsel:** den som er lagt til i en kanal, får et varsel (i appen og på telefonen) når noen begynner å snakke eller kaller der og de
+  selv ikke er inne i intercomen, høyst én gang per 10. minutt per kanal (et kall høyst én gang i minuttet). Trykk på varselet, så
+  åpnes intercomen med den kanalen. «Varsle meg» på kanalen slår det av og på for deg selv.
+- **Direkte:** velg en person under «Direkte» og hold knappen inne: bare den personen hører deg, og de ser «… snakker til deg». De andre
+  ser ikke at dere snakker. ● foran navnet betyr at de er inne; er de ikke det, sender «Kall» et varsel om at du vil snakke med dem. Et
+  direkte kall har «Svar», som gjør knappen din til en direkte samtale tilbake. Virker også i live-visningen og kontrollrommet.
+
+**Migrering 079.**
+
 ## 1.82.0 – 9. november 2026
 
 **Kjøreplanen som utkast.** Nå kan du jobbe med kjøreplanen i fred og publisere den når den er klar.

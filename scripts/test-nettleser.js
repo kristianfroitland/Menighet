@@ -483,6 +483,22 @@ async function kjor(chromium, o) {
         await icB.waitForSelector('[data-lytt]');
         sjekk('valgene huskes på maskinen', await icB.$$eval('[data-lytt]', (b) => b.map((x) => x.checked)), [false, true]);
 
+        // Direkte til én person (v1.83): ● foran den som er inne, og bare den ene hører.
+        const bInne = await icA.waitForFunction((id) => {
+            const o = document.querySelector(`#ic-direkte-velg option[value="${id}"]`);
+            return o && o.textContent.startsWith('● ');
+        }, String(o.moteleder), { timeout: 5000 }).then(() => true, () => false);
+        await icA.selectOption('#ic-direkte-velg', String(o.moteleder));
+        const direkteKnapp = await icA.textContent('#ic-ptt');
+        await tilKnappen();
+        await icA.mouse.down();
+        const hortDirekte = await hoyesteNiva(icB, 2000);
+        const tilDeg = await icB.$eval('#ic-hvem', (e) => (e.hidden ? '' : e.textContent));
+        await icA.mouse.up();
+        await icA.selectOption('#ic-direkte-velg', '');
+        sjekk('direkte: den andre står som inne, knappen sier hvem du snakker til, og den ene hører det og ser «snakker til deg»',
+            [bInne, direkteKnapp.includes('Møteleder'), hortDirekte > 0.02, tilDeg.includes(nb['intercom.snakkerTilDeg'].replace('{navn}', 'Admin'))], [true, true, true, true]);
+
         // Basestasjonen er for admin og gruppen «Basestasjoner» (v1.81); møtelederen her er med i gruppen.
         await usersRepo.settIntercomBase(o.tenantId, o.moteleder, true);
         const baseSide = await lytterKontekst.newPage();
