@@ -48,6 +48,8 @@
                         </tr>
                     </thead>
                     <tbody>
+                        <%# Rollens navn på hver celle (v1.85): på telefon er hvert møte et kort, og navnet står foran cellen. %>
+                        <% const _rolleNavn = {}; roller.forEach(function (r) { _rolleNavn[r.id] = r.navn; }); %>
                         <% rader.forEach(function (rad) { %>
                             <tr>
                                 <th scope="row" class="matrise-mote">
@@ -58,11 +60,11 @@
                                 </th>
                                 <% rad.celler.forEach(function (celle) { %>
                                     <% if (celle.fjernet) { %>
-                                        <td class="matrise-fjernet" title="<%= t('matrise.fjernetCelle') %>"><span aria-label="<%= t('matrise.fjernetCelle') %>" role="img">–</span></td>
+                                        <td class="matrise-fjernet" data-rolle="<%= _rolleNavn[celle.rolleId] %>" title="<%= t('matrise.fjernetCelle') %>"><span aria-label="<%= t('matrise.fjernetCelle') %>" role="img">–</span></td>
                                         <% return; %>
                                     <% } %>
                                     <td class="<%= celle.folk.length === 0 ? 'matrise-hull' : '' %>"
-                                        data-celle data-mote-id="<%= rad.mote.id %>" data-rolle-id="<%= celle.rolleId %>">
+                                        data-celle data-mote-id="<%= rad.mote.id %>" data-rolle-id="<%= celle.rolleId %>" data-rolle="<%= _rolleNavn[celle.rolleId] %>">
                                         <%# Cellen er en KNAPP, ikke en lenke: den åpner personvelgeren
                                             her i stedet for å sende deg til møtesiden. Møtet nås
                                             fortsatt fra datoen til venstre. %>

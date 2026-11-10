@@ -589,13 +589,13 @@
       "admin": {
         "hvem": "Admin eller pastor",
         "tittel": "Planlegg hele halvåret",
-        "tekst": "Sett opp møter, fyll hullene i bemanningsmatrisen, bygg kjøreplanen og ta vare på sangbiblioteket.",
+        "tekst": "Sett opp møter, fyll hullene i bemanningsmatrisen, bygg kjøreplanen og ta vare på sangbiblioteket. Én kjøreplan står som utkast til du publiserer den.",
         "knapp": "Prøv som admin"
       },
       "moteleder": {
         "hvem": "Møteleder",
         "tittel": "Kjør søndagen live",
-        "tekst": "Åpne livestyringen eller kontrollrommet, trykk Neste, og se live-visningen og sceneklokka følge med — med nedtelling og forventet sluttid.",
+        "tekst": "Åpne kontrollrommet, trykk Neste, og se live-visningen og sceneklokka følge med — med nedtelling og forventet sluttid. Intercomen har tre kanaler.",
         "knapp": "Prøv som møteleder"
       },
       "musiker": {
@@ -607,7 +607,7 @@
       "frivillig": {
         "hvem": "Frivillig",
         "tittel": "Se bare det som er ditt",
-        "tekst": "Du har lyd denne søndagen: svar ja eller nei, se møtene dine, finn kalenderlenken, eller legg vakten ut til noen andre.",
+        "tekst": "Du har lyd denne søndagen: svar ja eller nei rett i lista, få vaktene inn i kalenderen, legg vakten ut til noen andre, eller åpne intercomen.",
         "knapp": "Prøv som frivillig"
       }
     },

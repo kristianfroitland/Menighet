@@ -635,6 +635,34 @@ async function kjor(chromium, o) {
         await icA.close();
 
         // ---------------------------------------------------------------
+        overskrift('Live før start (v1.85): starttiden, nedtellingen og det første punktet');
+        // ---------------------------------------------------------------
+        {
+            const lokal = (d) => ({
+                dato: [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'),
+                tid: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'),
+            });
+            const snart = lokal(new Date(Date.now() + 90 * 60000));
+            const forbi = lokal(new Date(Date.now() - 2 * 3600000));
+            const snartId = await meetingsRepo.opprett(o.tenantId, { ...snart, tittel: 'Snart', notat: '' });
+            await meetingsRepo.leggTilPunkt(o.tenantId, snartId, { tittel: 'Lovsang', type: 'annet', varighetMin: 10 });
+            const forbiId = await meetingsRepo.opprett(o.tenantId, { ...forbi, tittel: 'Forbi', notat: '' });
+            const liveFor = await kontekst.newPage();
+            liveFor.on('pageerror', (f) => konsollfeil.push(f.message));
+            await liveFor.goto(`${basis}${o.B}/live/${snartId}`);
+            const ned = await liveFor.waitForFunction(() => /^1:[23]\d:\d\d$/.test((document.getElementById('live-forstart') || {}).textContent || ''), null, { timeout: 8000 }).then(() => true, () => false);
+            const forst = await liveFor.$eval('.live-neste', (e) => e.textContent).catch(() => '');
+            const etikett = await liveFor.$eval('.live-na-etikett', (e) => e.textContent).catch(() => '');
+            sjekk('møtet starter om halvannen time: «Starter kl. …», nedtelling og det første punktet',
+                [ned, etikett.includes(snart.tid), forst], [true, true, `${nb['live.forst']}: Lovsang`]);
+            await liveFor.goto(`${basis}${o.B}/live/${forbiId}`);
+            const venter = await liveFor.waitForFunction((t) => (document.getElementById('live-forstart') || {}).textContent === t, nb['live.venter'], { timeout: 8000 }).then(() => true, () => false);
+            sjekk('...og når starttiden er passert uten at møtet er startet: «Venter på at møtet skal starte»', venter, true);
+            await liveFor.close();
+            await pool.query('DELETE FROM meetings WHERE id IN (?, ?) AND tenant_id = ?', [snartId, forbiId, o.tenantId]);
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Det felles skriptet (det som før sto i onclick, onsubmit, onchange og onerror)');
         // ---------------------------------------------------------------
         const feedNokkel = async () => (await pool.query('SELECT feed_nokkel FROM tenant_settings WHERE tenant_id = ?', [o.tenantId]))[0][0].feed_nokkel;

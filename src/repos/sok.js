@@ -83,8 +83,11 @@ async function personer(tenantId, ord, { idag, grense = 20 }) {
     return rader;
 }
 
-/** Sanger i biblioteket: tittel, artist, CCLI-nummer og teksten. Med når den sist ble brukt. */
-async function sanger(tenantId, ord, { idag, grense = 20 }) {
+/**
+ * Sanger i biblioteket: tittel, artist, CCLI-nummer og teksten. Med når den sist ble brukt. `medUtkast` (v1.85): bare
+ * møteredigerere får «sist brukt» fra en kjøreplan som er utkast; for andre ville den røpet hva som står i planen.
+ */
+async function sanger(tenantId, ord, { idag, grense = 20, medUtkast = false }) {
     if (ord.length === 0) return [];
     const vilkar = ['s.tenant_id = ?', 's.arkivert = FALSE'];
     const verdier = [tenantId];
@@ -97,9 +100,11 @@ async function sanger(tenantId, ord, { idag, grense = 20 }) {
         `SELECT s.id, s.tittel, s.artist, s.ccli_nummer,
                 (SELECT m.id FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
                   WHERE k.sang_id = s.id AND k.er_ovelse = FALSE AND m.tenant_id = s.tenant_id AND m.dato <= ?
+                    AND ${medUtkast ? 'TRUE' : 'm.plan_publisert'}
                   ORDER BY m.dato DESC LIMIT 1) AS sist_mote_id,
                 (SELECT MAX(m.dato) FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
-                  WHERE k.sang_id = s.id AND k.er_ovelse = FALSE AND m.tenant_id = s.tenant_id AND m.dato <= ?) AS sist_brukt
+                  WHERE k.sang_id = s.id AND k.er_ovelse = FALSE AND m.tenant_id = s.tenant_id AND m.dato <= ?
+                    AND ${medUtkast ? 'TRUE' : 'm.plan_publisert'}) AS sist_brukt
            FROM sanger s WHERE ${vilkar.join(' AND ')} ORDER BY s.tittel LIMIT ?`,
         [idag, idag, ...verdier, grense + 1]
     );

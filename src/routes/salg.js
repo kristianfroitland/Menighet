@@ -179,7 +179,8 @@ router.post('/demo', async (req, res, next) => {
 
     // Innholdet er norsk eller engelsk; appen selv får besøkerens språk av de åtte. tilgjengeligeSprak() gir { kode, navn }:
     // før 1.84 gikk objektene rett inn her, og alle som ikke kom fra den norske siden, fikk en feilside i stedet for demoen.
-    const koder = tilgjengeligeSprak().map((s) => s.kode).filter((k) => k !== 'nb');
+    // Engelsk først (v1.85): sier nettleseren «hva som helst» (`*`), gir acceptsLanguages det første, og det var dansk.
+    const koder = ['en', ...tilgjengeligeSprak().map((s) => s.kode).filter((k) => k !== 'nb' && k !== 'en')];
     const uiSprak = sprak === 'nb' ? 'nb' : (req.acceptsLanguages(...koder) || 'en');
     let laget;
     try {

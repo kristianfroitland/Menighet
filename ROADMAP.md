@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 9. november 2026, v1.84.1. Erstatter `MANGLER.md` (sist oppdatert
+Status per 9. november 2026, v1.85.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -225,15 +225,14 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 11. ~~**Kalenderlenken er gjemt nederst**~~ — kortet står øverst til kalenderen har hentet feeden (`users.kalender_hentet`),
     med «Ikke nå» (huskes i nettleseren).
 
-**C. Den som planlegger og styrer**
+**C. Den som planlegger og styrer** — **gjort i 1.85.0:**
 
-12. **Kjøreplanen på mobil** (M) — hvert punkt tar nesten en halv skjerm, med en stor rød «Slett». Gjør lista kompakt, og
-    legg «Slett» inn under «Endre», så den ikke trykkes ved et uhell.
-13. **Møtemenyen bryter over to linjer på mobil** (S) — «Oversikt · Rediger · Program · Under møtet ▾».
-14. **Overskriften på redigeringssiden er «Admin»** (S) — vis møtets navn (eller organisasjonens), ikke tilgangsnivået.
-15. **Matrisen på telefon** (M) — tabellen må dras sidelengs. På smal skjerm: ett kort per møte med rollene under hverandre.
-16. **Live før start** (S) — viser bare «Venter på at møtet skal starte». Vis første punkt, starttiden og nedtelling, eller
-    hele planen (som «Vis liste»).
+12. ~~**Kjøreplanen på mobil**~~ — én rad per punkt (håndtak, punktet, pilene oppå hverandre), «Slett punktet» under «Endre» og
+    spør først (`.punkt-slett`).
+13. ~~**Møtemenyen bryter over to linjer**~~ — alltid én rad under 600 px; bare «Under møtet» brytes inni knappen. Tysk heter «Im Treffen».
+14. ~~**Overskriften på redigeringssiden er «Admin»**~~ — organisasjonens navn på alle åtte admin-sidene.
+15. ~~**Matrisen på telefon**~~ — kort per møte under 600 px, ren CSS (`data-rolle` på cellene).
+16. ~~**Live før start**~~ — starttiden, nedtelling de siste 12 timene, og det første punktet (`visForStart` i moteLive.ejs).
 
 **D. Intercom videre**
 
@@ -245,18 +244,18 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 19. **Basestasjonens oppsett lagres bare i nettleseren** (S–M) — porter, lydkort og terskler er borte hvis PC-en byttes eller
     nettleseren tømmes. Lagre oppsettet på organisasjonen (navngitte basestasjoner).
 
-**E. Salg og demo**
+**E. Salg og demo** — **gjort i 1.85.0:**
 
-20. **Demoen har ingen intercomkanaler** (S) — de som prøver, ser aldri intercomen. Legg inn kanaler (Produksjon, Lyd, Lys),
-    noen lagt til, og et møte med kjøreplanen som utkast, og nevn det i rollebeskrivelsene på /demo.
-21. **Knappene på /demo står skjevt** (S) — «Prøv som møteleder» bryter over to linjer mens de andre ikke gjør det.
+20. ~~**Demoen har ingen intercomkanaler**~~ — tre kanaler (to bare for dem som er lagt til) og én kjøreplan som utkast, nevnt i
+    rollebeskrivelsene på /demo.
+21. ~~**Knappene på /demo står skjevt**~~ — like høye i fire kolonner.
 
-**F. Teknisk**
+**F. Teknisk** — **gjort i 1.85.0:**
 
-22. **Søkets «sist brukt» på sanger kan avsløre en sang i en kjøreplan som er utkast** (S) — teller med møter som ikke er
-    publisert. Tell bare publiserte for dem som ikke redigerer møter.
-23. **Test hele salgssiden og demoen på flere språk** (S) — demofeilen slapp gjennom fordi alle testene brukte norsk.
-    test-crawl går alt innlogget på åtte språk, men ikke /demo og /prov.
+22. ~~**Søkets «sist brukt» røper en sang i et utkast**~~ — bare publiserte for dem som ikke redigerer møter.
+23. ~~**Test salgssiden og demoen på flere språk**~~ — test-crawl: salgssiden, /demo med ulike nettlesere, en engelsk demo fra en
+    tysk nettleser (hver side) og prøvelenken. Fant to feil: prøveperioden var norsk også for den som registrerte seg på engelsk
+    (siden, appen og standardrollene), og en nettleser uten språkønske (`*`) fikk en dansk demo. Begge rettet.
 
 ## Teknisk gjeld (flettes inn underveis)
 
@@ -318,7 +317,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · tilgang per intercomkanal, varsler og direkte samtale · kjøreplanen som utkast · forsiden for den frivillige («I dag», rolle og svar i lista, kalenderkortet, musikerroller) · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · tilgang per intercomkanal, varsler og direkte samtale · kjøreplanen som utkast · forsiden for den frivillige («I dag», rolle og svar i lista, kalenderkortet, musikerroller) · kjøreplanen, møtemenyen og matrisen på telefon · live før start · intercom og utkast i demoen · prøveperioden på engelsk · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -341,8 +340,8 @@ kontrollrommet (skjerm 2 og uten nett).
 
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
-0. **Fase 6 C** (den som planlegger og styrer: kjøreplanen og matrisen på mobil, live før start). Fase 6 A og B er gjort
-   i 1.83.1 og 1.84.0.
+0. **Fase 6 D:** intercomen på ekte telefoner (prøv 1.84.1 på iPhone), beskjed om skjermlåsen på iPhone, og basestasjonens
+   oppsett lagret på organisasjonen. Fase 6 A–C, E og F er gjort i 1.83.1–1.85.0.
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
 2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
    anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),

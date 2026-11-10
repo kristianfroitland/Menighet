@@ -21,6 +21,7 @@ const usersRepo = require('../src/repos/users');
 const proveperiode = require('../src/proveperiode');
 const vedlegg = require('../src/vedlegg');
 const nb = require('../locales/nb.json');
+const en = require('../locales/en.json');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
 
 const DOMENE = 'zz-prv.test';
@@ -114,10 +115,12 @@ async function kjor(basis, stub, masterEpost) {
     overskrift('Lenken: siden, CSRF og passordet');
     // ---------------------------------------------------------------
     const besok = lagOkt(basis);
-    sjekk('ugyldige lenker: 404 med forklaring', await Promise.all(['0'.repeat(64), 'tull', reg.token.toUpperCase()].map(async (tok) => {
-        const r = await besok.hent(`/prov/${tok}`);
-        return [r.status, r.tekst.includes(nb['prov.ugyldig'])];
-    })), [[404, true], [404, true], [404, true]]);
+    // Uten registrering samme språkregel som salgssiden (v1.85): norsk når nettleseren vil ha det, ellers engelsk.
+    sjekk('ugyldige lenker: 404 med forklaring, på norsk for en norsk nettleser og ellers engelsk', await Promise.all(['0'.repeat(64), 'tull', reg.token.toUpperCase()].map(async (tok) => {
+        const r = await besok.hent(`/prov/${tok}`, { headers: { 'Accept-Language': 'nb-NO,nb;q=0.9' } });
+        const e = await lagOkt(basis).hent(`/prov/${tok}`, { headers: { 'Accept-Language': 'de-DE,de;q=0.9' } });
+        return [r.status, r.tekst.includes(nb['prov.ugyldig']), e.tekst.includes(en['prov.ugyldig'])];
+    })), [[404, true, true], [404, true, true], [404, true, true]]);
     const side = await besok.hent(`/prov/${reg.token}`);
     sjekk('gyldig lenke: siden med menigheten og passordfeltene', [side.status, side.tekst.includes(kirke), side.tekst.includes('name="passordIgjen"')], [200, true, true]);
     const csrf = csrfFra(side.tekst);
@@ -151,6 +154,26 @@ async function kjor(basis, stub, masterEpost) {
     sjekk('...også når den ble sendt tre ganger samtidig: én videre til admin, ingen av de andre',
         [samtidige.filter((r) => r.status === 302).length, samtidige.filter((r) => r.status !== 302).every((r) => r.tekst.includes(nb['prov.brukt']) || r.tekst.includes(nb['prov.ugyldig']))], [1, true]);
     sjekk('innloggingen med passordet virker på showflow-innloggingen', (await lagOkt(basis).post(`/t/${slug}/logg-inn`, { epost, passord: PASSORD })).status, 302);
+    sjekk('...personen har norsk, som skjemaet', (await pool.query('SELECT sprak FROM users WHERE tenant_id = ? AND epost = ?', [org.id, epost]))[0][0].sprak, 'nb');
+
+    // Registrert på engelsk (v1.85): siden, personens språk og standardrollene følger skjemaet. Før var alt dette norsk.
+    const engEpost = `eng-${tilfeldig()}@${DOMENE}`;
+    const engKirke = `Zz Prv Eng ${tilfeldig()}`;
+    await sendSkjema({ email: engEpost, church: engKirke, lang: 'en' });
+    const [[engReg]] = await pool.query('SELECT token FROM proveregistreringer WHERE epost = ?', [engEpost]);
+    const engOkt = lagOkt(basis);
+    const norskNettleser = { headers: { 'Accept-Language': 'nb-NO,nb;q=0.9' } };
+    const engSide = await engOkt.hent(`/prov/${engReg.token}`, norskNettleser);
+    sjekk('engelsk skjema: siden bak lenken er engelsk, også i en norsk nettleser',
+        [(engSide.tekst.match(/<html[^>]*\blang="([^"]*)"/) || [])[1], engSide.tekst.includes('name="passordIgjen"')], ['en', true]);
+    const engKort = await engOkt.post(`/prov/${engReg.token}`, { csrf: csrfFra(engSide.tekst), passord: 'kort', passordIgjen: 'kort' }, norskNettleser);
+    sjekk('...også feilmeldingen om passordet', engKort.tekst.includes(en['prov.feilPassord'].replace('{n}', '8')), true);
+    await engOkt.post(`/prov/${engReg.token}`, { csrf: csrfFra(engSide.tekst), passord: PASSORD, passordIgjen: PASSORD }, norskNettleser);
+    const engOrg = await tenantMedSlug(proveperiode.lagSlug(engKirke));
+    sjekk('...personen får engelsk, og standardrollene har engelske navn',
+        [(await pool.query('SELECT sprak FROM users WHERE tenant_id = ? AND epost = ?', [engOrg.id, engEpost]))[0][0].sprak,
+            (await pool.query('SELECT navn FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge', [engOrg.id]))[0].map((r) => r.navn)],
+        ['en', ['Sound', 'Slides', 'Worship', 'Speaker', 'Service leader']]);
 
     // ---------------------------------------------------------------
     overskrift('Alt utenom eget domene');

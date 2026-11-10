@@ -31,7 +31,7 @@ router.get('/', async (req, res) => {
         har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'kommende', grense: GRENSE, medUtkast }) : [],
         har('moter') ? sokRepo.moter(T, tolket, { idag, retning: 'tidligere', grense: GRENSE, medUtkast }) : [],
         sokRepo.personer(T, tolket.ord, { idag, grense: GRENSE }),
-        har('sanger') ? sokRepo.sanger(T, tolket.ord, { idag, grense: GRENSE }) : [],
+        har('sanger') ? sokRepo.sanger(T, tolket.ord, { idag, grense: GRENSE, medUtkast }) : [],
     ]);
     if (!har('bemanning')) for (const p of personer) p.vakter = [];
 

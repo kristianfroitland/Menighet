@@ -93,8 +93,8 @@ function lagOkt(basis) {
             const tekst = /text|json|xml|calendar/.test(type) ? await svar.text() : (await svar.arrayBuffer(), '');
             return { status: svar.status, type, tekst, sted: svar.headers.get('location'), csp: svar.headers.get('content-security-policy') || '' };
         },
-        async post(sti, data) {
-            return this.hent(sti, { method: 'POST', body: new URLSearchParams(data).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+        async post(sti, data, valg = {}) {
+            return this.hent(sti, { method: 'POST', body: new URLSearchParams(data).toString(), headers: Object.assign({ 'Content-Type': 'application/x-www-form-urlencoded' }, valg.headers) });
         },
     };
 }
@@ -628,6 +628,8 @@ async function kjor(basis, org, serverlogg) {
     sjekk('/demo: 200, <html lang="nb">, landemerker, ledetekster og navn',
         [demoSide.status, (demoSide.tekst.match(/<html[^>]*\blang="([^"]*)"/i) || [])[1], tilgjengelighetsfunn(demoSide.tekst)], [200, 'nb', []]);
     const csrfI = (html) => (html.match(/name="csrf" value="([a-f0-9]+)"/) || [])[1];
+    // Kanalene intercomsiden gir personen (window.INTERCOM.kanaler i partials/intercomSkript).
+    const kanalerFor = (html) => (JSON.parse((/kanaler: (\[[^\n]*\]),\n/.exec(html) || [0, '[]'])[1]) || []).map((k) => k.navn);
     const laget = await demoOkt.post('/demo', { csrf: csrfI(demoSide.tekst), persona: 'admin', lang: 'nb' });
     const demoSlug = (/^\/t\/(demo-[0-9a-f]+)\/$/.exec(laget.sted || '') || [])[1];
     sjekk('demoen lages', !!demoSlug, true);
@@ -645,10 +647,57 @@ async function kjor(basis, org, serverlogg) {
                 }
                 await gjennomga(demoOkt, [DB + '/'], { rolle: `demo: ${persona}`, sprak: 'nb', innenfor: iDemo, basis });
             }
+            // Innholdet (v1.85): intercomen har tre kanaler (to bare for dem som er lagt til), og én kjøreplan er utkast.
+            const [[demoOrg]] = await pool.query('SELECT id FROM tenants WHERE slug = ?', [demoSlug]);
+            const [[ic]] = await pool.query("SELECT COUNT(*) AS n, SUM(tilgang = 'medlemmer') AS lukket FROM intercom_kanaler WHERE tenant_id = ?", [demoOrg.id]);
+            const [[utkast]] = await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE tenant_id = ? AND plan_publisert = FALSE', [demoOrg.id]);
+            sjekk('demoen har intercomen (tre kanaler, to lukkede) og én kjøreplan som utkast', [Number(ic.n), Number(ic.lukket), Number(utkast.n)], [3, 2, 1]);
+            sjekk('...og den frivillige ser den åpne kanalen og Lyd, ikke Lys', kanalerFor((await demoOkt.hent(DB + '/intercom')).tekst), ['Produksjon', 'Lyd']);
         } finally {
             await pool.query("DELETE FROM tenants WHERE slug = ? AND slug LIKE 'demo-%'", [demoSlug]);
         }
     }
+
+    // Salgssiden, demoen og prøvelenken på flere språk (v1.85): «Prøv som …» på engelsk ga en feilside fra 1.58 til 1.83.1,
+    // og ingen test så det, for alt over er norsk.
+    console.log('\nSalgssiden, demoen og prøvelenken på flere språk');
+    const htmlLang = (html) => (html.match(/<html[^>]*\blang="([^"]*)"/i) || [])[1];
+    for (const [sti, sprakHode, lang, status] of [
+        ['/', null, 'en', 200], ['/no', null, 'nb', 200], ['/demo?lang=en', null, 'en', 200],
+        ['/demo', 'de-DE,de;q=0.9', 'en', 200], ['/demo', 'nb-NO,nb;q=0.9', 'nb', 200],
+        // En ukjent prøvelenke følger salgssiden: norsk når nettleseren vil ha det, ellers engelsk.
+        ['/prov/' + '0'.repeat(64), 'nb-NO,nb;q=0.9', 'nb', 404], ['/prov/' + '0'.repeat(64), 'pl-PL,pl;q=0.9', 'en', 404],
+    ]) {
+        const svar = await lagOkt(basis).hent(sti, { headers: sprakHode ? { 'Accept-Language': sprakHode } : {} });
+        sjekk(`${sti.slice(0, 20)}${sprakHode ? ' (' + sprakHode.slice(0, 5) + ')' : ''}: ${status}, <html lang="${lang}">, landemerker og ledetekster`,
+            [svar.status, htmlLang(svar.tekst), tilgjengelighetsfunn(svar.tekst)], [status, lang, []]);
+    }
+    // En engelsk demo i en tysk nettleser: personene får tysk, og hver side i demoen svarer på tysk.
+    const enOkt = lagOkt(basis);
+    const tysk = { headers: { 'Accept-Language': 'de-DE,de;q=0.9' } };
+    const enSide = await enOkt.hent('/demo?lang=en', tysk);
+    const enLaget = await enOkt.post('/demo', { csrf: csrfI(enSide.tekst), persona: 'musiker', lang: 'en' }, tysk);
+    const enSlug = (/^\/t\/(demo-[0-9a-f]+)\/$/.exec(enLaget.sted || '') || [])[1];
+    sjekk('en engelsk demo lages fra en tysk nettleser', !!enSlug, true);
+    if (enSlug) {
+        try {
+            const DE = `/t/${enSlug}`;
+            await gjennomga(enOkt, [DE + '/'], { rolle: 'demo (engelsk, tysk nettleser): musiker', sprak: 'de', innenfor: (x) => x === DE || x.startsWith(DE + '/') || x.startsWith(DE + '?'), basis });
+            sjekk('...med engelske kanalnavn i intercomen', kanalerFor((await enOkt.hent(DE + '/intercom')).tekst), ['Production']);
+        } finally {
+            await pool.query("DELETE FROM tenants WHERE slug = ? AND slug LIKE 'demo-%'", [enSlug]);
+        }
+    }
+    // En nettleser som sier «hva som helst» (`*`): engelsk, ikke det første i lista (dansk).
+    const stjerneOkt = lagOkt(basis);
+    const stjerne = { headers: { 'Accept-Language': '*' } };
+    const stjerneSide = await stjerneOkt.hent('/demo?lang=en', stjerne);
+    const stjerneSlug = (/^\/t\/(demo-[0-9a-f]+)\/$/.exec((await stjerneOkt.post('/demo', { csrf: csrfI(stjerneSide.tekst), persona: 'musiker', lang: 'en' }, stjerne)).sted || '') || [])[1];
+    if (stjerneSlug) {
+        const [[person]] = await pool.query("SELECT u.sprak FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE t.slug = ? AND u.epost = 'amalie@demo.invalid'", [stjerneSlug]);
+        await pool.query("DELETE FROM tenants WHERE slug = ? AND slug LIKE 'demo-%'", [stjerneSlug]);
+        sjekk('en engelsk demo fra en nettleser uten språkønske (*) får engelsk', person && person.sprak, 'en');
+    } else sjekk('en engelsk demo fra en nettleser uten språkønske (*) lages', false, true);
 
     // Endringsloggen (v1.81): avsnittene i CHANGELOG.md vises på siden, ikke bare punktlistene.
     const { hentUtgivelser } = require('../src/endringslogg');

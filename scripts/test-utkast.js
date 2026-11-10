@@ -170,6 +170,15 @@ async function main() {
             [true, true, false, false, true, true]);
         const sok = async (okt) => (await okt.hent(`${A.B}/sok?q=${encodeURIComponent('Hemmelig')}`)).tekst;
         sjekk('søket: et medlem treffer ikke punktene, møtelederen gjør', [(await sok(medlem)).includes(`/mote/${M}`), (await sok(leder)).includes(`/mote/${M}`)], [false, true]);
+        // «Sist brukt» på en sang i søket (v1.85): et møte i dag med kjøreplanen som utkast røper ikke at sangen står der.
+        const sang = await require('../src/repos/sanger').opprett(A.tenantId, { tittel: 'Hemmeligsalme' }, null);
+        const iDagMote = await meetingsRepo.opprett(A.tenantId, { dato: require('../src/helpers').iDag(), tid: '00:01', tittel: 'I dag', notat: '' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, iDagMote, { tittel: 'Hemmeligsalme', type: 'sang', sangId: sang });
+        await meetingsRepo.settPlanPublisert(A.tenantId, iDagMote, false);
+        const sangSok = async (okt) => (await okt.hent(`${A.B}/sok?q=Hemmeligsalme`)).tekst;
+        sjekk('søket: «sist brukt» på en sang regner ikke med et utkast for et medlem, men gjør det for møtelederen',
+            [(await sangSok(medlem)).includes('Hemmeligsalme'), (await sangSok(medlem)).includes(`/mote/${iDagMote}"`), (await sangSok(leder)).includes(`/mote/${iDagMote}"`)], [true, false, true]);
+        await pool.query('DELETE FROM meetings WHERE id = ? AND tenant_id = ?', [iDagMote, A.tenantId]);
         const data = JSON.parse((await leder.hent(`${A.B}/mote/${M}/styring/data`)).tekst);
         sjekk('kontrollrommet får vite at planen er utkast', data.planPublisert, false);
         await leder.post(`${A.B}/mote/${M}/oppdater-punkt`, { csrf: csrfLeder, punktId: punkt, tittel: HEMMELIG, type: 'annet', punktNotat: 'Husk @Mona Medlem' });

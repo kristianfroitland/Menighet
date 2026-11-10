@@ -3,10 +3,12 @@ const { pool } = require('../db');
 // Samme liste som migrations/003_standardroller_eksisterende_tenants.sql —
 // brukes ved opprettelse av NYE tenants, migreringen dekker eksisterende.
 const STANDARDROLLER = ['Lyd', 'Data', 'Lovsang', 'Taler', 'Møteleder'];
+// En prøveperiode registrert på engelsk (v1.85) fikk de norske navnene.
+const STANDARDROLLER_EN = ['Sound', 'Slides', 'Worship', 'Speaker', 'Service leader'];
 
-async function seedStandardroller(tenantId) {
+async function seedStandardroller(tenantId, sprak = 'nb') {
     let rekkefolge = 1;
-    for (const navn of STANDARDROLLER) {
+    for (const navn of sprak === 'en' ? STANDARDROLLER_EN : STANDARDROLLER) {
         await pool.query('INSERT INTO staffing_roles (tenant_id, navn, rekkefolge) VALUES (?, ?, ?)', [tenantId, navn, rekkefolge]);
         rekkefolge++;
     }

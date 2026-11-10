@@ -1523,6 +1523,18 @@ async function kjor(basis, A, Bo) {
     sjekk('på redigeringen er Rediger merket, og menyen har navnet sitt', [/class="mote-nav-lenke aktiv"\s*aria-current="page">[^<]*<\/a>/.exec(redigerMeny)[0].includes(n('rediger')), redigerMeny.includes(`${n('underMotet')} <span aria-hidden="true">▾</span>`)], [true, true]);
     sjekk('...og menyen lukkes av det samme skriptet som de andre menyene', redigerMeny.includes("'.varsel-meny, .nav-nedtrekk, .profil-meny, .mote-nav-meny'"), true);
 
+    // Fase 6 C (v1.85): overskriften er organisasjonens navn (ikke «Admin»), og «Slett» på et punkt ligger under «Endre» og spør først.
+    const [[innst]] = await pool.query('SELECT site_navn FROM tenant_settings WHERE tenant_id = ?', [A.tenantId]);
+    sjekk('redigeringssiden har organisasjonens navn som overskrift, ikke «Admin»', (/<h1>([^<]*)<\/h1>/.exec(redigerMeny) || [])[1], innst.site_navn);
+    const radKnapper = [...redigerMeny.matchAll(/<div class="rad-knapper">([\s\S]*?)<\/div>\s*<\/li>/g)].map((m) => m[1]);
+    const slettSkjema = [...redigerMeny.matchAll(/<form method="post" action="[^"]*\/slett-punkt" class="punkt-slett"\s*data-bekreft="([^"]*)">/g)].map((m) => m[1]);
+    const iEndre = [...redigerMeny.matchAll(/<details class="punkt-rediger">([\s\S]*?)<\/details>/g)].every((m) => m[1].includes('/slett-punkt"'));
+    sjekk('«Slett» står under «Endre» på hvert punkt, spør først, og ikke lenger ved pilene',
+        [radKnapper.length > 0, radKnapper.some((k) => k.includes('slett-punkt')), slettSkjema.length === radKnapper.length, slettSkjema.every((b) => b.startsWith('Slette «')), iEndre],
+        [true, false, true, true, true]);
+    const matrise = (await admin.hent(`${A.B}/admin/matrise`)).tekst;
+    sjekk('matrisen: rollens navn på hver celle, til kortene på telefon', [matrise.includes('data-rolle="Lyd"'), matrise.includes('data-rolle="Lys"'), (matrise.match(/data-celle /g) || []).length === (matrise.match(/data-celle [^>]*data-rolle="/g) || []).length], [true, true, true]);
+
     // ---------------------------------------------------------------
     overskrift('Sceneklokka');
     // ---------------------------------------------------------------

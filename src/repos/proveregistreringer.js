@@ -35,6 +35,13 @@ async function finnGyldig(token) {
 }
 
 /** En lenke som allerede er brukt, med organisasjonen den laget (til «allerede startet»). */
+/** Språket på registreringen bak en lenke, uansett om den er gyldig, brukt eller gått ut (v1.85): siden skal ha det. */
+async function sprakFor(token) {
+    if (!/^[a-f0-9]{64}$/.test(String(token || ''))) return null;
+    const [[rad]] = await pool.query('SELECT sprak FROM proveregistreringer WHERE token = ?', [token]);
+    return rad ? rad.sprak : null;
+}
+
 async function finnBrukt(token) {
     if (!/^[a-f0-9]{64}$/.test(String(token || ''))) return null;
     const [rader] = await pool.query(
@@ -96,4 +103,4 @@ async function rydd() {
     return r.affectedRows;
 }
 
-module.exports = { opprett, antallSiste, finnGyldig, finnBrukt, taIBruk, slippIgjen, settTenant, forHenvendelse, henvendelseFor, adminerFor, rydd, LENKE_DAGER };
+module.exports = { opprett, antallSiste, finnGyldig, finnBrukt, sprakFor, taIBruk, slippIgjen, settTenant, forHenvendelse, henvendelseFor, adminerFor, rydd, LENKE_DAGER };

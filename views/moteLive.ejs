@@ -144,6 +144,10 @@ const TEKST = {
     foran: <%- jsonForScript(t('live.foran')) %>,
     overtid: <%- jsonForScript(t('live.overtid')) %>,
     venter: <%- jsonForScript(t('live.venter')) %>,
+    starterKl: <%- jsonForScript(t('live.starterKl')) %>,
+    starterDag: <%- jsonForScript(t('live.starterDag')) %>,
+    tilStart: <%- jsonForScript(t('live.tilStart')) %>,
+    forst: <%- jsonForScript(t('live.forst')) %>,
     ingenPunkter: <%- jsonForScript(t('live.ingenPunkter')) %>,
     mittNotatPunkt: <%- jsonForScript(t('live.mittNotatPunkt')) %>,
     neste: <%- jsonForScript(t('live.neste')) %>,
@@ -388,7 +392,8 @@ function visStatus(data) {
 
     if (!data.aktivt) {
         // Kjøreplanen er utkast (v1.82): serveren sender ingen punkter, bare beskjeden.
-        innhold.innerHTML = '<p class="live-venter">' + escapeHtml(data.planSkjult ? TEKST.ikkePublisert : TEKST.venter) + '</p>';
+        if (data.planSkjult) innhold.innerHTML = '<p class="live-venter">' + escapeHtml(TEKST.ikkePublisert) + '</p>';
+        else visForStart();
         sisteVisteTittel = null;
         aktivtPunkt = null;
         aktivtPunktId = null;
@@ -445,6 +450,50 @@ function visStatus(data) {
     clearTimeout(notatTimer);
     koblePaNotatfelt(aktivtPunktId);
 }
+
+/**
+ * Før start (v1.85): når møtet (eller øvelsen) starter, nedtelling når det er mindre enn 12 timer igjen, og det første
+ * punktet. Før sto det bare «Venter på at møtet skal starte». Er tiden passert, står den beskjeden i stedet for nedtellingen.
+ */
+const FORSTART_MAKS_MS = 12 * 3600000;
+function visForStart() {
+    const start = planlagtStart;
+    let html = '';
+    if (!isNaN(start.getTime())) {
+        const tid = String(start.getHours()).padStart(2, '0') + ':' + String(start.getMinutes()).padStart(2, '0');
+        const iDag = start.toDateString() === new Date().toDateString();
+        const dag = start.toLocaleDateString(document.documentElement.lang || undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+        html += '<div class="live-na-etikett">' + escapeHtml((iDag ? TEKST.starterKl : TEKST.starterDag).replace('{dag}', dag).replace('{tid}', tid)) + '</div>';
+        if (start.getTime() - Date.now() < FORSTART_MAKS_MS) {
+            html += '<div class="live-nedtelling-etikett" id="live-forstart-etikett">' + escapeHtml(TEKST.tilStart) + '</div>';
+            html += '<div class="live-nedtelling" id="live-forstart"></div>';
+        }
+    } else {
+        html += '<p class="live-venter">' + escapeHtml(TEKST.venter) + '</p>';
+    }
+    if (kjoreplanNaa.length > 0) {
+        html += '<div class="live-neste">' + escapeHtml(TEKST.forst) + ': ' + escapeHtml(kjoreplanNaa[0].tittel) + '</div>';
+    }
+    innhold.innerHTML = html;
+    oppdaterForStart();
+}
+/** Nedtellingen til start; når tiden er passert, «Venter på at møtet skal starte» i stedet. */
+function oppdaterForStart() {
+    const el = document.getElementById('live-forstart');
+    if (!el) return;
+    const igjen = planlagtStart.getTime() - Date.now();
+    const etikett = document.getElementById('live-forstart-etikett');
+    if (igjen > 0) {
+        el.textContent = formaterMinSek(igjen / 1000);
+        el.classList.remove('live-forstart-venter');
+        if (etikett) etikett.hidden = false;
+    } else {
+        el.textContent = TEKST.venter;
+        el.classList.add('live-forstart-venter');
+        if (etikett) etikett.hidden = true;
+    }
+}
+setInterval(oppdaterForStart, 1000);
 
 function koblePaNotatfelt(punktId) {
     const felt = document.getElementById('live-notat-felt');

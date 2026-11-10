@@ -589,13 +589,13 @@
       "admin": {
         "hvem": "Admin or pastor",
         "tittel": "Plan the whole half-year",
-        "tekst": "Set up services, fill the gaps in the staffing matrix, build the run of show and look after the song library.",
+        "tekst": "Set up services, fill the gaps in the staffing matrix, build the run of show and look after the song library. One run of show is a draft until you publish it.",
         "knapp": "Try as admin"
       },
       "moteleder": {
         "hvem": "Service leader",
         "tittel": "Run Sunday live",
-        "tekst": "Open the live controls or the control room, press Next, and watch the live view and the stage clock follow along — with a countdown and expected finish time.",
+        "tekst": "Open the control room, press Next, and watch the live view and the stage clock follow along — with a countdown and expected finish time. The intercom has three channels.",
         "knapp": "Try as service leader"
       },
       "musiker": {
@@ -607,7 +607,7 @@
       "frivillig": {
         "hvem": "Volunteer",
         "tittel": "See only what is yours",
-        "tekst": "You are on sound this Sunday: answer yes or no, see your services, find your calendar link, or put the slot up for someone else.",
+        "tekst": "You are on sound this Sunday: answer yes or no right in the list, get your slots into your calendar, put a slot up for someone else, or open the intercom.",
         "knapp": "Try as volunteer"
       }
     },

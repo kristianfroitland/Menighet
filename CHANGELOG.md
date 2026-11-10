@@ -2,6 +2,34 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.85.0 – 9. november 2026
+
+**For den som planlegger og styrer, særlig på telefon.**
+
+- **Kjøreplanen er kompakt på telefon:** håndtaket til venstre, punktet i midten og pilene oppå hverandre til høyre, på én rad.
+  Hvert punkt tar omtrent halvparten så mye plass som før.
+- **«Slett punktet» ligger under «Endre»,** nederst, og spør først. Før var det en stor rød knapp på hver rad, lett å treffe ved
+  et uhell, og den slettet uten å spørre.
+- **Møtemenyen står på én linje på telefon** (Oversikt, Rediger, Program, Under møtet), også på smale telefoner og på språk med
+  lange ord. Et langt navn brytes inni sin egen knapp.
+- **Matrisen på telefon:** ett kort per møte, med rollene under hverandre, i stedet for en tabell du måtte dra sidelengs. Trykk på
+  en rolle for å velge folk, som før.
+- **Live før start:** når møtet starter, nedtelling til start (de siste 12 timene) og det første punktet. Er starttiden passert,
+  står «Venter på at møtet skal starte». Før sto det bare det.
+- **Admin-sidene har organisasjonens navn øverst,** som resten av appen, ikke «Admin».
+
+**Demoen og prøveperioden**
+
+- **Demoen har intercom:** tre kanaler (Produksjon, Lyd og Lys), der Lyd og Lys bare er for dem som er lagt til. Den siste
+  søndagen har kjøreplanen som utkast, så du ser hvordan det er for de frivillige og for den som planlegger.
+- **Knappene på /demo står likt,** også når «Prøv som møteleder» brytes på to linjer.
+- **En demo fra en nettleser uten språkønske får engelsk,** ikke dansk.
+- **Prøveperioden på engelsk er engelsk hele veien:** siden bak lenken i e-posten, appen for den nye admin og standardrollene
+  (Sound, Slides, Worship, Speaker, Service leader). Før var alt dette norsk, også for den som fylte ut skjemaet på engelsk.
+
+**Søket:** «Sist brukt» på en sang regner ikke lenger med en kjøreplan som er utkast, for andre enn dem som redigerer møter. Den
+kunne røpe at en sang står i en plan som ikke er publisert.
+
 ## 1.84.1 – 9. november 2026
 
 **Intercomen på iPhone.** På iPhone, særlig som app på hjemskjermen, kunne mikrofonen åpnes uten at det kom lyd: måleren sto

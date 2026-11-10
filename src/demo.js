@@ -20,9 +20,10 @@ const malerRepo = require('./repos/kjoreplanMaler');
 const besokRepo = require('./repos/besokstall');
 const matRepo = require('./repos/mat');
 const moteChatRepo = require('./repos/moteChat');
+const intercomRepo = require('./repos/intercom');
 const varsling = require('./varsling');
 const vedlegg = require('./vedlegg');
-const { PERSONAS, PERSONER, SANGER, TEKST, bemanning } = require('./demodata');
+const { PERSONAS, PERSONER, SANGER, TEKST, INTERCOM_MEDLEMMER, bemanning } = require('./demodata');
 
 const VARIGHET_TIMER = 24;
 
@@ -130,6 +131,8 @@ async function lagDemo({ dataSprak, uiSprak, persona }) {
                 const [voksne, barn] = BESOK[String(uke)];
                 await besokRepo.settForMote(tenantId, moteId, { [kategorier[0]]: voksne, [kategorier[1]]: barn }, personId.mari);
             }
+            // Den siste søndagen har kjøreplanen som utkast (v1.85): admin og møteleder ser den, de andre ser at den ikke er publisert ennå.
+            if (uke === 3) await meetingsRepo.settPlanPublisert(tenantId, moteId, false);
             if (uke === 0) {
                 // Førstkommende søndag: alle har svart, unntatt den du prøver som — så du
                 // kan svare selv. Chat, kjøkken og varsler om bemanningen.
@@ -144,6 +147,12 @@ async function lagDemo({ dataSprak, uiSprak, persona }) {
                 const mote = await meetingsRepo.finn(tenantId, moteId);
                 await varsling.varsleOmBemanning(tenant, mote, personId.mari, [], tildelinger, alleRoller);
             }
+        }
+
+        // Intercom (v1.85): én kanal for alle, og to bare for dem som er lagt til.
+        for (const [i, navn] of tekst.intercom.entries()) {
+            const kanalId = await intercomRepo.opprettKanal(tenantId, navn);
+            if (i > 0) await intercomRepo.settTilgang(tenantId, kanalId, { tilgang: 'medlemmer', userIder: INTERCOM_MEDLEMMER[i - 1].map((k) => personId[k]) });
         }
 
         return { tenantId, slug, brukerId: personId[personaKey] };

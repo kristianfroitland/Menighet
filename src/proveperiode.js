@@ -88,7 +88,7 @@ async function start(token, { passord = '', passordIgjen = '', kalenderDomene })
         }
         if (!tenantId) throw new Error('fant ingen ledig adresse');
         await tenantsRepo.settProve(tenantId, PROVE_DAGER);
-        await staffingRolesRepo.seedStandardroller(tenantId);
+        await staffingRolesRepo.seedStandardroller(tenantId, reg.sprak);
         let userId;
         if (konto) {
             userId = await usersRepo.leggTilEksisterende(tenantId, konto.id, { navn: reg.navn, epost: reg.epost, rolle: 'admin' });
@@ -97,6 +97,8 @@ async function start(token, { passord = '', passordIgjen = '', kalenderDomene })
             // Lenken gikk bare på e-post: personen eier adressen, og passordet er bekreftet (se «Kontoer» i CLAUDE.md).
             await usersRepo.settPassordOgAktiver(userId, bcrypt.hashSync(passord, 10), { bekreftet: true });
         }
+        // Språket fra skjemaet (v1.85): en som registrerte seg på engelsk, fikk ellers appen på norsk.
+        await usersRepo.settSprak(tenantId, userId, reg.sprak === 'nb' ? 'nb' : 'en');
         await registreringer.settTenant(token, tenantId);
         return { tenantId, userId, harKonto: !!konto };
     } catch (feil) {

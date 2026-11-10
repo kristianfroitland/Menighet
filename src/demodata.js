@@ -20,6 +20,9 @@ const PERSONAS = {
 
 // Navnene er de samme på begge språk. `tilgang` er appens auth-rolle; `vanlige` er
 // bemanningsrollene personen pleier å ha (grunnlaget for «Foreslå bemanning»).
+// Intercom (v1.85): de som er lagt til i de to lukkede kanalene (Lyd og Lys). Admin har alltid tilgang.
+const INTERCOM_MEDLEMMER = [['sander', 'lars', 'jonas'], ['henrik', 'ola', 'jonas']];
+
 const PERSONER = [
     { key: 'mari', navn: 'Mari Lund', tilgang: 'admin', vanlige: ['moteleder', 'vert'] },
     { key: 'jonas', navn: 'Jonas Berg', tilgang: 'moteleder', vanlige: ['moteleder'] },
@@ -149,6 +152,8 @@ const TEKST = {
         besok: ['Voksne', 'Barn'],
         kjokken: ['Sette på kaffe', 'Dekke på bord', 'Rydde og vaske opp'],
         meny: 'Kaffe og boller',
+        // Intercom (v1.85): den første er åpen for alle, de to andre bare for dem som er lagt til (`intercomMedlemmer`).
+        intercom: ['Produksjon', 'Lyd', 'Lys'],
         chat: [
             ['mari', 'Husk at vi har nattverd i dag — fire stasjoner.'],
             ['sander', 'Skal bli. Jeg kommer 10:00 og rigger lyd.'],
@@ -191,6 +196,7 @@ const TEKST = {
         besok: ['Adults', 'Children'],
         kjokken: ['Start the coffee', 'Set the tables', 'Clear up and wash up'],
         meny: 'Coffee and buns',
+        intercom: ['Production', 'Sound', 'Lighting'],
         chat: [
             ['mari', 'Remember we have communion today — four stations.'],
             ['sander', 'Will do. I will arrive at 10:00 to set up sound.'],
@@ -227,4 +233,4 @@ function bemanning(uke) {
     return plan;
 }
 
-module.exports = { PERSONAS, PERSONER, SANGER, TEKST, bemanning };
+module.exports = { PERSONAS, PERSONER, SANGER, TEKST, INTERCOM_MEDLEMMER, bemanning };
