@@ -842,6 +842,25 @@ h1 {
 .intercom-port-tilstand[data-tilstand="sender"] { color: var(--live-ok); }
 .intercom-port-tilstand[data-tilstand="dempet"] { color: var(--live-aksent); }
 .intercom-base-knapper { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+/* Basestasjonens lagrede oppsett (v1.86): lista øverst, lagringen nederst, og beskjeden om et lydkort som mangler. */
+.intercom-direkte.intercom-lagre { margin-top: 1.25rem; }
+.intercom-lagrede-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.intercom-lagrede-liste li { display: flex; align-items: center; gap: 0.5rem; }
+.intercom-lagrede-navn { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.intercom-lagre-rad { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; margin-top: 0.6rem; }
+.intercom-lagre-rad input[type="text"] {
+    width: 16rem; max-width: 100%; padding: 0.5rem 0.6rem; border-radius: 8px;
+    border: 1px solid var(--live-kant); background: var(--live-flate-bunn); color: var(--live-tekst);
+}
+.intercom-lagre .intercom-merk:empty { display: none; }
+#bs-melding {
+    margin: 0 0 0.75rem; padding: 0.55rem 0.9rem; border-radius: 10px;
+    border: 1px solid var(--live-aksent); color: var(--live-aksent); font-weight: 600;
+}
+.intercom-port select[data-mangler] { border-color: var(--live-aksent); }
+/* Skjermen på telefon (v1.86): hva som gjelder mens du er tilkoblet, og beskjeden etter at lyden har vært av. */
+.intercom-skjerm { margin: 0 0 1rem; }
+.intercom-borte { border-color: var(--live-aksent); color: var(--live-aksent); }
 /* Intercom i live-visningen (v1.81): en knapp nede til høyre som åpner panelet; koblet til blir det en linje over hele
    bredden med snakkeknappen, så programmet kan følges mens man snakker. */
 .live-intercom {
@@ -1999,6 +2018,19 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .stand-mote-navn { font-size: 0.9rem; color: var(--live-tekst-60); }
 .stand-topp-hoyre { display: flex; gap: 0.6rem; flex-wrap: wrap; }
 .stand-tom { padding: 3rem 1rem; text-align: center; color: var(--live-tekst-55); }
+/* Øvelsen eller møtet (v1.87): fanene øverst i notestativet, og hintet når styreren kjører den andre lista. */
+.stand-deler { display: flex; gap: 0.4rem; margin: 0 0 0.9rem; }
+.stand-del {
+    padding: 0.45rem 1rem; border-radius: 999px; border: 1px solid var(--live-kant);
+    color: var(--live-tekst-75); text-decoration: none; font-weight: 600; font-size: 0.95rem;
+}
+.stand-del.aktiv { background: var(--live-tekst); color: var(--live-bunn); border-color: var(--live-tekst); }
+.stand-del-hint {
+    margin: 0 0 0.9rem; padding: 0.6rem 0.9rem; border-radius: 10px;
+    border: 1px solid var(--live-aksent); color: var(--live-tekst); font-weight: 600;
+}
+.stand-del-hint[hidden] { display: none; }
+.stand-del-hint a { color: var(--live-aksent); margin-left: 0.4rem; }
 
 .stand-kort {
     background: var(--live-flate-svak);
@@ -2085,6 +2117,35 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .vedlegg-rad { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; }
 .vedlegg-rad .dra-handtak { padding: 0.2rem 0.4rem 0.2rem 0; }
 .vedlegg-rad.drar { opacity: 0.6; background: var(--papir-mork); border-radius: 6px; }
+.vedlegg-sider > .vedlegg-rad {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem 0.65rem;
+    border-bottom: 1px solid var(--papir-mork);
+}
+.vedlegg-sider[data-sorter-url] > .vedlegg-rad { grid-template-columns: auto minmax(0, 1fr) auto; }
+.vedlegg-side-info > [data-vedlegg-side] { display: block; margin: 0 0 0.1rem; }
+.vedlegg-side-info > a { word-break: normal; overflow-wrap: anywhere; }
+.vedlegg-side-handlinger, .vedlegg-sidepiler { display: flex; align-items: center; gap: 0.35rem; }
+.vedlegg-side-handlinger { flex-wrap: wrap; }
+.vedlegg-side-handlinger form { margin: 0; padding: 0; background: none; }
+.vedlegg-sidepiler .knapp {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    background: var(--flate);
+    color: var(--tekst);
+    border: 1px solid var(--stein);
+}
+.vedlegg-sidepiler .knapp:hover { background: var(--papir-mork); }
+.vedlegg-sidepiler [aria-disabled="true"] { opacity: 0.45; cursor: default; transform: none; }
+.vedlegg-side-status { margin: 0 0 0.75rem; }
+.vedlegg-side-status:empty { margin: 0; }
+.vedlegg-side-feil { color: var(--tekst); font-weight: 600; }
+@media (max-width: 600px) {
+    .vedlegg-sider[data-sorter-url] > .vedlegg-rad { grid-template-columns: auto minmax(0, 1fr); }
+    .vedlegg-sider[data-sorter-url] .vedlegg-side-handlinger { grid-column: 2; }
+}
 
 /* ---------- Sangvelger i møteredigeringen ---------- */
 .sangvelger { margin-bottom: 0.75rem; }

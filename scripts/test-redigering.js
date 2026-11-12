@@ -329,6 +329,7 @@ async function kjor(basis, A, Bo) {
         [punkt.tittel, punkt.type, punkt.toneart, await rolleRader(p1)], ['Åpning og bønn', 'bonn', 'A', [A.lyd]]);
     await admin.post(M(A.m1) + '/oppdater-punkt', { csrf: csrf.admin, punktId: p1, tittel: 'Åpning og bønn', type: 'tull' });
     sjekk('...og en ukjent type blir «annet» også her', (await punkterI(A.m1)).find((p) => p.id === p1).type, 'annet');
+    await admin.post(M(A.m1) + '/oppdater-punkt', { csrf: csrf.admin, punktId: p1, tittel: 'Åpning og bønn', type: 'annet' });
     const m2For = JSON.stringify(await punkterI(A.m2));
     await admin.post(M(A.m1) + '/oppdater-punkt', { csrf: csrf.admin, punktId: A.m2Punkter[0], tittel: 'Kapret', type: 'annet' });
     sjekk('et punkt i et annet møte kan ikke endres herfra', JSON.stringify(await punkterI(A.m2)), m2For);
@@ -383,6 +384,20 @@ async function kjor(basis, A, Bo) {
     await admin.post(M(A.m1) + '/slett-punkt', { csrf: csrf.admin, punktId: p1 });
     const [[slettet]] = await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_items WHERE id = ?', [p1]);
     sjekk('et punkt slettes, med vedleggsfilen på disken', [Number(slettet.n), fs.existsSync(filM1.sti)], [0, false]);
+    const [planLogg] = await pool.query(
+        "SELECT handling, user_id, JSON_VALUE(verdier, '$.punkt') AS punkt FROM aktivitetslogg WHERE tenant_id = ? AND handling LIKE 'plan.%' ORDER BY id",
+        [A.tenantId]);
+    sjekk('kjøreplanen logger utførte endringer med riktig bruker, også ved import, sortering og kopiering',
+        planLogg.map((rad) => [rad.handling, rad.user_id]), [
+            ...Array.from({ length: 4 }, () => ['plan.punktLagtTil', A.admin]),
+            ['plan.punktEndret', A.admin], ['plan.punktEndret', A.admin], ['plan.sortert', A.admin],
+            ['plan.punktFlyttet', A.admin], ['plan.malImportert', A.admin], ['plan.kopiert', A.admin], ['plan.punktSlettet', A.admin],
+        ]);
+    sjekk('et slettet punkt beholder tittelen i loggen', planLogg.at(-1)?.punkt, 'Åpning og bønn');
+    const planAktivitet = await admin.hent(A.B + '/admin-aktivitet?kategori=kjoreplaner');
+    sjekk('kjøreplanfilteret viser punkt og handling, og skjuler andre kategorier',
+        [planAktivitet.status, planAktivitet.tekst.includes('Slettet «Åpning og bønn» fra kjøreplanen'), planAktivitet.tekst.includes('Flyttet møtet')],
+        [200, true, false]);
 
     // ---------------------------------------------------------------
     overskrift('Vedlegg på et kjøreplanpunkt');
@@ -2110,12 +2125,14 @@ async function kjor(basis, A, Bo) {
         [(await arrangementer(A.s1)).length, etterArr && etterArr.sang_id, etterArr && etterArr.arrangement_id], [1, A.s1, null]);
 
     const sangVedlegg = async (sangId) => (await pool.query('SELECT id, opprinnelig_navn, lagret_filnavn FROM kjoreplan_vedlegg WHERE sang_id = ? ORDER BY rekkefolge, id', [sangId]))[0];
-    const fdSang = new FormData();
-    fdSang.append('csrf', csrf.admin);
-    fdSang.append('vedleggType', 'node');
-    fdSang.append('etikett', '');
-    fdSang.append('fil', new Blob([PDF], { type: 'application/pdf' }), 'Blest æøå.pdf');
-    r = await admin.post(S + `/${A.s2}/vedlegg`, fdSang);
+    const lastOppSang = (sangId, navn, innhold, mime) => {
+        const fd = new FormData();
+        fd.append('csrf', csrf.admin);
+        fd.append('vedleggType', 'node');
+        fd.append('fil', new Blob([innhold], { type: mime }), navn);
+        return admin.post(`${S}/${sangId}/vedlegg`, fd);
+    };
+    r = await lastOppSang(A.s2, 'Blest æøå.pdf', PDF, 'application/pdf');
     const s2Fil = (await sangVedlegg(A.s2))[0];
     sjekk('en fil legges på en sang', [s2Fil && s2Fil.opprinnelig_navn, !!s2Fil && fs.existsSync(vedlegg.stiTilSang(A.tenantId, A.s2, s2Fil.lagret_filnavn))], ['Blest æøå.pdf', true]);
     const hentet = await admin.hent(S + `/${A.s1}/vedlegg/${filS1.id}`, { binaer: true });
@@ -2138,6 +2155,93 @@ async function kjor(basis, A, Bo) {
         await meetingsRepo.leggTilPunkt(A.tenantId, A.m1, { tittel: 'Blest Be the Tie', type: 'sang', sangId: A.s2 });
         return (await punkterI(A.m1)).at(-1);
     })();
+
+    const notebilde = lagPng();
+    await lastOppSang(A.s2, 'Side 1.png', notebilde, 'image/png');
+    await lastOppSang(A.s2, 'Side 2.png', notebilde, 'image/png');
+    const standSide = (aksjon, sideIndex) => okter.medlem.post(`${M(A.m1)}/punkt/${punktMedSang2.id}/stand-side`, {
+        csrf: csrf.medlem, aksjon, sideIndex,
+    });
+    await standSide('ta-lederskap', 0);
+    let sidesvar = await standSide('sett-side', 1);
+    sjekk('notestativet synkroniserer side 2 i et noteark fra sangbiblioteket',
+        [sidesvar.status, JSON.parse(sidesvar.tekst).standSide?.sideIndex], [200, 1]);
+
+    await lastOpp(punktMedSang2.id, 'Ekstra side.png', notebilde, 'node', 'image/png');
+    await lastOpp(punktMedSang2.id, 'Komplett noteark.pdf', PDF);
+    const standHtml = (await okter.medlem.hent(M(A.m1) + '/stand')).tekst;
+    sidesvar = await standSide('sett-side', 99);
+    sjekk('notestativet blar bare mellom bildene fra biblioteket og møtepunktet',
+        [standHtml.includes(`data-punkt-id="${punktMedSang2.id}" data-antall="3"`), sidesvar.status, JSON.parse(sidesvar.tekst).standSide?.sideIndex],
+        [true, 200, 2]);
+    await standSide('slipp-lederskap', 0);
+
+    // Øvelsen (v1.87): har øvelsen egne sanger, viser notestativet øvelsens eller møtets liste. Uten valg i adressen
+    // følger det den styreren kjører. Rutene bak kortene (egen toneart, lederskap, merknader) må kjenne øvelsens punkter.
+    {
+        const lagMote = async (tittel, medSangIOvelsen) => {
+            const id = await meetingsRepo.opprett(A.tenantId, { dato: '2099-07-05', tid: '11:00', tittel, notat: '' });
+            await meetingsRepo.settOvelse(A.tenantId, id, { dato: '2099-07-04', tid: '18:00' });
+            await meetingsRepo.leggTilPunkt(A.tenantId, id, { tittel: 'Lydsjekk', type: 'annet', erOvelse: true });
+            if (medSangIOvelsen) await meetingsRepo.leggTilPunkt(A.tenantId, id, { tittel: 'Blest Be the Tie', type: 'sang', sangId: A.s2, erOvelse: true });
+            await meetingsRepo.leggTilPunkt(A.tenantId, id, { tittel: 'Amazing Grace', type: 'sang', sangId: A.s1 });
+            const p = await punkterI(id);
+            return { id, lydsjekk: p.find((x) => x.tittel === 'Lydsjekk').id, ovelseSang: (p.find((x) => x.tittel === 'Blest Be the Tie') || {}).id, moteSang: p.find((x) => x.tittel === 'Amazing Grace').id };
+        };
+        const ov = await lagMote('Med sang i øvelsen', true);
+        const uten = await lagMote('Øvelse uten sanger', false);
+        const stand = async (mote, sporring = '', okt = okter.medlem) => (await okt.hent(`${M(mote.id)}/stand${sporring}`)).tekst;
+        // Hva siden viser: [øvelsens sang, møtets sang, lydsjekken, fanene, hvilken del skriptet får, hvilken fane som er «du er her»]
+        const viser = (html, mote) => [
+            html.includes(`class="stand-kort" data-punkt-id="${mote.ovelseSang}"`), html.includes(`class="stand-kort" data-punkt-id="${mote.moteSang}"`),
+            html.includes(`data-punkt-id="${mote.lydsjekk}"`), html.includes('class="stand-deler"'),
+            (html.match(/var STAND_DEL = "(\w+)"/) || [])[1], (html.match(/stand\?del=(\w+)" class="stand-del aktiv" aria-current="page"/) || [])[1] || null,
+        ];
+        sjekk('notestativet med sanger i øvelsen: uten valg vises møtets liste, med faner for å bytte',
+            viser(await stand(ov), ov), [false, true, false, true, 'mote', 'mote']);
+        sjekk('...«?del=ovelse» viser øvelsens sanger (ikke lydsjekken, ikke møtets), og et ukjent valg gir standarden',
+            [viser(await stand(ov, '?del=ovelse'), ov), viser(await stand(ov, '?del=tull'), ov)],
+            [[true, false, false, true, 'ovelse', 'ovelse'], [false, true, false, true, 'mote', 'mote']]);
+        await meetingsRepo.settLiveDel(A.tenantId, ov.id, true);
+        sjekk('...når styreren kjører øvelsen, er øvelsen standarden, og «?del=mote» viser møtet',
+            [viser(await stand(ov), ov), viser(await stand(ov, '?del=mote'), ov)],
+            [[true, false, false, true, 'ovelse', 'ovelse'], [false, true, false, true, 'mote', 'mote']]);
+        await meetingsRepo.settLiveDel(A.tenantId, uten.id, true);
+        const utenHtml = await stand(uten, '?del=ovelse');
+        sjekk('en øvelse uten sanger: ingen faner, og møtets sanger vises uansett valg og hva som kjøres',
+            [utenHtml.includes(`class="stand-kort" data-punkt-id="${uten.moteSang}"`), utenHtml.includes('class="stand-deler"'), (utenHtml.match(/var STAND_DEL = "(\w+)"/) || [])[1]],
+            [true, false, 'mote']);
+        const pres = (await okter.medlem.hent(`${M(ov.id)}/stand-presentasjon`)).tekst;
+        sjekk('presentasjonsvisningen har begge listene, så den følger lederen også under øvelsen',
+            [pres.includes(`"id":${ov.ovelseSang},`), pres.includes(`"id":${ov.moteSang},`), pres.includes(`"id":${ov.lydsjekk},`)], [true, true, false]);
+
+        const iOvelsen = (sti, felter) => okter.medlem.post(`${M(ov.id)}/punkt/${ov.ovelseSang}/${sti}`, Object.assign({ csrf: csrf.medlem }, felter));
+        r = await iOvelsen('min-toneart', { toneart: 'D' });
+        const [[egen]] = await pool.query('SELECT toneart FROM bruker_sang_toneart WHERE user_id = ? AND sang_id = ?', [A.medlem, A.s2]);
+        const leder = await iOvelsen('stand-side', { aksjon: 'ta-lederskap' });
+        sjekk('et punkt i øvelsen: egen toneart lagres, og du kan ta lederskapet på det',
+            [r.status, egen && egen.toneart, leder.status, JSON.parse(leder.tekst).standSide?.punktId], [200, 'D', 200, ov.ovelseSang]);
+        await iOvelsen('stand-side', { aksjon: 'slipp-lederskap' });
+
+        // Merknader: notene fra sangbiblioteket (de fleste) hører til sangen, ikke punktet.
+        const s2Bilde = (await sangVedlegg(A.s2)).find((v) => v.opprinnelig_navn === 'Side 1.png');
+        const merknad = (mote, punktId) => okter.medlem.post(`${M(mote)}/punkt/${punktId}/vedlegg/${s2Bilde.id}/merknad`, { csrf: csrf.medlem, data: '{"streker":[7]}' });
+        const lagret = async () => (await pool.query('SELECT data FROM vedlegg_merknader WHERE vedlegg_id = ? AND user_id = ?', [s2Bilde.id, A.medlem]))[0].map((x) => x.data);
+        const viaFeilSang = (await merknad(ov.id, ov.moteSang)).status;
+        const viaAnnetMote = (await merknad(uten.id, ov.ovelseSang)).status;
+        const forLagring = await lagret();
+        r = await merknad(ov.id, ov.ovelseSang);
+        sjekk('merknader på et noteark fra sangbiblioteket lagres (også fra øvelsen), men bare via et punkt med DEN sangen i DET møtet',
+            [viaFeilSang, viaAnnetMote, forLagring, r.status, await lagret()], [404, 404, [], 200, ['{"streker":[7]}']]);
+
+        await meetingsRepo.settPlanPublisert(A.tenantId, ov.id, false);
+        const utkast = await stand(ov, '?del=ovelse');
+        sjekk('et utkast: medlemmet ser verken øvelsens eller møtets sanger i notestativet, og ingen faner; admin ser dem',
+            [viser(utkast, ov).slice(0, 4), viser(await stand(ov, '?del=ovelse', admin), ov).slice(0, 4)],
+            [[false, false, false, false], [true, false, false, true]]);
+        await meetingsRepo.settPlanPublisert(A.tenantId, ov.id, true);
+    }
+
     await admin.post(S + `/${A.s2}/slett`, { csrf: csrf.admin });
     const etterSlett = (await punkterI(A.m1)).find((p) => p.id === punktMedSang2.id);
     sjekk('en sang slettes med filene; møtepunktet står igjen med tittelen, uten kobling', [

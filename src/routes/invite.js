@@ -1,3 +1,4 @@
+const { passordMerke } = require('../oktSikkerhet');
 const bcrypt = require('bcryptjs');
 const { lagRouter } = require('../ruter');
 const router = lagRouter();
@@ -62,7 +63,7 @@ async function fullfor(req, res, userId) {
     // det tofaktor skal beskytte mot. Uten dette var en passordtilbakestilling
     // en vei rundt andrefaktoren.
     if (tofaktor.harTofaktor(bruker)) {
-        req.session.tofaktor = { userId: bruker.id, tenantId: req.tenant.id, startet: Date.now() };
+        req.session.tofaktor = { userId: bruker.id, tenantId: req.tenant.id, startet: Date.now(), passordMerke: passordMerke(bruker) };
         return res.redirect(`${req.tenant.basePath}/logg-inn/kode`);
     }
     loggInn(req, bruker);

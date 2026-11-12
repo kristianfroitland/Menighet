@@ -1309,6 +1309,12 @@ async function kjor() {
         sjekk('meldingen er vasket før lagring, og stacken har ingen full sti',
             [a[0].melding.includes('kari@'), a[0].stack.includes(path.join(__dirname, '..'))], [false, false]);
         sjekk('en annen feil får sin egen rad', (await radFor(`${merke} B`)).length, 1);
+        sjekk('en ny feil venter på ett varsel for begge forekomstene', a[0].antall - a[0].varsel_fra_antall, 2);
+        await feilloggRepo.markerVarslet(a);
+        feillogg.registrer({ kilde: 'logget', feil: e1 });
+        await feillogg.tomNaa();
+        const varslet = (await radFor(`${merke} A`))[0];
+        sjekk('en ny forekomst av en åpen, varslet feil legges ikke i kø igjen', [varslet.antall, varslet.varsel_fra_antall], [3, null]);
 
         const falskReq = { method: 'POST', originalUrl: '/t/zz-test-x/mote/5/rediger?k=SuXhui58Y8ybBqsK88_O7uVb2oT6VIbe', tenant: { id: A.tenantId } };
         await new Promise((ferdig) => feillogg.mellomvare(falskReq, {}, () => setTimeout(() => { feillogg.registrer({ tekst: `${merke} D` }); ferdig(); }, 5)));
@@ -1324,13 +1330,21 @@ async function kjor() {
         feillogg.registrer({ kilde: 'logget', feil: e1 });
         await feillogg.tomNaa();
         const a2 = (await radFor(`${merke} A`))[0];
-        sjekk('skjer den igjen, er den tilbake på lista', [a2.lost_tid, a2.antall], [null, 3]);
+        sjekk('skjer den igjen, er den tilbake på lista og bare den nye forekomsten telles i varselet',
+            [a2.lost_tid, a2.antall, a2.varsel_fra_antall], [null, 4, 3]);
+        await feilloggRepo.markerVarslet(a);
+        sjekk('et varsel som ble sendt før gjenåpning, fjerner ikke den nye feilen fra køen',
+            (await radFor(`${merke} A`))[0].varsel_fra_antall, 3);
 
         console.error = stille;
         try {
             feillogg.installer();
             console.error(`${merke} E`, new Error('indre feil'));
             feillogg.utenOpptak(() => console.error(`${merke} F`));
+            await feillogg.utenOpptak(async () => {
+                await Promise.resolve();
+                console.error(`${merke} G`);
+            });
             await feillogg.tomNaa();
         } finally {
             console.error = original;
@@ -1339,6 +1353,7 @@ async function kjor() {
         sjekk('console.error hvor som helst havner i loggen, med feilens stack',
             [!!e, e && e.melding, e && /indre feil/.test(e.stack || '')], [true, `${merke} E indre feil`, true]);
         sjekk('...men ikke det som alt er registrert (utenOpptak)', (await radFor(`${merke} F`)).length, 0);
+        sjekk('utenOpptak holder også etter await, så et mislykket e-postvarsel ikke utløser et nytt', (await radFor(`${merke} G`)).length, 0);
 
         let kastet = false;
         try { feillogg.registrer({ feil: { get message() { throw new Error('x'); } } }); } catch { kastet = true; }
@@ -2821,6 +2836,13 @@ async function kjor() {
             });
             sjekk('alle migreringene kjører på en tom database', [migrert.status, (migrert.stderr || '').trim()], [0, '']);
             db = await mysql.createConnection({ ...tilkobling, database: navn, multipleStatements: true });
+            const harSmtpTabell = async () => {
+                const [tabeller] = await db.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_smtp_config'");
+                return tabeller.length > 0;
+            };
+            sjekk('082: en ny database har ingen gammel SMTP-tabell', await harSmtpTabell(), false);
+            // Gjenskap tabellen før testorganisasjonene legges inn, for testen av 062 under.
+            await db.query(fs.readFileSync(path.join(__dirname, '..', 'migrations', '012_tenant_smtp.sql'), 'utf8'));
 
             // Slik produksjonen faktisk så ut da 061 stoppet første gang: personradene med sorteringen
             // fra den gamle serveren, og en halvferdig kontotabell med databasens standard. Lokalt er
@@ -2876,8 +2898,12 @@ async function kjor() {
                 [t1.insertId, 'f1', 'l1', t2.insertId, 'f2', 'l2', t3.insertId, 'f3', 'l3', td.insertId, 'f4', 'l4']);
             await db.query("INSERT INTO tenant_smtp_config (tenant_id, aktivert, host) VALUES (?, TRUE, 'mail.x.no'), (?, FALSE, 'mail.y.no'), (?, TRUE, NULL)", [t1.insertId, t2.insertId, td.insertId]);
             await db.query(fs.readFileSync(path.join(__dirname, '..', 'migrations', '062_paaminnelser_uten_egen_epost.sql'), 'utf8'));
+            const fjernSmtp = fs.readFileSync(path.join(__dirname, '..', 'migrations', '082_fjern_tenant_smtp_config.sql'), 'utf8');
+            await db.query(fjernSmtp);
+            await db.query(fjernSmtp);
+            sjekk('082: den gamle SMTP-tabellen fjernes og migreringen tåler å kjøres på nytt', await harSmtpTabell(), false);
             const [dager] = await db.query('SELECT tenant_id, paaminnelse_dager AS d FROM tenant_settings WHERE tenant_id IN (?) ORDER BY tenant_id', [[t1.insertId, t2.insertId, t3.insertId, td.insertId]]);
-            sjekk('062: påminnelser beholdes bare der egen e-post var på; av, uten oppsett og uten vert blir «ikke send»', dager.map((r) => r.d), [3, 0, 0, 0]);
+            sjekk('062–082: påminnelsesvalgene fra overgangen til smtp2go beholdes etter at tabellen er fjernet', dager.map((r) => r.d), [3, 0, 0, 0]);
 
             await db.query(sql);
             const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM kontoer');

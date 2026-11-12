@@ -16,17 +16,17 @@
 
     <%# Én rad per ulik feil (src/feillogg.js). Meldingen er vasket for
         e-postadresser og nøkler, og stien er uten spørreparametre. %>
-    <% const kildeNavn = { feilside: t('feillogg.kildeFeilside'), logget: t('feillogg.kildeLogget'), prosess: t('feillogg.kildeProsess') }; %>
+    <% const kildeNavn = { feilside: t('feillogg.kildeFeilside'), logget: t('feillogg.kildeLogget'), prosess: t('feillogg.kildeProsess'), nettleser: t('feillogg.kildeNettleser') }; %>
     <% const tid = function (v) { return String(v || '').slice(0, 16); }; %>
     <% const rad = function (f, lost) { %>
-        <li class="mote-rad feillogg-rad">
+        <li class="mote-rad feillogg-rad" id="feil-<%= f.id %>">
             <div style="min-width:0;">
                 <div>
                     <span class="tag <%= f.kilde === 'feilside' ? 'feillogg-feilside' : '' %>"><%= kildeNavn[f.kilde] || f.kilde %></span>
                     <strong class="feillogg-melding"><%= String(f.melding).split('\n')[0] %></strong>
                 </div>
                 <div class="hjelpetekst">
-                    <%= t('feillogg.antall', { n: f.antall }) %>
+                    #<%= f.id %> · <%= t('feillogg.antall', { n: f.antall }) %>
                     · <%= t('feillogg.sist').replace('{tid}', tid(f.sist_sett)) %>
                     · <%= t('feillogg.forst').replace('{tid}', tid(f.forste_gang)) %>
                     <% if (lost) { %> · <%= t('feillogg.lostTid').replace('{tid}', tid(f.lost_tid)) %><% } %>

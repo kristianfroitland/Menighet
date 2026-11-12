@@ -140,7 +140,7 @@ router.post('/tofaktor/start', async (req, res) => {
     if (!bruker || !bruker.passord_hash) return res.redirect(`${req.tenant.basePath}/min-konto`);
 
     const hemmelighet = tofaktor.lagHemmelighet();
-    await usersRepo.settTotpHemmelighet(req.tenant.id, brukerId, tofaktor.krypterHemmelighet(hemmelighet));
+    if (!(await usersRepo.settTotpHemmelighet(req.tenant.id, brukerId, tofaktor.krypterHemmelighet(hemmelighet)))) return res.redirect(`${req.tenant.basePath}/min-konto`);
 
     const url = tofaktor.otpauthUrl(hemmelighet, bruker.epost, req.tenant.settings.siteNavn || 'Showflow');
     // SVG rett i HTML-en: ingen bildefil å lagre, og hemmeligheten sendes

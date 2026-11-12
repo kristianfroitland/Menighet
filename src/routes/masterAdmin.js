@@ -1,3 +1,4 @@
+const { passordMerke } = require('../oktSikkerhet');
 const bcrypt = require('bcryptjs');
 const QRCode = require('qrcode');
 const { lagRouter } = require('../ruter');
@@ -152,7 +153,7 @@ router.post('/logg-inn/kode', async (req, res) => {
         await masterAdminsRepo.nullstillFeiledeInnlogginger(bruker.id);
     }
     req.session.masterTofaktor = null;
-    req.session.masterAdmin = { id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
+    req.session.masterAdmin = { passordMerke: passordMerke(bruker), id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
     res.redirect(resultat.viaReservekode ? '/master/tofaktor?reservekode=1' : '/master');
 });
 
@@ -177,7 +178,7 @@ router.post('/tofaktor/start', kreverMasterAdmin, async (req, res) => {
     const bruker = await masterAdminsRepo.finnVedId(req.session.masterAdmin.id);
 
     const hemmelighet = tofaktor.lagHemmelighet();
-    await masterAdminsRepo.settTotpHemmelighet(bruker.id, tofaktor.krypterHemmelighet(hemmelighet));
+    if (!(await masterAdminsRepo.settTotpHemmelighet(bruker.id, tofaktor.krypterHemmelighet(hemmelighet)))) return res.redirect('/master/tofaktor');
     res.render('masterTofaktorOppsett', {
         bruker,
         harTofaktor: false,

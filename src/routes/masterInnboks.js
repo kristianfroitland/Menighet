@@ -13,6 +13,7 @@ const { config } = require('../config');
 const proveregistreringer = require('../repos/proveregistreringer');
 
 const router = lagRouter();
+const sendinger = new Map();
 
 const grunnUrl = (req) => (config.baseUrlOverride || grunnUrlFraForesporsel(req)).replace(/\/$/, '');
 const { tid } = henvendelser;
@@ -62,13 +63,30 @@ router.post('/:id/svar', async (req, res) => {
     res.redirect(`${tilbake}#svar`);
 });
 
-router.post('/:id/melding/:meldingId/send-igjen', async (req, res) => {
-    const tilbake = `/master/innboks/${req.sak.id}`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
-    const melding = await repo.finnSvarSomFeilet(req.sak.id, Number(req.params.meldingId) || 0);
+async function sendIgjen(req, meldingId) {
+    const melding = await repo.finnSvarSomFeilet(req.sak.id, meldingId);
     if (melding) {
         const { sendt } = await henvendelser.sendSvar(req.sak, melding.tekst, grunnUrl(req), { igjen: true });
         if (sendt) await repo.settEpostStatus(req.sak.id, melding.id, 'sendt');
+    }
+}
+
+router.post('/:id/melding/:meldingId/send-igjen', async (req, res) => {
+    const tilbake = `/master/innboks/${req.sak.id}`;
+    const meldingId = Number(req.params.meldingId);
+    if (!sjekkCsrf(req) || !Number.isInteger(meldingId) || meldingId < 1) return res.redirect(tilbake);
+
+    // Appen kjører i én prosess. Samtidige trykk venter på samme sending og får oppdatert status.
+    const nokkel = `${req.sak.id}:${meldingId}`;
+    let sending = sendinger.get(nokkel);
+    if (!sending) {
+        sending = sendIgjen(req, meldingId);
+        sendinger.set(nokkel, sending);
+    }
+    try {
+        await sending;
+    } finally {
+        if (sendinger.get(nokkel) === sending) sendinger.delete(nokkel);
     }
     res.redirect(`${tilbake}#svar`);
 });

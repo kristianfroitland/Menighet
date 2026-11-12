@@ -3,8 +3,9 @@
  * møteleder kjøreplanen; alle andre ser møtet, tiden og bemanningen, men ikke punktene (heller ikke øvelsens).
  *
  * ÉN regel, brukt overalt der en vanlig bruker kan se planen: møtesiden, notestativet, live-visningen og sceneklokka
- * (også over WebSocket), kalenderfeeden og søket. Program, PDF, EasyWorship, styring, kontrollrom og API-et er bare
- * for møteredigerere fra før. **En ny side som viser kjøreplanen til andre enn møteredigerere, MÅ gå gjennom `forLeser`.**
+ * (også over WebSocket), kalenderfeeden, søket og EasyWorship-eksport for tildelte skjermteknikere.
+ * Program, PDF, styring, kontrollrom og API-et krever møteredigering. En ny side som viser
+ * kjøreplanen til andre enn møteredigerere, må gå gjennom `forLeser`.
  */
 const REDIGERERE = ['admin', 'ansatt', 'moteleder'];
 

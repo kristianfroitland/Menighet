@@ -202,7 +202,13 @@ function hentEn(adresse, o) {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                 res.resume();
                 if (o.igjen <= 0) return avslutt(new HentingFeil('omdirigering', 'Lenken sendte videre for mange ganger.'));
-                const neste = new URL(res.headers.location, url).toString();
+                let neste;
+                try {
+                    neste = new URL(res.headers.location, url).toString();
+                } catch {
+                    res.destroy();
+                    return avslutt(new HentingFeil('omdirigering', 'Kalenderen sendte en ugyldig omdirigeringsadresse.'));
+                }
                 return hentEn(neste, { ...o, igjen: o.igjen - 1 }).then((v) => avslutt(null, v), (f) => avslutt(f));
             }
             const lengde = Number(res.headers['content-length']);

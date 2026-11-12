@@ -42,7 +42,7 @@ const DATASETT = [
         WHERE u.tenant_id = ? AND u.skjult = FALSE`],
     ['utilgjengelighet', `SELECT u.id, u.user_id, u.dato_fra, u.dato_til, u.notat, u.opprettet FROM utilgjengelighet u
         JOIN users p ON p.id = u.user_id WHERE u.tenant_id = ? AND p.skjult = FALSE ORDER BY u.id`],
-    ['roller', 'SELECT id, navn, gruppe, rekkefolge, er_matrolle, meeting_id FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge, id'],
+    ['roller', 'SELECT id, navn, gruppe, rekkefolge, er_matrolle, kan_eksportere_easyworship, meeting_id FROM staffing_roles WHERE tenant_id = ? ORDER BY rekkefolge, id'],
     ['roller_fjernet_fra_moter', 'SELECT a.meeting_id, a.role_id FROM mote_roller_av a JOIN meetings m ON m.id = a.meeting_id WHERE m.tenant_id = ? ORDER BY a.meeting_id, a.role_id'],
     ['moter', `SELECT id, dato, tid, tittel, notat, serie_id, kalender_avlyst, ovelse_dato, ovelse_tid, plan_toppbilde, plan_logo, plan_skjul, slutt_tekst, ovelse_slutt_tekst, plan_publisert, opprettet FROM meetings
         WHERE tenant_id = ? ORDER BY dato, tid, id`],
@@ -80,6 +80,8 @@ const DATASETT = [
     ['intercom_kanaler', 'SELECT id, navn, rekkefolge, tilgang, opprettet FROM intercom_kanaler WHERE tenant_id = ? ORDER BY rekkefolge, id'],
     ['intercom_medlemmer', `SELECT m.kanal_id, m.user_id, m.varsle FROM intercom_medlemmer m
         JOIN intercom_kanaler k ON k.id = m.kanal_id WHERE k.tenant_id = ? ORDER BY m.kanal_id, m.user_id`],
+    // Basestasjonens lagrede oppsett (v1.86): porter, lydkortenes navn og nivåer.
+    ['intercom_basestasjoner', 'SELECT id, navn, oppsett, oppdatert FROM intercom_basestasjoner WHERE tenant_id = ? ORDER BY navn, id'],
     ['mat_oppgaver', `SELECT o.id, o.meeting_id, o.tekst, o.rekkefolge, o.fullfort, o.fullfort_tid FROM mat_oppgaver o
         JOIN meetings m ON m.id = o.meeting_id WHERE m.tenant_id = ? ORDER BY o.id`],
     ['mat_moter', `SELECT a.meeting_id, a.meny, a.forventet_antall, a.oppdatert FROM mat_mote a

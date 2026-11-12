@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 9. november 2026, v1.85.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 12. november 2026, v1.87.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -39,8 +39,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 4. ~~**https for alle lenker på egendomener**~~ — **gjort i 1.46.0** (ekte domene
    uten `X-Forwarded-Proto` → https).
 5. ~~**Feil som faktisk blir sett**~~ — **gjort i 1.47.0** (egen feillogg i
-   master-panelet; ingen data ut av Norge). Mulig senere: feil fra nettleseren
-   (JavaScript i notestativ/chat), og e-post til master-admin ved nye feil.
+   master-panelet). Nye og gjenåpnede feil samles i e-postvarsler til master-admin (migrering 083).
+   Notestativet og chatten rapporterer også ufangede JavaScript-feil med feiltype og kodeplassering.
 6. ~~**Master-admin: sesjon-revalidering**~~ — **gjort i 1.46.0**.
 
 ---
@@ -104,8 +104,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    Merkevare).
 4. ~~**Aktivitetslogg**~~ — **gjort i 1.54.0** (møter, bemanning med navn,
    personer, roller/sanger/maler, innstillinger og dataeksport; på leserens språk;
-   ett år). Mulig senere: endringer i selve kjøreplanen, og designbestillinger (de er
-   private — ta det opp først).
+   ett år). Aktivitetsloggen har også et kjøreplanfilter for endringer i møtet og øvelsen.
+   Mulig senere: designbestillinger (de er private, så avklar det først).
 5. **Selvbetjent oppstart og prøveperiode** (L) — **besluttet 7. nov 2026:** «Bestill en demo» skal lage en
    prøveorganisasjon med det de fyller inn og sende innlogging, som stopper av seg selv etter 30 dager hvis du
    ikke har gjort den om til lisens. Valgt samme dag: organisasjonen lages først når de har bekreftet e-posten
@@ -135,10 +135,10 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 ## Fase 4 — Integrasjoner og nye funksjoner
 
 1. ~~**EasyWorship-eksport**~~ — gjort i 1.56.0 (knapp på programsiden). Bygget ut
-   fra fem ekte timeplaner fra EasyWorship 7.4.1.3. **Gjenstår: å åpne en fil i ekte
-   EasyWorship på Windows** — kan ikke testes her. Mulig videre: knappen også for
-   tekst-/skjermteknikeren (i dag bare admin/ansatt/møteleder, som programsiden),
-   og menighetens eget tema i stedet for EWs standard.
+   fra fem ekte timeplaner fra EasyWorship 7.4.1.3. **Importen er prøvd av brukeren i
+   EasyWorship på Windows.** Tildelte skjermteknikere kan laste ned fra møtesiden når
+   rollen har EasyWorship-tilgang og kjøreplanen er publisert (migrering 084).
+   Mulig videre: menighetens eget tema i eksporten.
 2. ~~**Kontrollrommet**~~ — **gjort i 1.72.0** (styringen som app på PC eller Mac, sceneklokka i eget
    vindu på skjerm 2, og videre styring uten nett, sendt med riktig tid når nettet er tilbake; tastene og en
    fjernkontroll for presentasjoner virker). Installert og med sceneklokka på skjerm 2 virket det på Mac
@@ -206,8 +206,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
    produksjonen for hvor mange som har truffet den. (S)
 2. ~~**«@navn» står på norsk i alle språk**~~ — **rettet i 1.83.1** (`mote.omtaleEksempel`, og test-oversettelser feiler på et
    hardkodet «@navn»).
-3. ~~**Flertall**~~ — **rettet i 1.83.1:** `t(nøkkel, { n })` velger `<nøkkel>En` når n er 1 (ni tekster har fått entall).
-   **Gjenstår:** polsk og ukrainsk har egne former for 2–4 og 5+ («3 spotkania»), og flere tekster har fortsatt «(er)».
+3. ~~**Flertall**~~ — `t(nøkkel, { n })` velger entall og flertall i de ni tellemeldingene. Polsk og ukrainsk
+   bruker også språkenes egne tallformer («3 spotkania», «21 зустріч»). **Gjenstår:** flere tekster har fortsatt «(er)».
 4. ~~**En åpen live-tilkobling får ikke vite om en ny rolle**~~ — **rettet i 1.83.1** (`sjekkTilkoblede` i ws.js hvert
    minutt). Gjennomgangen fant også at live og chat ikke sjekket om personen fortsatt var aktiv: en deaktivert person kunne
    koble til igjen med et token som varer i seks timer. Rettet samtidig.
@@ -221,7 +221,7 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 7. ~~**Hovedknappen etter rolle**~~ — `staffing_roles.er_musikerrolle`, krysses av under Roller (med modulen Sanger).
 8. ~~**Møtesiden er lang på mobil**~~ — notatet per punkt bak «Mitt notat», åpent når det står noe der.
 9. ~~**Svarstatus som ord**~~ — «Ikke svart» og «Avbud» ved navnene; bekreftet er fortsatt ✓.
-10. ~~**«Datoer» er fravær**~~ — heter nå «Fravær». (Kommende vakter øverst på den siden er ikke gjort; de står på forsiden.)
+10. ~~**«Datoer» er fravær**~~ — heter nå «Fravær» og viser de fem neste vaktene øverst.
 11. ~~**Kalenderlenken er gjemt nederst**~~ — kortet står øverst til kalenderen har hentet feeden (`users.kalender_hentet`),
     med «Ikke nå» (huskes i nettleseren).
 
@@ -239,10 +239,12 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 17. **Prøv på ekte utstyr** — første prøve på iPhone som app (9. nov) ga ingen lyd fra mikrofonen; 1.84.1 tar opp på en måte iPhone
     tåler, med reserve, beskjed og lydstatus. Prøv igjen, også i Safari-fanen. — telefoner (iPhone og Android, med skjermen låst og ulåst), push-varsel ved aktivitet, og
     basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen.
-18. **iPhone: lyden stopper når skjermen låses** (M) — Safari stopper nettsider i bakgrunnen. Si det tydelig på siden
-    («Hold skjermen på»), og vurder en enkel app-innpakning hvis det blir et problem i praksis.
-19. **Basestasjonens oppsett lagres bare i nettleseren** (S–M) — porter, lydkort og terskler er borte hvis PC-en byttes eller
-    nettleseren tømmes. Lagre oppsettet på organisasjonen (navngitte basestasjoner).
+18. ~~**iPhone: lyden stopper når skjermen låses**~~ — **gjort i 1.86.0:** på telefon står det hva som gjelder (skjermen holdes
+    på, eller «Hold skjermen på» når telefonen ikke tillater det), og «Lyden var av …» når du kommer tilbake etter at lydmotoren
+    har stått. **Gjenstår (⚑ App Store):** en app-innpakning, hvis låst skjerm blir et problem i praksis. En nettside kan ikke
+    spille lyd med låst skjerm på iPhone.
+19. ~~**Basestasjonens oppsett lagres bare i nettleseren**~~ — **gjort i 1.86.0** (migrering 081): navngitte oppsett på
+    organisasjonen, hentet av seg selv på en ny maskin, og lydkortet funnet igjen på navnet.
 
 **E. Salg og demo** — **gjort i 1.85.0:**
 
@@ -259,8 +261,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 
 ## Teknisk gjeld (flettes inn underveis)
 
-- **`tenant_smtp_config` er ubrukt fra 1.65** og har kundenes gamle innstillinger, også krypterte passord. Fjern
-  tabellen med en migrering når ingen savner dem.
+- ~~**Fjerne `tenant_smtp_config`**~~ — migrering 082 fjerner tabellen med de gamle SMTP-innstillingene,
+  inkludert passord. E-post har gått gjennom smtp2go siden 1.65.
 - ~~**SSO kjenner igjen folk på e-posten**~~ — **gjort i 1.73.0** (migrering 071, `user_sso_koblinger`: Googles
   `sub` og Microsofts `tid:oid`, koblet ved første innlogging; admin kan fjerne koblingen).
 - ~~**Flere sider henter ALLE møtene**~~ — **gjort i 1.73.0** (`hentKommende`, `hentForPerson`, `hentKopierbare`).
@@ -289,8 +291,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
   notestativ-synk). Greit nå, men må løses før flere instanser.
 - **SSO er aldri testet mot ekte Google/Microsoft** — krever at noen setter opp en
   ekte app-registrering.
-- **Nettlesertestene dekker ikke alt ennå:** dra-og-slipp i kjøreplanen, notestativet og innboksens samtaler er fortsatt bare
-  prøvd for hånd. De kan legges i `test-nettleser`.
+- **Nettlesertestene:** dra-og-slipp i kjøreplanen sjekkes også etter ny innlasting.
+  Notestativet og innboksens samtaler kan fortsatt få egne tester i `test-nettleser`.
 
 ---
 
@@ -317,7 +319,7 @@ for statiske filer · skjematester for møteredigeringen og sangbiblioteket · m
 én konto på tvers av organisasjoner (innlogging og valg på showflow.church) · SSO krever bekreftet e-post ·
 Cloudflare foran appen · all e-post gjennom smtp2go · salgssiden med alt fra 1.66–1.72 · sider som bare henter møtene de viser ·
 skript bare med engangskode (CSP) · SSO på leverandørens faste id · PDF-ark på iPhone som app · skjema- og nettlesertester ·
-prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · tilgang per intercomkanal, varsler og direkte samtale · kjøreplanen som utkast · forsiden for den frivillige («I dag», rolle og svar i lista, kalenderkortet, musikerroller) · kjøreplanen, møtemenyen og matrisen på telefon · live før start · intercom og utkast i demoen · prøveperioden på engelsk · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
+prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øvelsen i maler, faste møter og påminnelser · øvelsen live · Stream Deck via Companion · video fra capture card i sceneklokka · styringen og kontrollrommet slått sammen · OBS-kilde · intercom med kanaler og basestasjon · tilgang per intercomkanal, varsler og direkte samtale · kjøreplanen som utkast · forsiden for den frivillige («I dag», rolle og svar i lista, kalenderkortet, musikerroller) · kjøreplanen, møtemenyen og matrisen på telefon · live før start · intercom og utkast i demoen · prøveperioden på engelsk · basestasjonens oppsett lagret på organisasjonen · beskjed om skjermen på telefon i intercomen · tester for påminnelser, kalenderimport og tofaktor · klokkeslett i programmet · PDF-en på brukerens språk ·
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
@@ -340,13 +342,14 @@ kontrollrommet (skjerm 2 og uten nett).
 
 Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
-0. **Fase 6 D:** intercomen på ekte telefoner (prøv 1.84.1 på iPhone), beskjed om skjermlåsen på iPhone, og basestasjonens
-   oppsett lagret på organisasjonen. Fase 6 A–C, E og F er gjort i 1.83.1–1.85.0.
+0. **Fase 6 D, punkt 17:** intercomen på ekte telefoner (prøv 1.84.1 og 1.86 på iPhone) og basestasjonen med et ekte lydkort.
+   Resten av Fase 6 er gjort i 1.83.1–1.86.0.
 1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
 2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
    anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
-   kontrollrommet på Windows (Mac virket), og EasyWorship-fila i ekte EasyWorship.
-3. **Notestativet under øvelsen** (følger i dag bare møtet).
+   og kontrollrommet på Windows (Mac virket).
+3. ~~**Notestativet under øvelsen**~~ — **gjort i 1.87.0:** viser øvelsens sanger når styreren kjører øvelsen (faner for å bytte,
+   beskjed når styreren bytter), og merknader på noter fra sangbiblioteket blir lagret.
 4. **Integrasjoner (Fase 4):** ProPresenter (Companion og OBS er gjort i 1.77 og 1.80), API og webhooks,
    Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
 

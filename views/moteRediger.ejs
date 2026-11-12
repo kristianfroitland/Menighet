@@ -275,7 +275,6 @@
 var REDIGER_TEKST = {
     rekkefolgeFeilet: <%- jsonForScript(t('rediger.rekkefolgeFeilet')) %>,
     mistetKontakt: <%- jsonForScript(t('rediger.mistetKontakt')) %>,
-    sideRekkefolgeFeilet: <%- jsonForScript(t('rediger.sideRekkefolgeFeilet')) %>,
     sokPerson: <%- jsonForScript(t('rediger.sokPerson')) %>,
     fjern: <%- jsonForScript(t('felles.fjern')) %>,
     utilgjengelig: <%- jsonForScript(t('rediger.utilgjengeligDato')) %>,
@@ -405,7 +404,7 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
     }
 
     liste.addEventListener('pointerdown', function (e) {
-        var handtak = e.target.closest('.dra-handtak');
+        var handtak = e.target.closest('.kjoreplan-rad > .dra-handtak');
         if (!handtak) return;
         drar = handtak.closest('.kjoreplan-rad');
         if (!drar) return;
@@ -487,67 +486,7 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
 });
 </script>
 
-<script nonce="<%= locals.nonce %>">
-/**
- * Dra-og-slipp for siderekkefølgen på akkordark/noter — samme
- * pointer-baserte mønster som kjøreplan-sorteringen over, men generisk nok
- * til å kobles på flere lister på samme side (én per sang), siden et møte
- * kan ha mange sanger med flere sider hver.
- */
-(function () {
-    document.querySelectorAll('.vedlegg-sider[data-sorter-url]').forEach(function (liste) {
-        var url = liste.dataset.sorterUrl;
-        var csrf = liste.dataset.csrf;
-        var drar = null;
-        var startY = 0;
-
-        function rader() {
-            return Array.prototype.slice.call(liste.querySelectorAll('.vedlegg-rad'));
-        }
-        function radUnder(y) {
-            return rader().find(function (rad) {
-                if (rad === drar) return false;
-                var r = rad.getBoundingClientRect();
-                return y >= r.top && y <= r.bottom;
-            });
-        }
-        liste.addEventListener('pointerdown', function (e) {
-            var handtak = e.target.closest('.dra-handtak');
-            if (!handtak) return;
-            drar = handtak.closest('.vedlegg-rad');
-            if (!drar) return;
-            startY = e.clientY;
-            drar.classList.add('drar');
-            handtak.setPointerCapture(e.pointerId);
-            e.preventDefault();
-        });
-        liste.addEventListener('pointermove', function (e) {
-            if (!drar) return;
-            var over = radUnder(e.clientY);
-            if (!over) return;
-            var r = over.getBoundingClientRect();
-            liste.insertBefore(drar, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
-        });
-        function avslutt() {
-            if (!drar) return;
-            drar.classList.remove('drar');
-            drar = null;
-            var ider = rader().map(function (rad) { return rad.dataset.vedleggId; });
-            fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                credentials: 'same-origin',
-                body: 'csrf=' + encodeURIComponent(csrf) + '&rekkefolge=' + encodeURIComponent(ider.join(','))
-            }).catch(function () {
-                alert(REDIGER_TEKST.sideRekkefolgeFeilet);
-                location.reload();
-            });
-        }
-        liste.addEventListener('pointerup', avslutt);
-        liste.addEventListener('pointercancel', avslutt);
-    });
-})();
-</script>
+<script src="<%= eiendel('/vedlegg-sider.js') %>" defer></script>
 <script src="<%= eiendel('/omtale.js') %>" defer></script>
 </main>
     <%- include('partials/footer') %>

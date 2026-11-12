@@ -162,4 +162,84 @@ async function hentOrganisasjoner(tenantIder) {
     return new Map(rader.map((r) => [r.id, { aktiv: r.status === 'active', proveUte: !!Number(r.prove_ute) }]));
 }
 
-module.exports = { MAKS_KANALER, MAKS_NAVN, rensNavn, hentKanaler, hentMedlemmer, harTilgang, kanalerFor, settTilgang, settVarsle, hentPersonerIOrg, opprettKanal, endreKanal, slettKanal, flyttKanal, hentPersoner, hentOrganisasjoner };
+// ---------- Basestasjonens oppsett (v1.86) ----------
+
+const MAKS_BASER = 8;
+const MAKS_PORTER = 8;
+
+/**
+ * Portene i et basestasjonsoppsett, renset: bare kjente felt, tall innenfor grensene, og bare organisasjonens egne
+ * kanaler (en kanal som er slettet eller hører til en annen organisasjon, blir 0 = ikke i bruk). Brukes både når
+ * oppsettet lagres og når det leses, så det nettleseren får, alltid har samme form. Gir null uten porter.
+ *
+ * `inn`/`ut` er nettleserens id for lydkortet (gjelder bare den nettleseren), og `innNavn`/`utNavn` navnet på det:
+ * på en annen maskin finner basestasjonen kortet igjen på navnet (public/intercom/base.js#avstem).
+ */
+function rensPorter(porter, kanalIder) {
+    if (!Array.isArray(porter) || !porter.length) return null;
+    const tall = (v, min, maks, std) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(maks, Math.max(min, Math.round(n))) : std;
+    };
+    const tekst = (v, maks) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maks);
+    const bryter = (v, std) => (typeof v === 'boolean' ? v : std);
+    return porter.slice(0, MAKS_PORTER).map((r) => {
+        const p = r && typeof r === 'object' ? r : {};
+        const kanal = Number(p.kanal);
+        return {
+            kanal: kanalIder.has(kanal) ? kanal : 0,
+            inn: tekst(p.inn, 128), innNavn: tekst(p.innNavn, 120), innKanal: tall(p.innKanal, 1, 8, 1),
+            ut: tekst(p.ut, 128), utNavn: tekst(p.utNavn, 120), utKanal: tall(p.utKanal, 1, 8, 1),
+            send: bryter(p.send, true), motta: bryter(p.motta, true), demp: bryter(p.demp, true),
+            terskel: tall(p.terskel, -80, -10, -45), forsterkning: tall(p.forsterkning, 0, 400, 100), volum: tall(p.volum, 0, 150, 100),
+        };
+    });
+}
+
+/** Organisasjonens lagrede oppsett: `[{ id, navn, porter }]`, etter navn. Et oppsett som ikke kan leses, hoppes over. */
+async function hentBaser(tenantId) {
+    const [[rader], kanaler] = await Promise.all([
+        pool.query('SELECT id, navn, oppsett FROM intercom_basestasjoner WHERE tenant_id = ? ORDER BY navn, id', [tenantId]),
+        hentKanaler(tenantId),
+    ]);
+    const ider = new Set(kanaler.map((k) => k.id));
+    const ut = [];
+    for (const r of rader) {
+        let porter = null;
+        try { porter = rensPorter(JSON.parse(r.oppsett), ider); } catch (e) { /* ødelagt rad */ }
+        if (porter) ut.push({ id: r.id, navn: r.navn, porter });
+    }
+    return ut;
+}
+
+/**
+ * Lagrer et oppsett under et navn. Finnes navnet, erstattes det (den unike nøkkelen på organisasjon og navn).
+ * Gir `{ id }`, eller 'navn' (tomt navn), 'porter' (ingen porter) eller 'fullt' (MAKS_BASER, og navnet er nytt).
+ */
+async function lagreBase(tenantId, navn, porter) {
+    const rent = rensNavn(navn);
+    if (!rent) return 'navn';
+    const kanaler = await hentKanaler(tenantId);
+    const rene = rensPorter(porter, new Set(kanaler.map((k) => k.id)));
+    if (!rene) return 'porter';
+    const [[finnes]] = await pool.query('SELECT id FROM intercom_basestasjoner WHERE tenant_id = ? AND navn = ?', [tenantId, rent]);
+    if (!finnes) {
+        const [[{ antall }]] = await pool.query('SELECT COUNT(*) AS antall FROM intercom_basestasjoner WHERE tenant_id = ?', [tenantId]);
+        if (Number(antall) >= MAKS_BASER) return 'fullt';
+    }
+    await pool.query(
+        `INSERT INTO intercom_basestasjoner (tenant_id, navn, oppsett) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE navn = VALUES(navn), oppsett = VALUES(oppsett)`,
+        [tenantId, rent, JSON.stringify(rene)]
+    );
+    const [[rad]] = await pool.query('SELECT id FROM intercom_basestasjoner WHERE tenant_id = ? AND navn = ?', [tenantId, rent]);
+    return { id: rad.id };
+}
+
+async function slettBase(tenantId, id) {
+    const [res] = await pool.query('DELETE FROM intercom_basestasjoner WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    return res.affectedRows > 0;
+}
+
+module.exports = { MAKS_KANALER, MAKS_NAVN, rensNavn, hentKanaler, hentMedlemmer, harTilgang, kanalerFor, settTilgang, settVarsle, hentPersonerIOrg, opprettKanal, endreKanal, slettKanal, flyttKanal, hentPersoner, hentOrganisasjoner,
+    MAKS_BASER, MAKS_PORTER, rensPorter, hentBaser, lagreBase, slettBase };

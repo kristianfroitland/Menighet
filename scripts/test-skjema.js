@@ -479,6 +479,24 @@ async function kjor(basis, A, Bo) {
         sjekk('«Kan ikke» fra forsiden: avbud lagret, tilbake til forsiden', [await svarNa(), r.sted], ['avslatt', `${A.B}/?svart=nei`]);
         const fraMotesiden = await okter.medlem.post(`${FM}/svar`, { csrf: csrf.medlem, roleId: A.lyd, svar: 'bekreftet' });
         sjekk('...uten «tilbake» går svaret til møtesiden som før', fraMotesiden.sted, `${FM}?svart=1`);
+        const fravaer = async (okt) => (await okt.hent(`${A.B}/mine-datoer`)).tekst;
+        const vaktliste = (html) => (html.match(/<section class="kort" id="kommende-vakter">[\s\S]*?<\/section>/) || [''])[0];
+        const egenListe = vaktliste(await fravaer(okter.medlem));
+        sjekk('Fravær viser kommende vakter med lenke og egne roller over skjemaet',
+            [egenListe.includes(nb['datoer.kommendeVakter']), egenListe.includes(`href="${FM}"`),
+                egenListe.includes('<span class="tag">Lyd</span>'), egenListe.includes('<span class="tag">Kjøkken</span>')],
+            [true, true, true, false]);
+        sjekk('Fravær viser ikke et møte der personen ikke er satt opp', vaktliste(await fravaer(okter.fri)).includes(`href="${FM}"`), false);
+        for (const [tilstand, sett, tilbake] of [
+            ['avbud', "UPDATE tildelinger SET svar = 'avslatt' WHERE meeting_id = ? AND user_id = ?", "UPDATE tildelinger SET svar = 'bekreftet' WHERE meeting_id = ? AND user_id = ?"],
+            ['avlyst', 'UPDATE meetings SET kalender_avlyst = TRUE WHERE id = ?', 'UPDATE meetings SET kalender_avlyst = FALSE WHERE id = ?'],
+            ['passert', "UPDATE meetings SET dato = '2000-01-01' WHERE id = ?", "UPDATE meetings SET dato = '2099-06-07' WHERE id = ?"],
+        ]) {
+            const parametre = tilstand === 'avbud' ? [fm, A.medlem] : [fm];
+            await pool.query(sett, parametre);
+            sjekk(`Fravær viser ikke en vakt som er ${tilstand}`, vaktliste(await fravaer(okter.medlem)).includes(`href="${FM}"`), false);
+            await pool.query(tilbake, parametre);
+        }
 
         // I dag: et møte i dag med medlemmet på Lyd og en sang.
         const idag = await meetingsRepo.opprett(A.tenantId, { dato: iDag(), tid: '23:59', tittel: 'Kveldsmøte', notat: '' });

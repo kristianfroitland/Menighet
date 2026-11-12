@@ -1320,6 +1320,34 @@ async function kjor(basis, org, annen, epostStub) {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Nettleserfeil: avgrenset rapportering til feilloggen');
+    // ---------------------------------------------------------------
+    {
+        const sti = B + '/nettleserfeil';
+        const stand = await okt.hent(`${B}/mote/${org.moteId}/stand`);
+        const token = (stand.tekst.match(/data-side="moteStand" data-csrf="([a-f0-9]+)"/) || [])[1];
+        const rapport = { csrf: token, side: 'moteStand', hendelse: 'feil', type: 'TypeError', fil: '', linje: 99407, kolonne: 17 };
+        const send = (felter = {}) => okt.postJson(sti, { ...rapport, ...felter });
+        sjekk('rapportering krever innlogging, CSRF og gyldig kodeplassering',
+            [(await lagOkt(basis).postJson(sti, rapport)).status, (await send({ csrf: 'feil' })).status,
+                (await send({ side: 'fremmedSide' })).status, (await send({ fil: '/t/privat/ukjent.js' })).status], [403, 403, 404, 400]);
+        const statuser = [];
+        for (let i = 0; i < 9; i++) {
+            const felter = { linje: i === 0 ? 99408 : 99407, melding: 'privat nettlesertekst', stack: 'privat stack' };
+            statuser.push((await send(felter)).status);
+        }
+        sjekk('gyldige rapporter tas imot og avgrenses per bruker', statuser, [...Array(8).fill(204), 429]);
+        await new Promise((r) => setTimeout(r, 400));
+        const [rader] = await pool.query(
+            "SELECT melding, antall, stack, sti, varsel_fra_antall FROM feillogg WHERE kilde = 'nettleser' AND siste_tenant_id = ? ORDER BY melding",
+            [org.tenantId]);
+        sjekk('samme sted grupperes, ulike linjer skilles, bare kodeplassering lagres og feilen kan varsles', rader,
+            [99407, 99408].map((linje, i) => ({
+                melding: `TypeError · JavaScript · moteStand (HTML):${linje}:17`, antall: i === 0 ? 7 : 1, stack: null, sti: null, varsel_fra_antall: 0,
+            })));
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Sesjon-revalidering: en ALLEREDE INNLOGGET økt mister/får tilgang med én gang');
     // ---------------------------------------------------------------
     // Dette treffer den EKTE HTTP-ruten (adminUsers.js sine deaktiver/
@@ -2077,7 +2105,7 @@ async function kjor(basis, org, annen, epostStub) {
     }
 
     // ---------------------------------------------------------------
-    overskrift('EasyWorship-eksport: bare de som redigerer møtet, bare egen organisasjon');
+    overskrift('EasyWorship-eksport: møteredigerere og tildelte skjermteknikere');
     // ---------------------------------------------------------------
     {
         const zlib = require('zlib');
@@ -2116,7 +2144,33 @@ async function kjor(basis, org, annen, epostStub) {
             [(await (await logginn(org.moteLederEpost)).hent(sti)).status, (await (await logginn(org.ansattEpost)).hent(sti)).status], [200, 200]);
         const medlem = await logginn(org.medlemEpost);
         const nektet = await medlem.hent(sti);
-        sjekk('et medlem får 403 som side, ikke fila', [nektet.status, nektet.tekst.startsWith('PK'), nektet.headers.get('content-disposition')], [403, false, null]);
+        sjekk('et medlem uten tildelt eksportrolle får 403 som side og ser ingen knapp',
+            [nektet.status, nektet.tekst.startsWith('PK'), (await medlem.hent(`${B}/mote/${moteId}`)).tekst.includes(sti)], [403, false, false]);
+        const rolleCsrf = csrfFra((await okt.hent(B + '/admin-roller')).tekst);
+        await okt.post(B + '/admin-roller/lagre', { csrf: rolleCsrf, navn: 'Skjerm', kanEksportereEasyWorship: 'on' });
+        const skjerm = (await staffingRepo.hentAlle(org.tenantId)).find((r) => r.navn === 'Skjerm');
+        sjekk('rollevalget lagres og vises avkrysset',
+            [!!skjerm.kan_eksportere_easyworship, (await okt.hent(`${B}/admin-roller?rediger=${skjerm.id}`)).tekst.includes('name="kanEksportereEasyWorship" checked')],
+            [true, true]);
+        await meetingsRepo.settTildelinger(org.tenantId, moteId, [{ roleId: skjerm.id, userId: org.medlemId }]);
+        const teknikerFil = await medlem.hent(sti, { binaer: true });
+        sjekk('skjermteknikeren ser nedlastingsknappen og får en .ewsx uten hurtigbuffer',
+            [teknikerFil.status, teknikerFil.headers.get('cache-control'), teknikerFil.tekst.startsWith('PK'),
+                (await medlem.hent(`${B}/mote/${moteId}`)).tekst.includes(sti)], [200, 'no-store', true, true]);
+        sjekk('vakt på ett møte gir bare tilgang til eksporten for det møtet',
+            [(await medlem.hent(`${B}/mote/${tomtMote}/easyworship.ewsx`)).status,
+                (await medlem.hent(`${B}/mote/${moteId}/rediger`)).status,
+                (await medlem.hent(`${B}/mote/${moteId}/program`)).status], [403, 403, 403]);
+        await meetingsRepo.settPlanPublisert(org.tenantId, moteId, false);
+        sjekk('et utkast kan eksporteres av admin, mens skjermteknikeren verken ser knappen eller får fila',
+            [(await okt.hent(sti)).status, (await medlem.hent(sti)).status,
+                (await medlem.hent(`${B}/mote/${moteId}`)).tekst.includes(sti)], [200, 404, false]);
+        await meetingsRepo.settPlanPublisert(org.tenantId, moteId, true);
+        await meetingsRepo.settSvar(org.tenantId, moteId, org.medlemId, skjerm.id, 'avslatt');
+        sjekk('en skjermvakt med avbud gir ikke lenger eksporttilgang', (await medlem.hent(sti)).status, 403);
+        await meetingsRepo.settSvar(org.tenantId, moteId, org.medlemId, skjerm.id, 'bekreftet');
+        await okt.post(B + '/admin-roller/lagre', { csrf: rolleCsrf, id: skjerm.id, navn: 'Skjerm' });
+        sjekk('eksporttilgangen forsvinner med en gang valget slås av', (await medlem.hent(sti)).status, 403);
         const ute = await lagOkt(basis).hent(sti);
         sjekk('uten innlogging: til innloggingen', [ute.status, (ute.sted || '').endsWith('/logg-inn')], [302, true]);
         sjekk('en annen organisasjons møte via egen adresse: 404',
@@ -2257,6 +2311,9 @@ async function kjor(basis, org, annen, epostStub) {
         const opplasting = await besok.post(D + '/admin-merkevare', skjemaFil);
         // Med gyldig CSRF: ellers svarer push-ruta selv 403, og testen kunne ikke skille det fra sperren.
         const push = await besok.postJson(D + '/push/abonner', { csrf: csrfInne, abonnement: { endpoint: 'https://push.example/x' } });
+        sjekk('demoen kan ikke rapportere nettleserfeil', (await besok.postJson(D + '/nettleserfeil', {
+            csrf: csrfInne, side: 'chatInnboks', hendelse: 'feil', type: 'TypeError', fil: '', linje: 1, kolonne: 1,
+        })).status, 403);
         const innstillinger = (await besok.hent(D + '/innstillinger')).tekst;
         sjekk('ingen filopplasting og ingen push, og de sperrede sidene står ikke i menyen',
             [opplasting.status, /slått av i demoen/.test(opplasting.tekst), push.status, /slått av i demoen/.test(push.tekst), /admin-(smtp|sso|url|kalender)/.test(innstillinger)],

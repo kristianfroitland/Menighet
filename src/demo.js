@@ -10,6 +10,7 @@
  * En demo er sperret for det som når ut av sandkassen (middleware/tenant.js#
  * demoSperre), og holdes utenfor master-panelets liste (tenantsRepo.listAlle).
  */
+const { passordMerke } = require('./oktSikkerhet');
 const crypto = require('crypto');
 const tenantsRepo = require('./repos/tenants');
 const usersRepo = require('./repos/users');
@@ -167,6 +168,7 @@ async function loggInn(req, tenantId, brukerId) {
     const bruker = await usersRepo.finn(tenantId, brukerId);
     if (!bruker) return false;
     req.session.user = {
+        passordMerke: passordMerke(bruker),
         id: bruker.id,
         tenantId: bruker.tenant_id,
         rolle: bruker.rolle,

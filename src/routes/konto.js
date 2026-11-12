@@ -10,6 +10,7 @@
  * helst. Nå vises lista først etter riktig passord, og svaret er det samme uansett om e-posten
  * finnes.
  */
+const { passordMerke } = require('../oktSikkerhet');
 const bcrypt = require('bcryptjs');
 const { lagRouter } = require('../ruter');
 const router = lagRouter();
@@ -49,7 +50,7 @@ function visInnlogging(res, feil = '', epost = '') {
 
 /** Personen inn i én organisasjon — samme økt som organisasjonens egen innlogging lager. */
 function velg(req, res, m) {
-    req.session.user = { id: m.id, tenantId: m.tenant_id, rolle: m.rolle, navn: m.navn, epost: m.epost, sprak: m.sprak || null, tema: m.tema || null };
+    req.session.user = { passordMerke: req.session.konto.passordMerke, id: m.id, tenantId: m.tenant_id, rolle: m.rolle, navn: m.navn, epost: m.epost, sprak: m.sprak || null, tema: m.tema || null };
     res.redirect(m.rolle === 'admin' ? `/t/${m.slug}/admin` : `/t/${m.slug}/`);
 }
 
@@ -58,7 +59,7 @@ async function fullfor(req, res, konto) {
     if (konto.feilede_innlogginger > 0) await usersRepo.nullstillKonto(konto.id);
     const liste = await usersRepo.medlemskap(konto.id);
     if (liste.length === 0) return visInnlogging(res, res.locals.t('kontoinn.ingenOrg'));
-    req.session.konto = { id: konto.id };
+    req.session.konto = { id: konto.id, passordMerke: passordMerke(konto) };
     if (liste.length === 1) return velg(req, res, liste[0]);
     res.redirect('/logg-inn/velg');
 }
@@ -105,7 +106,7 @@ router.post('/logg-inn', async (req, res) => {
         return visInnlogging(res, res.locals.t('innlogging.feilPassord'), epost);
     }
     if (tofaktor.harTofaktor(konto)) {
-        req.session.tofaktorKonto = { id: konto.id, startet: Date.now() };
+        req.session.tofaktorKonto = { id: konto.id, startet: Date.now(), passordMerke: passordMerke(konto) };
         return res.redirect('/logg-inn/kode');
     }
     await fullfor(req, res, konto);

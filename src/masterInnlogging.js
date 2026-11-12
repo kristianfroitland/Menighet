@@ -5,6 +5,7 @@
  * **Kontoens passord gir aldri MSP-tilgang.** Det kan en organisasjons admin kjenne (se `bekreftet` i
  * migrering 061), og samme e-post alene beviser ingenting. Derfor kobles de to aldri automatisk.
  */
+const { passordMerke } = require('./oktSikkerhet');
 const tofaktor = require('./tofaktor');
 const sperre = require('./innloggingssperre');
 const masterAdminsRepo = require('./repos/masterAdmins');
@@ -22,11 +23,11 @@ async function finnMedNoyaktigEpost(epost) {
 /** Riktig passord: tofaktor hvis det er på, ellers inn. Ingen økt og ingen nullstilling før koden er bekreftet. */
 async function slippInn(req, res, bruker) {
     if (tofaktor.harTofaktor(bruker)) {
-        req.session.masterTofaktor = { id: bruker.id, startet: Date.now() };
+        req.session.masterTofaktor = { id: bruker.id, startet: Date.now(), passordMerke: passordMerke(bruker) };
         return res.render('masterTofaktor', { feil: '' });
     }
     if (bruker.feilede_innlogginger > 0) await masterAdminsRepo.nullstillFeiledeInnlogginger(bruker.id);
-    req.session.masterAdmin = { id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
+    req.session.masterAdmin = { passordMerke: passordMerke(bruker), id: bruker.id, epost: bruker.epost, navn: bruker.navn, sprak: bruker.sprak };
     return res.redirect('/master');
 }
 

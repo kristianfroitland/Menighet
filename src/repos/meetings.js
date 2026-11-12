@@ -183,6 +183,34 @@ async function hentForPerson(tenantId, userId) {
     return moter.map((m) => tilMoteObjekt(m, punkter, tildelinger));
 }
 
+/** Egne kommende vakter med roller, til Fravær. Henter bare det lista viser. */
+async function hentKommendeVakter(tenantId, userId, fraDato) {
+    const [rader] = await pool.query(
+        `SELECT m.id, m.dato, m.tid, m.tittel, m.ovelse_dato, m.ovelse_tid, r.navn AS rolle
+           FROM tildelinger t
+           JOIN meetings m ON m.id = t.meeting_id
+           JOIN staffing_roles r ON r.id = t.role_id AND r.tenant_id = m.tenant_id
+          WHERE m.tenant_id = ? AND t.user_id = ? AND m.dato >= ?
+            AND m.kalender_avlyst = FALSE AND t.svar <> 'avslatt'
+          ORDER BY m.dato, m.tid, m.id, r.rekkefolge, r.id`,
+        [tenantId, userId, fraDato]
+    );
+    const vakter = new Map();
+    for (const rad of rader) {
+        if (!vakter.has(rad.id)) {
+            vakter.set(rad.id, {
+                id: rad.id, dato: rad.dato, tid: rad.tid.slice(0, 5), tittel: rad.tittel,
+                ovelse: rad.ovelse_tid && rad.ovelse_dato >= fraDato
+                    ? { dato: rad.ovelse_dato, tid: rad.ovelse_tid.slice(0, 5) }
+                    : null,
+                roller: [],
+            });
+        }
+        vakter.get(rad.id).roller.push(rad.rolle);
+    }
+    return [...vakter.values()];
+}
+
 /**
  * Møtene «Kopier fra» i redigeringen kan velge (v1.72): bare de med punkter i selve møtet, aldri `unntattId`,
  * nyeste først. Bare det lista viser, ikke hele møtene.
@@ -438,7 +466,7 @@ async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrange
             'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE',
             [meetingId]
         );
-        await tilkobling.query(
+        const [rad] = await tilkobling.query(
             'INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge, er_ovelse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 meetingId, tittel, punktType(type), sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
@@ -447,6 +475,7 @@ async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrange
             ]
         );
         await tilkobling.commit();
+        return rad.insertId;
     } catch (feil) {
         await tilkobling.rollback();
         throw feil;
@@ -524,16 +553,17 @@ async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
     const ider = ordnedeIder.map(Number);
     const liste = listeMed(mote, ider);
     if (!liste) return;
-    const gyldige = new Set(liste.map((p) => p.id));
-    const sortert = ider.filter((id) => gyldige.has(id));
-
-    const resten = liste.map((p) => p.id).filter((id) => !sortert.includes(id));
+    const forrige = liste.map((p) => p.id);
+    const gyldige = new Set(forrige);
+    const sortert = new Set(ider.filter((id) => gyldige.has(id)));
+    const rekkefolge = [...sortert, ...forrige.filter((id) => !sortert.has(id))];
+    if (rekkefolge.every((id, i) => id === forrige[i])) return;
 
     const tilkobling = await pool.getConnection();
     try {
         await tilkobling.beginTransaction();
         let n = 0;
-        for (const id of [...sortert, ...resten]) {
+        for (const id of rekkefolge) {
             n++;
             await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [
                 n,
@@ -542,6 +572,7 @@ async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
             ]);
         }
         await tilkobling.commit();
+        return { erOvelse: liste[0].erOvelse };
     } catch (feil) {
         await tilkobling.rollback();
         throw feil;
@@ -560,7 +591,7 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
     const eksisterende = allePunkter(mote).find((p) => p.id === Number(punktId));
     if (!eksisterende) return null;
 
-    await pool.query(
+    const [resultat] = await pool.query(
         `UPDATE kjoreplan_items SET tittel = ?, type = ?, sang_id = ?, arrangement_id = ?, toneart = ?, tempo_bpm = ?, taktart = ?, notat = ?, varighet_min = ?
          WHERE id = ? AND meeting_id = ?`,
         [
@@ -569,7 +600,7 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
             notat || null, varighetMin || null, eksisterende.id, meetingId,
         ]
     );
-    return eksisterende;
+    return resultat.affectedRows ? { ...eksisterende, endret: resultat.changedRows > 0 } : null;
 }
 
 /**
@@ -582,10 +613,10 @@ async function oppdaterPunktKjapt(tenantId, meetingId, punktId, { tittel, varigh
     // Fra styringen: i lista som kjøres live (øvelsen fra 1.75).
     const punkt = livePunkter(mote).find((p) => p.id === Number(punktId));
     if (!punkt) return null;
-    await pool.query('UPDATE kjoreplan_items SET tittel = ?, varighet_min = ?, notat = ? WHERE id = ? AND meeting_id = ?', [
+    const [resultat] = await pool.query('UPDATE kjoreplan_items SET tittel = ?, varighet_min = ?, notat = ? WHERE id = ? AND meeting_id = ?', [
         punkt.sangId ? punkt.tittel : tittel, varighetMin || null, notat || null, punkt.id, mote.id,
     ]);
-    return punkt;
+    return resultat.affectedRows ? { ...punkt, endret: resultat.changedRows > 0 } : null;
 }
 
 /** Legger et punkt rett etter det aktive, eller nederst hvis møtet ikke er i gang. */
@@ -593,14 +624,18 @@ async function leggTilEtterAktivt(tenantId, meetingId, felter) {
     const forst = await finn(tenantId, meetingId);
     if (!forst) return;
     // I lista som kjøres live: i øvelsen når den kjøres (v1.75).
-    await leggTilPunkt(tenantId, meetingId, { ...felter, erOvelse: forst.liveOvelse });
+    const id = await leggTilPunkt(tenantId, meetingId, { ...felter, erOvelse: forst.liveOvelse });
+    if (!id) return;
+    const nyttPunkt = { id, erOvelse: forst.liveOvelse };
     const mote = await finn(tenantId, meetingId);
-    const ider = livePunkter(mote).map((p) => p.id);
+    if (!mote || mote.liveOvelse !== forst.liveOvelse) return nyttPunkt;
+    const ider = livePunkter(mote).map((p) => p.id).filter((punktId) => punktId !== id);
     const aktiv = ider.indexOf(mote.aktivtPunktId);
-    if (aktiv === -1) return;
-    const ny = ider.pop();
-    ider.splice(aktiv + 1, 0, ny);
-    await settRekkefolge(tenantId, meetingId, ider);
+    if (aktiv !== -1) {
+        ider.splice(aktiv + 1, 0, id);
+        await settRekkefolge(tenantId, meetingId, ider);
+    }
+    return nyttPunkt;
 }
 
 /** Endrer varigheten på det aktive punktet. Aldri under ett minutt, og et punkt uten varighet kan bare få mer. */
@@ -610,17 +645,23 @@ async function justerAktivtPunkt(tenantId, meetingId, endring) {
     if (!punkt) return;
     const ny = (punkt.varighetMin || 0) + endring;
     if (ny < 1) return;
-    await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [ny, punkt.id, mote.id]);
+    const [resultat] = await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [ny, punkt.id, mote.id]);
+    if (resultat.changedRows) return punkt;
 }
 
 /** Varighetene på punkter i lista som kjøres live, fra kontrollrommet (v1.72, øvelsen fra 1.75). `endringer`: [[punktId, minutter]]. */
 async function settVarigheter(tenantId, meetingId, endringer) {
     const mote = await finn(tenantId, meetingId);
-    if (!mote) return;
+    if (!mote) return [];
+    const punkter = new Map(livePunkter(mote).map((p) => [p.id, p]));
+    const endret = [];
     for (const [punktId, varighetMin] of endringer) {
-        if (!livePunkter(mote).some((p) => p.id === punktId)) continue;
-        await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [varighetMin, punktId, mote.id]);
+        const punkt = punkter.get(punktId);
+        if (!punkt) continue;
+        const [resultat] = await pool.query('UPDATE kjoreplan_items SET varighet_min = ? WHERE id = ? AND meeting_id = ?', [varighetMin, punktId, mote.id]);
+        if (resultat.changedRows) endret.push(punkt);
     }
+    return endret;
 }
 
 /** Møtene kontrollrommet kan velge mellom (v1.72): fra og med `fraDato`, bare de med punkter i selve møtet. */
@@ -640,8 +681,9 @@ async function hentForKontrollrom(tenantId, fraDato, antall = 40) {
 async function slettPunkt(tenantId, meetingId, punktId) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
-    await pool.query('DELETE FROM kjoreplan_items WHERE id = ? AND meeting_id = ?', [punktId, meetingId]);
+    const [resultat] = await pool.query('DELETE FROM kjoreplan_items WHERE id = ? AND meeting_id = ?', [punktId, meetingId]);
     // aktivt_punkt_id nulles automatisk av FK ON DELETE SET NULL
+    return resultat.affectedRows > 0;
 }
 
 async function flyttPunkt(tenantId, meetingId, punktId, retning) {
@@ -649,18 +691,21 @@ async function flyttPunkt(tenantId, meetingId, punktId, retning) {
     if (!mote) return;
     const liste = listeMed(mote, [Number(punktId)]);
     if (!liste) return;
-    const indeks = liste.findIndex((p) => p.id === Number(punktId));
-    const bytte = retning === 'opp' ? indeks - 1 : indeks + 1;
-    if (bytte < 0 || bytte >= liste.length) return;
-
+    const punkt = liste.find((p) => p.id === Number(punktId));
     const [punkter] = await pool.query(
         'SELECT id, rekkefolge FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge',
-        [meetingId, liste[indeks].erOvelse]
+        [meetingId, punkt.erOvelse]
     );
+    const indeks = punkter.findIndex((p) => p.id === punkt.id);
+    if (indeks === -1) return;
     const a = punkter[indeks];
-    const b = punkter[bytte];
-    await pool.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ?', [b.rekkefolge, a.id]);
-    await pool.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ?', [a.rekkefolge, b.id]);
+    const b = punkter[retning === 'opp' ? indeks - 1 : indeks + 1];
+    if (!b) return;
+    const [resultat] = await pool.query(
+        'UPDATE kjoreplan_items SET rekkefolge = CASE id WHEN ? THEN ? ELSE ? END WHERE meeting_id = ? AND id IN (?, ?)',
+        [a.id, b.rekkefolge, a.rekkefolge, meetingId, a.id, b.id]
+    );
+    if (resultat.changedRows === 2) return punkt;
 }
 
 /** Setter aktivt punkt OG tidsstempler når det ble aktivt (grunnlag for nedtelling i live-visningen). */
@@ -769,6 +814,7 @@ module.exports = {
     hentForKontrollrom,
     hentKommende,
     hentForPerson,
+    hentKommendeVakter,
     hentKopierbare,
     settOvelse,
     livePunkter,

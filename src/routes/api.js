@@ -21,6 +21,7 @@ const usersRepo = require('../repos/users');
 const meetingsRepo = require('../repos/meetings');
 const styringRepo = require('../repos/styring');
 const styringHandling = require('../styringHandling');
+const aktivitet = require('../aktivitet');
 const { kringkastOppdatering } = require('../ws');
 const { punktTider, iDag, jsonForScript } = require('../helpers');
 const { lagOversetter } = require('../i18n');
@@ -174,7 +175,8 @@ router.post('/live/tid', async (req, res) => {
     if (!TIDSJUSTERINGER.includes(endring)) return feil(res, 400, 'handling');
     const mote = await somStyrer(req, res);
     if (!mote) return;
-    await meetingsRepo.justerAktivtPunkt(req.tenant.id, mote.id, endring);
+    const punkt = await meetingsRepo.justerAktivtPunkt(req.tenant.id, mote.id, endring);
+    if (punkt) await aktivitet.logg(req, res, 'plan.punktEndret', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
     await kringkastOppdatering(mote.id);
     res.json(await status(req, await meetingsRepo.finn(req.tenant.id, mote.id)));
 });

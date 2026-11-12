@@ -1,3 +1,4 @@
+const { passordMerke } = require('../oktSikkerhet');
 const bcrypt = require('bcryptjs');
 const { lagRouter } = require('../ruter');
 const router = lagRouter();
@@ -55,7 +56,7 @@ router.post('/logg-inn', async (req, res) => {
         // dermed gjette de seks sifrene i ubegrenset tempo. Telleren nullstilles
         // først når BEGGE faktorene er bekreftet.
         if (tofaktor.harTofaktor(bruker)) {
-            req.session.tofaktor = { userId: bruker.id, tenantId: req.tenant.id, startet: Date.now() };
+            req.session.tofaktor = { userId: bruker.id, tenantId: req.tenant.id, startet: Date.now(), passordMerke: passordMerke(bruker) };
             return res.redirect(`${req.tenant.basePath}/logg-inn/kode`);
         }
         if (bruker.feilede_innlogginger > 0) {
@@ -193,6 +194,7 @@ router.get('/logg-ut', (req, res) => {
 
 function loggInn(req, bruker) {
     req.session.user = {
+        passordMerke: passordMerke(bruker),
         id: bruker.id,
         tenantId: bruker.tenant_id,
         rolle: bruker.rolle,
@@ -203,7 +205,7 @@ function loggInn(req, bruker) {
     };
     // Kontoen (v1.64): den som er logget inn, kan bytte til sine andre organisasjoner på
     // showflow.church uten nytt passord (src/routes/konto.js).
-    req.session.konto = bruker.konto_id ? { id: bruker.konto_id } : null;
+    req.session.konto = bruker.konto_id ? { id: bruker.konto_id, passordMerke: passordMerke(bruker) } : null;
 }
 
 function ventendeErGyldig(req) {

@@ -15,9 +15,10 @@ const { pool } = require('../db');
  */
 async function lagre(rad) {
     await pool.query(
-        `INSERT INTO feillogg (fingeravtrykk, kilde, melding, stack, metode, sti, siste_tenant_id, antall)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO feillogg (fingeravtrykk, kilde, melding, stack, metode, sti, siste_tenant_id, antall, varsel_fra_antall)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
          ON DUPLICATE KEY UPDATE
+            varsel_fra_antall = IF(lost_tid IS NOT NULL, antall, varsel_fra_antall),
             lost_tid = NULL,
             antall = antall + VALUES(antall),
             sist_sett = NOW(),
@@ -28,6 +29,24 @@ async function lagre(rad) {
             siste_tenant_id = VALUES(siste_tenant_id)`,
         [rad.fingeravtrykk, rad.kilde, rad.melding, rad.stack, rad.metode, rad.sti,
             rad.tenantId || null, rad.antall]
+    );
+}
+
+async function hentVarselventende(grense = 50) {
+    const [rader] = await pool.query(
+        `SELECT id, kilde, antall - varsel_fra_antall AS antall, varsel_fra_antall
+           FROM feillogg WHERE lost_tid IS NULL AND varsel_fra_antall IS NOT NULL
+          ORDER BY id LIMIT ?`, [grense]
+    );
+    return rader;
+}
+
+async function markerVarslet(rader) {
+    if (!rader.length) return;
+    // En feil kan ha blitt løst og åpnet på nytt mens e-posten ble sendt.
+    await pool.query(
+        'UPDATE feillogg SET varsel_fra_antall = NULL WHERE (id, varsel_fra_antall) IN (?)',
+        [rader.map((rad) => [rad.id, rad.varsel_fra_antall])]
     );
 }
 
@@ -84,4 +103,4 @@ async function rydd({ dager = 90, maksRader = 500 } = {}) {
     }
 }
 
-module.exports = { lagre, hentAapne, hentForOrganisasjon, hentLoste, antallAapne, markerLost, markerAlleLost, slettLoste, rydd };
+module.exports = { lagre, hentVarselventende, markerVarslet, hentAapne, hentForOrganisasjon, hentLoste, antallAapne, markerLost, markerAlleLost, slettLoste, rydd };

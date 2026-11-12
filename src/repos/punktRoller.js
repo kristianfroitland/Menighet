@@ -49,6 +49,7 @@ async function sett(kjoreplanItemId, roleIds, gyldigeRolleIder) {
             );
         }
         await tilkobling.commit();
+        return rene;
     } catch (feil) {
         await tilkobling.rollback();
         throw feil;

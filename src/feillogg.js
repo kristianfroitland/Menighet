@@ -5,11 +5,12 @@
  * kundene støtte på. Nå samles de i tabellen `feillogg` og vises for
  * master-admin under /master/feil.
  *
- * Tre kilder:
+ * Kilder:
  *   - feilside: en forespørsel endte på «Det oppsto en uventet feil» (500)
  *   - logget:   noe ble fanget og skrevet med console.error (en e-post som ikke
  *               gikk, en fil som mangler på disk, et push-varsel som feilet …)
  *   - prosess:  et løfte ingen tok imot (unhandledRejection)
+ *   - nettleser: feiltype og kodeplassering fra notestativet eller chatten
  *
  * console.error fanges på ETT sted (installer()), så de over 30 stedene i
  * koden som allerede melder fra, blir med uten å røres — og nye blir med av
@@ -75,10 +76,11 @@ function kortStack(stack) {
  * stacken som peker inn i appens egen kode. Stien er IKKE med: samme feil i
  * en felles hjelpefunksjon fra ti ulike sider er én feil.
  */
-function fingeravtrykk(kilde, melding, stack) {
+function fingeravtrykk(kilde, melding, stack, gruppering) {
     const normalisert = melding.replace(/\d+/g, '#').slice(0, 300);
     const ramme = (stack || '').split('\n').find((l) => /\bat\b/.test(l) && !/node_modules|node:/.test(l)) || '';
-    return crypto.createHash('sha1').update(`${kilde}|${normalisert}|${ramme.replace(/:\d+:\d+\)?$/, '').trim()}`).digest('hex');
+    const grunnlag = `${kilde}|${normalisert}|${ramme.replace(/:\d+:\d+\)?$/, '').trim()}`;
+    return crypto.createHash('sha1').update(gruppering ? `${grunnlag}|${gruppering}` : grunnlag).digest('hex');
 }
 
 function planlegg() {
@@ -93,13 +95,13 @@ function planlegg() {
  * ferdig melding (fra console.error). `req` hentes fra konteksten om den ikke
  * er oppgitt.
  */
-function registrer({ kilde = 'logget', feil, tekst, req } = {}) {
+function registrer({ kilde = 'logget', feil, tekst, req, gruppering } = {}) {
     try {
         const r = req || (kontekst.getStore() || {}).req || null;
         const raaMelding = tekst || (feil && feil.message) || String(feil);
         const melding = vask(raaMelding).slice(0, MAKS_MELDING);
         const stack = feil && feil.stack ? kortStack(feil.stack).slice(0, MAKS_STACK) : null;
-        const fa = fingeravtrykk(kilde, melding, stack);
+        const fa = fingeravtrykk(kilde, melding, stack, gruppering);
         const rad = ventende.get(fa);
         const sted = {
             metode: r ? r.method : null,
@@ -143,15 +145,9 @@ async function tomNaa() {
     }
 }
 
-/** Kjører `fn` uten at console.error i den havner i loggen (brukt der feilen allerede er registrert). */
+/** Hindrer console.error fra `fn` i å havne i feilloggen, også etter await. */
 function utenOpptak(fn) {
-    const for_ = iOpptak;
-    iOpptak = true;
-    try {
-        return fn();
-    } finally {
-        iOpptak = for_;
-    }
+    return kontekst.run({ ...kontekst.getStore(), utenOpptak: true }, fn);
 }
 
 /**
@@ -163,7 +159,7 @@ function installer() {
     ekteConsoleError = console.error.bind(console);
     const fanget = (...args) => {
         ekteConsoleError(...args);
-        if (iOpptak) return;
+        if (iOpptak || kontekst.getStore()?.utenOpptak) return;
         iOpptak = true;
         try {
             const feil = args.find((a) => a instanceof Error);

@@ -1,0 +1,37 @@
+<% const kanSortere = filer.length > 1; %>
+<ul class="vedlegg-liste vedlegg-sider"<% if (kanSortere) { %>
+    data-sorter-url="<%= vedleggUrl %>/sorter" data-csrf="<%= csrf %>"
+    data-side-mal="<%= t('stand.side') %>" data-lagrer="<%= t('matrise.lagrer') %>"
+    data-lagret="<%= t('stand.lagret') %>" data-lagring-feilet="<%= t('matrise.lagringFeilet') %>"<% } %>>
+    <% filer.forEach(function (fil, i) { %>
+        <li class="vedlegg-rad" data-vedlegg-id="<%= fil.id %>">
+            <% if (kanSortere) { %>
+                <span class="dra-handtak" aria-hidden="true" title="<%= t('red.draFlytt') %>">⠿</span>
+            <% } %>
+            <div class="vedlegg-side-info">
+                <% if (kanSortere) { %>
+                    <span class="hjelpetekst" data-vedlegg-side><%= t('stand.side', { i: i + 1, n: filer.length }) %></span>
+                <% } %>
+                <a href="<%= vedleggUrl %>/<%= fil.id %>" target="_blank" rel="noopener"><%= fil.opprinnelig_navn %></a>
+            </div>
+            <div class="vedlegg-side-handlinger">
+                <% if (kanSortere) { %>
+                    <div class="vedlegg-sidepiler">
+                        <button type="button" class="knapp liten" data-vedlegg-flytt="-1"
+                                aria-label="<%= t('intercom.flyttOpp') %>" aria-disabled="<%= i === 0 %>">↑</button>
+                        <button type="button" class="knapp liten" data-vedlegg-flytt="1"
+                                aria-label="<%= t('intercom.flyttNed') %>" aria-disabled="<%= i === filer.length - 1 %>">↓</button>
+                    </div>
+                <% } %>
+                <form method="post" action="<%= vedleggUrl %>/<%= fil.id %>/slett"
+                      data-bekreft="<%= t('rediger.slettVedleggBekreft', { navn: fil.opprinnelig_navn }) %>">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+                </form>
+            </div>
+        </li>
+    <% }); %>
+</ul>
+<% if (kanSortere) { %>
+    <p class="vedlegg-side-status hjelpetekst" role="status" data-vedlegg-status></p>
+<% } %>

@@ -4,6 +4,8 @@
     <div class="intercom-varsler">
         <p class="intercom-kall-melding" id="ic-kall" role="alert" hidden></p>
         <p class="intercom-hvem" id="ic-hvem" role="status" hidden></p>
+        <%# Lyden var av mens siden var skjult (v1.86, låst skjerm på telefon). Vises en kort stund av side.js. %>
+        <p class="intercom-hvem intercom-borte" id="ic-borte" role="status" hidden></p>
     </div>
     <div class="intercom-maalere">
         <label class="intercom-maaler"><span><%= t('intercom.lydInn') %></span> <meter id="ic-ut-niva" min="0" max="1" value="0"></meter></label>

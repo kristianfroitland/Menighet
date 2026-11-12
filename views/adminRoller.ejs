@@ -49,6 +49,10 @@
                 <%= t('rol.erMusiker') %>
             </label>
             <p class="hjelpetekst"><%= t('rol.erMusikerHint') %></p>
+            <label class="visning-valg" style="margin-top:0.5rem;">
+                <input type="checkbox" name="kanEksportereEasyWorship"<% if (redigerRolle && redigerRolle.kan_eksportere_easyworship) { %> checked<% } %>>
+                <%= t('rol.kanEksportereEasyWorship') %>
+            </label>
             <% } %>
             <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t(redigerRolle ? 'pers.lagreEndringer' : 'rolleradm.leggTilRolle') %></button>
             <% if (redigerRolle) { %>

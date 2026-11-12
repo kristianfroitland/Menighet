@@ -2,6 +2,68 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.87.0 – 12. november 2026
+
+**Notestativet under øvelsen, EasyWorship for skjermteknikeren og tryggere innlogging.**
+
+**Notestativet**
+
+- **Notestativet følger øvelsen.** Har øvelsen før møtet egne sanger, viser notestativet øvelsens sanger mens styreren kjører
+  øvelsen, og «Spilles nå» følger punktet. Øverst står «Øvelsen» og «Møtet», så du kan bytte selv. Bytter styreren mens du har
+  siden oppe, sier den fra med en lenke; den bytter aldri liste av seg selv midt i en sang. Presentasjonsvisningen følger også
+  øvelsen. Uten sanger i øvelsen er alt som før.
+- **Merknader på noter fra sangbiblioteket blir lagret.** Tegnet du på et noteark som lå på sangen i biblioteket, sto det «Ikke
+  lagret», og tegningen var borte neste gang. Bare noter lastet opp på selve møtepunktet virket.
+- **Den som har styringen, kan bla for alle i noter fra sangbiblioteket.** Før ble de andre stående på side 1.
+- **Sidene i et noteark kan flyttes:** dra dem, eller bruk pilene (også på telefon og med tastatur), i sangbiblioteket og på et
+  punkt i møtet.
+
+**EasyWorship**
+
+- **Skjermteknikeren kan laste ned fila selv.** Under Innstillinger → Roller: kryss av «EasyWorship-eksport for dem som er satt
+  opp i rollen». De som er satt opp i den rollen på et møte, får «Last ned til EasyWorship» på møtesiden når kjøreplanen er
+  publisert. Før måtte en admin, ansatt eller møteleder laste den ned for dem.
+
+**Oversikt**
+
+- **Aktivitetsloggen viser endringer i kjøreplanen:** punkter som er lagt til, endret, flyttet og slettet, maler som er satt inn
+  og planer som er kopiert, også i øvelsen. Nytt filter «Kjøreplan».
+- **«Fravær» viser de fem neste vaktene dine øverst,** så du ser hva du er satt opp på før du melder fravær.
+- **Polsk og ukrainsk bøyer tall riktig** («3 spotkania», «21 зустріч»).
+
+**Sikkerhet**
+
+- **Bytter du passord, logges alle andre enheter ut.** Før var en innlogging gyldig i 30 dager også etter et passordbytte.
+  **Alle må logge inn på nytt én gang etter denne oppdateringen.**
+- **Tofaktor kan ikke settes opp på nytt mens den er på.** «Start oppsett» fjernet den aktive tofaktoren uten å spørre om
+  passordet. Nå må den slås av med passordet først.
+- **En ugyldig videresending fra en kalenderlenke kunne stoppe hele appen.** Den avvises nå som en vanlig feil.
+
+**Drift**
+
+- Nye feil i feilloggen sendes som én oppsummering på e-post til MSP-admin, høyst hvert femte minutt.
+- Notestativet og chatten melder JavaScript-feil i nettleseren til feilloggen: bare feiltypen og stedet i koden.
+- «Send på nytt» i innboksen sender én e-post selv om knappen trykkes to ganger.
+- Tabellen med de gamle e-postinnstillingene (fra før 1.65) er fjernet.
+
+## 1.86.0 – 10. november 2026
+
+**Intercom: basestasjonens oppsett kan lagres, og telefonen sier fra om skjermen.**
+
+- **Basestasjonens oppsett kan lagres på organisasjonen.** Under portene: gi oppsettet et navn («Hovedsal») og trykk «Lagre
+  oppsettet». Før sto porter, lydkort, terskler og nivåer bare i nettleseren, og var borte hvis PC-en ble byttet eller nettleseren
+  tømt. Alle som får kjøre en basestasjon, ser de lagrede oppsettene øverst på siden, med «Hent» og «Slett». Det er plass til åtte.
+- **En ny maskin henter oppsettet selv.** Har maskinen ikke noe oppsett fra før, og organisasjonen har lagret ett, tas det i bruk
+  når siden har fått tilgang til lydkortet. Har dere flere, velger du hvilket.
+- **Lydkortet finnes igjen på navnet.** Nettleseren gir hvert lydkort en id som bare gjelder den ene nettleseren. Oppsettet husker
+  derfor også navnet på kortet, og finner det igjen på en annen maskin eller etter at nettleseren er tømt.
+- **Et lydkort som mangler, står som «ikke funnet»** med navnet sitt, og basestasjonen starter ikke før kortet er koblet til eller
+  du har valgt et annet. Før viste lista «Standard», og starten feilet uten å si hvilket kort som manglet.
+- **På telefon sier intercomen fra om skjermen.** Lyden stopper når skjermen låses eller du bytter app; slik er telefonene, og det
+  kan ikke en nettside endre. Intercomen holder skjermen på mens du er tilkoblet der telefonen tillater det, og sier hva som
+  gjelder på din telefon. Kommer du tilbake etter at lyden har stått, står det «Lyden var av mens skjermen var låst eller appen var
+  skjult», så du vet at du kan ha gått glipp av noe.
+
 ## 1.85.0 – 9. november 2026
 
 **For den som planlegger og styrer, særlig på telefon.**

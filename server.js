@@ -179,6 +179,8 @@ app.use(
     })
 );
 
+app.use(require('./src/oktSikkerhet').kontroller);
+
 /**
  * Forlenger økta ved bruk.
  *
@@ -302,6 +304,7 @@ tenantRouter.use('/mine-datoer', kreverModul('bemanning'), require('./src/routes
 tenantRouter.use('/sok', require('./src/routes/sok'));
 tenantRouter.use('/min-konto', require('./src/routes/minKonto'));
 tenantRouter.use('/feilmelding', require('./src/routes/feilmelding'));
+tenantRouter.use('/nettleserfeil', require('./src/routes/nettleserfeil'));
 tenantRouter.use('/varsler', require('./src/routes/varsler'));
 tenantRouter.use('/endringslogg', require('./src/routes/endringslogg'));
 
@@ -373,6 +376,14 @@ require('./src/ws').settOpp(server);
 masterAdminsRepo
     .sikreBootstrap(config.masterAdmin)
     .catch((feil) => console.error('Klarte ikke bootstrappe master-admin:', feil.message));
+
+// Én oppsummering om gangen, med antall per feil fra feilloggen.
+const feilvarsler = require('./src/feilvarsler');
+setInterval(() => {
+    feilvarsler.kjor().catch((feil) => {
+        feillogg.utenOpptak(() => console.error('Feilvarseljobben feilet:', feil.message));
+    });
+}, 5 * 60 * 1000).unref();
 
 /**
  * Henter inn møter fra kundenes eksterne kalendere (se src/kalenderimport.js).

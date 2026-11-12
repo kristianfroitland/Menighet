@@ -114,7 +114,8 @@ async function kjor(basis, o) {
         design: [['GET', '/design'], ['GET', '/design/ny']],
         // Intercom (v1.81): sidene, tokenene og kanalene. WebSocket-en stenges av src/intercom.js (test-intercom).
         intercom: [['GET', '/intercom'], ['GET', '/intercom/token'], ['GET', '/intercom/base'], ['GET', '/intercom/base/token'],
-            ['GET', '/intercom/kanaler'], ['GET', '/intercom/manifest.webmanifest'], ['POST', '/intercom/kanaler']],
+            ['GET', '/intercom/kanaler'], ['GET', '/intercom/manifest.webmanifest'], ['POST', '/intercom/kanaler'],
+            ['POST', '/intercom/base/oppsett'], ['POST', '/intercom/base/oppsett/1/slett']],
     };
     const kall = (metode, sti, medCsrf) => (metode === 'GET' ? admin.hent(o.B + sti)
         : admin.post(o.B + sti, medCsrf ? { csrf: csrf.admin } : {}));

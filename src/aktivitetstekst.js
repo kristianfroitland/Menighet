@@ -23,6 +23,14 @@ const HANDLINGER = {
     'mote.bemanning': { nokkel: 'aktivitet.moteBemanning', kategori: 'moter' },
     'mote.planPublisert': { nokkel: 'aktivitet.planPublisert', kategori: 'kjoreplaner' },
     'mote.planUtkast': { nokkel: 'aktivitet.planUtkast', kategori: 'kjoreplaner' },
+    'plan.punktLagtTil': { nokkel: 'aktivitet.planPunktLagtTil', kategori: 'kjoreplaner' },
+    'plan.punktEndret': { nokkel: 'aktivitet.planPunktEndret', kategori: 'kjoreplaner' },
+    'plan.punktFlyttet': { nokkel: 'aktivitet.planPunktFlyttet', kategori: 'kjoreplaner' },
+    'plan.punktSlettet': { nokkel: 'aktivitet.planPunktSlettet', kategori: 'kjoreplaner' },
+    'plan.sortert': { nokkel: 'aktivitet.planSortert', kategori: 'kjoreplaner' },
+    'plan.malImportert': { nokkel: 'aktivitet.planMalImportert', kategori: 'kjoreplaner' },
+    'plan.kopiert': { nokkel: 'aktivitet.planKopiert', kategori: 'kjoreplaner' },
+    'plan.ovelseFjernet': { nokkel: 'aktivitet.planOvelseFjernet', kategori: 'kjoreplaner' },
     'serie.opprettet': { nokkel: 'aktivitet.serieOpprettet', kategori: 'moter' },
     'serie.endret': { nokkel: 'aktivitet.serieEndret', kategori: 'moter' },
     'serie.stoppet': { nokkel: 'aktivitet.serieStoppet', kategori: 'moter' },
@@ -59,6 +67,7 @@ const HANDLINGER = {
 
 const KATEGORIER = {
     moter: 'aktivitet.katMoter',
+    kjoreplaner: 'mote.kjoreplan',
     personer: 'aktivitet.katPersoner',
     innhold: 'aktivitet.katInnhold',
     innstillinger: 'aktivitet.katInnstillinger',
@@ -98,7 +107,11 @@ function lagAktivitetTekst(rad, t) {
     if (!def) return rad.handling;
     const v = lesVerdier(rad.verdier);
     const vars = { ...v };
-    if (v.mote) vars.mote = moteNavn(v.mote, t);
+    if (v.mote) {
+        const navn = moteNavn(v.mote, t);
+        vars.mote = v.erOvelse ? t('ovelse.iKalender', { mote: navn }) : navn;
+    }
+    if (v.kildeMote) vars.kilde = moteNavn(v.kildeMote, t);
     if (rad.handling === 'mote.flyttet' && v.fra) vars.fra = formaterDato(String(v.fra).slice(0, 10), t);
     if (rad.handling === 'person.rolle') {
         // Flere tilganger (v1.67) står kommaskilt: «moteleder,sondagsskoleleder».

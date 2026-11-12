@@ -302,6 +302,121 @@ async function main() {
         }
         sjekk('sidene med kanaler: tilgjengelighet, vei tilbake og skriptene (som i test-crawl)', sider.filter(([, funn]) => funn.length), []);
 
+        // ---------------------------------------------------------------
+        overskrift('Basestasjonens oppsett lagret på organisasjonen (v1.86)');
+        // ---------------------------------------------------------------
+        {
+            const R = intercomRepo.rensPorter;
+            const egne = new Set([k1, k3]);
+            sjekk('rensPorter: ingen liste eller ingen porter gir null', [R(null, egne), R('x', egne), R([], egne), R({ 0: {} }, egne)], [null, null, null, null]);
+            const stygg = R([{ kanal: String(k1), inn: 'a\u0000b\n' + 'x'.repeat(300), innNavn: 7, innKanal: 99, ut: { a: 1 }, utNavn: '  Kort <b>  ', utKanal: 2.6,
+                send: 'nei', motta: false, demp: 0, terskel: 5, forsterkning: 9999, volum: -5, ond: '<script>', __proto__: { x: 1 } },
+            { kanal: kB, terskel: 'abc', innKanal: 0 }, null, 'tekst', 5], egne);
+            sjekk('...tall holdes innenfor grensene, tekst ryddes og kortes, brytere må være sann/usann, og bare kjente felt blir med',
+                [stygg[0].kanal, stygg[0].inn.length, stygg[0].inn.startsWith('abx'), stygg[0].innNavn, stygg[0].innKanal, stygg[0].ut, stygg[0].utNavn, stygg[0].utKanal,
+                    stygg[0].send, stygg[0].motta, stygg[0].demp, stygg[0].terskel, stygg[0].forsterkning, stygg[0].volum, Object.keys(stygg[0]).sort().join(',')],
+                [k1, 128, true, '', 8, '', 'Kort <b>', 3, true, false, true, -10, 400, 0, 'demp,forsterkning,inn,innKanal,innNavn,kanal,motta,send,terskel,ut,utKanal,utNavn,volum']);
+            sjekk('...en kanal som ikke er organisasjonens, blir «ikke i bruk», og det som ikke er en port, får standardverdiene',
+                [stygg[1].kanal, stygg[1].terskel, stygg[1].innKanal, stygg.length, stygg[2], stygg[4].kanal],
+                [0, -45, 1, 5, { kanal: 0, inn: '', innNavn: '', innKanal: 1, ut: '', utNavn: '', utKanal: 1, send: true, motta: true, demp: true, terskel: -45, forsterkning: 100, volum: 100 }, 0]);
+            sjekk('...og høyst åtte porter', R(Array.from({ length: 20 }, () => ({ kanal: k1 })), egne).length, 8);
+
+            const json = (okt, sti, data) => okt.hent(sti, { method: 'POST', body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' } });
+            const csrfISiden = (tekst) => (tekst.match(/csrf: "([a-f0-9]+)"/) || [])[1];
+            const OPP = A.B + '/intercom/base/oppsett';
+            const rader = async (org = A) => (await pool.query('SELECT id, navn, oppsett FROM intercom_basestasjoner WHERE tenant_id = ? ORDER BY id', [org.tenantId]))[0];
+            const port = (ekstra) => Object.assign({ kanal: k1, inn: 'id-1', innNavn: 'Scarlett 18i20', innKanal: 3, ut: 'id-2', utNavn: 'Scarlett 18i20', utKanal: 4, send: true, motta: false, demp: true, terskel: -50, forsterkning: 120, volum: 90 }, ekstra);
+            const mlSide = await moteleder.hent(A.B + '/intercom/base');
+            const mlCsrf = csrfISiden(mlSide.tekst);
+            const medlemCsrf = csrfFra((await medlem.hent(A.B + '/min-konto')).tekst);
+            const ansattCsrf2 = csrfFra((await ansatt.hent(A.B + '/min-konto')).tekst);
+            sjekk('siden har det som trengs for å lagre (adresse og CSRF), og ingen oppsett ennå', [!!mlCsrf, mlSide.tekst.includes(`oppsettUrl: "${OPP}"`), mlSide.tekst.includes('baser: []')], [true, true, true]);
+
+            const svar = [
+                (await json(lagOkt(basis), OPP, { csrf: mlCsrf, navn: 'Ikke innlogget', porter: [port()] })).status,
+                (await json(medlem, OPP, { csrf: medlemCsrf, navn: 'Medlem', porter: [port()] })).status,
+                (await json(ansatt, OPP, { csrf: ansattCsrf2, navn: 'Ansatt', porter: [port()] })).status,
+                (await json(moteleder, OPP, { navn: 'Uten CSRF', porter: [port()] })).status,
+                (await json(moteleder, OPP, { csrf: 'feil', navn: 'Feil CSRF', porter: [port()] })).status,
+                (await moteleder.post(OPP, { navn: 'Skjema uten CSRF' })).status,
+            ];
+            sjekk('lagre: ikke uten innlogging, ikke uten basetilgang (medlem, ansatt), og ikke uten CSRF', [svar, (await rader()).length], [[302, 403, 403, 403, 403, 403], 0]);
+
+            r = await json(moteleder, OPP, { csrf: mlCsrf, navn: '  Hovedsal   scene ', porter: [port(), port({ kanal: kB, innKanal: 99, ond: 'x' })] });
+            let lagret = JSON.parse(r.tekst);
+            let rad = (await rader())[0];
+            sjekk('den som får kjøre en basestasjon, lagrer: navnet ryddes, og svaret har lista',
+                [r.status, lagret.ok, lagret.id, lagret.baser.map((b) => b.navn), rad.navn], [200, true, rad.id, ['Hovedsal scene'], 'Hovedsal scene']);
+            sjekk('...portene lagres renset: en annen organisasjons kanal blir 0, og tallene holdes innenfor grensene',
+                [JSON.parse(rad.oppsett).map((p) => [p.kanal, p.innKanal, p.innNavn, p.terskel, p.motta, 'ond' in p]), lagret.baser[0].porter.length],
+                [[[k1, 3, 'Scarlett 18i20', -50, false, false], [0, 8, 'Scarlett 18i20', -50, false, false]], 2]);
+            const adminSide = await admin.hent(A.B + '/intercom/base');
+            sjekk('...og de andre med basetilgang ser det på sin side', adminSide.tekst.includes('"navn":"Hovedsal scene"'), true);
+
+            r = await json(admin, OPP, { csrf: csrfISiden(adminSide.tekst), navn: 'Hovedsal scene', porter: [port({ terskel: -30 })] });
+            sjekk('samme navn en gang til erstatter oppsettet (én rad, ny verdi)', [r.status, (await rader()).length, JSON.parse((await rader())[0].oppsett).map((p) => p.terskel), (await rader())[0].id], [200, 1, [-30], rad.id]);
+
+            const feil = [];
+            for (const data of [{ navn: '   ', porter: [port()] }, { porter: [port()] }, { navn: 'Tomt', porter: [] }, { navn: 'Tekst', porter: 'x' }, { navn: 'Mangler' }]) {
+                r = await json(moteleder, OPP, Object.assign({ csrf: mlCsrf }, data));
+                feil.push([r.status, JSON.parse(r.tekst).feil]);
+            }
+            sjekk('uten navn eller uten porter: avvist med en kode, ingenting lagret', [feil, (await rader()).length], [[[400, 'navn'], [400, 'navn'], [400, 'porter'], [400, 'porter'], [400, 'porter']], 1]);
+
+            const ondt = '</script><script>alert(1)</script>';
+            await json(moteleder, OPP, { csrf: mlCsrf, navn: ondt, porter: [port({ innNavn: ondt })] });
+            r = await moteleder.hent(A.B + '/intercom/base');
+            sjekk('et navn (og et lydkortnavn) med HTML kan ikke bryte ut av skriptet på siden',
+                [(await rader()).length, r.tekst.includes('<script>alert(1)'), r.tekst.includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)'), skriptfunn(r.tekst, r.headers.get('content-security-policy'))], [2, false, true, []]);
+
+            // En annen organisasjon: egne oppsett, og kan ikke slette våre.
+            const bCsrf = csrfISiden((await adminB.hent(Bo.B + '/intercom/base')).tekst);
+            await json(adminB, Bo.B + '/intercom/base/oppsett', { csrf: bCsrf, navn: 'Hovedsal scene', porter: [port({ kanal: kB })] });
+            const radB = (await rader(Bo))[0];
+            r = await json(adminB, `${Bo.B}/intercom/base/oppsett/${rad.id}/slett`, { csrf: bCsrf });
+            sjekk('en annen organisasjon har sine egne (også med samme navn), ser ikke våre og kan ikke slette dem',
+                [JSON.parse(radB.oppsett)[0].kanal, JSON.parse(r.tekst).baser.map((b) => b.id), (await rader()).length, (await adminB.hent(Bo.B + '/intercom/base')).tekst.includes('Scarlett 18i20')],
+                [kB, [radB.id], 2, true]);
+            sjekk('...og våre sider viser ikke deres', (await admin.hent(A.B + '/intercom/base')).tekst.includes(`"id":${radB.id},`), false);
+
+            const slett = (okt, id, data) => json(okt, `${OPP}/${id}/slett`, data);
+            const slettSvar = [
+                (await slett(medlem, rad.id, { csrf: medlemCsrf })).status,
+                (await slett(moteleder, rad.id, {})).status,
+                (await slett(moteleder, rad.id, { csrf: 'feil' })).status,
+                (await slett(moteleder, radB.id, { csrf: mlCsrf })).status,
+            ];
+            sjekk('slette: ikke uten basetilgang, ikke uten CSRF, og ikke en annen organisasjons', [slettSvar, (await rader()).length, (await rader(Bo)).length], [[403, 403, 403, 200], 2, 1]);
+            const ondId = (await rader())[1].id;
+            r = await slett(moteleder, ondId, { csrf: mlCsrf });
+            sjekk('...med CSRF slettes det, og svaret har lista som er igjen', [r.status, JSON.parse(r.tekst).baser.map((b) => b.navn), (await rader()).length], [200, ['Hovedsal scene'], 1]);
+            sjekk('...en id som ikke er et tall, gjør ingenting', [(await slett(moteleder, 'abc', { csrf: mlCsrf })).status, (await rader()).length], [200, 1]);
+
+            for (let i = 2; i <= intercomRepo.MAKS_BASER; i++) await json(moteleder, OPP, { csrf: mlCsrf, navn: `Sal ${i}`, porter: [port()] });
+            r = await json(moteleder, OPP, { csrf: mlCsrf, navn: 'En for mye', porter: [port()] });
+            const fullt = [r.status, JSON.parse(r.tekst).feil, (await rader()).length];
+            r = await json(moteleder, OPP, { csrf: mlCsrf, navn: 'Sal 3', porter: [port({ volum: 40 })] });
+            sjekk('høyst åtte oppsett, men et navn som finnes, kan fortsatt lagres på nytt', [fullt, r.status, (await rader()).length, JSON.parse((await rader()).find((x) => x.navn === 'Sal 3').oppsett)[0].volum],
+                [[400, 'fullt', 8], 200, 8, 40]);
+
+            // En kanal som slettes etterpå, og en rad som ikke kan leses.
+            const midl = await intercomRepo.opprettKanal(A.tenantId, 'Midlertidig');
+            await intercomRepo.lagreBase(A.tenantId, 'Sal 2', [port({ kanal: midl })]);
+            const for_ = (await intercomRepo.hentBaser(A.tenantId)).find((b) => b.navn === 'Sal 2').porter[0].kanal;
+            await intercomRepo.slettKanal(A.tenantId, midl);
+            await pool.query("UPDATE intercom_basestasjoner SET oppsett = 'ikke json' WHERE tenant_id = ? AND navn = 'Sal 4'", [A.tenantId]);
+            const etter = await intercomRepo.hentBaser(A.tenantId);
+            sjekk('en kanal som slettes etterpå, blir «ikke i bruk» når oppsettet leses, og en ødelagt rad hoppes over (siden virker)',
+                [for_, etter.find((b) => b.navn === 'Sal 2').porter[0].kanal, etter.some((b) => b.navn === 'Sal 4'), etter.length, (await moteleder.hent(A.B + '/intercom/base')).status],
+                [midl, 0, false, 7, 200]);
+
+            const E = await lagOrganisasjon('e', [['admin', 'admin']]);
+            await intercomRepo.lagreBase(E.tenantId, 'Forsvinner', [{ kanal: 0 }]);
+            const hadde = (await rader(E)).length;
+            await pool.query('DELETE FROM tenants WHERE id = ?', [E.tenantId]);
+            sjekk('oppsettene følger organisasjonen når den slettes', [hadde, (await rader(E)).length], [1, 0]);
+        }
+
         overskrift('Tilkoblingen');
         const falsk = lagKlient(`${wsBasis}/ws/intercom?token=${lagIntercomToken(A.medlem, A.tenantId, 'bruker').slice(0, -4)}AAAA`);
         const ingen = lagKlient(`${wsBasis}/ws/intercom`);

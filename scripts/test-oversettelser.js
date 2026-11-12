@@ -7,7 +7,7 @@
  * fortsatt norsk til brukere som hadde valgt engelsk. Ingenting i `npm test`
  * kunne si fra, fordi ingen test leste malene. Denne gjør det.
  *
- *   1. Alle språkfiler har nøyaktig samme nøkler som nb.json.
+ *   1. Alle språkfiler har nøklene fra nb.json. Polsk og ukrainsk kan ha egne flertallsformer.
  *   2. Plassholdere ({n}, {navn} …) er like i alle språk for hver nøkkel.
  *   3. Ingen verdi er tom eller lik sin egen nøkkel.
  *   4. Hver t('nøkkel') i maler og kode finnes (også i ternære uttrykk).
@@ -84,11 +84,19 @@ const kode = [...lesRekursivt(path.join(ROT, 'src'), '.js'), path.join(ROT, 'ser
 console.log('Språkfilene');
 for (const k of SPRAK.slice(1)) {
     const mangler = Object.keys(nb).filter((n) => !(n in L[k]));
-    const ekstra = Object.keys(L[k]).filter((n) => !(n in nb));
-    sjekk(`${k}: har nøyaktig nøklene til nb (mangler / ekstra)`, { mangler: mangler.slice(0, 5), ekstra: ekstra.slice(0, 5) }, { mangler: [], ekstra: [] });
-}
-for (const k of SPRAK.slice(1)) {
-    const avvik = Object.keys(nb).filter((n) => n in L[k] && JSON.stringify(plassholdere(L[k][n])) !== JSON.stringify(plassholdere(nb[n])));
+    const ekstra = [];
+    const avvik = [];
+    for (const [nokkel, tekst] of Object.entries(L[k])) {
+        const grunnnokkel = nokkel.slice(0, -3);
+        const egenFlertallsform = ['pl', 'uk'].includes(k) && nokkel.endsWith('Faa') &&
+            grunnnokkel in nb && `${grunnnokkel}En` in nb;
+        if (!(nokkel in nb) && !egenFlertallsform) {
+            ekstra.push(nokkel);
+        } else if (JSON.stringify(plassholdere(tekst)) !== JSON.stringify(plassholdere(nb[egenFlertallsform ? grunnnokkel : nokkel]))) {
+            avvik.push(nokkel);
+        }
+    }
+    sjekk(`${k}: har alle nøklene fra nb og bare gyldige flertallsvarianter`, { mangler: mangler.slice(0, 5), ekstra: ekstra.slice(0, 5) }, { mangler: [], ekstra: [] });
     sjekk(`${k}: plassholderne er de samme som i nb`, avvik.slice(0, 5), []);
 }
 for (const k of SPRAK) {
@@ -96,8 +104,7 @@ for (const k of SPRAK) {
     sjekk(`${k}: ingen tomme verdier og ingen verdi lik nøkkelen`, tomme.slice(0, 5), []);
 }
 
-// Entall (v1.83.1): `<nøkkel>En` velges av t() når n er 1. Det virker bare når tallet går inn i t(nøkkel, { n }):
-// et kall med .replace('{n}', …) får aldri entallet («Du har 1 møter»).
+// t(nøkkel, { n }) velger En, Faa eller grunnformen. .replace('{n}', …) velger ingen variant.
 console.log('Entall og flertall');
 {
     const medEntall = Object.keys(nb).filter((k) => k.endsWith('En') && (k.slice(0, -2) in nb)).map((k) => k.slice(0, -2));
@@ -106,14 +113,24 @@ console.log('Entall og flertall');
     for (const fil of [...maler, ...kode]) {
         const src = les(fil);
         for (const k of medEntall) {
-            if (src.includes(`t('${k}').replace(`) || src.includes(`t('${k}En')`)) replaceKall.push(`${rel(fil)}: ${k}`);
+            if (src.includes(`t('${k}').replace(`) || src.includes(`t('${k}En')`) || src.includes(`t('${k}Faa')`)) replaceKall.push(`${rel(fil)}: ${k}`);
         }
     }
-    sjekk('tekster med entall kalles med t(nøkkel, { n }), ikke .replace eller En direkte', replaceKall, []);
+    sjekk('tekster med tallvarianter kalles med t(nøkkel, { n })', replaceKall, []);
     const { lagOversetter } = require('../src/i18n');
     const tNb = lagOversetter('nb');
     sjekk('t() velger entall for 1 og flertall ellers', [tNb('svar.ventendeTittel', { n: 1 }), tNb('svar.ventendeTittel', { n: 2 })],
         [nb['svar.ventendeTittelEn'].replace('{n}', '1'), nb['svar.ventendeTittel'].replace('{n}', '2')]);
+    const tall = [0, 1, 2, 4, 5, 12, 14, 21, 22];
+    const tPl = lagOversetter('pl');
+    sjekk('polsk bruker riktig form for blant annet 2, 12, 21 og 22', tall.map((n) => tPl('svar.ventendeTittel', { n })),
+        ['0 spotkań', '1 spotkanie', '2 spotkania', '4 spotkania', '5 spotkań', '12 spotkań', '14 spotkań', '21 spotkań', '22 spotkania']
+            .map((tekst) => `Masz ${tekst} bez odpowiedzi`));
+    const tUk = lagOversetter('uk');
+    sjekk('ukrainsk bruker riktig form og beholder hele tallet i entallsformen', tall.map((n) => tUk('sang.brukt', { n })),
+        ['0 разів', '1 раз', '2 рази', '4 рази', '5 разів', '12 разів', '14 разів', '21 раз', '22 рази']
+            .map((tekst) => `Використано ${tekst}`));
+    sjekk('språk med samme ordform for flere antall bruker grunnformen', tPl('feillogg.antall', { n: '22' }), '22 razy');
 }
 
 // ---------------------------------------------------------------- 4: hver nøkkel som brukes finnes

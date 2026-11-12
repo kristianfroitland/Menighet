@@ -4,6 +4,7 @@
  * Resten av testene leser HTML og databasen, så de ser aldri det skriptene på sidene gjør. Denne pakken
  * styrer Chrome (den som er installert på maskinen, gjennom playwright-core, som ikke laster ned noen
  * nettleser selv) og prøver det som før bare var prøvd for hånd:
+ *  - dra og slipp i kjøreplanen, med ny innlasting for å sjekke at rekkefølgen ble lagret,
  *  - kontrollrommet: knapper og taster, uten nett (tilstanden på maskinen, sceneklokka i en annen fane over
  *    BroadcastChannel, og sendt med riktig tid etterpå), og åpnet på nytt mens serveren er nede (service workeren),
  *  - styringen som går over fra én person til en annen,
@@ -21,6 +22,8 @@ const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
 const meetingsRepo = require('../src/repos/meetings');
 const staffingRolesRepo = require('../src/repos/staffingRoles');
+const sangerRepo = require('../src/repos/sanger');
+const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
 const { iDag } = require('../src/helpers');
 const nb = require('../locales/nb.json');
 const { lagTeller, ventPaaServer, startServer } = require('./testhjelp');
@@ -117,6 +120,12 @@ function lagToneFil() {
     return fil;
 }
 
+/** Med NETTLESER_BILDER=<mappe> lagres skjermbilder underveis, til å se på øyemål. Ellers gjør den ingenting. */
+async function bilde(side, navn) {
+    if (!process.env.NETTLESER_BILDER) return;
+    await side.screenshot({ path: path.join(process.env.NETTLESER_BILDER, `${navn}.png`), fullPage: true });
+}
+
 async function loggInn(side, basis, o, nokkel) {
     await side.goto(`${basis}${o.B}/logg-inn`);
     await side.fill('input[name="epost"]', `${nokkel}@${o.slug}.local`);
@@ -146,6 +155,137 @@ async function kjor(chromium, o) {
         side.on('pageerror', (f) => konsollfeil.push(f.message));
         await loggInn(side, basis, o, 'admin');
         const KR = `${basis}${o.B}/kontrollrom/${o.mote}`;
+
+        overskrift('Nettleserfeil i chatten og notestativet');
+        const feilSide = await kontekst.newPage();
+        try {
+            for (const [sti, sideNavn, kode, hendelse, type] of [
+                ['/chat', 'chatInnboks', 'throw new TypeError("privat feilmelding")', 'feil', 'TypeError'],
+                [`/mote/${o.mote}/stand`, 'moteStand', 'Promise.reject(new ReferenceError("privat avvisning"))', 'promise', 'ReferenceError'],
+            ]) {
+                const adresse = `${basis}${o.B}${sti}?q=privat`;
+                // Kjør feilen som del av HTML-siden, med nettleserens vanlige kildeposisjon.
+                await feilSide.route(adresse, async (rute) => {
+                    const svar = await rute.fetch();
+                    const html = await svar.text();
+                    const nonce = html.match(/<script nonce="([^"]+)"/)?.[1];
+                    const kropp = html.replace('</body>', `<script nonce="${nonce}">${kode}</script></body>`);
+                    await rute.fulfill({ response: svar, body: kropp });
+                }, { times: 1 });
+                const rapport = feilSide.waitForResponse((svar) =>
+                    svar.request().method() === 'POST' && svar.url() === `${basis}${o.B}/nettleserfeil`,
+                { timeout: 5000 }).catch(() => null);
+                await feilSide.goto(adresse);
+                const svar = await rapport;
+                const data = svar?.request().postDataJSON();
+                sjekk(`${sideNavn}: en ekte nettleserfeil rapporteres med bare kodeplassering`,
+                    [svar?.status(), data?.side, data?.hendelse, data?.type, data?.fil, Number.isInteger(data?.linje),
+                        JSON.stringify(data || {}).includes('privat'), !!svar?.request().headers().referer],
+                    [204, sideNavn, hendelse, type, '', true, false, false]);
+            }
+        } finally {
+            await feilSide.close();
+        }
+
+        // Et eget møte, så resten av testene fortsatt har sin faste kjøreplan.
+        overskrift('Kjøreplan: dra et punkt og last siden på nytt');
+        const draMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Dra og slipp', notat: '' });
+        for (const tittel of ['Åpning', 'Sang', 'Avslutning']) {
+            await meetingsRepo.leggTilPunkt(o.tenantId, draMote, { tittel, type: 'annet', varighetMin: 5 });
+        }
+        await side.goto(`${basis}${o.B}/mote/${draMote}/rediger`);
+        const draRader = side.locator('.kjoreplan-sorterbar .kjoreplan-rad');
+        const radTitler = () => draRader.locator('.mote-dato').allTextContents();
+        sjekk('kjøreplanen har utgangsrekkefølgen', await radTitler(), ['Åpning', 'Sang', 'Avslutning']);
+        const handtak = draRader.nth(1).locator('.dra-handtak');
+        await handtak.scrollIntoViewIfNeeded();
+        const start = await handtak.boundingBox();
+        const maal = await draRader.first().boundingBox();
+        const x = start.x + start.width / 2;
+        await side.mouse.move(x, start.y + start.height / 2);
+        await side.mouse.down();
+        await side.mouse.move(x, maal.y + maal.height / 4);
+        const lagretRekkefolge = side.waitForResponse((svar) =>
+            svar.request().method() === 'POST' && svar.url() === `${basis}${o.B}/mote/${draMote}/sorter-punkter`,
+        { timeout: 8000 }).catch(() => null);
+        await side.mouse.up();
+        const sorteringsSvar = await lagretRekkefolge;
+        sjekk('slipp lagrer rekkefølgen og viser punktet på ny plass',
+            [sorteringsSvar?.status(), await radTitler()], [200, ['Sang', 'Åpning', 'Avslutning']]);
+        await side.reload();
+        sjekk('ny rekkefølge er synlig etter ny innlasting', await radTitler(), ['Sang', 'Åpning', 'Avslutning']);
+
+        overskrift('Noteark: flytt sider med berøring, tastatur og dra-og-slipp');
+        const noterPunkt = (await meetingsRepo.finn(o.tenantId, draMote)).kjoreplan[0].id;
+        const noterSang = await sangerRepo.opprett(o.tenantId, { tittel: 'Noteark' }, o.admin);
+        const notenavn = ['Vers.pdf', 'Refreng.pdf', 'Avslutning.pdf'];
+        for (const navn of notenavn) {
+            const fil = { type: 'node', opprinneligNavn: navn, lagretFilnavn: navn, mimetype: 'application/pdf', storrelseBytes: 1 };
+            await vedleggRepo.opprett(o.tenantId, noterPunkt, fil);
+            await vedleggRepo.opprettForSang(o.tenantId, noterSang, fil);
+        }
+        const noterader = (fane) => fane.locator('.vedlegg-sider > .vedlegg-rad');
+        const filnavn = (fane) => noterader(fane).locator('.vedlegg-side-info a').allTextContents();
+        const statusMed = (fane, tekst) => fane.locator('[data-vedlegg-status]').filter({ hasText: tekst }).waitFor();
+        async function draSisteNotearkForst(fane) {
+            const noteHandtak = noterader(fane).last().locator('.dra-handtak');
+            await noteHandtak.scrollIntoViewIfNeeded();
+            const noteStart = await noteHandtak.boundingBox();
+            const noteMaal = await noterader(fane).first().boundingBox();
+            const noteX = noteStart.x + noteStart.width / 2;
+            await fane.mouse.move(noteX, noteStart.y + noteStart.height / 2);
+            await fane.mouse.down();
+            await fane.mouse.move(noteX, noteMaal.y + noteMaal.height / 4);
+            await fane.mouse.up();
+            await statusMed(fane, nb['stand.lagret']);
+        }
+        const mobilKontekst = await nettleser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true });
+        try {
+            const mobil = await mobilKontekst.newPage();
+            await loggInn(mobil, basis, o, 'admin');
+            await mobil.goto(`${basis}${o.B}/mote/${draMote}/rediger`);
+            const noterDetaljer = mobil.locator('details.punkt-rediger').filter({ has: mobil.locator('.vedlegg-sider') });
+            await noterDetaljer.locator('summary').tap();
+            const flyttOpp = noterader(mobil).nth(1).getByRole('button', { name: nb['intercom.flyttOpp'] });
+            const trykkflate = await flyttOpp.boundingBox();
+            sjekkSant('pilene har minst 44 × 44 px trykkflate på mobil', trykkflate.width >= 44 && trykkflate.height >= 44);
+            await flyttOpp.tap();
+            await statusMed(mobil, nb['stand.lagret']);
+            const flyttet = ['Refreng.pdf', 'Vers.pdf', 'Avslutning.pdf'];
+            sjekk('trykk på pilen flytter fila og oppdaterer sidetallet', [await filnavn(mobil), await noterader(mobil).first().locator('[data-vedlegg-side]').textContent()],
+                [flyttet, nb['stand.side'].replace('{i}', '1').replace('{n}', '3')]);
+            if (process.env.NETTLESER_BILDER) {
+                await noterDetaljer.locator('.vedlegg-seksjon').screenshot({ path: path.join(process.env.NETTLESER_BILDER, 'noteark-mobil.png') });
+            }
+            await mobil.reload();
+            sjekk('rekkefølgen på møtepunktet overlever ny innlasting', await filnavn(mobil), flyttet);
+        } finally {
+            await mobilKontekst.close();
+        }
+
+        await side.reload();
+        await draRader.first().locator('summary').click();
+        await draSisteNotearkForst(side);
+        sjekk('dra-og-slipp på et noteark flytter fila og lar kjøreplanpunktene stå',
+            [await filnavn(side), await radTitler()], [['Avslutning.pdf', 'Refreng.pdf', 'Vers.pdf'], ['Sang', 'Åpning', 'Avslutning']]);
+
+        await side.goto(`${basis}${o.B}/admin-sanger?vis=${noterSang}`);
+        await side.locator('#tittel').fill('Ulagret tittel');
+        const noterSorterUrl = `${basis}${o.B}/admin-sanger/${noterSang}/vedlegg/sorter`;
+        await side.route(noterSorterUrl, (rute) => rute.fulfill({ status: 503 }), { times: 1 });
+        const bibliotekPil = noterader(side).filter({ hasText: 'Refreng.pdf' }).getByRole('button', { name: nb['intercom.flyttOpp'] });
+        await bibliotekPil.press('Enter');
+        await statusMed(side, nb['matrise.lagringFeilet']);
+        sjekk('lagringsfeil legger fila tilbake og bevarer endringer i skjemaet og tastaturfokus',
+            [await filnavn(side), await side.locator('#tittel').inputValue(), await bibliotekPil.evaluate((knapp) => knapp === document.activeElement)],
+            [notenavn, 'Ulagret tittel', true]);
+
+        await draSisteNotearkForst(side);
+        sjekk('dra-og-slipp i sangbiblioteket lagrer uten å laste inn skjemaet på nytt',
+            [await filnavn(side), await side.locator('#tittel').inputValue()],
+            [['Avslutning.pdf', 'Vers.pdf', 'Refreng.pdf'], 'Ulagret tittel']);
+        await side.reload();
+        sjekk('rekkefølgen i sangbiblioteket overlever ny innlasting', await filnavn(side), ['Avslutning.pdf', 'Vers.pdf', 'Refreng.pdf']);
 
         // ---------------------------------------------------------------
         overskrift('Kontrollrommet: knapper og taster');
@@ -532,6 +672,101 @@ async function kjor(chromium, o) {
         sjekk('...lyd fra appen spilles ut på porten, og porten demper seg selv mens den gjør det', [tilBase > 0.02, sett.includes('dempet')], [true, true]);
         await baseSide.click('#bs-stopp');
         sjekk('stopp: basestasjonen kobler fra', await baseSide.$eval('#bs-tilstand', (e) => e.dataset.tilstand), 'ikkeTilkoblet');
+
+        // Oppsettet lagret på organisasjonen (v1.86): lagre, hente på en «ny maskin» (nettleserens lager tømt), og
+        // lydkortet funnet igjen på navnet når nettleserens id for det er en annen.
+        {
+            const baseNokkel = `showflow-intercom-base-${o.tenantId}`;
+            const baseRader = async () => (await pool.query('SELECT id, navn, oppsett FROM intercom_basestasjoner WHERE tenant_id = ? ORDER BY id', [o.tenantId]))[0];
+            const settPort = async (navn, endring) => {
+                const rad = (await baseRader()).find((x) => x.navn === navn);
+                const porter = JSON.parse(rad.oppsett);
+                Object.assign(porter[0], endring);
+                await pool.query('UPDATE intercom_basestasjoner SET oppsett = ? WHERE id = ?', [JSON.stringify(porter), rad.id]);
+            };
+            const melding = (tekst) => baseSide.waitForFunction((t) => document.getElementById('bs-lagre-melding').textContent === t, tekst, { timeout: 5000 }).then(() => true, () => false);
+            const nyMaskin = async () => {
+                await baseSide.evaluate((n) => localStorage.removeItem(n), baseNokkel);
+                await baseSide.reload();
+                await baseSide.click('#bs-tilgang');
+                await baseSide.waitForSelector('.intercom-port');
+            };
+            const INN = '.intercom-port[data-port="0"] [data-enhet="inn"]';
+            const KANAL = '.intercom-port[data-port="0"] select';
+            const valgt = (sel) => baseSide.$eval(sel, (e) => [e.value, e.options[e.selectedIndex].textContent]);
+            const advarsel = () => baseSide.$eval('#bs-melding', (e) => (e.hidden ? null : e.textContent));
+            const iLista = () => baseSide.$$eval('#bs-lagrede-liste li', (l) => l.map((li) => li.querySelector('.intercom-lagrede-navn').textContent));
+
+            const kort = await baseSide.$eval(INN, (e) => [...e.options].filter((x) => x.value).map((x) => [x.value, x.textContent]));
+            await baseSide.selectOption(INN, kort[0][0]);
+            sjekk('før noe er lagret: ingen liste, og «Lagre» uten navn ber om et navn',
+                [await baseSide.$eval('#bs-lagrede', (e) => e.hidden), (await baseSide.click('#bs-lagre'), await melding(nb['intercom.baseNavnMangler'])), (await baseRader()).length], [true, true, 0]);
+            await baseSide.fill('#bs-navn', 'Hovedsal');
+            await baseSide.click('#bs-lagre');
+            const lagretOk = await melding(nb['intercom.baseLagret'].replace('{navn}', 'Hovedsal'));
+            let port0 = JSON.parse((await baseRader())[0].oppsett)[0];
+            sjekk('«Lagre oppsettet»: porten lagres på organisasjonen med kanal, terskel og lydkortets id OG navn, og står i lista',
+                [lagretOk, kort.length > 0, port0.kanal, port0.terskel, port0.inn, port0.innNavn, await iLista(), await baseSide.$eval('#bs-lagrede', (e) => e.hidden)],
+                [true, true, lyd, -80, kort[0][0], kort[0][1], ['Hovedsal'], false]);
+
+            await nyMaskin();
+            sjekk('en maskin uten eget oppsett henter organisasjonens ene av seg selv: kanal, lydkort og navn er på plass',
+                [await melding(nb['intercom.baseHentet'].replace('{navn}', 'Hovedsal')), (await valgt(KANAL))[0], await valgt(INN), await baseSide.inputValue('#bs-navn'), await advarsel(),
+                    await baseSide.evaluate((n) => JSON.parse(localStorage.getItem(n)).navn, baseNokkel)],
+                [true, String(lyd), kort[0], 'Hovedsal', null, 'Hovedsal']);
+
+            await settPort('Hovedsal', { inn: 'id-fra-en-annen-maskin' });
+            await nyMaskin();
+            sjekk('...en annen id for lydkortet (en annen nettleser): kortet finnes igjen på navnet', [await valgt(INN), await advarsel()], [kort[0], null]);
+
+            await settPort('Hovedsal', { inn: 'id-fra-en-annen-maskin', innNavn: 'Scarlett 18i20' });
+            await nyMaskin();
+            const manglerTekst = nb['intercom.baseEnhetMangler'].replace('{porter}', '1');
+            await baseSide.click('#bs-start');
+            await vent(600);
+            await bilde(baseSide, 'base-lydkort-mangler');
+            sjekk('...et lydkort som ikke finnes på maskinen, står som «ikke funnet» med navnet, og basestasjonen starter ikke på et annet kort',
+                [await valgt(INN), await advarsel(), await baseSide.$eval('#bs-stopp', (e) => e.hidden), await baseSide.$eval('#bs-tilstand', (e) => e.dataset.tilstand || '')],
+                [['?', `Scarlett 18i20 – ${nb['intercom.ikkeFunnet']}`], manglerTekst, true, '']);
+            await baseSide.selectOption(INN, '');
+            const etterValg = [await valgt(INN), await advarsel(), await baseSide.$eval(INN, (e) => [...e.options].some((x) => x.value === '?'))];
+            await baseSide.click('#bs-start');
+            const starter = await baseSide.waitForFunction(() => document.getElementById('bs-tilstand').dataset.tilstand === 'tilkoblet', null, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('...når et kort er valgt, er beskjeden borte og basestasjonen starter; «Hent» er låst mens den kjører',
+                [etterValg, starter, await baseSide.$eval('[data-hent]', (e) => e.disabled)], [[['', nb['intercom.standard']], null, false], true, true]);
+            await baseSide.click('#bs-stopp');
+            const hentApen = await baseSide.$eval('[data-hent]', (e) => e.disabled);
+
+            // Maskinen har nå sitt eget oppsett (standardkortet). Det går foran organisasjonens når siden åpnes igjen.
+            await baseSide.reload();
+            await baseSide.click('#bs-tilgang');
+            await baseSide.waitForSelector('.intercom-port');
+            sjekk('maskinens eget oppsett går foran organisasjonens når siden åpnes igjen', [hentApen, await valgt(INN), await advarsel(), await baseSide.textContent('#bs-lagre-melding')], [false, ['', nb['intercom.standard']], null, '']);
+
+            await baseSide.selectOption(KANAL, String(prod));
+            await baseSide.fill('#bs-navn', 'Ungdomssal');
+            await baseSide.click('#bs-lagre');
+            await melding(nb['intercom.baseLagret'].replace('{navn}', 'Ungdomssal'));
+            await nyMaskin();
+            const flere = [await melding(nb['intercom.baseVelgLagret']), await iLista(), await baseSide.inputValue('#bs-navn')];
+            await baseSide.click('#bs-lagrede-liste li:nth-child(2) [data-hent]');
+            await bilde(baseSide, 'base-to-oppsett');
+            sjekk('to lagrede oppsett: ingen hentes av seg selv, og «Hent» tar i bruk det du velger',
+                [flere, await melding(nb['intercom.baseHentet'].replace('{navn}', 'Ungdomssal')), (await valgt(KANAL))[0], await baseSide.inputValue('#bs-navn')],
+                [[true, ['Hovedsal', 'Ungdomssal'], ''], true, String(prod), 'Ungdomssal']);
+
+            let spurt = '';
+            baseSide.once('dialog', (d) => { spurt = d.message(); d.dismiss(); });
+            await baseSide.click('#bs-lagrede-liste li:nth-child(1) [data-slett]');
+            await vent(300);
+            const avbrutt = (await baseRader()).length;
+            baseSide.once('dialog', (d) => d.accept());
+            await baseSide.click('#bs-lagrede-liste li:nth-child(1) [data-slett]');
+            const slettet = await melding(nb['intercom.baseSlettet'].replace('{navn}', 'Hovedsal'));
+            sjekk('«Slett» spør først (avbryt lar det stå), og fjerner det så fra organisasjonen og lista',
+                [spurt, avbrutt, slettet, (await baseRader()).map((x) => x.navn), await iLista()],
+                [nb['intercom.baseSlettBekreft'].replace('{navn}', 'Hovedsal'), 2, true, ['Ungdomssal'], ['Ungdomssal']]);
+        }
         // Live-visningen (v1.81): den som følger møtet, skal kunne snakke uten å gå fra siden.
         const liveSide = await kontekst.newPage();
         liveSide.on('pageerror', (f) => konsollfeil.push(f.message));
@@ -631,8 +866,123 @@ async function kjor(chromium, o) {
             [meldingKom, await stille.s.textContent('#ic-ptt-hjelp'), await stille.s.getAttribute('#ic-ptt', 'aria-pressed')], [true, nb['intercom.mikrofonStille'], 'false']);
         await stille.k.close();
 
+        // Skjermen på telefon (v1.86): lyden stopper når skjermen låses, så siden holder skjermen på der den får lov,
+        // og sier hva som gjelder. Etter at siden har vært skjult og lydmotoren sto stille, sier den at lyden var av.
+        // Testen styrer klokkene (veggklokka og lydmotorens) og om siden er synlig, så ingenting må ventes på.
+        {
+            const telefon = async (holderSkjermen) => {
+                const k = await nettleser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+                await k.addInitScript((virker) => {
+                    Object.defineProperty(Navigator.prototype, 'wakeLock', { configurable: true, get: () => ({
+                        request: () => (virker ? Promise.resolve({ released: false, release: () => Promise.resolve() }) : Promise.reject(new Error('ikke tillatt'))),
+                    }) });
+                    const ekteNaa = Date.now.bind(Date);
+                    window.__vegg = 0;
+                    window.__lyd = 0;
+                    Date.now = () => ekteNaa() + window.__vegg;
+                    const klokke = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime');
+                    Object.defineProperty(BaseAudioContext.prototype, 'currentTime', { configurable: true, get() { return klokke.get.call(this) + window.__lyd; } });
+                    let synlig = 'visible';
+                    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => synlig });
+                    window.__synlig = (v) => { synlig = v; document.dispatchEvent(new Event('visibilitychange')); };
+                    // Tilkoblingene, så testen kan bryte den siste (som når nettet faller ut).
+                    const EkteWs = window.WebSocket;
+                    window.__ws = [];
+                    window.WebSocket = function (adresse, protokoller) {
+                        const ws = protokoller === undefined ? new EkteWs(adresse) : new EkteWs(adresse, protokoller);
+                        window.__ws.push(ws);
+                        return ws;
+                    };
+                    window.WebSocket.prototype = EkteWs.prototype;
+                }, holderSkjermen);
+                const s = await k.newPage();
+                s.on('pageerror', (f) => konsollfeil.push(f.message));
+                await loggInn(s, basis, o, 'moteleder');
+                return { k, s, koblet: await kobleTil(s) };
+            };
+            const skjerm = (s) => s.$eval('#ic-skjerm', (e) => (e.hidden ? null : e.textContent));
+            const borte = (s) => s.$eval('#ic-borte', (e) => (e.hidden ? null : e.textContent));
+            // Skjult i `ms` millisekunder på veggklokka, mens lydmotorens klokke går `lydS` sekunder.
+            const skjultI = async (s, ms, lydS) => {
+                await s.evaluate(([ms, lydS]) => {
+                    window.__synlig('hidden');
+                    window.__vegg += ms;
+                    window.__lyd += lydS;
+                    window.__synlig('visible');
+                }, [ms, lydS]);
+                await vent(200);
+            };
+
+            const med = await telefon(true);
+            sjekk('på telefon, når siden får holde skjermen på: «Skjermen holdes på ... lyden stopper hvis du låser»',
+                [med.koblet, await med.s.evaluate(() => matchMedia('(pointer: coarse)').matches), await skjerm(med.s)], [true, true, nb['intercom.skjermPa']]);
+            sjekk('...på en PC står det ingenting om skjermen', await skjerm(icA), null);
+            await skjultI(med.s, 1000, 0);
+            const kort = await borte(med.s);
+            await skjultI(med.s, 60000, 60);
+            const lydenGikk = await borte(med.s);
+            await skjultI(med.s, 60000, 0.2);
+            await bilde(med.s, 'telefon-skjerm');
+            sjekk('skjult et øyeblikk, eller lenge mens lyden gikk (en fane i bakgrunnen): ingen beskjed. Skjult lenge mens lydmotoren sto: «Lyden var av ...»',
+                [kort, lydenGikk, await borte(med.s)], [null, null, nb['intercom.varBorte']]);
+            await med.s.click('#ic-oppsett > summary');
+            await med.s.click('#ic-koble-fra');
+            sjekk('...og koblet fra: begge beskjedene er borte', [await skjerm(med.s), await borte(med.s)], [null, null]);
+            await med.k.close();
+
+            const uten = await telefon(false);
+            sjekk('når telefonen ikke lar siden holde skjermen på: «Hold skjermen på ...»', [uten.koblet, await skjerm(uten.s)], [true, nb['intercom.skjermAv']]);
+            // Logget ut i mellomtiden, og tilkoblingen faller: neste forsøk får ikke noe token, og siden står som utlogget.
+            await uten.k.clearCookies();
+            await uten.s.evaluate(() => window.__ws[window.__ws.length - 1].close());
+            const utlogget = await uten.s.waitForFunction(() => document.getElementById('ic-tilstand').dataset.tilstand === 'utlogget', null, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('...og koblet fra av serveren (utlogget): beskjeden om skjermen er borte, og «Koble til» står der igjen',
+                [utlogget, await skjerm(uten.s), await uten.s.$eval('#ic-start', (e) => e.hidden)], [true, null, false]);
+            await uten.k.close();
+        }
+
         await lytterKontekst.close();
         await icA.close();
+
+        // ---------------------------------------------------------------
+        overskrift('Notestativet under øvelsen (v1.87): følger lista styreren kjører');
+        // ---------------------------------------------------------------
+        {
+            const nsId = await meetingsRepo.opprett(o.tenantId, { dato: '2099-08-02', tid: '11:00', tittel: 'Notestativ og øvelse', notat: '' });
+            await meetingsRepo.settOvelse(o.tenantId, nsId, { dato: '2099-08-01', tid: '18:00' });
+            await meetingsRepo.leggTilPunkt(o.tenantId, nsId, { tittel: 'Øvesang', type: 'sang', erOvelse: true });
+            await meetingsRepo.leggTilPunkt(o.tenantId, nsId, { tittel: 'Møtesang', type: 'sang' });
+            const stativ = await kontekst.newPage();
+            stativ.on('pageerror', (f) => konsollfeil.push(f.message));
+            await stativ.goto(`${basis}${o.B}/mote/${nsId}/stand`);
+            const kortene = () => stativ.$$eval('.stand-kort', (k) => k.map((el) => [el.querySelector('.stand-kort-tittel').textContent, el.classList.contains('naa-spilles')]));
+            const hint = () => stativ.$eval('#stand-del-hint', (el) => (el.hidden ? null : [el.querySelector('#stand-del-hint-tekst').textContent, el.querySelector('a').textContent.trim()]));
+            const hintBlir = (tekst) => stativ.waitForFunction((t) => {
+                const el = document.getElementById('stand-del-hint');
+                return t === null ? el.hidden : !el.hidden && document.getElementById('stand-del-hint-tekst').textContent === t;
+            }, tekst, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('før øvelsen kjøres: møtets sang, faner for å bytte, og ingen beskjed', [await kortene(), (await stativ.$$('.stand-del')).length, await hint()], [[['Møtesang', false]], 2, null]);
+
+            const krOv = await kontekst.newPage();
+            krOv.on('pageerror', (f) => konsollfeil.push(f.message));
+            await krOv.goto(`${basis}${o.B}/kontrollrom/${nsId}`);
+            await krOv.waitForFunction(() => { const k = document.getElementById('kr-kontroll'); return k && !k.hidden && !k.disabled; }, null, { timeout: 10000 });
+            await krOv.click('#kr-del button[data-del="ovelse"]');
+            const sierFra = await hintBlir(nb['stand.kjorerOvelsen']);
+            sjekk('styreren bytter til øvelsen: notestativet sier fra med en lenke, og bytter ikke liste av seg selv',
+                [sierFra, await hint(), await kortene()], [true, [nb['stand.kjorerOvelsen'], nb['stand.visOvelsen']], [['Møtesang', false]]]);
+            await Promise.all([stativ.waitForNavigation(), stativ.click('#stand-del-hint a')]);
+            const borte = await hintBlir(null);
+            await krOv.click('#kr-neste');
+            const spilles = await stativ.waitForFunction(() => { const k = document.querySelector('.stand-kort'); return k && k.classList.contains('naa-spilles'); }, null, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('lenken viser øvelsens sanger, beskjeden er borte, og «spilles nå» følger punktet styreren starter i øvelsen',
+                [stativ.url().endsWith('/stand?del=ovelse'), borte, spilles, await kortene()], [true, true, true, [['Øvesang', true]]]);
+            krOv.once('dialog', (d) => d.accept());
+            await krOv.click('#kr-del button[data-del="mote"]');
+            sjekk('...og når styreren går over til møtet, sier siden fra om det', [await hintBlir(nb['stand.kjorerMotet']), await hint()], [true, [nb['stand.kjorerMotet'], nb['stand.visMotet']]]);
+            await stativ.close();
+            await krOv.close();
+        }
 
         // ---------------------------------------------------------------
         overskrift('Live før start (v1.85): starttiden, nedtellingen og det første punktet');

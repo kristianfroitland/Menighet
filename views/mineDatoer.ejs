@@ -19,6 +19,35 @@
     <% if (!harPersonligKonto) { %>
         <div class="melding"><%= t('dat.masterIngen') %></div>
     <% } else { %>
+        <section class="kort" id="kommende-vakter">
+            <h2><%= t('datoer.kommendeVakter') %></h2>
+            <% if (vakter.length === 0) { %>
+                <p class="tom-tilstand"><%= t('datoer.ingenKommendeVakter') %></p>
+            <% } else { %>
+                <ul class="mote-liste">
+                    <% for (const m of vakter) { %>
+                        <% const dato = formaterDato(m.dato, t); %>
+                        <li class="mote-rad">
+                            <div>
+                                <div class="mote-tittel">
+                                    <a href="<%= tenant.basePath %>/mote/<%= m.id %>" class="rad-tittel-lenke"><%= m.tittel || dato %></a>
+                                </div>
+                                <div class="mote-dato-liten">
+                                    <% if (m.tittel) { %><%= dato %><% } %>
+                                    <span class="mote-tid"><%= m.tid %></span>
+                                    <%- include('partials/ovelseMerke', { m }) %>
+                                </div>
+                                <div class="mote-teknikere">
+                                    <% for (const rolle of m.roller) { %><span class="tag"><%= rolle %></span><% } %>
+                                </div>
+                            </div>
+                        </li>
+                    <% } %>
+                </ul>
+                <% if (flereVakter) { %><p><a href="<%= tenant.basePath %>/"><%= t('nav.mineMoter') %></a></p><% } %>
+            <% } %>
+        </section>
+
         <div class="kort">
             <h2><%= t('datoer.meldFraOmDatoerDu') %></h2>
             <p class="forklaring"><%= t('dat.forklaring') %></p>

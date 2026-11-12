@@ -254,23 +254,11 @@
                 <% if (noter.length > 0) { %>
                     <p class="hjelpetekst" style="margin-bottom:0.3rem;">
                         🎼 <%= t('rediger.akkordarkNoter') %>
-                        <% if (noter.length > 1) { %><%= t('red.draSiderekkefolge') %><% } %>
                     </p>
-                    <ul class="vedlegg-liste vedlegg-sider"
-                        data-sorter-url="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/sorter" data-csrf="<%= csrf %>">
-                        <% noter.forEach(function (v, i) { %>
-                            <li class="vedlegg-rad" data-vedlegg-id="<%= v.id %>">
-                                <% if (noter.length > 1) { %><span class="dra-handtak" title="<%= t('red.draFlytt') %>">⠿</span><% } %>
-                                <a href="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/<%= v.id %>" target="_blank" rel="noopener">
-                                    <%= noter.length > 1 ? 'Side ' + (i + 1) + ': ' : '' %><%= v.opprinnelig_navn %>
-                                </a>
-                                <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/vedlegg/<%= v.id %>/slett" style="margin:0 0 0 auto;">
-                                    <input type="hidden" name="csrf" value="<%= csrf %>">
-                                    <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
-                                </form>
-                            </li>
-                        <% }); %>
-                    </ul>
+                    <%- include('partials/vedleggSider', {
+                        filer: noter,
+                        vedleggUrl: tenant.basePath + '/admin-sanger/' + apen.id + '/vedlegg'
+                    }) %>
                 <% } %>
 
                 <% andre.forEach(function (v) { %>
@@ -382,50 +370,7 @@
     vurder();
 })();
 
-/**
- * Dra-og-slipp av notark-sider. Samme generiske mønster som i
- * moteRediger.ejs — pointer events (ikke HTML5 drag-and-drop, som ikke
- * fungerer på berøringsskjerm), og rekkefølgen sendes som en komma-separert
- * liste med id-er.
- */
-(function () {
-    document.querySelectorAll('.vedlegg-sider[data-sorter-url]').forEach(function (liste) {
-        var url = liste.dataset.sorterUrl;
-        var csrf = liste.dataset.csrf;
-        var drar = null;
-
-        liste.querySelectorAll('.dra-handtak').forEach(function (handtak) {
-            handtak.addEventListener('pointerdown', function (e) {
-                drar = handtak.closest('.vedlegg-rad');
-                drar.classList.add('drar');
-                handtak.setPointerCapture(e.pointerId);
-                e.preventDefault();
-            });
-            handtak.addEventListener('pointermove', function (e) {
-                if (!drar) return;
-                var under = document.elementFromPoint(e.clientX, e.clientY);
-                var rad = under && under.closest ? under.closest('.vedlegg-rad') : null;
-                if (!rad || rad === drar || rad.parentElement !== liste) return;
-                var rekt = rad.getBoundingClientRect();
-                liste.insertBefore(drar, e.clientY < rekt.top + rekt.height / 2 ? rad : rad.nextSibling);
-            });
-            handtak.addEventListener('pointerup', function () {
-                if (!drar) return;
-                drar.classList.remove('drar');
-                drar = null;
-                var ider = Array.prototype.map.call(liste.querySelectorAll('.vedlegg-rad'), function (r) {
-                    return r.dataset.vedleggId;
-                });
-                fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    credentials: 'same-origin',
-                    body: 'csrf=' + encodeURIComponent(csrf) + '&rekkefolge=' + encodeURIComponent(ider.join(',')),
-                }).then(function () { location.reload(); });
-            });
-        });
-    });
-})();
 </script>
+<script src="<%= eiendel('/vedlegg-sider.js') %>" defer></script>
 </body>
 </html>

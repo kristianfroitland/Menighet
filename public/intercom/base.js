@@ -9,6 +9,10 @@
  * godt 4-trådsgrensesnitt kan den slås av, så begge veier går samtidig.
  *
  * Velge utgang krever Chrome eller Edge (AudioContext.setSinkId). Valgene huskes på maskinen.
+ *
+ * Fra 1.86 kan oppsettet også lagres på organisasjonen med et navn og hentes på en annen maskin. Nettleserens id for et
+ * lydkort gjelder bare den nettleseren, så hver port husker også kortets NAVN, og kortet letes opp på navnet når id-en
+ * ikke finnes (`avstem`). Et kort som ikke finnes, står som «ikke funnet» til det kobles til eller et annet velges.
  */
 (function () {
     'use strict';
@@ -23,17 +27,23 @@
     const FORLOP = 2;         // rammer (40 ms) som sendes med når porten åpner, så første stavelse ikke kuttes
 
     // ---------- Valgene ----------
-    const standardPort = () => ({ kanal: 0, inn: '', innKanal: 1, ut: '', utKanal: 1, send: true, motta: true, terskel: -45, forsterkning: 100, volum: 100, demp: true });
+    const standardPort = () => ({ kanal: 0, inn: '', innNavn: '', innKanal: 1, ut: '', utNavn: '', utKanal: 1, send: true, motta: true, terskel: -45, forsterkning: 100, volum: 100, demp: true });
     function les() {
         try { return JSON.parse(localStorage.getItem(C.lagring) || 'null'); } catch (e) { return null; }
     }
     function lagre() {
-        try { localStorage.setItem(C.lagring, JSON.stringify({ porter: oppsett })); } catch (e) { /* privat vindu */ }
+        try { localStorage.setItem(C.lagring, JSON.stringify({ porter: oppsett, navn: oppsettNavn })); } catch (e) { /* privat vindu */ }
     }
     const lagret = les();
-    let oppsett = lagret && Array.isArray(lagret.porter) && lagret.porter.length
+    // Har denne nettleseren et oppsett fra før? Hvis ikke, hentes organisasjonens (når den har nøyaktig ett).
+    const harLokalt = !!(lagret && Array.isArray(lagret.porter) && lagret.porter.length);
+    let oppsett = harLokalt
         ? lagret.porter.slice(0, C.maksPorter).map((p) => Object.assign(standardPort(), p))
         : [Object.assign(standardPort(), { kanal: C.kanaler[0].id })];
+    // Oppsettene på organisasjonen (v1.86), og navnet på det som sist ble hentet eller lagret her.
+    let baser = Array.isArray(C.baser) ? C.baser : [];
+    let oppsettNavn = lagret && typeof lagret.navn === 'string' ? lagret.navn : '';
+    const MANGLER = '?'; // verdien i nedtrekkslista for et lydkort som ikke finnes på maskinen
 
     let kanaler = C.kanaler;
     let enheter = [];
@@ -174,13 +184,30 @@
 
             const rad2 = document.createElement('div');
             rad2.className = 'intercom-port-rad';
+            // Lydkortet: id-en og navnet lagres sammen. Et kort som ikke finnes her, står nederst som «ikke funnet».
+            const enhetVelger = (hva, type, merkelapp) => {
+                const borte = manglerEnhet(p, hva);
+                const liste = enhetValg(type, merkelapp);
+                if (borte) liste.push([MANGLER, `${p[hva + 'Navn']} – ${T.ikkeFunnet}`]);
+                const s = velger(liste, borte ? MANGLER : p[hva], (v) => {
+                    if (v === MANGLER) return;
+                    const enhet = enheter.find((d) => d.kind === type && d.deviceId === v);
+                    p[hva] = v;
+                    p[hva + 'Navn'] = v && enhet ? enhet.label || '' : '';
+                    lagre();
+                    if (borte) { tegnPorter(); visMelding(''); }
+                });
+                s.dataset.enhet = hva;
+                if (borte) s.dataset.mangler = '';
+                return s;
+            };
             rad2.append(
-                felt(T.inngang, velger(enhetValg('audioinput', T.mikrofonNr), p.inn, endre('inn'))),
+                felt(T.inngang, enhetVelger('inn', 'audioinput', T.mikrofonNr)),
                 felt(T.kanalPaKortet, velger(kanalNr(), p.innKanal, (v) => { p.innKanal = Number(v); lagre(); })),
             );
             const rad3 = document.createElement('div');
             rad3.className = 'intercom-port-rad';
-            if (IntercomLyd.kanVelgeUtgang()) rad3.append(felt(T.utgang, velger(enhetValg('audiooutput', T.utgangNr), p.ut, endre('ut'))));
+            if (IntercomLyd.kanVelgeUtgang()) rad3.append(felt(T.utgang, enhetVelger('ut', 'audiooutput', T.utgangNr)));
             rad3.append(felt(T.kanalPaKortet, velger(kanalNr(), p.utKanal, (v) => { p.utKanal = Number(v); lagre(); })));
 
             const rad4 = document.createElement('div');
@@ -246,6 +273,7 @@
             rot.append(fs);
         });
         $('bs-ny-port').hidden = oppsett.length >= C.maksPorter || kjorer;
+        document.querySelectorAll('#bs-lagrede-liste [data-hent]').forEach((k) => { k.disabled = kjorer; });
         tegnInne();
     }
 
@@ -262,6 +290,137 @@
     function portElement(i, hva) {
         const fs = document.querySelector(`.intercom-port[data-port="${i}"]`);
         return fs && fs.querySelector(`[data-${hva}]`);
+    }
+
+    // ---------- Lydkortene mot dem som finnes på maskinen ----------
+    const enhetFelt = () => (IntercomLyd.kanVelgeUtgang() ? [['inn', 'audioinput'], ['ut', 'audiooutput']] : [['inn', 'audioinput']]);
+
+    /** Porten peker på et lydkort (navnet) som ikke finnes på maskinen nå. */
+    function manglerEnhet(p, hva) {
+        return !p[hva] && !!p[hva + 'Navn'] && (hva === 'inn' || IntercomLyd.kanVelgeUtgang());
+    }
+
+    /**
+     * Lydkortene i oppsettet mot dem maskinen har nå (etter at siden har fått navnene). Finnes id-en, huskes navnet.
+     * Finnes den ikke (oppsettet er hentet fra organisasjonen, nettleseren er tømt, eller kortet er koblet fra), letes
+     * kortet opp på navnet. Ellers står navnet igjen uten id: «ikke funnet». Gir numrene på portene i bruk som mangler et kort.
+     */
+    function avstem() {
+        for (const p of oppsett) {
+            for (const [hva, type] of enhetFelt()) {
+                const finnes = enheter.filter((d) => d.kind === type && d.deviceId && d.deviceId !== 'default');
+                const medId = p[hva] && finnes.find((d) => d.deviceId === p[hva]);
+                if (medId) {
+                    if (medId.label) p[hva + 'Navn'] = medId.label;
+                    continue;
+                }
+                const medNavn = p[hva + 'Navn'] && finnes.find((d) => d.label === p[hva + 'Navn']);
+                if (medNavn) {
+                    p[hva] = medNavn.deviceId;
+                } else if (p[hva]) {
+                    // En id uten navn er fra før 1.86: vi vet bare at et kort var valgt.
+                    if (!p[hva + 'Navn']) p[hva + 'Navn'] = T.ukjentLydkort;
+                    p[hva] = '';
+                }
+            }
+        }
+        return oppsett.map((p, i) => [p, i + 1]).filter(([p]) => p.kanal && (manglerEnhet(p, 'inn') || manglerEnhet(p, 'ut'))).map(([, n]) => n);
+    }
+
+    /** Beskjeden over knappene (et lydkort som mangler). Tom tekst skjuler den. */
+    function visMelding(tekst) {
+        const el = $('bs-melding');
+        el.textContent = tekst || '';
+        el.hidden = !tekst;
+    }
+
+    function meldMangler(porter) {
+        visMelding(porter.length ? T.enhetMangler.replace('{porter}', porter.join(', ')) : '');
+        return porter.length > 0;
+    }
+
+    // ---------- Oppsett lagret på organisasjonen (v1.86) ----------
+    function lagreMelding(tekst) {
+        $('bs-lagre-melding').textContent = tekst || '';
+    }
+
+    function tegnBaser() {
+        const liste = $('bs-lagrede-liste');
+        liste.textContent = '';
+        for (const b of baser) {
+            const li = document.createElement('li');
+            li.dataset.base = b.id;
+            const navn = document.createElement('span');
+            navn.className = 'intercom-lagrede-navn';
+            navn.textContent = b.navn;
+            const hent = document.createElement('button');
+            hent.type = 'button';
+            hent.className = 'knapp liten';
+            hent.textContent = T.hent;
+            hent.dataset.hent = '';
+            // Kanal og lydkort ligger fast mens basestasjonen kjører: stopp for å hente et annet oppsett.
+            hent.disabled = kjorer;
+            hent.addEventListener('click', () => brukBase(b));
+            const slett = document.createElement('button');
+            slett.type = 'button';
+            slett.className = 'knapp liten sekundaer';
+            slett.textContent = T.slett;
+            slett.dataset.slett = '';
+            slett.addEventListener('click', () => slettBase(b));
+            li.append(navn, hent, slett);
+            liste.append(li);
+        }
+        $('bs-lagrede').hidden = !baser.length || $('bs-porter').hidden;
+    }
+
+    /** Tar i bruk et lagret oppsett på denne maskinen. */
+    function brukBase(b) {
+        if (kjorer) return;
+        oppsett = b.porter.slice(0, C.maksPorter).map((p) => Object.assign(standardPort(), p));
+        oppsettNavn = b.navn;
+        $('bs-navn').value = oppsettNavn;
+        const mangler = avstem();
+        lagre();
+        tegnPorter();
+        meldMangler(mangler);
+        lagreMelding(T.hentet.replace('{navn}', b.navn));
+    }
+
+    async function sendOppsett(url, data) {
+        try {
+            const svar = await fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify(Object.assign({ csrf: C.csrf }, data)),
+            });
+            const ut = await svar.json();
+            if (ut && Array.isArray(ut.baser)) baser = ut.baser;
+            return ut || { ok: false };
+        } catch (e) {
+            return { ok: false };
+        }
+    }
+
+    $('bs-lagre').addEventListener('click', async () => {
+        const navn = $('bs-navn').value.replace(/\s+/g, ' ').trim();
+        if (!navn) { lagreMelding(T.navnMangler); $('bs-navn').focus(); return; }
+        $('bs-lagre').disabled = true;
+        const svar = await sendOppsett(C.oppsettUrl, { navn, porter: oppsett });
+        $('bs-lagre').disabled = false;
+        if (svar.ok) {
+            oppsettNavn = navn;
+            lagre();
+            tegnBaser();
+        }
+        lagreMelding(svar.ok ? T.lagret.replace('{navn}', navn) : svar.feil === 'fullt' ? T.fullt : svar.feil === 'navn' ? T.navnMangler : T.lagreFeil);
+    });
+
+    async function slettBase(b) {
+        if (!confirm(T.slettBekreft.replace('{navn}', b.navn))) return;
+        const svar = await sendOppsett(`${C.oppsettUrl}/${b.id}/slett`, {});
+        tegnBaser();
+        lagreMelding(svar.ok ? T.slettet.replace('{navn}', b.navn) : T.lagreFeil);
     }
 
     // ---------- Lyden ----------
@@ -286,14 +445,30 @@
         tilgangKnapp.closest('section').hidden = true;
         $('bs-porter').hidden = false;
         $('bs-knapper').hidden = false;
-        tegnPorter();
+        $('bs-lagre-del').hidden = false;
+        $('bs-navn').value = oppsettNavn;
+        // En maskin uten eget oppsett (ny PC, eller nettleseren er tømt) henter organisasjonens når det bare er ett.
+        if (!harLokalt && baser.length === 1) {
+            brukBase(baser[0]);
+        } else {
+            const mangler = avstem();
+            lagre();
+            tegnPorter();
+            meldMangler(mangler);
+            if (!harLokalt && baser.length > 1) lagreMelding(T.velgLagret);
+        }
+        tegnBaser();
     });
 
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
         navigator.mediaDevices.addEventListener('devicechange', async () => {
             if (kjorer || $('bs-porter').hidden) return;
             await hentEnheter();
+            // Et kort som ble koblet til, finnes igjen på navnet; et som ble koblet fra, står som «ikke funnet».
+            const mangler = avstem();
+            lagre();
             tegnPorter();
+            meldMangler(mangler);
         });
     }
 
@@ -345,6 +520,8 @@
         if (kjorer) return;
         const brukte = oppsett.map((p, i) => [p, i]).filter(([p]) => p.kanal);
         if (!brukte.length) return;
+        // Et lydkort som ikke finnes: start ikke på standardkortet i stedet, det ville sendt lyden et annet sted.
+        if (meldMangler(avstem())) { tegnPorter(); return; }
         $('bs-start').disabled = true;
         try {
             // Opptaket i én kontekst; avspillingen i én per utgang (setSinkId gjelder hele konteksten).

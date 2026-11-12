@@ -52,8 +52,12 @@ at det ikke går, og påminnelsene står stille.
 **Påminnelser:** gikk bare fra dem som hadde egen e-post på, og slik er det fortsatt etter 062. De andre står på «ikke send», og
 kan slå det på under Innstillinger → Oppsett → Påminnelser på e-post. Nye organisasjoner starter med 3 dager.
 
-Det kundene hadde lagret av egen SMTP (også krypterte passord), ligger urørt i `tenant_smtp_config`, men brukes ikke. Si fra til
-kunder som har egen e-post: e-posten kommer nå fra `EPOST_FRA`, med navnet deres som avsendernavn.
+Migrering 082 fjerner `tenant_smtp_config` med de gamle SMTP-innstillingene og passordene. E-post sendes fra
+`EPOST_FRA` med organisasjonens navn som avsendernavn.
+
+**Feilvarsler.** Med smtp2go satt opp sjekker appen hvert femte minutt om det er nye eller gjenåpnede feil i feilloggen
+(migrering 083). Appen sender én oppsummering til master-admin-kontoen i `MASTER_ADMIN_EPOST`, med antall per feil.
+`BASE_URL` gir klikkbare lenker til feilloggen. Ved avvist sending beholdes de ventende varslene til neste forsøk.
 
 ## Cloudflare foran showflow.church (1.64.5 eller nyere)
 

@@ -106,6 +106,7 @@
             slippKnappen(true);
             koble.hidden = false;
             $('ic-start').hidden = false;
+            skjulSkjerm();
         }
     }
 
@@ -570,6 +571,40 @@
         ].join(' · ');
     }, 1000);
 
+    // ---------- Skjermen (v1.86) ----------
+    // En telefon stopper lyden når skjermen låses eller appen går i bakgrunnen (iPhone alltid, og nettsider kan ikke
+    // gjøre noe med det). Siden holder skjermen på der nettleseren lar den, og sier hva som gjelder.
+    const TELEFON = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const BORTE_MS = 5000;
+    let skjultVed = null;
+    let borteTimer = null;
+
+    async function holdSkjermen() {
+        if (!vaken || vaken.released) vaken = await IntercomLyd.holdVaken();
+        const el = $('ic-skjerm');
+        if (!el || !TELEFON || forbindelse.stoppet) return;
+        el.textContent = vaken && !vaken.released ? T.skjermPa : T.skjermAv;
+        el.hidden = false;
+    }
+
+    /** Ikke tilkoblet lenger: det som står om skjermen, gjelder ikke. Tåler en eldre side uten feltene. */
+    function skjulSkjerm() {
+        for (const id of ['ic-skjerm', 'ic-borte']) {
+            const el = $(id);
+            if (el) el.hidden = true;
+        }
+    }
+
+    /** Lyden var av mens siden var skjult: si det, så ingen tror de har fått med seg alt. Står i tjue sekunder. */
+    function visBorte() {
+        const el = $('ic-borte');
+        if (!el) return;
+        el.textContent = T.varBorte;
+        el.hidden = false;
+        clearTimeout(borteTimer);
+        borteTimer = setTimeout(() => { el.hidden = true; }, 20000);
+    }
+
     // ---------- Start og stopp ----------
     koble.addEventListener('click', async () => {
         if (!IntercomLyd.stottet()) {
@@ -604,7 +639,7 @@
         tegnKanaler();
         fyllEnheter();
         forbindelse.start();
-        vaken = await IntercomLyd.holdVaken();
+        await holdSkjermen();
     });
 
     $('ic-koble-fra').addEventListener('click', () => {
@@ -613,6 +648,7 @@
         lukkMikrofon();
         if (avspilling) avspilling.nullstill();
         if (vaken) { vaken.release().catch(() => {}); vaken = null; }
+        skjulSkjerm();
         personer = [];
         visTilstand('ikkeTilkoblet');
         $('ic-start').hidden = false;
@@ -626,10 +662,23 @@
     });
 
     document.addEventListener('visibilitychange', async () => {
-        if (document.visibilityState !== 'visible' || forbindelse.stoppet) return;
+        if (document.visibilityState !== 'visible') {
+            // Husk klokka i lydmotoren: står den stille mens siden er skjult, var lyden av (se under).
+            skjultVed = ctx && !forbindelse.stoppet ? { vegg: Date.now(), lyd: ctx.currentTime } : null;
+            return;
+        }
+        if (forbindelse.stoppet) return;
+        // Lydmotorens klokke går bare mens den spiller. Gikk den mindre enn halve tiden siden var skjult, stoppet
+        // telefonen lyden (låst skjerm, en annen app). På en PC går den videre i en fane i bakgrunnen, og ingenting vises.
+        if (skjultVed && ctx) {
+            const borte = Date.now() - skjultVed.vegg;
+            const spilt = (ctx.currentTime - skjultVed.lyd) * 1000;
+            if (borte > BORTE_MS && spilt < borte / 2) visBorte();
+        }
+        skjultVed = null;
         // Telefonen kan ha satt lyden på pause, og skjermlåsen slippes når siden skjules.
         vekkLyden();
-        if (!vaken || vaken.released) vaken = await IntercomLyd.holdVaken();
+        await holdSkjermen();
         forbindelse.kobleNa();
     });
 })();

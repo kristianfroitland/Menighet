@@ -13,6 +13,7 @@ const path = require('path');
 
 const STANDARD = 'nb';
 const MAPPE = path.join(__dirname, '..', 'locales');
+const FLERTALLSREGLER = new Map(['pl', 'uk'].map((kode) => [kode, new Intl.PluralRules(kode)]));
 
 let sprakene = {};
 let sistLest = 0;
@@ -88,14 +89,19 @@ function erGyldig(kode) {
  */
 function oversett(sprak, nokkel, vars) {
     sikreOppdatert();
-    const valgt = sprakene[sprak] || sprakene[STANDARD] || {};
-    // Entall (v1.83.1): med { n: 1 } brukes `<nøkkel>En` når den finnes («Du har 1 møte …», ikke «1 møter»).
-    // Kall t(nøkkel, { n }) — ikke .replace('{n}', …) — ellers velges aldri entallet.
-    if (vars && Number(vars.n) === 1 && (valgt[nokkel + 'En'] !== undefined || (sprakene[STANDARD] || {})[nokkel + 'En'] !== undefined)) {
+    const norsk = sprakene[STANDARD] || {};
+    const valgt = sprakene[sprak] || norsk;
+    const n = Number(vars?.n);
+    const form = Number.isInteger(n) ? FLERTALLSREGLER.get(sprak)?.select(n) : undefined;
+    // Kall t(nøkkel, { n }) for å velge En eller en språksærskilt Faa-variant.
+    if (form === 'few' && valgt[nokkel + 'Faa'] !== undefined) {
+        nokkel += 'Faa';
+    } else if ((n === 1 || form === 'one') &&
+        (valgt[nokkel + 'En'] !== undefined || (n === 1 && norsk[nokkel + 'En'] !== undefined))) {
         nokkel += 'En';
     }
     let tekst = valgt[nokkel];
-    if (tekst === undefined) tekst = (sprakene[STANDARD] || {})[nokkel];
+    if (tekst === undefined) tekst = norsk[nokkel];
     if (tekst === undefined) return nokkel; // synlig i UI = lett å oppdage i test
     if (!vars) return tekst;
     return tekst.replace(/\{(\w+)\}/g, (treff, navn) => (vars[navn] !== undefined ? vars[navn] : treff));

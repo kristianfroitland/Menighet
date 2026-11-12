@@ -68,11 +68,14 @@ async function finnVedId(id) {
 
 // ---------- Tofaktor ----------
 
+// Aktiv tofaktor må slås av gjennom den passordbeskyttede ruten først.
+// Betingelsen i UPDATE beskytter også mot samtidige oppsettsforespørsler.
 async function settTotpHemmelighet(id, kryptertHemmelighet) {
-    await pool.query('UPDATE master_admins SET totp_hemmelighet = ?, totp_aktivert = FALSE WHERE id = ?', [
+    const [resultat] = await pool.query('UPDATE master_admins SET totp_hemmelighet = ?, totp_aktivert = FALSE WHERE id = ? AND totp_aktivert = FALSE', [
         kryptertHemmelighet,
         id,
     ]);
+    return resultat.affectedRows > 0;
 }
 
 async function aktiverTotp(id, reservekoderHash) {

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: t('stand.tittel') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)) }) %>
+<%- include('partials/head', { tittel: t('stand.tittel') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)), nettleserfeilSide: 'moteStand' }) %>
 </head>
 <%
     /* Lys som standard — akkordark og noter er lettest å lese svart på hvitt.
@@ -34,6 +34,19 @@
         </div>
     </div>
 
+    <%# Øvelsen eller møtet (v1.87): bare når øvelsen har egne sanger. Fanene er lenker (siden lastes med den andre lista).
+        Hintet vises av skriptet når styreren kjører den andre delen enn den som vises. %>
+    <% if (harOvelseSanger) { %>
+    <div class="stand-deler" role="group" aria-label="<%= t('stand.deler') %>">
+        <a href="<%= moteUrl %>/stand?del=ovelse" class="stand-del<%= standDel === 'ovelse' ? ' aktiv' : '' %>"<% if (standDel === 'ovelse') { %> aria-current="page"<% } %>><%= t('styring.delOvelse') %></a>
+        <a href="<%= moteUrl %>/stand?del=mote" class="stand-del<%= standDel === 'mote' ? ' aktiv' : '' %>"<% if (standDel === 'mote') { %> aria-current="page"<% } %>><%= t('styring.delMote') %></a>
+    </div>
+    <p class="stand-del-hint" id="stand-del-hint" role="status" hidden>
+        <span id="stand-del-hint-tekst"></span>
+        <a href="<%= moteUrl %>/stand?del=<%= standDel === 'ovelse' ? 'mote' : 'ovelse' %>" id="stand-del-hint-lenke"><%= standDel === 'ovelse' ? t('stand.visMotet') : t('stand.visOvelsen') %></a>
+    </p>
+    <% } %>
+
     <!-- Programmet (samme WS-status som live-visningen), valgfritt synlig ved
          siden av notene — se stand-program-knapp under. Sticky, slik at det
          følger med selv når man blar/scroller ned i et flersides notark. -->
@@ -58,7 +71,7 @@
         <div class="stand-tom"><%= t('stand.ingenSanger') %></div>
     <% } else { %>
         <% punkter.forEach(function (p) { %>
-            <% const bilder = p.vedlegg.filter(function (v) { return v.type === 'node' && v.mimetype.indexOf('image/') === 0; }); %>
+            <% const bilder = p.vedlegg.filter(erNotebilde); %>
             <% const pdfer = p.vedlegg.filter(function (v) { return v.type === 'node' && v.mimetype === 'application/pdf'; }); %>
             <% const lyd = p.vedlegg.filter(function (v) { return v.type === 'lydspor'; }); %>
             <% const annet = p.vedlegg.filter(function (v) { return v.type !== 'node' && v.type !== 'lydspor'; }); %>
@@ -297,8 +310,13 @@ var TEKST = {
     neste: <%- jsonForScript(t('live.neste')) %>,
     iRute: <%- jsonForScript(t('live.iRute')) %>,
     foran: <%- jsonForScript(t('live.foran')) %>,
-    overtid: <%- jsonForScript(t('live.overtid')) %>
+    overtid: <%- jsonForScript(t('live.overtid')) %>,
+    kjorerOvelsen: <%- jsonForScript(t('stand.kjorerOvelsen')) %>,
+    kjorerMotet: <%- jsonForScript(t('stand.kjorerMotet')) %>
 };
+// Øvelsen eller møtet (v1.87): hvilken liste siden viser, og om øvelsen har egne sanger (da finnes fanene).
+var STAND_DEL = <%- jsonForScript(standDel) %>;
+var HAR_OVELSE_SANGER = <%- jsonForScript(harOvelseSanger) %>;
 var EGEN_BRUKER_ID = <%- jsonForScript(egenBrukerId) %>;
 var CSRF = <%- jsonForScript(csrf) %>;
 var BASE = <%- jsonForScript(tenant.basePath) %>;
@@ -1022,7 +1040,8 @@ document.querySelectorAll('[data-fart-knapp]').forEach(function (btn) {
 // ---------- «Spilles nå» + leder/følger-side: samme WebSocket/token som
 // live-visningen (src/liveAuth.js, src/ws.js). ----------
 var kort = document.querySelectorAll('.stand-kort');
-if (kort.length > 0) {
+// Uten kort her kobles det likevel til når øvelsen har sanger: da kan siden si fra om at den andre lista kjøres.
+if (kort.length > 0 || HAR_OVELSE_SANGER) {
     var wsPath = <%- jsonForScript(wsUrl) %>;
     var forsokTeller = 0;
     var socket;
@@ -1044,6 +1063,14 @@ if (kort.length > 0) {
         });
     }
 
+    /** Styreren kjører den andre lista enn den som vises (v1.87): si fra, med en lenke. Siden bytter aldri av seg selv. */
+    function visDelHint(liveDel) {
+        var hint = document.getElementById('stand-del-hint');
+        if (!hint || (liveDel !== 'ovelse' && liveDel !== 'mote')) return;
+        hint.hidden = liveDel === STAND_DEL;
+        document.getElementById('stand-del-hint-tekst').textContent = liveDel === 'ovelse' ? TEKST.kjorerOvelsen : TEKST.kjorerMotet;
+    }
+
     function mottaStandSide(nyStandSide) {
         standSide = nyStandSide;
         oppdaterLederUI();
@@ -1062,6 +1089,7 @@ if (kort.length > 0) {
                 var data = JSON.parse(event.data);
                 if (data.type === 'standSide') { mottaStandSide(data.standSide); return; }
                 if (data.aktivtPunktId !== undefined) markerSpillesNaa(data.aktivtPunktId);
+                if (data.del !== undefined) visDelHint(data.del);
                 if (data.standSide !== undefined) mottaStandSide(data.standSide);
                 oppdaterProgramPanel(data);
             } catch (e) { /* ignorer korrupt melding */ }

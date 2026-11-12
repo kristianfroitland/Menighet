@@ -29,6 +29,7 @@ const matRepo = require('../repos/mat');
 const { visFeil } = require('../feilside');
 const { harModul } = require('../moduler');
 const planUtkast = require('../planUtkast');
+const easyworship = require('../easyworship');
 
 router.use(kreverInnlogget);
 
@@ -45,6 +46,7 @@ for (const [sti, modul] of [
     ['/:id/bilde', 'kjoreplan'],
     ['/:id/stand', 'sanger'],
     ['/:id/stand-presentasjon', 'sanger'],
+    ['/:id/easyworship.ewsx', 'sanger'],
     ['/:id/punkt/:punktId/min-toneart', 'sanger'],
     ['/:id/punkt/:punktId/stand-side', 'sanger'],
     ['/:id/punkt/:punktId/vedlegg/:vedleggId/merknad', 'sanger'],
@@ -63,6 +65,37 @@ for (const sti of ['/:id/punkt', '/:id/notat']) router.use(sti, stengUtkast);
 async function finnForLeser(req, res) {
     return planUtkast.forLeser(await meetingsRepo.finn(req.tenant.id, req.params.id), ...planUtkast.leser(res));
 }
+
+/** Samme tilgangssjekk for knappen og nedlastingen. */
+function kanEksportereEasyWorship(req, res, mote, roller) {
+    if (!harModul(req.tenant, 'sanger') || mote.planSkjult) return false;
+    if (planUtkast.kanSeUtkast(...planUtkast.leser(res))) return true;
+    if (!harModul(req.tenant, 'bemanning')) return false;
+    const bruker = res.locals.session.user;
+    const tillatte = new Set(roller.filter((rolle) => rolle.kan_eksportere_easyworship).map((rolle) => rolle.id));
+    return !!bruker && mote.tildelinger.some((vakt) =>
+        vakt.userId === bruker.id && vakt.svar !== 'avslatt' && tillatte.has(vakt.roleId));
+}
+
+router.get('/:id/easyworship.ewsx', async (req, res) => {
+    const mote = await finnForLeser(req, res);
+    if (!mote || mote.planSkjult) return visFeil(res, 404, 'feilside.mote');
+    const roller = planUtkast.kanSeUtkast(...planUtkast.leser(res)) ? []
+        : await staffingRolesRepo.hentForMote(req.tenant.id, mote.id);
+    if (!kanEksportereEasyWorship(req, res, mote, roller)) return visFeil(res, 403);
+
+    let fil;
+    try {
+        fil = await easyworship.lagEwsx(easyworship.sangerFraMote(mote));
+    } catch (feil) {
+        console.error('EasyWorship-eksport feilet:', feil.message);
+        return visFeil(res, 500);
+    }
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Type', 'application/octet-stream');
+    res.set('Content-Disposition', `attachment; filename="${mote.dato}.ewsx"`);
+    res.send(fil);
+});
 
 function finnPerson(personer, id) {
     return personer.find((p) => p.id === Number(id)) || null;
@@ -144,6 +177,7 @@ router.get('/:id', async (req, res) => {
         : [[], { meny: '', forventetAntall: null }, null];
 
     res.render('moteVisning', {
+        visEasyWorship: kanEksportereEasyWorship(req, res, mote, roller) && mote.kjoreplan.some((p) => p.type === 'sang' || p.chordproTekst),
         matTilgang,
         matOppgaver,
         matMeny,
@@ -278,6 +312,10 @@ router.post('/:id/mat/oppgave/:oppgaveId/flytt', async (req, res) => {
     res.redirect(`${tilbake}?mat=1`);
 });
 
+function erNotebilde(vedlegg) {
+    return vedlegg.type === 'node' && vedlegg.mimetype.startsWith('image/');
+}
+
 /**
  * Music Stand: akkordark/noter og øvingsspor for sangene i møtet, med
  * toneart og «nå spilles»-markering (samme live-token/WebSocket som
@@ -286,16 +324,22 @@ router.post('/:id/mat/oppgave/:oppgaveId/flytt', async (req, res) => {
  * Åpen for alle roller (kreverInnlogget, satt på hele routeren over) —
  * musikere er ofte bare "member", og skal se dette uten å ha
  * redigeringstilgang til selve kjøreplanen.
+ *
+ * Øvelsen (v1.87): har øvelsen før møtet egne sanger (eller punkter med noter), viser notestativet ÉN av de to listene:
+ * øvelsens eller møtets. `?del=ovelse|mote` velger; uten valg vises den styreren kjører nå (`mote.liveOvelse`), så
+ * «spilles nå» treffer et kort. Bytter styreren del mens siden står åpen, sier siden fra med en lenke; den laster aldri
+ * seg selv på nytt midt i en sang. Uten sanger i øvelsen er alt som før (møtets sanger, ingen faner).
  */
 router.get('/:id/stand', async (req, res) => {
     const mote = await finnForLeser(req, res);
     if (!mote) return visFeil(res, 404, 'feilside.mote');
 
     const bruker = res.locals.session.user;
+    const begge = meetingsRepo.allePunkter(mote);
     const [vedleggPerPunkt, vedleggPerSang, egneTonearter] = await Promise.all([
-        vedleggRepo.hentForPunkter(req.tenant.id, mote.kjoreplan.map((p) => p.id)),
-        vedleggRepo.hentForSanger(req.tenant.id, mote.kjoreplan.map((p) => p.sangId)),
-        egenToneartRepo.hentForBruker(req.tenant.id, bruker.id, mote.kjoreplan.map((p) => p.sangId)),
+        vedleggRepo.hentForPunkter(req.tenant.id, begge.map((p) => p.id)),
+        vedleggRepo.hentForSanger(req.tenant.id, begge.map((p) => p.sangId)),
+        egenToneartRepo.hentForBruker(req.tenant.id, bruker.id, begge.map((p) => p.sangId)),
     ]);
 
     // Filene fra sangbiblioteket først, deretter det som er lastet opp bare for
@@ -309,7 +353,7 @@ router.get('/:id/stand', async (req, res) => {
     // Sanger, pluss ethvert punkt noen har hengt et vedlegg på (et spesialnummer
     // typet "annet" kan også ha et notark) — men ikke hele kjøreplanen, siden
     // Music Stand skal være musikernes visning, ikke en kopi av redigeringen.
-    const punkter = mote.kjoreplan
+    const tilKort = (liste) => liste
         .filter((p) => p.type === 'sang' || vedleggFor(p).length > 0 || p.chordproTekst)
         .map((p) => ({
             ...p,
@@ -330,14 +374,23 @@ router.get('/:id/stand', async (req, res) => {
             egenToneart: (p.sangId && egneTonearter[p.sangId]) || '',
         }));
 
+    // Øvelsen eller møtet (v1.87, se over). Øvelsen kan bare velges når den har noe til notestativet.
+    const ovelseKort = mote.ovelse ? tilKort(mote.ovelse.punkter) : [];
+    const onsket = ['ovelse', 'mote'].includes(req.query.del) ? req.query.del : mote.liveOvelse ? 'ovelse' : 'mote';
+    const standDel = onsket === 'ovelse' && ovelseKort.length > 0 ? 'ovelse' : 'mote';
+    const punkter = standDel === 'ovelse' ? ovelseKort : tilKort(mote.kjoreplan);
+
     // Egne merknader (tegning + tekstpunkter) på hvert akkordark-bilde —
     // KUN denne brukerens egne, se repoets kommentar for hvorfor de er private.
-    const alleBildeIder = punkter.flatMap((p) => p.vedlegg.filter((v) => v.type === 'node').map((v) => v.id));
+    const alleBildeIder = punkter.flatMap((p) => p.vedlegg.filter(erNotebilde).map((v) => v.id));
     const merknaderPerVedlegg = await merknaderRepo.hentForVedlegg(req.tenant.id, alleBildeIder, bruker.id);
 
     res.render('moteStand', {
         mote,
         punkter,
+        erNotebilde,
+        standDel,
+        harOvelseSanger: ovelseKort.length > 0,
         merknaderPerVedlegg,
         standSide: standSync.hent(mote.id),
         egenBrukerId: bruker.id,
@@ -367,16 +420,19 @@ router.get('/:id/stand-presentasjon', async (req, res) => {
     if (!mote) return visFeil(res, 404, 'feilside.mote');
 
     const bruker = res.locals.session.user;
+    // Øvelsens og møtets punkter (v1.87): visningen velger sang etter lederen og det aktive punktet, så med begge
+    // listene følger den også når øvelsen kjøres.
+    const begge = meetingsRepo.allePunkter(mote);
     const vedleggPerSang = await vedleggRepo.hentForSanger(
         req.tenant.id,
-        mote.kjoreplan.map((p) => p.sangId)
+        begge.map((p) => p.sangId)
     );
     const vedleggPerPunkt = await vedleggRepo.hentForPunkter(
         req.tenant.id,
-        mote.kjoreplan.map((p) => p.id)
+        begge.map((p) => p.id)
     );
 
-    const punkter = mote.kjoreplan
+    const punkter = begge
         .filter((p) => p.type === 'sang' || p.chordproTekst)
         .map((p) => ({
             id: p.id,
@@ -392,7 +448,7 @@ router.get('/:id/stand-presentasjon', async (req, res) => {
                 ...(p.sangId ? vedleggPerSang[p.sangId] || [] : []),
                 ...(vedleggPerPunkt[p.id] || []),
             ]
-                .filter((v) => v.type === 'node' && v.mimetype.indexOf('image/') === 0)
+                .filter(erNotebilde)
                 .map((v) => ({ id: v.id, url: `${req.tenant.basePath}/mote/${mote.id}/punkt/${p.id}/vedlegg/${v.id}` })),
         }));
 
@@ -419,7 +475,7 @@ router.post('/:id/punkt/:punktId/min-toneart', async (req, res) => {
 
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     const punktId = Number(req.params.punktId);
-    const punkt = mote && mote.kjoreplan.find((p) => p.id === punktId);
+    const punkt = mote && meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
     if (!punkt) return res.status(404).json({ ok: false });
     if (!punkt.sangId) return res.status(400).json({ ok: false, feil: 'ikke_biblioteksang' });
 
@@ -558,7 +614,8 @@ router.post('/:id/punkt/:punktId/stand-side', async (req, res) => {
 
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     const punktId = Number(req.params.punktId);
-    if (!mote || !mote.kjoreplan.some((p) => p.id === punktId)) return res.status(404).json({ ok: false });
+    const punkt = mote && meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
+    if (!punkt) return res.status(404).json({ ok: false });
 
     const aksjon = req.body.aksjon;
     if (aksjon === 'ta-lederskap') {
@@ -566,11 +623,14 @@ router.post('/:id/punkt/:punktId/stand-side', async (req, res) => {
     } else if (aksjon === 'slipp-lederskap') {
         standSync.slippLederskap(mote.id, bruker.id);
     } else if (aksjon === 'sett-side') {
-        // Sidetallet klemmes til faktisk antall bilder på punktet, slik at en
-        // treg/utdatert klient ikke kan sende lederen til en side som ikke finnes.
-        const bilder = (await vedleggRepo.hentForPunkt(req.tenant.id, punktId)).filter((v) => v.type === 'node');
+        // Blaingen omfatter notebilder fra både sangbiblioteket og møtepunktet.
+        const [punktVedlegg, sangVedlegg] = await Promise.all([
+            vedleggRepo.hentForPunkt(req.tenant.id, punktId),
+            punkt.sangId ? vedleggRepo.hentForSang(req.tenant.id, punkt.sangId) : [],
+        ]);
+        const antallBilder = [...sangVedlegg, ...punktVedlegg].filter(erNotebilde).length;
         const raw = parseInt(req.body.sideIndex, 10);
-        const sideIndex = Math.max(0, Math.min(Number.isInteger(raw) ? raw : 0, Math.max(bilder.length - 1, 0)));
+        const sideIndex = Math.max(0, Math.min(Number.isInteger(raw) ? raw : 0, antallBilder - 1));
         const ok = standSync.settSide(mote.id, punktId, sideIndex, bruker.id);
         if (!ok) return res.status(409).json({ ok: false, feil: 'ikke_leder' });
     } else if (aksjon === 'sett-rulling') {
@@ -607,10 +667,15 @@ router.post('/:id/punkt/:punktId/vedlegg/:vedleggId/merknad', async (req, res) =
 
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     const punktId = Number(req.params.punktId);
-    if (!mote || !mote.kjoreplan.some((p) => p.id === punktId)) return res.status(404).json({ ok: false });
+    const punkt = mote && meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
+    if (!punkt) return res.status(404).json({ ok: false });
 
+    // Fila må henge på DETTE punktet, eller høre til biblioteksangen punktet er koblet til (samme regel som når fila
+    // vises, se vedlegg-ruten under). Fram til 1.87 gjaldt bare det første, så merknader på noter fra sangbiblioteket,
+    // som er de fleste, ble aldri lagret fra møtets notestativ («Ikke lagret»).
     const fil = await vedleggRepo.finn(req.tenant.id, req.params.vedleggId);
-    if (!fil || fil.kjoreplan_item_id !== punktId) return res.status(404).json({ ok: false });
+    const horerTil = fil && (fil.kjoreplan_item_id === punktId || (punkt.sangId && fil.sang_id === punkt.sangId));
+    if (!horerTil) return res.status(404).json({ ok: false });
 
     // Grov størrelsesgrense — dette er vektordata (streker + tekst), ikke en
     // filopplasting, så noen hundre KB er en romslig, men ikke ubegrenset, tak.

@@ -29,8 +29,8 @@ bare vår database får du når som helst under **Databaser → mariadb → tekn
 2. **Krypteringsnøkkelen**: `KRYPTERINGSNOKKEL` fra miljøet (eller `SESSION_SECRET` hvis den
    ikke er satt).
 
-SMTP-passord og SSO-nøkler ligger kryptert i databasen. Med feil nøkkel kommer alt annet
-tilbake, men de leses som «ikke satt»: e-post og SSO slutter å virke, uten feilmelding.
+SSO-nøklene ligger kryptert i databasen. Med feil krypteringsnøkkel leses de som
+«ikke satt». E-post bruker `SMTP2GO_API_KEY` fra miljøet.
 
 `.env` ligger i `apps.tar.gz`, altså i **samme** kopi som dumpen. Den som får tak i kopien, har
 da begge deler. Legg derfor nøkkelen også i passordhvelvet ditt. Da har du den selv om hele
@@ -110,10 +110,8 @@ med `uploads` og `.env`, og kommandoene for å lese inn databasedumpene skrives 
 
 ## Etterpå: sjekk e-post og SSO
 
-Begge feiler stille, så de må sjekkes for hånd:
-
-- **E-post**: send en testmelding fra Innstillinger → SMTP.
-- **SSO**: prøv en innlogging med Google/Microsoft hvis organisasjonen bruker det.
-
-Virker de ikke, er krypteringsnøkkelen en annen enn den som lagret dem. Legg inn SMTP-passordet og
-SSO-nøklene på nytt i skjemaene.
+- **E-post.** Send en testmelding fra E-post i master-panelet. Ved feil, kontroller
+  `SMTP2GO_API_KEY` og `EPOST_FRA` i miljøet.
+- **SSO.** Prøv en innlogging med Google eller Microsoft hvis organisasjonen bruker det.
+  Hvis den gjenopprettede krypteringsnøkkelen avviker fra den som ble brukt da SSO-nøklene
+  ble lagret, legg inn SSO-nøklene på nytt i skjemaene.

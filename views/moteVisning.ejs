@@ -44,6 +44,10 @@
             <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/stand" target="_blank" rel="noopener"
                class="knapp utvidet" style="margin-top:0.6rem;"><%= t('stand.apneKnapp') %></a>
         <% } %>
+        <% if (visEasyWorship) { %>
+            <a href="<%= tenant.basePath %>/mote/<%= mote.id %>/easyworship.ewsx" target="_blank" rel="noopener" class="knapp utvidet"
+               style="margin-top:0.6rem;" download><%= t('prog.lastNedEasyWorship') %></a>
+        <% } %>
         <%
             /* Møteplanen redigeres herfra av dem som har lov. Lenken finnes
                også i møtemenyen over, men den er en rad med små tekstlenker —

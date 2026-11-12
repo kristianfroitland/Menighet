@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: sang.tittel + ' – ' + tenant.settings.siteNavn }) %>
+<%- include('partials/head', { tittel: sang.tittel + ' – ' + tenant.settings.siteNavn, nettleserfeilSide: 'notestativSang' }) %>
 </head>
 <body class="live-bakgrunn live-lys stand-side">
 <main class="live-side" id="innhold">

@@ -1,3 +1,4 @@
+const { passordMerke } = require('../oktSikkerhet');
 const crypto = require('crypto');
 const { lagRouter } = require('../ruter');
 const router = lagRouter();
@@ -79,6 +80,7 @@ router.get('/callback', async (req, res) => {
     await usersRepo.glemUbekreftetPassord(eksisterendeBruker.id);
 
     req.session.user = {
+        passordMerke: passordMerke(await usersRepo.finn(req.tenant.id, eksisterendeBruker.id)),
         id: eksisterendeBruker.id,
         tenantId: req.tenant.id,
         rolle: eksisterendeBruker.rolle,

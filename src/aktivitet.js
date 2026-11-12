@@ -12,7 +12,7 @@ const { HANDLINGER, bemanningsendring } = require('./aktivitetstekst');
 async function logg(req, res, handling, verdier = {}) {
     try {
         if (!HANDLINGER[handling]) throw new Error(`Ukjent handling i aktivitetsloggen: ${handling}`);
-        const bruker = (res.locals.session && res.locals.session.user) || {};
+        const bruker = req.apiBruker || (res.locals.session && res.locals.session.user) || {};
         await aktivitetRepo.lagre(req.tenant.id, { userId: bruker.id, brukerNavn: bruker.navn, handling, verdier });
     } catch (feil) {
         console.error('Klarte ikke skrive til aktivitetsloggen:', feil);

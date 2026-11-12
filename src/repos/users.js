@@ -554,10 +554,13 @@ async function kontoITenant(tenantId, userId) {
     return (await finnesITenant(tenantId, userId)) ? kontoForRad(userId) : null;
 }
 
+// Aktiv tofaktor må slås av gjennom den passordbeskyttede ruten først.
+// Betingelsen i UPDATE beskytter også mot samtidige oppsettsforespørsler.
 async function settTotpHemmelighet(tenantId, userId, kryptertHemmelighet) {
     const kontoId = await kontoITenant(tenantId, userId);
-    if (!kontoId) return;
-    await pool.query('UPDATE kontoer SET totp_hemmelighet = ?, totp_aktivert = FALSE WHERE id = ?', [kryptertHemmelighet, kontoId]);
+    if (!kontoId) return false;
+    const [resultat] = await pool.query('UPDATE kontoer SET totp_hemmelighet = ?, totp_aktivert = FALSE WHERE id = ? AND totp_aktivert = FALSE', [kryptertHemmelighet, kontoId]);
+    return resultat.affectedRows > 0;
 }
 
 async function aktiverTotp(tenantId, userId, reservekoderHash) {

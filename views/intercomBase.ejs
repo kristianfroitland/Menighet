@@ -4,7 +4,8 @@
 <%- include('partials/head', { tittel: t('intercom.basestasjon') + ' – ' + tenant.settings.siteNavn }) %>
 </head>
 <%# Basestasjonen (v1.81): en PC med lydkort som kobler kanalene i appen til et kablet intercomanlegg. Portene tegnes
-    av public/intercom/base.js (enhetene finnes bare i nettleseren), og valgene huskes på maskinen. %>
+    av public/intercom/base.js (enhetene finnes bare i nettleseren), og valgene huskes på maskinen. Fra 1.86 kan
+    oppsettet også lagres på organisasjonen med et navn, og hentes på en annen maskin (`baser`). %>
 <body class="live-bakgrunn styring-side intercom-side">
 <main class="styring-ramme intercom-ramme intercom-base" id="innhold">
 
@@ -38,13 +39,34 @@
             <button type="button" class="intercom-koble" id="bs-tilgang"><%= t('intercom.giTilgang') %></button>
         </section>
 
+        <%# Lagrede oppsett (v1.86): lista fylles av base.js, og vises bare når organisasjonen har noen. %>
+        <section class="intercom-direkte intercom-lagrede" id="bs-lagrede" hidden>
+            <h2 class="intercom-direkte-tittel"><%= t('intercom.baseLagrede') %></h2>
+            <ul class="intercom-lagrede-liste" id="bs-lagrede-liste"></ul>
+        </section>
+
         <div id="bs-porter" class="intercom-porter" hidden></div>
+
+        <p class="intercom-merk viktig" id="bs-melding" role="status" hidden></p>
 
         <div class="intercom-base-knapper" id="bs-knapper" hidden>
             <button type="button" class="knapp liten sekundaer" id="bs-ny-port"><%= t('intercom.nyPort') %></button>
             <button type="button" class="intercom-koble" id="bs-start"><%= t('intercom.startBase') %></button>
             <button type="button" class="intercom-koble stopp" id="bs-stopp" hidden><%= t('intercom.stoppBase') %></button>
         </div>
+
+        <section class="intercom-direkte intercom-lagre" id="bs-lagre-del" hidden>
+            <h2 class="intercom-direkte-tittel"><%= t('intercom.baseLagreTittel') %></h2>
+            <p class="intercom-merk"><%= t('intercom.baseLagreForklaring') %></p>
+            <div class="intercom-lagre-rad">
+                <div>
+                    <label for="bs-navn"><%= t('intercom.baseNavn') %></label>
+                    <input type="text" id="bs-navn" maxlength="<%= maksNavn %>" autocomplete="off">
+                </div>
+                <button type="button" class="knapp liten" id="bs-lagre"><%= t('intercom.baseLagre') %></button>
+            </div>
+            <p class="intercom-merk" id="bs-lagre-melding" role="status"></p>
+        </section>
     <% } %>
 </main>
 
@@ -54,6 +76,10 @@ window.INTERCOM_BASE = {
     lagring: <%- jsonForScript('showflow-intercom-base-' + tenant.id) %>,
     kanaler: <%- jsonForScript(kanaler.map((k) => ({ id: k.id, navn: k.navn }))) %>,
     maksPorter: 8,
+    // Oppsettene som er lagret på organisasjonen (v1.86), og det som trengs for å lagre og slette dem.
+    baser: <%- jsonForScript(baser) %>,
+    oppsettUrl: <%- jsonForScript(oppsettUrl) %>,
+    csrf: <%- jsonForScript(csrf) %>,
     tekst: {
         ikkeTilkoblet: <%- jsonForScript(t('intercom.ikkeTilkoblet')) %>,
         kobler: <%- jsonForScript(t('intercom.kobler')) %>,
@@ -89,6 +115,19 @@ window.INTERCOM_BASE = {
         forFaKanaler: <%- jsonForScript(t('intercom.forFaKanaler')) %>,
         lukkAdvarsel: <%- jsonForScript(t('intercom.lukkAdvarsel')) %>,
         sammeKanal: <%- jsonForScript(t('intercom.sammeKanal')) %>,
+        hent: <%- jsonForScript(t('intercom.baseHent')) %>,
+        slett: <%- jsonForScript(t('felles.slett')) %>,
+        slettBekreft: <%- jsonForScript(t('intercom.baseSlettBekreft')) %>,
+        hentet: <%- jsonForScript(t('intercom.baseHentet')) %>,
+        lagret: <%- jsonForScript(t('intercom.baseLagret')) %>,
+        slettet: <%- jsonForScript(t('intercom.baseSlettet')) %>,
+        velgLagret: <%- jsonForScript(t('intercom.baseVelgLagret')) %>,
+        lagreFeil: <%- jsonForScript(t('intercom.baseLagreFeil')) %>,
+        navnMangler: <%- jsonForScript(t('intercom.baseNavnMangler')) %>,
+        fullt: <%- jsonForScript(t('intercom.baseFullt', { n: maksBaser })) %>,
+        ikkeFunnet: <%- jsonForScript(t('intercom.ikkeFunnet')) %>,
+        ukjentLydkort: <%- jsonForScript(t('intercom.ukjentLydkort')) %>,
+        enhetMangler: <%- jsonForScript(t('intercom.baseEnhetMangler')) %>,
     },
 };
 </script>

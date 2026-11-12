@@ -3,7 +3,8 @@
  * og kanaloppsettet.
  *
  *  - `/intercom`            for alle innloggede: lytt og snakk på kanalene.
- *  - `/intercom/base`       basestasjonen: en PC med lydkort koblet til et kablet anlegg (admin, og gruppen «Basestasjoner»).
+ *  - `/intercom/base`       basestasjonen: en PC med lydkort koblet til et kablet anlegg (admin, og gruppen «Basestasjoner»),
+ *                           og oppsettene den har lagret på organisasjonen (`/intercom/base/oppsett`, v1.86).
  *  - `/intercom/kanaler`    kanalene (admin og ansatt), også i Innstillinger.
  *
  * Mikrofonen er stengt for hele appen (Permissions-Policy i server.js) og åpnes bare her (`MIKROFON_TILLATT`).
@@ -86,11 +87,33 @@ router.get('/token', (req, res) => {
 
 router.get('/base', kreverIntercomBase, async (req, res) => {
     res.set('Permissions-Policy', MIKROFON_TILLATT);
+    const [kanaler, baser] = await Promise.all([intercomRepo.hentKanaler(req.tenant.id), intercomRepo.hentBaser(req.tenant.id)]);
     res.render('intercomBase', {
-        kanaler: await intercomRepo.hentKanaler(req.tenant.id),
+        kanaler,
+        baser,
+        csrf: sikreCsrf(req),
         tokenUrl: `${req.tenant.basePath}/intercom/base/token`,
+        oppsettUrl: `${req.tenant.basePath}/intercom/base/oppsett`,
+        maksBaser: intercomRepo.MAKS_BASER,
+        maksNavn: intercomRepo.MAKS_NAVN,
         kanSetteOpp: kanSetteOpp(res),
     });
+});
+
+// Basestasjonens oppsett lagret på organisasjonen (v1.86), for dem som får kjøre en basestasjon. Fra
+// public/intercom/base.js med fetch og JSON, så en lagring ikke laster siden på nytt mens basestasjonen kjører.
+// Svaret har hele lista, så siden viser det som faktisk står lagret (renset av repos/intercom.js#rensPorter).
+router.post('/base/oppsett', kreverIntercomBase, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false, feil: 'csrf' });
+    const svar = await intercomRepo.lagreBase(req.tenant.id, req.body.navn, req.body.porter);
+    if (typeof svar === 'string') return res.status(400).json({ ok: false, feil: svar });
+    res.json({ ok: true, id: svar.id, baser: await intercomRepo.hentBaser(req.tenant.id) });
+});
+
+router.post('/base/oppsett/:id/slett', kreverIntercomBase, async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false, feil: 'csrf' });
+    await intercomRepo.slettBase(req.tenant.id, Number(req.params.id) || 0);
+    res.json({ ok: true, baser: await intercomRepo.hentBaser(req.tenant.id) });
 });
 
 router.get('/base/token', kreverIntercomBase, (req, res) => {

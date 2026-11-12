@@ -1,3 +1,4 @@
+const { passordMerke } = require('../oktSikkerhet');
 const { lagRouter } = require('../ruter');
 const router = lagRouter();
 
@@ -65,10 +66,11 @@ router.post('/:token', async (req, res) => {
     const bruker = await usersRepo.finn(utfall.tenantId, utfall.userId);
     const tenant = await tenantsRepo.hentTenantVedId(utfall.tenantId);
     req.session.user = {
+        passordMerke: passordMerke(bruker),
         id: bruker.id, tenantId: tenant.id, rolle: bruker.rolle, navn: bruker.navn, epost: bruker.epost,
         sprak: bruker.sprak || null, tema: bruker.tema || null,
     };
-    req.session.konto = bruker.konto_id ? { id: bruker.konto_id } : null;
+    req.session.konto = bruker.konto_id ? { id: bruker.konto_id, passordMerke: passordMerke(bruker) } : null;
     res.redirect(`/t/${tenant.slug}/admin`);
 });
 

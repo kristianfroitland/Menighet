@@ -2,6 +2,8 @@ const { lagRouter } = require('../ruter');
 const router = lagRouter();
 
 const utilgjengelighetRepo = require('../repos/utilgjengelighet');
+const meetingsRepo = require('../repos/meetings');
+const { formaterDato, iDag } = require('../helpers');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverInnlogget } = require('../middleware/tenant');
 
@@ -33,9 +35,15 @@ router.post('/slett', async (req, res) => {
 
 router.get('/', async (req, res) => {
     const bruker = res.locals.session.user;
-    const perioder = bruker ? await utilgjengelighetRepo.hentForBruker(req.tenant.id, bruker.id) : [];
+    const [perioder, vakter] = bruker ? await Promise.all([
+        utilgjengelighetRepo.hentForBruker(req.tenant.id, bruker.id),
+        meetingsRepo.hentKommendeVakter(req.tenant.id, bruker.id, iDag()),
+    ]) : [[], []];
     res.render('mineDatoer', {
         perioder,
+        vakter: vakter.slice(0, 5),
+        flereVakter: vakter.length > 5,
+        formaterDato,
         harPersonligKonto: !!bruker,
         csrf: sikreCsrf(req),
     });

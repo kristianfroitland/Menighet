@@ -15,7 +15,6 @@ const styringRepo = require('../repos/styring');
 const { leggTilDager } = require('../moteserie');
 const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
-const easyworship = require('../easyworship');
 const varsling = require('../varsling');
 const malerRepo = require('../repos/kjoreplanMaler');
 const serierRepo = require('../repos/moteserier');
@@ -57,7 +56,6 @@ for (const [sti, modul] of [
     ['/:id/publiser', 'kjoreplan'],
     ['/:id/program', 'kjoreplan'],
     ['/:id/program.pdf', 'kjoreplan'],
-    ['/:id/easyworship.ewsx', 'sanger'],
 ]) router.use(sti, kreverModul(modul));
 
 /**
@@ -357,11 +355,12 @@ router.post('/:id/legg-til-punkt', async (req, res) => {
     if (erOvelse && !mote.ovelse) return res.redirect(tilbake);
     if (tittel) {
         const sangId = await lesSangId(req);
-        await meetingsRepo.leggTilPunkt(req.tenant.id, mote.id, {
+        const id = await meetingsRepo.leggTilPunkt(req.tenant.id, mote.id, {
             tittel, type, sangId,
             arrangementId: await lesArrangementId(req, sangId),
             toneart, tempoBpm, taktart, notat, varighetMin, erOvelse,
         });
+        if (id) await aktivitet.logg(req, res, 'plan.punktLagtTil', { mote: aktivitet.moteVerdi(mote), punkt: tittel, erOvelse });
         await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
             nyTekst: notat,
             gammelTekst: '',
@@ -399,6 +398,7 @@ router.post('/:id/ovelse/fjern', async (req, res) => {
         }
     }
     await meetingsRepo.fjernOvelse(req.tenant.id, mote.id);
+    if (mote.ovelse) await aktivitet.logg(req, res, 'plan.ovelseFjernet', { mote: aktivitet.moteVerdi(mote) });
     res.redirect(tilbake);
 });
 
@@ -496,6 +496,7 @@ router.post('/:id/importer-mal', async (req, res) => {
     if (ovelse) await meetingsRepo.settOvelse(req.tenant.id, mote.id, ovelse);
     const kilde = malerRepo.punkterFraMal(mal, !!(mote.ovelse || ovelse));
     const nyeIder = await meetingsRepo.leggTilPunkter(req.tenant.id, mote.id, kilde);
+    if (nyeIder.length || ovelse) await aktivitet.logg(req, res, 'plan.malImportert', { mote: aktivitet.moteVerdi(mote), mal: mal.navn });
     await knyttRollerTilNye(req, mote, nyeIder, kilde);
     const antall = nyeIder.length;
     await kringkastOppdatering(mote.id);
@@ -524,11 +525,15 @@ router.post('/:id/kopier-fra-mote', async (req, res) => {
     }));
     // Øvelsen følger med. Har dette møtet ingen ennå, får den samme klokkeslett og samme avstand til
     // møtet som i kilden (lørdagen før); har det en, legges punktene nederst i den, som for møteplanen.
-    if (kilde.ovelse && !mote.ovelse) {
+    const kopiererOvelse = kilde.ovelse && !mote.ovelse;
+    if (kopiererOvelse) {
         const dager = Math.round((Date.parse(kilde.ovelse.dato) - Date.parse(kilde.dato)) / 86400000);
         await meetingsRepo.settOvelse(req.tenant.id, mote.id, { dato: leggTilDager(mote.dato, dager), tid: kilde.ovelse.tid });
     }
     const nyeIder = await meetingsRepo.leggTilPunkter(req.tenant.id, mote.id, kildePunkter);
+    if (nyeIder.length || kopiererOvelse) {
+        await aktivitet.logg(req, res, 'plan.kopiert', { mote: aktivitet.moteVerdi(mote), kildeMote: aktivitet.moteVerdi(kilde) });
+    }
     await knyttRollerTilNye(req, mote, nyeIder, kildePunkter);
     const antall = nyeIder.length;
     await kringkastOppdatering(mote.id);
@@ -565,7 +570,8 @@ router.post('/:id/sorter-punkter', async (req, res) => {
 
     let ider = req.body.rekkefolge || [];
     if (!Array.isArray(ider)) ider = String(ider).split(',');
-    await meetingsRepo.settRekkefolge(req.tenant.id, mote.id, ider);
+    const endret = await meetingsRepo.settRekkefolge(req.tenant.id, mote.id, ider);
+    if (endret) await aktivitet.logg(req, res, 'plan.sortert', { mote: aktivitet.moteVerdi(mote), erOvelse: endret.erOvelse });
     await kringkastOppdatering(mote.id);
     // De nye klokkeslettene, så siden slipper å regne ut det samme en gang til.
     const etter = await meetingsRepo.finn(req.tenant.id, mote.id);
@@ -609,7 +615,12 @@ router.post('/:id/oppdater-punkt', async (req, res) => {
 
     // Rollene silles mot organisasjonens egne — se punktRoller.sett().
     const alleRoller = await staffingRolesRepo.hentForMote(req.tenant.id, mote.id);
-    await punktRollerRepo.sett(for_.id, lesPunktRoller(req), alleRoller.map((r) => r.id));
+    const roller = await punktRollerRepo.sett(for_.id, lesPunktRoller(req), alleRoller.map((r) => r.id));
+    const gamleRoller = new Set(for_.rolleIder);
+    if (for_.endret || roller.length !== gamleRoller.size || roller.some((id) => !gamleRoller.has(id))) {
+        const punkt = valgtSangId && valgtSangId === for_.sangId ? for_.tittel : tittel;
+        await aktivitet.logg(req, res, 'plan.punktEndret', { mote: aktivitet.moteVerdi(mote), punkt, erOvelse: for_.erOvelse });
+    }
 
     // Kun omtaler som er NYE siden forrige lagring varsles — retter man en
     // skrivefeil i notatet, skal ikke alle som står nevnt pinges på nytt.
@@ -720,12 +731,15 @@ router.post('/:id/slett-punkt', async (req, res) => {
     // Punktet MÅ høre til dette møtet FØR filene slettes: før v1.62 slettet en id fra et
     // annet møte filene der, mens punktet (og radene) ble stående — «Fant ikke filen».
     const punktId = Number(req.body.punktId);
-    if (!meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) return res.redirect(tilbake);
+    const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
+    if (!punkt) return res.redirect(tilbake);
     for (const fil of await vedleggRepo.hentForPunkt(req.tenant.id, punktId)) {
         await vedlegg.slettFraDisk(req.tenant.id, punktId, fil.lagret_filnavn);
     }
 
-    await meetingsRepo.slettPunkt(req.tenant.id, mote.id, punktId);
+    if (await meetingsRepo.slettPunkt(req.tenant.id, mote.id, punktId)) {
+        await aktivitet.logg(req, res, 'plan.punktSlettet', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
+    }
     await kringkastOppdatering(mote.id);
     res.redirect(tilbake);
 });
@@ -736,7 +750,8 @@ router.post('/:id/flytt-punkt', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
 
-    await meetingsRepo.flyttPunkt(req.tenant.id, mote.id, req.body.punktId || '', req.body.retning || '');
+    const punkt = await meetingsRepo.flyttPunkt(req.tenant.id, mote.id, req.body.punktId || '', req.body.retning || '');
+    if (punkt) await aktivitet.logg(req, res, 'plan.punktFlyttet', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
     res.redirect(tilbake);
 });
 
@@ -861,7 +876,11 @@ router.post('/:id/styring/synk', async (req, res) => {
         const endringer = Object.entries(varigheter)
             .map(([id, min]) => [Number(id), lesVarighet(min)])
             .filter(([id, min]) => min && liste.some((p) => p.id === id));
-        if (endringer.length) await meetingsRepo.settVarigheter(req.tenant.id, mote.id, endringer);
+        if (endringer.length) {
+            for (const punkt of await meetingsRepo.settVarigheter(req.tenant.id, mote.id, endringer)) {
+                await aktivitet.logg(req, res, 'plan.punktEndret', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
+            }
+        }
     }
     if (punktId === null) {
         await meetingsRepo.settAktivtPunkt(req.tenant.id, mote.id, null);
@@ -911,7 +930,10 @@ router.post('/:id/styring/punkt', async (req, res) => {
     const notat = (req.body.punktNotat || '').trim();
     const punkt = meetingsRepo.livePunkter(mote).find((p) => p.id === Number(req.body.punktId));
     if (!punkt || (!tittel && !punkt.sangId)) return res.status(400).json({ ok: false });
-    await meetingsRepo.oppdaterPunktKjapt(req.tenant.id, mote.id, punkt.id, { tittel, varighetMin: lesVarighet(req.body.varighetMin), notat });
+    const forrige = await meetingsRepo.oppdaterPunktKjapt(req.tenant.id, mote.id, punkt.id, { tittel, varighetMin: lesVarighet(req.body.varighetMin), notat });
+    if (forrige && forrige.endret) {
+        await aktivitet.logg(req, res, 'plan.punktEndret', { mote: aktivitet.moteVerdi(mote), punkt: punkt.sangId ? punkt.tittel : tittel, erOvelse: punkt.erOvelse });
+    }
     await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
         nyTekst: notat,
         gammelTekst: punkt.notat || '',
@@ -929,7 +951,8 @@ router.post('/:id/styring/nytt-punkt', async (req, res) => {
     const { mote, status } = funn;
     const tittel = (req.body.tittel || '').trim();
     if (!tittel) return res.status(400).json({ ok: false });
-    await meetingsRepo.leggTilEtterAktivt(req.tenant.id, mote.id, { tittel, type: 'annet', varighetMin: lesVarighet(req.body.varighetMin) });
+    const punkt = await meetingsRepo.leggTilEtterAktivt(req.tenant.id, mote.id, { tittel, type: 'annet', varighetMin: lesVarighet(req.body.varighetMin) });
+    if (punkt) await aktivitet.logg(req, res, 'plan.punktLagtTil', { mote: aktivitet.moteVerdi(mote), punkt: tittel, erOvelse: punkt.erOvelse });
     await kringkastOppdatering(mote.id);
     res.json({ ...styringData(req, res, await meetingsRepo.finn(req.tenant.id, mote.id)), styring: status });
 });
@@ -984,24 +1007,6 @@ router.get('/:id/program.pdf', async (req, res) => {
             visFeil(res, 500, 'feilside.pdf');
         }
     }
-});
-
-// Møtets sanger som en EasyWorship 7-timeplan (v1.56), se src/easyworship.js.
-// Filnavnet er bare datoen, slik EW-brukere pleier å navngi timeplanene sine.
-router.get('/:id/easyworship.ewsx', async (req, res) => {
-    const mote = await hentMoteEllerSendTilAdmin(req, res);
-    if (!mote) return;
-
-    let fil;
-    try {
-        fil = await easyworship.lagEwsx(easyworship.sangerFraMote(mote));
-    } catch (feil) {
-        console.error('EasyWorship-eksport feilet:', feil.message);
-        return visFeil(res, 500);
-    }
-    res.set('Content-Type', 'application/octet-stream');
-    res.set('Content-Disposition', `attachment; filename="${mote.dato}.ewsx"`);
-    res.send(fil);
 });
 
 async function renderProgramHtml(req, mote, app, valg = {}) {
