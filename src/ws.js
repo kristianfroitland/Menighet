@@ -305,8 +305,17 @@ async function byggStatus(mote, userId, sprak, rolle) {
     // ble tidligere bygget ÉN gang server-side ved sidelasting, og sto derfor
     // tom for alltid hvis man åpnet live-visningen før kjøreplanen var laget —
     // mens «nå»-visningen fylte seg fint, siden den alltid har kommet herfra.
-    const mineNotater = await punktNotaterRepo.hentForBrukerOgMote(mote.tenantId, userId, mote.id);
+    // Egne notater med delingen, og det ANDRE har delt med denne personen (v1.88). Hvem som får se et delt notat,
+    // står i spørringen i repos/punktNotater.js: statusen bygges per tilkobling, så ingen får andres private notater.
+    const [egne, delte] = await Promise.all([
+        punktNotaterRepo.hentEgneMedDeling(mote.tenantId, userId, mote.id),
+        punktNotaterRepo.hentDelteForLeser(mote.tenantId, userId, mote.id),
+    ]);
+    const mineNotater = {};
+    for (const [punktId, n] of Object.entries(egne.perPunkt)) mineNotater[punktId] = n.notat;
     const mittNotat = aktivt ? mineNotater[aktivt.id] || '' : '';
+    // Hvem notatet på det aktive punktet deles med. Uten notat: det huskede valget, som et nytt notat herfra får.
+    const minDeling = aktivt ? egne.perPunkt[aktivt.id] || egne.husket : null;
 
     // Rollene DENNE brukeren er satt opp på i møtet. Sendes med slik at
     // klienten kan slå «vis kun mine punkter» av og på uten å spørre serveren
@@ -332,6 +341,7 @@ async function byggStatus(mote, userId, sprak, rolle) {
             rolleIder: k.rolleIder || [],
             rolleNavn: k.rolleNavn || [],
             mittNotat: mineNotater[k.id] || null,
+            delteNotater: delte[k.id] || [],
         })),
         aktivt: aktivt
             ? {
@@ -343,6 +353,8 @@ async function byggStatus(mote, userId, sprak, rolle) {
                   varighetMin: aktivt.varighetMin || null,
                   startetAt: mote.aktivtPunktStartetAt,
                   mittNotat: mittNotat || null,
+                  delteNotater: delte[aktivt.id] || [],
+                  minDeling: { alle: minDeling.alle, roller: minDeling.rolleNavn },
               }
             : null,
         // typeKey er den rå DB-verdien ('sang','tale',...), uavhengig av

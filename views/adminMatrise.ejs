@@ -130,6 +130,7 @@
 </main>
     </div>
 
+<script src="<%= eiendel('/personvelger.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 /**
  * Bemanning rett i matrisen.
@@ -155,6 +156,8 @@
         feilet: t('matrise.lagringFeilet'),
         utilgjengelig: t('matrise.utilgjengelig'),
         staarPaa: t('matrise.staarPaa'),
+        vanligRolle: t('matrise.vanligRolle'),
+        andre: t('matrise.andre'),
         ingenPersoner: t('matrise.ingenPersoner'),
         oversett: t('matrise.oversett'),
         bekreftet: t('svar.tagBekreftet'),
@@ -227,7 +230,8 @@
             liste.textContent = TEKST.ingenPersoner;
         }
 
-        PERSONER.forEach(function (p) {
+        // De som har rollen blant sine vanlige roller, står først (v1.88, public/personvelger.js).
+        var leggTil = function (p) {
             var rad = document.createElement('label');
             rad.className = 'matrise-velg-rad';
             var boks = document.createElement('input');
@@ -259,7 +263,18 @@
                 rad.appendChild(m);
             }
             liste.appendChild(rad);
-        });
+        };
+        var gruppe = function (tekst) {
+            var o = document.createElement('div');
+            o.className = 'matrise-velg-gruppe';
+            o.textContent = tekst;
+            liste.appendChild(o);
+        };
+        var grupper = window.personerForRolle(PERSONER, rolleId);
+        if (grupper.delt) gruppe(TEKST.vanligRolle);
+        grupper.faste.forEach(leggTil);
+        if (grupper.delt) gruppe(TEKST.andre);
+        grupper.andre.forEach(leggTil);
 
         velger.hidden = false;
         plasser();

@@ -191,7 +191,7 @@
         <% } else if (mote.ovelse.punkter.length === 0) { %>
             <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
         <% } else { %>
-            <ul class="mote-liste">
+            <ul class="mote-liste plan-punkter">
                 <% mote.ovelse.punkter.forEach(function (punkt, i) { %>
                     <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
                         <div>
@@ -215,9 +215,9 @@
         <% } else if (mote.kjoreplan.length === 0) { %>
             <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
         <% } else { %>
-            <ul class="mote-liste">
+            <ul class="mote-liste plan-punkter">
                 <% mote.kjoreplan.forEach(function(punkt, i) { %>
-                    <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
+                    <li class="mote-rad" id="punkt-<%= punkt.id %>" style="flex-direction:column; align-items:stretch;">
                         <div>
                             <% if (tider) { %><span class="punkt-klokke"><%= tider.starter[i] %></span><% } %>
                             <% if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
@@ -225,15 +225,43 @@
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
                         </div>
-                        <%# Ditt eget notat (v1.84): bak en liten knapp, så siden ikke blir lang på telefon. Åpent når det står noe. %>
+                        <%# Notater andre har delt med meg (v1.88): hvem som får se dem, avgjøres i repos/punktNotater.js. %>
+                        <% if ((delteNotater[punkt.id] || []).length > 0) { %>
+                            <ul class="delte-notater" aria-label="<%= t('notat.delteMedDeg') %>">
+                                <% delteNotater[punkt.id].forEach(function (d) { %>
+                                    <li class="delt-notat"><span class="delt-notat-navn"><%= d.navn %></span> <span class="delt-notat-tekst"><%= d.notat %></span></li>
+                                <% }); %>
+                            </ul>
+                        <% } %>
+                        <%# Ditt eget notat (v1.84): bak en liten knapp, så siden ikke blir lang på telefon. Åpent når det står noe.
+                            Delingen (v1.88): rollene på møtet og «alle». Et punkt uten notat har valget fra notatet du endret sist. %>
                         <% if (session.user && session.user.id) { %>
-                            <details class="punkt-notat"<% if (mineNotater[punkt.id]) { %> open<% } %>>
-                                <summary><%= t('mote.mittNotat') %></summary>
-                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" style="display:flex; gap:0.4rem; margin-top:0.4rem;">
+                            <% var egetNotat = egneNotater.perPunkt[punkt.id] || null; %>
+                            <% var delValg = egetNotat || egneNotater.husket; %>
+                            <% var erDelt = !!egetNotat && (egetNotat.alle || egetNotat.rolleIder.length > 0); %>
+                            <details class="punkt-notat"<% if (egetNotat) { %> open<% } %>>
+                                <summary><%= t('mote.mittNotat') %><% if (erDelt) { %> <span class="tag delt-merke"><%= t('notat.delt') %></span><% } %></summary>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" class="punkt-notat-skjema">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="punktId" value="<%= punkt.id %>">
-                                    <input type="text" name="notat" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>" value="<%= mineNotater[punkt.id] || '' %>" style="flex:1;">
-                                    <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
+                                    <input type="hidden" name="delSkjema" value="1">
+                                    <div class="punkt-notat-rad">
+                                        <input type="text" name="notat" maxlength="5000" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>" value="<%= egetNotat ? egetNotat.notat : '' %>">
+                                        <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
+                                    </div>
+                                    <fieldset class="del-med">
+                                        <legend><%= t('notat.delMed') %></legend>
+                                        <% delRoller.forEach(function (rolle) { %>
+                                            <label class="del-valg"><input type="checkbox" name="delRolle" value="<%= rolle.id %>"<% if (delValg.rolleIder.includes(rolle.id)) { %> checked<% } %>><span><%= rolle.navn %></span></label>
+                                        <% }); %>
+                                        <label class="del-valg"><input type="checkbox" name="delAlle" value="1"<% if (delValg.alle) { %> checked<% } %>><span><%= t('notat.delAlle') %></span></label>
+                                    </fieldset>
+                                    <p class="hjelpetekst del-status">
+                                        <% if (delValg.alle) { %><%= t('notat.delesMedAlle') %>
+                                        <% } else if (delValg.rolleNavn.length > 0) { %><%= t('notat.delesMed', { hvem: delValg.rolleNavn.join(', ') }) %>
+                                        <% } else if (egetNotat) { %><%= t('notat.bareDu') %>
+                                        <% } else { %><%= t('notat.delHint') %><% } %>
+                                    </p>
                                 </form>
                             </details>
                         <% } %>

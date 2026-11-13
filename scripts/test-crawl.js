@@ -519,6 +519,13 @@ function fargesjekk() {
         Object.keys({ ...mork, ...auto }).filter((k) => mork[k] !== auto[k]), []);
     sjekk('utskrift setter tilbake hver farge mørk modus endrer, til den lyse verdien',
         Object.keys(mork).filter((k) => utskrift[k] !== lys[k]), []);
+    // Linjene mellom rader (v1.88): --papir-mork som linje var 1,07:1 mot kortet i mørk modus, altså usynlig.
+    const linjer = (kart, navn, minst) => ['flate', 'papir'].map((b) => [b, kontrast(los('var(--skille)', kart), los(`var(--${b})`, kart))])
+        .filter(([, k]) => k < minst).map(([b, k]) => `${navn}: --skille på --${b} = ${k.toFixed(2)}`);
+    sjekk('skillelinjene synes mot kortet og bakgrunnen: minst 1,1:1 i lys modus og 1,5:1 i mørk',
+        [...linjer(lys, 'lys', 1.1), ...merker.flatMap((merke) => linjer({ ...lys, ...mork, grantre: merke }, `mørk ${merke}`, 1.5))], []);
+    sjekk('ingen linje tegnes med --papir-mork (en flatefarge, usynlig som linje i mørk modus): bruk --skille',
+        [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(border[\w-]*|outline)\s*:[^;{}]*var\(--papir-mork\)/g)].map((m) => m[0].slice(0, 60)), []);
     // Lys live-modus lånte --papir/--tekst og ble mørk da appen var mørk (funnet i 1.55).
     const liveLys = variabler(blokk('.live-bakgrunn.live-lys {'));
     sjekk('lys live-modus bruker ingen app-farger som mørk modus bytter',

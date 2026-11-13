@@ -390,7 +390,7 @@ async function main() {
             const ondId = (await rader())[1].id;
             r = await slett(moteleder, ondId, { csrf: mlCsrf });
             sjekk('...med CSRF slettes det, og svaret har lista som er igjen', [r.status, JSON.parse(r.tekst).baser.map((b) => b.navn), (await rader()).length], [200, ['Hovedsal scene'], 1]);
-            sjekk('...en id som ikke er et tall, gjør ingenting', [(await slett(moteleder, 'abc', { csrf: mlCsrf })).status, (await rader()).length], [200, 1]);
+            sjekk('...en id som ikke er et tall, er en adresse som ikke finnes (v1.88), og gjør ingenting', [(await slett(moteleder, 'abc', { csrf: mlCsrf })).status, (await rader()).length], [404, 1]);
 
             for (let i = 2; i <= intercomRepo.MAKS_BASER; i++) await json(moteleder, OPP, { csrf: mlCsrf, navn: `Sal ${i}`, porter: [port()] });
             r = await json(moteleder, OPP, { csrf: mlCsrf, navn: 'En for mye', porter: [port()] });

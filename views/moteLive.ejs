@@ -160,6 +160,9 @@ const TEKST = {
     lagrer: <%- jsonForScript(t('stand.lagrer')) %>,
     lagret: <%- jsonForScript(t('stand.lagret')) %>,
     lagringFeilet: <%- jsonForScript(t('live.lagringFeilet')) %>,
+    delesMed: <%- jsonForScript(t('notat.delesMed')) %>,
+    delesMedAlle: <%- jsonForScript(t('notat.delesMedAlle')) %>,
+    bareDu: <%- jsonForScript(t('notat.bareDu')) %>,
     lagringFeiletNett: <%- jsonForScript(t('live.lagringFeiletNett')) %>
 };
 function tekst(mal, n) { return String(mal).replace('{n}', n); }
@@ -302,6 +305,31 @@ function oppdaterMineKnapp() {
     knapp.classList.toggle('aktiv', kunMine);
 }
 
+/** Notater andre har delt med meg (v1.88): «Navn: tekst», én linje per notat. */
+function delteHtml(notater, klasse) {
+    return (notater || []).map(function (n) {
+        return '<div class="' + klasse + '"><span class="live-delt-navn">' + escapeHtml(n.navn) + ':</span> ' + escapeHtml(n.notat) + '</div>';
+    }).join('');
+}
+
+/**
+ * Det delte på det aktive punktet, og hvem mitt eget notat deles med. Egen funksjon fordi resten av punktet bare
+ * tegnes når punktet byttes (ellers ville notatfeltet blitt tømt mens en skriver), mens et delt notat kan komme når som helst.
+ */
+function tegnDelte(aktivt) {
+    const boks = document.getElementById('live-delte');
+    if (boks) {
+        boks.innerHTML = delteHtml(aktivt.delteNotater, 'live-delt-notat');
+        boks.hidden = (aktivt.delteNotater || []).length === 0;
+    }
+    const deling = document.getElementById('live-notat-deling');
+    if (deling) {
+        const d = aktivt.minDeling || {};
+        deling.textContent = d.alle ? TEKST.delesMedAlle
+            : (d.roller || []).length > 0 ? TEKST.delesMed.replace('{hvem}', d.roller.join(', ')) : TEKST.bareDu;
+    }
+}
+
 function byggListe(kjoreplanFull) {
     const kjoreplan = synligePunkter(kjoreplanFull);
     const signatur = JSON.stringify(kjoreplan) + '|' + kunMine;
@@ -332,6 +360,7 @@ function byggListe(kjoreplanFull) {
         if (punkt.notat) {
             html += '<div class="live-liste-notat">' + escapeHtml(punkt.notat) + '</div>';
         }
+        html += delteHtml(punkt.delteNotater, 'live-liste-delt');
         html += '</div>';
         li.innerHTML = html;
         ul.appendChild(li);
@@ -401,6 +430,7 @@ function visStatus(data) {
         return;
     }
     if (data.aktivt.tittel === sisteVisteTittel) {
+        tegnDelte(data.aktivt);
         oppdaterListeMarkering();
         return;
     }
@@ -422,6 +452,7 @@ function visStatus(data) {
     if (data.aktivt.notat) {
         html += '<div class="live-notat">' + escapeHtml(data.aktivt.notat) + '</div>';
     }
+    html += '<div class="live-delte" id="live-delte" hidden></div>';
     if (aktivtPunkt && VIS_NEDTELLING) {
         html += '<div class="live-nedtelling-etikett">' + escapeHtml(TEKST.tidIgjenPunkt) + '</div>';
         html += '<div class="live-nedtelling" id="live-nedtelling"></div>';
@@ -436,10 +467,12 @@ function visStatus(data) {
         html += '<div class="live-notat-boks">';
         html += '<label for="live-notat-felt">' + escapeHtml(TEKST.mittNotatPunkt) + '</label>';
         html += '<textarea id="live-notat-felt" placeholder="<%= t('live.notatHint') %>">' + escapeHtml(data.aktivt.mittNotat || '') + '</textarea>';
+        html += '<div class="live-notat-deling" id="live-notat-deling"></div>';
         html += '<div class="live-notat-status" id="live-notat-status"></div>';
         html += '</div>';
     }
     innhold.innerHTML = html;
+    tegnDelte(data.aktivt);
     oppdaterNedtelling();
     oppdaterListeMarkering();
     // Byttes punktet mens en usendt lagring fortsatt henger igjen fra FORRIGE

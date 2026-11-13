@@ -131,6 +131,7 @@
 </main>
     </div>
 
+<script src="<%= eiendel('/personvelger.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 (function () {
     var tabell = document.querySelector('[data-ss-tabell]');
@@ -151,6 +152,8 @@
         feilet: t('matrise.lagringFeilet'),
         utilgjengelig: t('matrise.utilgjengelig'),
         staarPaa: t('matrise.staarPaa'),
+        vanligRolle: t('matrise.vanligRolle'),
+        andre: t('matrise.andre'),
         ogsaaPaa: t('ss.ogsaaPaa'),
         ingenPersoner: t('matrise.ingenPersoner'),
         oversett: t('matrise.oversett'),
@@ -226,7 +229,8 @@
         liste.innerHTML = '';
         if (PERSONER.length === 0) liste.textContent = TEKST.ingenPersoner;
 
-        PERSONER.forEach(function (p) {
+        // De som har rollen blant sine vanlige roller, står først (v1.88, public/personvelger.js).
+        var leggTil = function (p) {
             var rad = document.createElement('label');
             rad.className = 'matrise-velg-rad';
             var boks = document.createElement('input');
@@ -261,7 +265,18 @@
                 rad.appendChild(em);
             }
             liste.appendChild(rad);
-        });
+        };
+        var gruppe = function (tekst) {
+            var o = document.createElement('div');
+            o.className = 'matrise-velg-gruppe';
+            o.textContent = tekst;
+            liste.appendChild(o);
+        };
+        var grupper = window.personerForRolle(PERSONER, rolleId);
+        if (grupper.delt) gruppe(TEKST.vanligRolle);
+        grupper.faste.forEach(leggTil);
+        if (grupper.delt) gruppe(TEKST.andre);
+        grupper.andre.forEach(leggTil);
 
         velger.hidden = false;
         plasser();

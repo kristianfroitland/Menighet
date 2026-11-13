@@ -11,7 +11,7 @@ const { sjekkliste } = require('../oppsettsjekk');
 const kalenderRepo = require('../repos/kalender');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverAnsattEllerHoyere, kreverMoteRedigering, kreverModul } = require('../middleware/tenant');
-const { formaterDato, gyldigDato } = require('../helpers');
+const { formaterDato, gyldigDato, iDag } = require('../helpers');
 const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const bemanning = require('../bemanning');
 const matRepo = require('../repos/mat');
@@ -285,11 +285,13 @@ router.get('/matrise', async (req, res) => {
     // Kun framover. Taket er nå på RADER, ikke kolonner: med datoene nedover
     // tåler tabellen langt flere møter enn da de lå bortover, så 20 i stedet
     // for 10 — det dekker et halvår med ukentlige møter.
-    const idag = new Date().toISOString().slice(0, 10);
-    const [moter, roller, personer] = await Promise.all([
+    // iDag (v1.88): med UTC sto gårsdagens møte her den første timen etter midnatt.
+    const idag = iDag();
+    const [moter, roller, personer, vanligeRoller] = await Promise.all([
         meetingsRepo.hentKommende(req.tenant.id, idag, 20),
         staffingRolesRepo.hentAlle(req.tenant.id),
         usersRepo.hentAlle(req.tenant.id),
+        usersRepo.hentVanligeRoller(req.tenant.id),
     ]);
 
     const navnFor = new Map(personer.map((p) => [p.id, p.navn]));
@@ -339,7 +341,8 @@ router.get('/matrise', async (req, res) => {
         // Personvelgeren bygges i nettleseren av denne lista, i stedet for at
         // hver celle rendrer sine egne avkryssingsbokser: 20 møter × 6 roller
         // × 20 personer ville vært 2400 skjulte felter i sida.
-        personer: personer.map((p) => ({ id: p.id, navn: p.navn })),
+        // `roller` er personens «Vanlige roller» (v1.88): velgeren setter dem som har cellens rolle, først.
+        personer: personer.map((p) => ({ id: p.id, navn: p.navn, roller: vanligeRoller[p.id] || [] })),
         utilgjengelighet,
         // Hvem som står på hvilken rolle, brukt til å gråne ut en person som
         // allerede er opptatt et annet sted i samme møte.

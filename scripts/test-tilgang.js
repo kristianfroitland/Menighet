@@ -1366,6 +1366,8 @@ async function kjor() {
         const { lagOversetter } = require('../src/i18n');
         const { visFeil } = require('../src/feilside');
         const app = express();
+        // Komprimering som i server.js: med den var en feil fra en async rute et brutt svar fra 1.73 til 1.87.
+        app.use(require('compression')());
         app.set('view engine', 'ejs');
         app.set('views', path.join(__dirname, '..', 'views'));
         app.locals.appVersjon = 'test';
@@ -1373,6 +1375,18 @@ async function kjor() {
         app.locals.eiendel = require('../src/eiendeler').eiendel;
         app.use((req, res, next) => { res.locals.t = lagOversetter(req.query.sprak); res.locals.session = {}; next(); });
         app.get('/kast', () => { throw new Error(`${merke} G`); });
+        // Slik rutene i appen er laget: lagRouter og async. Feilen kommer etter en await, som en SQL-feil gjør.
+        const { lagRouter } = require('../src/ruter');
+        const ruter = lagRouter();
+        const etterVent = () => new Promise((r) => setImmediate(r));
+        ruter.use('/mellom', async () => { await etterVent(); throw new Error(`${merke} I`); });
+        ruter.get('/async', async () => { await etterVent(); throw new Error(`${merke} H`); });
+        ruter.get('/synk', () => { throw new Error(`${merke} J`); });
+        ruter.get('/ok', async (req, res) => { await etterVent(); res.send('fint'); });
+        app.use('/r', ruter);
+        // Teller hvor mange ganger en feil når helt fram til den siste feilbehandleren.
+        let antallFeilkall = 0;
+        app.use((feil, req, res, next) => { antallFeilkall++; next(feil); });
         app.post('/json', express.json(), (req, res) => res.json({}));
         app.get('/vedlegg', (req, res) => {
             res.set('Content-Disposition', 'attachment; filename="noter.pdf"');
@@ -1387,16 +1401,27 @@ async function kjor() {
             const foresporsel = require('http').request(`http://127.0.0.1:${tjener.address().port}${sti}`,
                 { method: valg.method || 'GET', headers: valg.headers || {} }, (r) => {
                     let tekst = '';
-                    r.setEncoding('utf8');
-                    r.on('data', (d) => { tekst += d; });
-                    r.on('end', () => ok({ status: r.statusCode, type: r.headers['content-type'] || '', disp: r.headers['content-disposition'], tekst }));
+                    const pakket = r.headers['content-encoding'] === 'gzip';
+                    const strom = pakket ? r.pipe(require('zlib').createGunzip()) : r;
+                    strom.setEncoding('utf8');
+                    strom.on('data', (d) => { tekst += d; });
+                    strom.on('error', avvis);
+                    r.on('aborted', () => avvis(new Error('svaret ble brutt')));
+                    strom.on('end', () => ok({ status: r.statusCode, type: r.headers['content-type'] || '', disp: r.headers['content-disposition'], tekst, pakket }));
                 });
             foresporsel.on('error', avvis);
+            // Et svar som aldri kommer (feilen ble ikke sendt videre), skal gi en rød sjekk, ikke en pakke som henger.
+            foresporsel.setTimeout(8000, () => foresporsel.destroy(new Error('ikke noe svar innen 8 s')));
             foresporsel.end(valg.body);
         });
         let s500, s500en, s400, sVedlegg, sOdelagt;
+        const sAsync = {};
         console.error = stille;
         try {
+            // Som en nettleser: den ber alltid om komprimering. Et brutt svar gir status 0 her.
+            const somNettleser = (sti) => hent(sti, { headers: { 'Accept-Encoding': 'gzip' } }).catch((f) => ({ status: 0, tekst: f.message, pakket: false }));
+            for (const sti of ['/r/async', '/r/mellom/x', '/r/synk', '/r/ok']) sAsync[sti] = await somNettleser(sti);
+            sAsync.kall = antallFeilkall;
             s500 = await hent('/kast');
             s500en = await hent('/kast?sprak=en');
             s400 = await hent('/json?sprak=en', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
@@ -1415,6 +1440,15 @@ async function kjor() {
         sjekk('...uten at brukeren ser feilens tekst, og registreres som feilside',
             [s500.tekst.includes(merke) || s500en.tekst.includes(merke), ((await radFor(`${merke} G`))[0] || {}).kilde, ((await radFor(`${merke} G`))[0] || {}).antall],
             [false, 'feilside', 2]);
+        sjekk('en feil fra en async rute (slik rutene i appen er laget) gir hele feilsiden til en nettleser som ber om komprimering',
+            [sAsync['/r/async'].status, sAsync['/r/async'].pakket, sAsync['/r/async'].tekst.includes('<h1>Noe gikk galt</h1>'), sAsync['/r/async'].tekst.includes('</html>')],
+            [500, true, true, true]);
+        sjekk('...også fra en async mellomvare og fra en rute som kaster med én gang, og en rute som virker, er urørt',
+            [sAsync['/r/mellom/x'].status, sAsync['/r/mellom/x'].tekst.includes('<h1>Noe gikk galt</h1>'), sAsync['/r/synk'].status, sAsync['/r/ok'].status, sAsync['/r/ok'].tekst],
+            [500, true, 500, 200, 'fint']);
+        sjekk('...hver feil går til feilbehandleren én gang og står én gang i feilloggen (to ganger rev ned forbindelsen)',
+            [sAsync.kall, ((await radFor(`${merke} H`))[0] || {}).antall, ((await radFor(`${merke} I`))[0] || {}).antall, (await radFor(`${merke} H`)).length],
+            [3, 1, 1, 1]);
         sjekk('ugyldig JSON fra klienten gir 400 (ikke 500) på brukerens språk, og er ingen feil i appen',
             [s400.status, s400.tekst.includes(en('feilside.ugyldigTittel'))], [400, true]);
         sjekk('en manglende vedleggsfil gir en feilside, ikke en nedlasting med vedleggets navn',

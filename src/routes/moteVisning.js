@@ -116,6 +116,24 @@ router.get('/:id', async (req, res) => {
         harModul(req.tenant, 'bemanning') ? bytteRepo.hentApneForMote(req.tenant.id, mote.id) : [],
     ]);
 
+    // Delte notater (v1.88): mine egne med delingen, og det andre har delt med meg. Ikke når kjøreplanen er skjult for
+    // meg (utkast): da vises ingen punkter. Rollene det går an å dele med, er de som er bemannet på møtet (mine egne
+    // først) og de et notat alt er delt med.
+    const notaterVises = !!bruker && !mote.planSkjult;
+    const [egneNotater, delteNotater] = notaterVises
+        ? await Promise.all([
+            punktNotaterRepo.hentEgneMedDeling(req.tenant.id, bruker.id, mote.id),
+            punktNotaterRepo.hentDelteForLeser(req.tenant.id, bruker.id, mote.id),
+        ])
+        : [{ perPunkt: {}, husket: { alle: false, rolleIder: [], rolleNavn: [] } }, {}];
+    const mineRolleIder = new Set(mote.tildelinger.filter((tl) => bruker && tl.userId === bruker.id).map((tl) => tl.roleId));
+    const bemannet = new Set(mote.tildelinger.filter((tl) => tl.svar !== 'avslatt').map((tl) => tl.roleId));
+    const deltMed = new Set(Object.values(egneNotater.perPunkt).flatMap((n) => n.rolleIder));
+    const delRoller = roller
+        .filter((r) => bemannet.has(r.id) || deltMed.has(r.id))
+        .map((r) => ({ id: r.id, navn: r.navn, min: mineRolleIder.has(r.id) }))
+        .sort((a, b) => Number(b.min) - Number(a.min));
+
     // Bare de forespørslene JEG faktisk kan overta vises som noe å ta —
     // en lydvakt skal ikke tilbys til noen som ikke kan lyd. Egne
     // forespørsler filtreres bort av egnedeFor (unntattUserId).
@@ -199,6 +217,9 @@ router.get('/:id', async (req, res) => {
         roller,
         personer,
         mineNotater,
+        egneNotater,
+        delteNotater,
+        delRoller,
         mittMoteNotat,
         finnPerson,
         formaterDato,
@@ -754,7 +775,7 @@ router.get('/:id/punkt/:punktId/vedlegg/:vedleggId', async (req, res) => {
     });
 });
 
-// Privat notat på ett punkt — kun for egen bruk, lagres per (bruker, punkt).
+// Notatet på ett punkt, lagret per (bruker, punkt). Privat til personen selv deler det (v1.88, se repos/punktNotater.js).
 router.post('/:id/notat', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/mote/${req.params.id}`;
     const bruker = res.locals.session.user;
@@ -769,13 +790,24 @@ router.post('/:id/notat', async (req, res) => {
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     if (!mote) return res.redirect(`${req.tenant.basePath}/`);
 
+    // allePunkter (v1.88): live-visningen har notatfeltet også mens øvelsen kjøres, og der ble notatet aldri lagret.
     const punktId = Number(req.body.punktId);
-    if (!Number.isInteger(punktId) || !mote.kjoreplan.some((p) => p.id === punktId)) {
+    if (!Number.isInteger(punktId) || !meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) {
         return res.redirect(tilbake);
     }
 
-    await punktNotaterRepo.settNotat(req.tenant.id, bruker.id, punktId, req.body.notat || '');
-    res.redirect(tilbake);
+    // Delingen leses bare når skjemaet viste valget (markøren delSkjema). Live-visningen har det ikke, og skal ikke
+    // gjøre et delt notat privat ved å lagre teksten. Bare rollene som gjelder DETTE møtet, kan velges.
+    let deling;
+    if (req.body.delSkjema === '1') {
+        const gyldige = new Set((await staffingRolesRepo.hentForMote(req.tenant.id, mote.id)).map((r) => r.id));
+        const valgte = [].concat(req.body.delRolle || []).map(Number).filter((id) => gyldige.has(id));
+        deling = { alle: req.body.delAlle === '1', rolleIder: [...new Set(valgte)] };
+    }
+    const utfall = await punktNotaterRepo.settNotat(req.tenant.id, bruker.id, punktId, req.body.notat || '', { meetingId: mote.id, deling });
+    // De som følger møtet live, ser delte notater med én gang. Et privat notat angår ingen andre.
+    if (utfall.delt || utfall.varDelt) await kringkastOppdatering(mote.id).catch(() => {});
+    res.redirect(`${tilbake}#punkt-${punktId}`);
 });
 
 // Privat notat for HELE møtet — uavhengig av hvilket punkt som er aktivt,

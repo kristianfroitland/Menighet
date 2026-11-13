@@ -12,7 +12,7 @@ const bemanning = require('../bemanning');
 const varsling = require('../varsling');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverSondagsskole } = require('../middleware/tenant');
-const { formaterDato } = require('../helpers');
+const { formaterDato, iDag, tilId } = require('../helpers');
 
 /**
  * Søndagsskoleplanen — samme oppsett som menigheten har hatt i et regneark:
@@ -25,11 +25,12 @@ const { formaterDato } = require('../helpers');
 router.use(kreverSondagsskole);
 
 router.get('/', async (req, res) => {
-    const idag = new Date().toISOString().slice(0, 10);
-    const [moter, roller, personer] = await Promise.all([
+    const idag = iDag();
+    const [moter, roller, personer, vanligeRoller] = await Promise.all([
         meetingsRepo.hentKommende(req.tenant.id, idag, 30),
         staffingRepo.hentIGruppe(req.tenant.id, 'sondagsskole'),
         usersRepo.hentAlle(req.tenant.id),
+        usersRepo.hentVanligeRoller(req.tenant.id),
     ]);
 
     const [tekster, fjernet, ...utilgjengeligheter] = await Promise.all([
@@ -75,7 +76,8 @@ router.get('/', async (req, res) => {
         // Søndagsskolelederen kan ikke redigere møter — for dem går datoen til
         // møteoversikten, som alle innloggede kan åpne.
         kanRedigereMote: ['admin', 'ansatt', 'moteleder'].includes((res.locals.session.user || {}).rolle) || !!res.locals.session.masterAdmin,
-        personer: personer.map((p) => ({ id: p.id, navn: p.navn })),
+        // `roller` er personens «Vanlige roller» (v1.88): velgeren setter dem som har cellens rolle, først.
+        personer: personer.map((p) => ({ id: p.id, navn: p.navn, roller: vanligeRoller[p.id] || [] })),
         utilgjengelighet,
         opptatt: Object.fromEntries(moter.map((m) => [
             m.id, Object.fromEntries(m.tildelinger.map((t) => [t.userId, t.roleId])),
@@ -102,9 +104,11 @@ router.get('/', async (req, res) => {
 router.post('/bemanning', async (req, res) => {
     if (!sjekkCsrf(req)) return res.status(403).json({ feil: 'csrf' });
 
-    const mote = await meetingsRepo.finn(req.tenant.id, Number(req.body.moteId));
+    // tilId: «abc» ble NaN i spørringen og ga feilsiden (v1.88).
+    const moteId = tilId(req.body.moteId);
+    const mote = moteId ? await meetingsRepo.finn(req.tenant.id, moteId) : null;
     if (!mote) return res.status(404).json({ feil: 'ukjent_mote' });
-    const roleId = Number(req.body.roleId);
+    const roleId = tilId(req.body.roleId);
 
     const [roller, personer, utilgjengelige] = await Promise.all([
         staffingRepo.hentForMote(req.tenant.id, mote.id),
@@ -161,7 +165,8 @@ router.post('/bemanning', async (req, res) => {
 /** Tema og mat for ett møte. */
 router.post('/tekst', async (req, res) => {
     if (!sjekkCsrf(req)) return res.status(403).json({ feil: 'csrf' });
-    const mote = await meetingsRepo.finn(req.tenant.id, Number(req.body.moteId));
+    const moteId = tilId(req.body.moteId);
+    const mote = moteId ? await meetingsRepo.finn(req.tenant.id, moteId) : null;
     if (!mote) return res.status(404).json({ feil: 'ukjent_mote' });
 
     await ssRepo.lagre(mote.id, req.body);

@@ -1,17 +1,24 @@
 <%# «Designet og levert av WLG Media» (v1.58): samme merke som på WLG Medias andre
     nettsteder. Logoen er en maske i tekstfargen (.wlg-merke-logo), så den følger lys
     og mørk modus. %>
-<div class="bunntekst">
+<%# Inne hos en kunde (v1.88, valgt av brukeren): bare én liten linje. Det store merket står på Showflows egne sider. %>
+<% var hosKunde = typeof tenant !== 'undefined' && !!tenant; %>
+<div class="bunntekst<% if (hosKunde) { %> bunntekst-diskret<% } %>">
+    <% if (!hosKunde) { %>
     <a class="wlg-merke" href="https://wlg.no" target="_blank" rel="noopener">
         <span class="wlg-merke-logo" aria-hidden="true"></span>
         <span class="wlg-merke-tekst"><small><%= t('bunn.designetOgLevertAv') %></small><strong>WLG Media</strong></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
     </a>
+    <% } %>
     <p class="bunntekst-linje">© <%= new Date().getFullYear() %>
-    <% if (typeof tenant !== 'undefined' && tenant && session && session.user) { %>
+    <% if (hosKunde && session && session.user) { %>
         · <a href="<%= tenant.basePath %>/endringslogg" class="bunntekst-versjon">v<%= appVersjon %></a>
     <% } else { %>
         · <span class="bunntekst-versjon">v<%= appVersjon %></span>
+    <% } %>
+    <% if (hosKunde) { %>
+        · <a href="https://wlg.no" target="_blank" rel="noopener" class="bunntekst-levert"><%= t('bunn.designetOgLevertAv') %> WLG Media</a>
     <% } %>
     </p>
 </div>

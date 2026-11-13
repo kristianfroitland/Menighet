@@ -37,6 +37,11 @@ function pakkInn(fn) {
             const resultat = fn.call(this, req, res, next);
             if (resultat && typeof resultat.then === 'function') {
                 resultat.catch(next);
+                // Løftet gis IKKE videre til Express (v1.88). Express 5 sender selv en avvisning til next(), så feilen
+                // gikk to ganger: først til feilsiden, så til Express' egen siste skanse, som river ned forbindelsen når
+                // svaret er påbegynt. Med komprimering (alle nettlesere) var feilsiden ikke sendt ennå, og brukeren fikk
+                // et brutt svar i stedet for «Noe gikk galt». Slik var det fra 1.73 (Express 5) til 1.87.
+                return undefined;
             }
             return resultat;
         } catch (feil) {
@@ -45,13 +50,25 @@ function pakkInn(fn) {
     };
 }
 
+/**
+ * Id-er i adressen er alltid tall (v1.88). Står det noe annet der, passer ikke ruten, og forespørselen går videre til
+ * neste rute og til slutt «Fant ikke siden». Før ble `Number('abc')` til NaN, som mysql2 skriver rett inn i spørringen
+ * («Unknown column 'NaN'»): feilsiden (og et feilvarsel) for noe som bare er en adresse som ikke finnes.
+ * Express 5 har ikke lenger `/:id(\d+)`. Et nytt navn på en id i en adresse må inn her.
+ */
+const TALLPARAMETRE = ['id', 'punktId', 'vedleggId', 'meldingId', 'sangId', 'oppgaveId', 'arrId', 'rolleId', 'filId', 'bytteId', 'moteId'];
+const ER_ID = /^[1-9]\d{0,14}$/;
+
 function lagRouter(opsjoner) {
     const router = express.Router(opsjoner);
     for (const metode of METODER) {
         const original = router[metode].bind(router);
         router[metode] = (...argumenter) => original(...argumenter.map(pakkInn));
     }
+    for (const navn of TALLPARAMETRE) {
+        router.param(navn, (req, res, next, verdi) => next(ER_ID.test(verdi) ? undefined : 'route'));
+    }
     return router;
 }
 
-module.exports = { lagRouter };
+module.exports = { lagRouter, TALLPARAMETRE };

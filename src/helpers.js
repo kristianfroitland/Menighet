@@ -327,7 +327,19 @@ const KAMERA_TILLATT = 'camera=(self), microphone=(), geolocation=(), interest-c
 // Intercomen (v1.81) trenger mikrofonen: bare der åpnes den.
 const MIKROFON_TILLATT = 'camera=(), microphone=(self), geolocation=(), interest-cohort=()';
 
+/**
+ * En id fra et skjema eller en adresse: et positivt heltall, ellers null (v1.88). `Number('abc')` er NaN, som mysql2
+ * skriver rett inn i spørringen («Unknown column 'NaN'»): feilsiden i stedet for «finnes ikke».
+ */
+function tilId(verdi) {
+    const tekst = typeof verdi === 'number' ? String(verdi) : typeof verdi === 'string' ? verdi.trim() : '';
+    if (!/^\d{1,15}$/.test(tekst)) return null;
+    const n = Number(tekst);
+    return n > 0 ? n : null;
+}
+
 module.exports = {
+    tilId,
     KAMERA_TILLATT, MIKROFON_TILLATT,
     gyldigDato, gyldigTid, punktTider, ovelseOverlapp,
     iDag, lagKortDato, lagTidspunkt, lagStorrelse, datoISetning,

@@ -985,6 +985,124 @@ async function kjor(chromium, o) {
         }
 
         // ---------------------------------------------------------------
+        overskrift('Delte notater (v1.88): brikkene på møtesiden, og live-visningen som får notatet med én gang');
+        // ---------------------------------------------------------------
+        {
+            await staffingRolesRepo.opprett(o.tenantId, 'Kamera');
+            const kamera = (await staffingRolesRepo.hentAlle(o.tenantId)).find((r) => r.navn === 'Kamera').id;
+            const dn = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Delte notater', notat: '' });
+            await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [dn]);
+            for (const tittel of ['Åpning', 'Tale']) await meetingsRepo.leggTilPunkt(o.tenantId, dn, { tittel, type: 'annet', varighetMin: 5 });
+            const [dp1, dp2] = (await meetingsRepo.finn(o.tenantId, dn)).kjoreplan.map((p) => p.id);
+            await meetingsRepo.settTildelinger(o.tenantId, dn, [{ roleId: kamera, userId: o.admin }, { roleId: kamera, userId: o.moteleder }]);
+            await meetingsRepo.settAktivtPunkt(o.tenantId, dn, dp1);
+
+            // Leseren (møtelederen, som også står i Kamera) følger møtet live og skriver sitt eget notat.
+            const leserKontekst = await nettleser.newContext();
+            const leser = await leserKontekst.newPage();
+            leser.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(leser, basis, o, 'moteleder');
+            await leser.goto(`${basis}${o.B}/live/${dn}`);
+            await leser.waitForSelector('#live-notat-felt', { timeout: 10000 });
+            const egenDeling = await leser.$eval('#live-notat-deling', (el) => el.textContent);
+            await leser.click('#live-notat-felt');
+            await leser.keyboard.type('Min egen huskelapp');
+
+            // Den som skriver (admin), åpner «Mitt notat» på møtesiden og velger rollen.
+            const skriver = await kontekst.newPage();
+            skriver.on('pageerror', (f) => konsollfeil.push(f.message));
+            await skriver.goto(`${basis}${o.B}/mote/${dn}`);
+            await skriver.click(`#punkt-${dp1} .punkt-notat > summary`);
+            await skriver.fill(`#punkt-${dp1} input[name="notat"]`, 'Nærbilde på taleren');
+            const brikke = `#punkt-${dp1} .del-valg:has(input[name="delRolle"][value="${kamera}"])`;
+            const brikkeFor = await skriver.$eval(`${brikke} span`, (el) => getComputedStyle(el).backgroundColor);
+            await skriver.click(brikke);
+            const valgt = await skriver.$eval(brikke, (el) => ({
+                krysset: el.querySelector('input').checked,
+                farge: getComputedStyle(el.querySelector('span')).backgroundColor,
+                hake: getComputedStyle(el.querySelector('span'), '::before').content,
+            }));
+            sjekk('brikka for rollen: et trykk krysser av, og den skifter farge og får en hake',
+                [valgt.krysset, valgt.farge !== brikkeFor, /✓/.test(valgt.hake)], [true, true, true]);
+            await Promise.all([skriver.waitForNavigation(), skriver.click(`#punkt-${dp1} .punkt-notat-skjema button[type="submit"]`)]);
+            const etter = await skriver.evaluate(([a, b]) => ({
+                anker: location.hash,
+                status: document.querySelector(`#punkt-${a} .del-status`).textContent.trim(),
+                merke: !!document.querySelector(`#punkt-${a} .delt-merke`),
+                apen: document.querySelector(`#punkt-${a} .punkt-notat`).open,
+                nesteKrysset: [...document.querySelectorAll(`#punkt-${b} input[name="delRolle"]:checked`)].length,
+            }), [dp1, dp2]);
+            sjekk('etter lagring: tilbake på punktet, «Delt» og hvem det deles med, og valget er husket på neste punkt',
+                etter, { anker: `#punkt-${dp1}`, status: nb['notat.delesMed'].replace('{hvem}', 'Kamera'), merke: true, apen: true, nesteKrysset: 1 });
+
+            const kom = await leser.waitForFunction(() => {
+                const el = document.querySelector('#live-delte .live-delt-notat');
+                return el && el.textContent;
+            }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+            const hosLeser = await leser.evaluate(() => ({
+                felt: document.getElementById('live-notat-felt').value,
+                fokus: document.activeElement && document.activeElement.id,
+                iLista: [...document.querySelectorAll('.live-liste-delt')].map((el) => el.textContent),
+            }));
+            sjekk('live: notatet kommer under punktet uten ny innlasting, med navnet, og står i lista',
+                [kom, hosLeser.iLista], ['Admin: Nærbilde på taleren', ['Admin: Nærbilde på taleren']]);
+            sjekk('...og det leseren selv holdt på å skrive, står urørt med markøren i feltet', [hosLeser.felt, hosLeser.fokus], ['Min egen huskelapp', 'live-notat-felt']);
+            sjekk('...under leserens eget notatfelt står det at bare hen ser det', egenDeling, nb['notat.bareDu']);
+
+            // Den som delte, ser i live hvem notatet deles med.
+            await skriver.goto(`${basis}${o.B}/live/${dn}`);
+            await skriver.waitForSelector('#live-notat-felt', { timeout: 10000 });
+            sjekk('live for den som delte: notatet står i feltet, og under står hvem det deles med',
+                [await skriver.$eval('#live-notat-felt', (el) => el.value), await skriver.$eval('#live-notat-deling', (el) => el.textContent), await skriver.$$eval('#live-delte .live-delt-notat', (l) => l.length)],
+                ['Nærbilde på taleren', nb['notat.delesMed'].replace('{hvem}', 'Kamera'), 0]);
+            await bilde(leser, 'delte-notater-live');
+            await skriver.close();
+            await leserKontekst.close();
+        }
+
+        // ---------------------------------------------------------------
+        overskrift('Personvelgeren (v1.88): de som har rollen som vanlig rolle, står først');
+        // ---------------------------------------------------------------
+        {
+            await staffingRolesRepo.opprett(o.tenantId, 'Bildemiks');
+            await staffingRolesRepo.opprett(o.tenantId, 'Barnepass', 'sondagsskole');
+            const roller = await staffingRolesRepo.hentAlle(o.tenantId);
+            const rolle = (navn) => roller.find((r) => r.navn === navn).id;
+            // Møtelederen har Kamera og Barnepass som vanlige roller, ingen har Bildemiks.
+            await usersRepo.settVanligeRoller(o.tenantId, o.moteleder, [rolle('Kamera'), rolle('Barnepass')]);
+            const navn = (await usersRepo.hentAlle(o.tenantId)).map((p) => p.navn);
+            const uten = (hvem) => navn.filter((n) => n !== hvem);
+
+            const velger = await kontekst.newPage();
+            velger.on('pageerror', (f) => konsollfeil.push(f.message));
+            // Lista i velgeren slik den står: «# tekst» for en overskrift, ellers personens navn.
+            const listeFor = async (rolleId) => {
+                await velger.click(`td[data-celle][data-rolle-id="${rolleId}"] [data-apne]`);
+                await velger.waitForSelector('[data-velger]:not([hidden])');
+                const liste = await velger.$$eval('[data-velger-liste] > *', (els) => els.map((el) =>
+                    (el.classList.contains('matrise-velg-gruppe') ? '# ' + el.textContent : el.querySelector('span').textContent)));
+                const fokus = await velger.evaluate(() => { const a = document.activeElement; return a && a.closest('label') ? a.closest('label').querySelector('span').textContent : null; });
+                await bilde(velger, 'personvelger-' + rolleId);
+                await velger.keyboard.press('Escape');
+                return { liste, fokus };
+            };
+
+            await velger.goto(`${basis}${o.B}/admin/matrise`);
+            const kamera = await listeFor(rolle('Kamera'));
+            sjekk('matrisen: i cella for rollen står den som har den som vanlig rolle, først, under en overskrift, og resten under «Andre»',
+                kamera.liste, ['# ' + nb['matrise.vanligRolle'], 'Møteleder', '# ' + nb['matrise.andre'], ...uten('Møteleder')]);
+            sjekk('...og markøren står på den første', kamera.fokus, 'Møteleder');
+            const miks = await listeFor(rolle('Bildemiks'));
+            sjekk('...en rolle ingen har som vanlig rolle, viser lista som før, uten overskrifter', miks.liste, navn);
+
+            await velger.goto(`${basis}${o.B}/sondagsskole`);
+            const barnepass = await listeFor(rolle('Barnepass'));
+            sjekk('søndagsskolen: samme velger, samme rekkefølge',
+                barnepass.liste, ['# ' + nb['matrise.vanligRolle'], 'Møteleder', '# ' + nb['matrise.andre'], ...uten('Møteleder')]);
+            await velger.close();
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Live før start (v1.85): starttiden, nedtellingen og det første punktet');
         // ---------------------------------------------------------------
         {

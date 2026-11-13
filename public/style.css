@@ -33,6 +33,10 @@
        hva som helst; som TEKST brukes derfor --overskrift/--lenke, som i mørk
        modus lages som en lys tone av den. */
     --flate: #fff;
+    /* Linjer mellom rader og rundt bokser (v1.88). I lys modus som --papir-mork. I mørk modus var --papir-mork som
+       linje nesten usynlig på et kort (1,07:1), så der er den som kanten på kortet. Bruk --skille for en linje,
+       --papir-mork for en flate. */
+    --skille: var(--papir-mork);
     --overskrift: var(--grantre);
     --lenke: var(--grantre-lys);
     --varsel-tekst: var(--varsel);
@@ -302,7 +306,7 @@ h1 {
 
 .rolle-blokk {
     padding: 0.9rem 0;
-    border-bottom: 1px solid var(--papir-mork);
+    border-bottom: 1px solid var(--skille);
 }
 .rolle-blokk:last-child { border-bottom: none; padding-bottom: 0; }
 .rolle-blokk-tittel {
@@ -345,7 +349,7 @@ h1 {
 
 .rolle-blokk {
     padding: 0.85rem 0;
-    border-bottom: 1px solid var(--papir-mork);
+    border-bottom: 1px solid var(--skille);
 }
 .rolle-blokk:last-child { border-bottom: none; }
 .rolle-blokk-tittel {
@@ -720,6 +724,44 @@ h1 {
 .kalender-kort[hidden] { display: none; }
 .kalender-bunn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; margin-top: 0.9rem; }
 .punkt-notat { margin-top: 0.4rem; }
+/* Kjøreplanen på møtesiden (v1.88): hvert punkt leses som én blokk. «Mitt notat» sto midt mellom to punkter
+   (16 px luft over og en trykkflate på 44 px), så det var uklart hvilket punkt det hørte til. */
+.plan-punkter .mote-rad { gap: 0; padding: 1rem 0; }
+.plan-punkter .punkt-notat { margin-top: 0.15rem; }
+@media (pointer: coarse) {
+    /* Trykkflata har luft nok under teksten selv. */
+    .plan-punkter .mote-rad:has(> .punkt-notat:not([open])) { padding-bottom: 0.3rem; }
+}
+/* Etter lagring kommer siden tilbake til punktet (#punkt-<id>), ikke til toppen. */
+.plan-punkter .mote-rad { scroll-margin-top: 4.5rem; }
+
+/* Delte notater (v1.88): det andre har delt med meg, og hvem jeg deler mitt med. */
+.delte-notater { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
+.delt-notat {
+    padding: 0.4rem 0.65rem; border-radius: 8px; border-left: 3px solid var(--lampe);
+    background: var(--papir-mork); font-size: 0.9rem; overflow-wrap: anywhere;
+}
+.delt-notat-navn { font-weight: 600; color: var(--overskrift); }
+.delt-notat-navn::after { content: ':'; }
+.delt-merke { margin-left: 0.35rem; font-size: 0.72rem; }
+.punkt-notat-skjema { margin-top: 0.4rem; }
+.punkt-notat-rad { display: flex; gap: 0.4rem; }
+.punkt-notat-rad input[type="text"] { flex: 1; min-width: 0; margin: 0; padding: 0.35rem 0.6rem; font-size: 0.9rem; }
+.del-med { border: 0; margin: 0.55rem 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.4rem; min-width: 0; }
+.del-med legend { float: left; padding: 0; margin-right: 0.3rem; font-size: 0.82rem; color: var(--tekst-lys); }
+/* Hver rolle er en brikke: avkrysningsboksen ligger usynlig over hele brikka (så den virker med tastatur og
+   skjermleser), og teksten etter den viser om den er valgt. To klasser i velgeren: den generelle regelen for
+   avkrysningsbokser på berøringsskjerm står lenger ned og ville ellers gitt boksen fast størrelse. */
+.del-valg { position: relative; display: inline-flex; margin: 0; font-weight: 500; }
+.del-med .del-valg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.del-valg span { padding: 0.22rem 0.7rem; border: 1px solid var(--stein); border-radius: 999px; font-size: 0.82rem; }
+.del-valg input:checked + span { background: var(--lampe); border-color: var(--lampe); color: #2b1c04; font-weight: 600; }
+.del-valg input:checked + span::before { content: '\2713\00a0'; }
+.del-valg input:focus-visible + span { outline: 2px solid var(--lenke); outline-offset: 2px; }
+.del-status { margin: 0.45rem 0 0; }
+@media (pointer: coarse) {
+    .del-valg span { padding: 0.45rem 0.85rem; }
+}
 .punkt-notat > summary { cursor: pointer; font-size: 0.85rem; color: var(--lenke); width: max-content; list-style: none; }
 .punkt-notat > summary::-webkit-details-marker { display: none; }
 /* En generell regel gjør summary i kjøreplanen til flex, og da forsvinner trekanten: eget tegn. */
@@ -1152,6 +1194,15 @@ h1 {
     gap: 0.6rem;
 }
 .live-liste-tittel { font-size: 1.05rem; }
+/* Delte notater i live-visningen (v1.88). Live-variablene, så de følger live-sidens egen lys/mørk-bryter. */
+.live-delte { margin: 1rem auto 0; max-width: 480px; display: grid; gap: 0.4rem; text-align: left; }
+.live-delt-notat {
+    padding: 0.5rem 0.8rem; border-radius: 8px; border-left: 3px solid var(--live-aksent);
+    background: var(--live-flate-svak); color: var(--live-tekst-85); font-size: 1rem; overflow-wrap: anywhere;
+}
+.live-delt-navn { font-weight: 700; color: var(--live-tekst); }
+.live-liste-delt { margin-top: 0.2rem; font-size: 0.82rem; color: var(--live-tekst-85); overflow-wrap: anywhere; }
+.live-notat-deling { margin-top: 0.35rem; font-size: 0.8rem; color: var(--live-tekst-60); }
 .live-liste-privat {
     font-size: 0.8rem;
     font-style: italic;
@@ -1305,7 +1356,7 @@ textarea {
     align-items: flex-start;
     gap: 1rem;
     padding: 0.9rem 0;
-    border-bottom: 1px solid var(--papir-mork);
+    border-bottom: 1px solid var(--skille);
 }
 .mote-rad:last-child { border-bottom: none; }
 .serie-merke { font-size: 0.8em; margin-left: 0.25rem; }
@@ -1384,6 +1435,11 @@ textarea {
 }
 .bunntekst a { color: var(--tekst-lys); }
 .bunntekst-linje { margin: 0.7rem 0 0; }
+/* Inne hos en kunde (v1.88): én liten linje, uten merket. Lenkene er understreket først når en peker på dem. */
+.bunntekst-diskret { font-size: 0.7rem; margin-top: 2rem; }
+.bunntekst-diskret .bunntekst-linje { margin-top: 0; }
+.bunntekst-diskret a { text-decoration: none; }
+.bunntekst-diskret a:hover, .bunntekst-diskret a:focus-visible { text-decoration: underline; }
 
 /* «Designet og levert av WLG Media» (v1.58), som på WLG Medias andre nettsteder.
    Logoen er en maske i tekstfargen, så den er mørk på lys flate og lys i mørk modus. */
@@ -1547,7 +1603,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .varsel-lenkeknapp:hover { color: var(--overskrift); }
 
 .varsel-liste { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; }
-.varsel-rad + .varsel-rad { border-top: 1px solid var(--papir-mork); }
+.varsel-rad + .varsel-rad { border-top: 1px solid var(--skille); }
 .varsel-rad a {
     display: block;
     padding: 0.7rem 0.9rem;
@@ -1966,7 +2022,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 }
 
 /* ---------- Svar på tildeling (bekreft / avbud) ---------- */
-.min-oppgave { padding: 0.75rem 0; border-bottom: 1px solid var(--papir-mork); }
+.min-oppgave { padding: 0.75rem 0; border-bottom: 1px solid var(--skille); }
 .min-oppgave:last-child { border-bottom: none; }
 .min-oppgave-rolle { font-weight: 700; font-size: 1.05rem; color: var(--overskrift); }
 .min-oppgave .hjelpetekst { margin-top: 0.2rem; }
@@ -2121,7 +2177,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.35rem 0.65rem;
-    border-bottom: 1px solid var(--papir-mork);
+    border-bottom: 1px solid var(--skille);
 }
 .vedlegg-sider[data-sorter-url] > .vedlegg-rad { grid-template-columns: auto minmax(0, 1fr) auto; }
 .vedlegg-side-info > [data-vedlegg-side] { display: block; margin: 0 0 0.1rem; }
@@ -2157,7 +2213,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     border: 1px solid var(--stein); border-radius: 8px; overflow: hidden;
     max-height: 14rem; overflow-y: auto; background: var(--flate);
 }
-.sangvelger-treff li { border-bottom: 1px solid var(--papir-mork); }
+.sangvelger-treff li { border-bottom: 1px solid var(--skille); }
 .sangvelger-treff li:last-child { border-bottom: none; }
 .sangvelger-treff-knapp {
     display: block; width: 100%; text-align: left; padding: 0.5rem 0.7rem;
@@ -2462,7 +2518,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .innst-liste { list-style: none; margin: 1.25rem 0 0; padding: 0; }
 .innst-rad {
     padding: 0.9rem 0;
-    border-top: 1px solid var(--papir-mork);
+    border-top: 1px solid var(--skille);
 }
 .innst-rad:first-child { border-top: 0; }
 .innst-lenke {
@@ -2482,7 +2538,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .oppstart-liste { list-style: none; margin: 1rem 0 0; padding: 0; }
 .oppstart-punkt {
     display: flex; gap: 0.7rem; align-items: flex-start;
-    padding: 0.6rem 0; border-top: 1px solid var(--papir-mork);
+    padding: 0.6rem 0; border-top: 1px solid var(--skille);
 }
 .oppstart-punkt:first-child { border-top: 0; }
 .oppstart-merke {
@@ -2585,13 +2641,19 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     padding: 0.3rem 0.35rem; border-radius: 6px; font-weight: 400; cursor: pointer;
 }
 .matrise-velg-rad:hover { background: var(--papir); }
+/* Overskriftene «Vanlig rolle» og «Andre» i velgeren (v1.88). */
+.matrise-velg-gruppe {
+    padding: 0.35rem 0.35rem 0.1rem; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--tekst-lys);
+}
+.matrise-velg-gruppe + .matrise-velg-rad ~ .matrise-velg-gruppe { margin-top: 0.3rem; border-top: 1px solid var(--skille); padding-top: 0.5rem; }
 .matrise-velg-rad em { margin-left: auto; font-size: 0.74rem; color: var(--tekst-lys); font-style: normal; }
 .matrise-velg-rad.utilgjengelig { opacity: 0.5; cursor: not-allowed; }
 .matrise-velg-rad.opptatt em { color: var(--lampe-mork); }
 .matrise-velger-bunn {
     display: flex; justify-content: space-between; align-items: center;
     gap: 0.5rem; margin-top: 0.6rem; padding-top: 0.5rem;
-    border-top: 1px solid var(--papir-mork);
+    border-top: 1px solid var(--skille);
 }
 
 /* ---------- Fordeling ---------- */
@@ -2610,7 +2672,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .tabell-omslag { overflow-x: auto; }
 .rapport-tabell { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .rapport-tabell th, .rapport-tabell td {
-    text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--papir-mork); vertical-align: top;
+    text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--skille); vertical-align: top;
 }
 .rapport-tabell th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tekst-lys); }
 .rapport-tabell .tall { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2749,22 +2811,22 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .samtale-ny > summary::-webkit-details-marker { display: none; }
 .samtale-ny-panel {
     margin-top: 1rem; padding: 1rem;
-    border: 1px solid var(--papir-mork); border-radius: 10px; background: var(--papir);
+    border: 1px solid var(--skille); border-radius: 10px; background: var(--papir);
 }
 .samtale-ny-skjema { display: grid; gap: 0.4rem; }
 .samtale-ny-skjema button { justify-self: start; margin-top: 0.5rem; }
-.samtale-skille { border: none; border-top: 1px solid var(--papir-mork); margin: 1.25rem 0; }
+.samtale-skille { border: none; border-top: 1px solid var(--skille); margin: 1.25rem 0; }
 .samtale-personvelger {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 0.3rem; max-height: 220px; overflow-y: auto;
-    border: 1px solid var(--papir-mork); border-radius: 8px; padding: 0.6rem;
+    border: 1px solid var(--skille); border-radius: 8px; padding: 0.6rem;
 }
 .samtale-person-valg { display: flex; align-items: center; gap: 0.45rem; font-weight: 400; }
 
 .samtale-liste { list-style: none; margin: 1rem 0 0; padding: 0; }
 .samtale-rad {
     display: flex; align-items: center; gap: 0.75rem;
-    padding: 0.7rem 0.4rem; border-bottom: 1px solid var(--papir-mork);
+    padding: 0.7rem 0.4rem; border-bottom: 1px solid var(--skille);
     text-decoration: none; color: inherit;
 }
 .samtale-liste li:last-child .samtale-rad { border-bottom: none; }
@@ -2800,7 +2862,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .samtale-innstillinger > summary::-webkit-details-marker { display: none; }
 .samtale-innstillinger-panel {
     margin-top: 0.6rem; padding: 0.9rem; display: grid; gap: 1rem;
-    border: 1px solid var(--papir-mork); border-radius: 10px; background: var(--papir);
+    border: 1px solid var(--skille); border-radius: 10px; background: var(--papir);
 }
 .samtale-innstillinger-panel form { display: grid; gap: 0.35rem; }
 
@@ -2810,7 +2872,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
        forsvinner under folden på en telefon. */
     max-height: 60vh; min-height: 240px; overflow-y: auto;
     display: flex; flex-direction: column; gap: 0.1rem;
-    border-top: 1px solid var(--papir-mork);
+    border-top: 1px solid var(--skille);
 }
 .samtale-melding {
     position: relative; align-self: flex-start; max-width: min(80%, 34rem);
@@ -2838,7 +2900,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 
 .samtale-reaksjoner { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.35rem; }
 .samtale-reaksjon {
-    border: 1px solid var(--papir-mork); background: var(--papir); color: var(--tekst);
+    border: 1px solid var(--skille); background: var(--papir); color: var(--tekst);
     border-radius: 999px; padding: 0.05rem 0.45rem; font-size: 0.78rem; cursor: pointer;
 }
 .samtale-reaksjon.min { border-color: var(--grantre); background: var(--grantre); color: #fff; }
@@ -2848,7 +2910,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .samtale-handlinger {
     position: absolute; top: -0.7rem; right: 0.3rem;
     display: none; gap: 0.1rem; padding: 0.15rem;
-    background: var(--papir); border: 1px solid var(--papir-mork);
+    background: var(--papir); border: 1px solid var(--skille);
     border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,0.12);
 }
 .samtale-melding:hover .samtale-handlinger,
@@ -2872,7 +2934,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .samtale-skrivefelt { display: flex; align-items: flex-end; gap: 0.5rem; }
 .samtale-skrivefelt textarea { flex: 1; resize: none; margin: 0; min-height: 2.6rem; }
 .samtale-vedlegg-knapp {
-    border: 1px solid var(--papir-mork); background: var(--papir); cursor: pointer;
+    border: 1px solid var(--skille); background: var(--papir); cursor: pointer;
     border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 1rem; line-height: 1;
 }
 .samtale-vedlegg-skjema { display: none; }
@@ -2924,7 +2986,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
         display: flex;
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
         background: var(--flate);
-        border-top: 1px solid var(--papir-mork);
+        border-top: 1px solid var(--skille);
         /* Hjemindikatoren på iPhone ligger over de nederste pikslene. Menyens
            hvite flate går HELT ned bak den, mens polstringen løfter ikonene
            opp av veien — det er slik en native fanelinje ser ut. Krever
@@ -2965,7 +3027,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
            og hjemindikatorens polstring er allerede regnet inn. */
         position: absolute; left: 0; right: 0; bottom: 100%;
         max-height: 60vh; overflow-y: auto;
-        background: var(--flate); border-top: 1px solid var(--papir-mork);
+        background: var(--flate); border-top: 1px solid var(--skille);
         box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.12);
         display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.15rem; padding: 0.6rem;
     }
@@ -3014,7 +3076,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .push-ios {
     margin-top: 1rem;
     padding: 1rem 1.1rem;
-    border: 1px solid var(--papir-mork);
+    border: 1px solid var(--skille);
     border-radius: 10px;
     background: var(--papir);
 }
@@ -3085,7 +3147,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .design-rad {
     display: flex; justify-content: space-between; align-items: center;
     gap: 1rem; padding: 0.8rem 0.5rem; min-height: 56px;
-    border-bottom: 1px solid var(--papir-mork);
+    border-bottom: 1px solid var(--skille);
     text-decoration: none; color: inherit;
 }
 .design-liste .design-rad:last-child { border-bottom: none; }
@@ -3125,7 +3187,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .design-filer { display: flex; flex-direction: column; }
 .design-fil {
     display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;
-    padding: 0.7rem 0; border-bottom: 1px solid var(--papir-mork);
+    padding: 0.7rem 0; border-bottom: 1px solid var(--skille);
 }
 .design-fil:last-child { border-bottom: none; }
 .design-fil-forhandsvisning {
@@ -3143,7 +3205,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .design-fil-knapper .knapp { line-height: 1.35; }
 
 .design-trad { list-style: none; padding: 0; margin: 0; }
-.design-trad li { padding: 0.7rem 0; border-bottom: 1px solid var(--papir-mork); }
+.design-trad li { padding: 0.7rem 0; border-bottom: 1px solid var(--skille); }
 .design-trad li:last-child { border-bottom: none; }
 .design-hendelse { color: var(--tekst-lys); font-size: 0.9rem; }
 .design-trad-hode { display: flex; justify-content: space-between; gap: 0.25rem 1rem; flex-wrap: wrap; }
@@ -3338,6 +3400,7 @@ mark { background: var(--lampe-lys); color: #2b1c04; border-radius: 3px; padding
     --tekst: #ebe7de;
     --tekst-lys: #aaa597;
     --stein: #39423c;
+    --skille: var(--stein);
     /* En lys tone av organisasjonens egen farge — virker for alle merkefarger,
        ikke bare standardgrønt. */
     --overskrift: color-mix(in srgb, var(--grantre) 22%, #eef3ef);
@@ -3360,6 +3423,7 @@ mark { background: var(--lampe-lys); color: #2b1c04; border-radius: 3px; padding
         --tekst: #ebe7de;
         --tekst-lys: #aaa597;
         --stein: #39423c;
+        --skille: var(--stein);
         /* En lys tone av organisasjonens egen farge — virker for alle merkefarger,
            ikke bare standardgrønt. */
         --overskrift: color-mix(in srgb, var(--grantre) 22%, #eef3ef);
@@ -3390,6 +3454,7 @@ mark { background: var(--lampe-lys); color: #2b1c04; border-radius: 3px; padding
         --tekst: #24221d;
         --tekst-lys: #666054;
         --stein: #d8d2c4;
+        --skille: var(--papir-mork);
         --overskrift: var(--grantre);
         --lenke: var(--grantre-lys);
         --varsel-tekst: var(--varsel);

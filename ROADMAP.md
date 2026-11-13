@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 12. november 2026, v1.87.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 13. november 2026, v1.88.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -245,6 +245,11 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
     spille lyd med låst skjerm på iPhone.
 19. ~~**Basestasjonens oppsett lagres bare i nettleseren**~~ — **gjort i 1.86.0** (migrering 081): navngitte oppsett på
     organisasjonen, hentet av seg selv på en ny maskin, og lydkortet funnet igjen på navnet.
+20b. **⚑ Intercom uten internett (spurt om 13. nov 2026)** — i dag går all lyd gjennom serveren, så uten internett er det stille,
+    også på samme wifi. To veier: **(a) direkte mellom enhetene (WebRTC)**, satt opp mens nettet virker, som fortsetter på
+    lokalnettet når internett faller ut (ingen nye kan koble seg til før nettet er tilbake, og gjestenett som skiller enhetene
+    fra hverandre, stopper det); **(b) en lokal sentral i kirken** (en liten maskin), helt uavhengig av internett, men
+    mikrofonen krever https, så den trenger et sertifikat og et oppsett per kirke. Anbefalt: (a) først. Ikke bygget.
 
 **E. Salg og demo** — **gjort i 1.85.0:**
 
@@ -268,8 +273,11 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 - ~~**Flere sider henter ALLE møtene**~~ — **gjort i 1.73.0** (`hentKommende`, `hentForPerson`, `hentKopierbare`).
 - **Testdekning:** ~~`mote.js` og `adminSanger.js`~~ — **gjort i 1.62.0** (`test-redigering`); ~~personsiden, oppsettet og
   møtesiden~~ — **gjort i 1.73.0** (`test-skjema`); ~~skriptene i nettleseren~~ — **gjort i 1.73.0** (`test-nettleser`, Chrome via
-  playwright-core); ~~påminnelsene, kalenderimporten og tofaktor~~ — **gjort i 1.74.0** (`test-bakgrunn`). Fortsatt uten egne
-  tester: skjemaene for søndagsskolen, roller, maler og design. (`ws` prøves av test-sikkerhet og test-redigering med ekte tilkoblinger.)
+  playwright-core); ~~påminnelsene, kalenderimporten og tofaktor~~ — **gjort i 1.74.0** (`test-bakgrunn`); ~~skjemaene for
+  søndagsskolen, roller, maler og design~~ — **gjort i 1.88.0** (`test-skjema`, som også sender hvert skjema med for lange tekster,
+  for store tall og id-er som ikke er tall: runden fant at feilsiden ikke kom fram). Gjenstår: nettlesertester for samtalene i
+  innboksen og mer av notestativet (transponering, «bla for alle», merknader). (`ws` prøves av test-sikkerhet, test-redigering og
+  test-skjema med ekte tilkoblinger.)
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til
   tester i `test-tilgang`/`test-sikkerhet` etter hvert som funnene ble rettet.
@@ -348,6 +356,8 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
    anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
    og kontrollrommet på Windows (Mac virket).
+2b. ~~**Delte notater på punktene**~~ — **gjort i 1.88.0** (ønsket av brukeren 12. nov): del med roller på møtet eller alle,
+   valget huskes, og live-visningen får notatet med én gang.
 3. ~~**Notestativet under øvelsen**~~ — **gjort i 1.87.0:** viser øvelsens sanger når styreren kjører øvelsen (faner for å bytte,
    beskjed når styreren bytter), og merknader på noter fra sangbiblioteket blir lagret.
 4. **Integrasjoner (Fase 4):** ProPresenter (Companion og OBS er gjort i 1.77 og 1.80), API og webhooks,

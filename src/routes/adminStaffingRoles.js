@@ -6,15 +6,29 @@ const { harModul } = require('../moduler');
 const staffingRolesRepo = require('../repos/staffingRoles');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverAnsattEllerHoyere } = require('../middleware/tenant');
+const { tilId } = require('../helpers');
 
 router.use(kreverAnsattEllerHoyere);
+
+// Så langt kolonnen er: et lengre navn ga feilsiden (v1.88).
+const MAKS_NAVN = 255;
+
+/**
+ * En av ORGANISASJONENS roller, eller null. En type som bare finnes på ett møte (v1.69), endres på møtet: siden viser
+ * den ikke, og herfra kunne den fått en gruppe eller et navn som en annen rolle på møtet allerede har.
+ */
+async function organisasjonensRolle(req, id) {
+    const rolleId = tilId(id);
+    const rolle = rolleId ? await staffingRolesRepo.finn(req.tenant.id, rolleId) : null;
+    return rolle && rolle.meeting_id === null ? rolle : null;
+}
 
 router.post('/lagre', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-roller`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
 
-    const navn = (req.body.navn || '').trim();
-    const id = (req.body.id || '').trim();
+    const navn = String(req.body.navn || '').trim().slice(0, MAKS_NAVN);
+    const id = String(req.body.id || '').trim();
     if (!navn) return res.redirect(tilbake);
 
     // Avkryssingsboksen sender kun når den er PÅ. Skjemaet har alltid feltet
@@ -28,9 +42,10 @@ router.post('/lagre', async (req, res) => {
     const kanEksportereEasyWorship = harSanger ? req.body.kanEksportereEasyWorship === 'on' : undefined;
 
     if (id) {
-        const rolle = await staffingRolesRepo.finn(req.tenant.id, id);
-        await staffingRolesRepo.oppdaterNavn(req.tenant.id, id, navn, gruppe, erMatrolle, erMusiker, kanEksportereEasyWorship);
-        if (rolle) await aktivitet.logg(req, res, 'rolle.endret', { navn });
+        const rolle = await organisasjonensRolle(req, id);
+        if (!rolle) return res.redirect(tilbake);
+        await staffingRolesRepo.oppdaterNavn(req.tenant.id, rolle.id, navn, gruppe, erMatrolle, erMusiker, kanEksportereEasyWorship);
+        await aktivitet.logg(req, res, 'rolle.endret', { navn });
     } else {
         await staffingRolesRepo.opprett(req.tenant.id, navn, gruppe, erMatrolle, erMusiker, kanEksportereEasyWorship);
         await aktivitet.logg(req, res, 'rolle.opprettet', { navn });
@@ -42,23 +57,26 @@ router.post('/slett', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-roller`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     // Tildelinger til denne rollen fjernes automatisk (ON DELETE CASCADE)
-    const rolle = await staffingRolesRepo.finn(req.tenant.id, req.body.id || '');
-    await staffingRolesRepo.slett(req.tenant.id, req.body.id || '');
-    if (rolle) await aktivitet.logg(req, res, 'rolle.slettet', { navn: rolle.navn });
+    const rolle = await organisasjonensRolle(req, req.body.id);
+    if (rolle) {
+        await staffingRolesRepo.slett(req.tenant.id, rolle.id);
+        await aktivitet.logg(req, res, 'rolle.slettet', { navn: rolle.navn });
+    }
     res.redirect(tilbake);
 });
 
 router.post('/flytt', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-roller`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
-    await staffingRolesRepo.flytt(req.tenant.id, req.body.id || '', req.body.retning || '');
+    // Bare «opp» og «ned»: alt annet flyttet rollen ned.
+    const rolle = ['opp', 'ned'].includes(req.body.retning) ? await organisasjonensRolle(req, req.body.id) : null;
+    if (rolle) await staffingRolesRepo.flytt(req.tenant.id, rolle.id, req.body.retning);
     res.redirect(tilbake);
 });
 
 router.get('/', async (req, res) => {
     const roller = await staffingRolesRepo.hentAlle(req.tenant.id);
-    const redigerId = req.query.rediger || '';
-    const redigerRolle = redigerId ? await staffingRolesRepo.finn(req.tenant.id, redigerId) : null;
+    const redigerRolle = await organisasjonensRolle(req, req.query.rediger);
 
     res.render('adminRoller', {
         roller,

@@ -2,6 +2,49 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.88.0 – 13. november 2026
+
+**Delte notater på punktene, tydeligere kjøreplan i mørkt tema, og feilsiden som ikke kom fram.**
+
+**Notater**
+
+- **Notater på punktene kan deles.** Under «Mitt notat» på møtesiden velger du hvem som skal se notatet: en eller flere av
+  rollene på møtet (alle som står i rollen der, for eksempel kamerafolkene), eller alle som ser møtet. De ser det under punktet
+  med navnet ditt, på møtesiden og i live-visningen, der det kommer med én gang. Uten noe valg er notatet bare ditt, som før,
+  og bare du kan endre det.
+- **Valget huskes til neste notat i samme møte.** Har du delt et notat med Kamera, er Kamera krysset av på neste punkt også,
+  og under feltet står det hvem notatet deles med. Et notat du skriver i live-visningen, følger det samme valget.
+- Notatfeltet i live-visningen lagrer også mens øvelsen kjøres. Før ble det notatet aldri lagret.
+- Etter «Lagre» kommer møtesiden tilbake til punktet du skrev på, ikke til toppen.
+
+**Bemanning**
+
+- **I matrisen står de som har rollen som vanlig rolle, først.** Åpner du en celle, kommer de som har rollen blant sine
+  «Vanlige roller» øverst under «Vanlig rolle», og resten under «Andre». Det samme gjelder på søndagsskolesiden. Har ingen
+  rollen som vanlig rolle, er lista som før.
+
+**Utseende**
+
+- **Kjøreplanen er lettere å lese i mørkt tema.** Linjene mellom punktene var nesten usynlige mot kortet. Nå synes de, i
+  alle lister i appen. På møtesiden står «Mitt notat» tett på punktet det hører til, så hvert punkt leses som én blokk.
+- Inne hos en menighet er «Designet og levert av WLG Media» én liten linje nederst. Det store merket står bare på Showflows
+  egne sider.
+
+**Rettet**
+
+- **Feilsiden «Noe gikk galt» kom ikke fram.** Fra 1.73 fikk nettleseren et brutt svar når noe uventet gikk galt i appen
+  (en «Bad gateway»-side i stedet for vår egen), og feilen sto to ganger i feilloggen. Nå kommer feilsiden som den skal.
+- En adresse med noe annet enn et tall der id-en skal stå, gir «Fant ikke siden» i stedet for feilsiden og et feilvarsel.
+- For lange navn på personer, roller og maler ga feilsiden. Nå kortes de til det feltet tar, og en e-postadresse over 254
+  tegn avvises.
+- Rollesiden kunne endre eller slette en type som bare finnes på ett møte, og «flytt» med en ukjent retning flyttet rollen ned.
+- Søndagsskolens plan og matrisen regnet «i dag» etter UTC, så gårsdagens møte sto der den første timen etter midnatt.
+
+**Tester**
+
+- Skjemaene for roller, maler, søndagsskolen og design sendes nå av testene, og hvert skjema i pakken får for lange tekster,
+  for store tall og id-er som ikke er tall. Det var den runden som fant feilen med feilsiden.
+
 ## 1.87.0 – 12. november 2026
 
 **Notestativet under øvelsen, EasyWorship for skjermteknikeren og tryggere innlogging.**

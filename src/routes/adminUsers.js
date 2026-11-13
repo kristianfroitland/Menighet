@@ -113,14 +113,26 @@ function lesIntercomBase(req, res) {
     return req.body.intercomBase === '1';
 }
 
+/**
+ * Feltene i personskjemaet, så lange som kolonnene er (v1.88): lengre tekst ga feilsiden.
+ * En adresse over 254 tegn er ingen e-postadresse, og kortes ikke: da ville invitasjonen gått til en annen adresse.
+ */
+function lesPersonfelt(req) {
+    const tekst = (verdi) => String(verdi || '').trim();
+    const epost = tekst(req.body.epost);
+    return {
+        navn: tekst(req.body.navn).slice(0, 255),
+        epost: epost.length > 254 ? '' : epost,
+        telefon: tekst(req.body.telefon).slice(0, 64),
+        notat: tekst(req.body.notat).slice(0, 5000),
+    };
+}
+
 router.post('/inviter', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-personer`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
 
-    const navn = (req.body.navn || '').trim();
-    const epost = (req.body.epost || '').trim();
-    const telefon = (req.body.telefon || '').trim();
-    const notat = (req.body.notat || '').trim();
+    const { navn, epost, telefon, notat } = lesPersonfelt(req);
     const { rolle, ekstra } = lesTilganger(req.body.rolle);
     if (!navn || !epost) return res.redirect(tilbake);
     if (!kanTildeleRolle(res, rolle)) return res.redirect(`${tilbake}?feil=rolle`);
@@ -196,11 +208,8 @@ router.post('/lagre', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-personer`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
 
-    const id = (req.body.id || '').trim();
-    const navn = (req.body.navn || '').trim();
-    const epost = (req.body.epost || '').trim();
-    const telefon = (req.body.telefon || '').trim();
-    const notat = (req.body.notat || '').trim();
+    const id = String(req.body.id || '').trim();
+    const { navn, epost, telefon, notat } = lesPersonfelt(req);
     const { rolle, ekstra } = lesTilganger(req.body.rolle);
     if (!id || !navn || !epost) return res.redirect(tilbake);
 

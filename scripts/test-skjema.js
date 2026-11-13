@@ -31,6 +31,13 @@ const bytteRepo = require('../src/repos/bytteforesporsler');
 const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
 const intercomRepo = require('../src/repos/intercom');
 const vedlegg = require('../src/vedlegg');
+const malerRepo = require('../src/repos/kjoreplanMaler');
+const designRepo = require('../src/repos/design');
+const utilgjengelighetRepo = require('../src/repos/utilgjengelighet');
+const punktNotaterRepo = require('../src/repos/punktNotater');
+const nb = require('../locales/nb.json');
+const WebSocket = require('ws');
+const { lagLiveToken } = require('../src/liveAuth');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
 
 const PREFIKS = 'zz-skj-';
@@ -52,6 +59,25 @@ async function ryddBort() {
     const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
     await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
     return rader.length;
+}
+
+/** En live-tilkobling som samler statusmeldingene (som i test-utkast). */
+function liveKlient(wsBasis, userId, moteId) {
+    const k = { meldinger: [] };
+    k.ws = new WebSocket(`${wsBasis}/ws/live?id=${moteId}&token=${encodeURIComponent(lagLiveToken(userId, moteId))}`);
+    k.apen = new Promise((r) => { k.ws.on('open', () => r(true)); k.ws.on('error', () => r(false)); });
+    k.ws.on('message', (d) => { try { k.meldinger.push(JSON.parse(d.toString())); } catch (e) { /* ikke JSON */ } });
+    k.siste = () => k.meldinger.filter((m) => !m.type || m.type === 'status').slice(-1)[0];
+    return k;
+}
+
+async function ventPaa(pred, ms = 3000) {
+    const slutt = Date.now() + ms;
+    while (Date.now() < slutt) {
+        if (await pred()) return true;
+        await new Promise((ok) => setTimeout(ok, 30));
+    }
+    return !!(await pred());
 }
 
 async function lagOrganisasjon(navn) {
@@ -146,14 +172,25 @@ async function tilstand(o) {
         punktNotater: await q('SELECT user_id, kjoreplan_item_id, notat FROM punkt_notater WHERE tenant_id = ? ORDER BY 1, 2'),
         moteNotater: await q('SELECT user_id, meeting_id, notat FROM mote_notater WHERE tenant_id = ? ORDER BY 1, 2'),
         merknader: await q('SELECT vedlegg_id, user_id, data FROM vedlegg_merknader WHERE tenant_id = ? ORDER BY 1, 2'),
+        roller: await q('SELECT id, navn, gruppe, er_matrolle, er_musikerrolle, kan_eksportere_easyworship, rekkefolge, meeting_id FROM staffing_roles WHERE tenant_id = ? ORDER BY id'),
+        maler: await q('SELECT id, navn, notat FROM kjoreplan_maler WHERE tenant_id = ? ORDER BY id'),
+        malPunkter: await q('SELECT i.id, i.mal_id, i.tittel FROM kjoreplan_mal_items i JOIN kjoreplan_maler m ON m.id = i.mal_id WHERE m.tenant_id = ? ORDER BY i.id'),
+        sondagsskole: await q('SELECT s.meeting_id, s.tema_eldre, s.tema_yngre, s.mat, s.notat FROM mote_sondagsskole s JOIN meetings m ON m.id = s.meeting_id WHERE m.tenant_id = ? ORDER BY 1'),
+        design: await q('SELECT id, bestilt_av, meeting_id, type, tittel, beskrivelse, frist, status FROM design_bestillinger WHERE tenant_id = ? ORDER BY id'),
+        designKommentarer: await q('SELECT id, bestilling_id, user_id, hendelse, tekst FROM design_kommentarer WHERE tenant_id = ? ORDER BY id'),
+        designFiler: await q('SELECT id, bestilling_id, rolle, opprinnelig_navn FROM design_filer WHERE tenant_id = ? ORDER BY id'),
     });
 }
+
+/** Alle rutelistene som har gått gjennom avvisningsløypa. «Lange tekster» til slutt sender hver av dem en gang til. */
+const ALLE_RUTER = [];
 
 /**
  * Hver rute: ikke innlogget → innloggingen; hver økt i `avvist` (med gyldig CSRF) → ingen endring; den som får,
  * uten CSRF og med feil CSRF → ingen endring. Gir lista over ruter som slapp gjennom.
  */
 async function avvisningsloype(basis, o, ruter, okter, csrf, rot) {
+    ALLE_RUTER.push({ rot, ruter });
     const slapp = [];
     const anonym = lagOkt(basis);
     for (const { sti, felter, avvist, far } of ruter) {
@@ -171,6 +208,506 @@ async function avvisningsloype(basis, o, ruter, okter, csrf, rot) {
         if ((await tilstand(o)) !== for0) slapp.push(`${sti}: feil CSRF`);
     }
     return slapp;
+}
+
+/** En åpen bestilling fra «bestiller», med én referansefil (bare raden: ingen av testene åpner fila). */
+async function lagBestilling(o) {
+    const id = await designRepo.opprett(o.tenantId, { bestiltAv: o.bestiller, type: 'annet', tittel: 'Plakat', beskrivelse: 'Til høstfesten' });
+    const fil = await designRepo.leggTilFil(o.tenantId, {
+        bestillingId: id, rolle: 'referanse', opprinneligNavn: 'skisse.png', lagretFilnavn: `test-${id}.png`, mimetype: 'image/png', storrelseBytes: 10, lastetOppAv: o.bestiller,
+    });
+    return { id, fil };
+}
+
+/** Det sidene for roller, maler, søndagsskole og design trenger (v1.88). Laget for seg, så resten av pakken ikke påvirkes. */
+async function lagMer(o, merke) {
+    const hash = bcrypt.hashSync(PASSORD, 4);
+    const bruker = async (nokkel, visNavn, rolle) => {
+        const u = await usersRepo.opprettInvitasjon(o.tenantId, { navn: visNavn, epost: `${nokkel}@${o.slug}.local`, rolle });
+        await usersRepo.settPassordOgAktiver(u.id, hash);
+        return u.id;
+    };
+    o.ssleder = await bruker('ssleder', 'Siri Søndagsskole', 'sondagsskoleleder');
+    o.bestiller = await bruker('bestiller', 'Berit Bestiller', 'member');
+    o.bestiller2 = await bruker('bestiller2', 'Bård Bestiller', 'member');
+    o.designer = await bruker('designer', 'Dina Designer', 'member');
+    for (const id of [o.bestiller, o.bestiller2]) await usersRepo.settDesignTilgang(o.tenantId, id, { kanBestille: true, erDesigner: false });
+    await usersRepo.settDesignTilgang(o.tenantId, o.designer, { kanBestille: false, erDesigner: true });
+
+    await staffingRepo.opprett(o.tenantId, 'Vert');
+    await staffingRepo.opprett(o.tenantId, 'Lærer', 'sondagsskole');
+    await staffingRepo.opprett(o.tenantId, 'Hjelper', 'sondagsskole');
+    const roller = await staffingRepo.hentAlle(o.tenantId);
+    for (const [nokkel, navn] of [['vert', 'Vert'], ['laerer', 'Lærer'], ['hjelper', 'Hjelper']]) o[nokkel] = roller.find((r) => r.navn === navn).id;
+    // En type som bare finnes på ett møte: rollesiden skal aldri røre den.
+    o.moteRolle = await staffingRepo.opprettForMote(o.tenantId, o.m2, 'Tolk');
+    o.mal = await malerRepo.opprettMedPunkter(o.tenantId, { navn: 'Vanlig søndag', notat: 'Fast oppsett' },
+        [{ tittel: `Velkommen ${merke}`, type: 'annet' }, { tittel: 'Tale', type: 'annet' }]);
+    o.d1 = await lagBestilling(o);
+}
+
+/**
+ * Roller, maler, søndagsskolen og design (v1.88): sidene hadde ingen tester som sendte skjemaene.
+ * Til slutt sendes hvert skjema i hele pakken med lange tekster, store tall og id-er som ikke er tall.
+ */
+async function kjorFlere(basis, A, Bo, okter, csrf) {
+    await lagMer(A, 'A');
+    await lagMer(Bo, 'B');
+    for (const n of ['ssleder', 'bestiller', 'bestiller2', 'designer']) {
+        okter[n] = await loggInn(basis, A, n);
+        csrf[n] = csrfFra((await okter[n].hent(`${A.B}/mote/${A.m1}`)).tekst);
+        if (!csrf[n]) throw new Error(`fant ikke csrf-tokenet for ${n}`);
+    }
+    const boFor = await tilstand(Bo);
+    const logg = async (handling) => (await pool.query('SELECT verdier FROM aktivitetslogg WHERE tenant_id = ? AND handling = ? ORDER BY id', [A.tenantId, handling]))[0]
+        .map((r) => (JSON.parse(r.verdier || '{}') || {}).navn);
+    const json = (r) => { try { return JSON.parse(r.tekst); } catch (_) { return {}; } };
+    const statuser = async (okt, rot, kall) => {
+        const ut = [];
+        for (const [sti, felter] of kall) ut.push((await okt.post(rot + sti, felter)).status);
+        return ut;
+    };
+
+    // ---------------------------------------------------------------
+    overskrift('Roller: hvem som får, og CSRF');
+    // ---------------------------------------------------------------
+    const R = `${A.B}/admin-roller`;
+    const rolleRuter = [
+        { sti: '/lagre', felter: { navn: 'Ny rolle' } },
+        { sti: '/lagre', felter: { id: String(A.vert), navn: 'Omdøpt', gruppe: 'sondagsskole', erMatrolle: 'on' } },
+        { sti: '/slett', felter: { id: String(A.vert) } },
+        { sti: '/flytt', felter: { id: String(A.vert), retning: 'opp' } },
+    ].map((r) => ({ ...r, avvist: ['moteleder', 'ssleder', 'medlem'], far: 'admin' }));
+    sjekk('møteleder, søndagsskoleleder og medlem får ikke endre rollene, og ikke den som mangler innlogging eller CSRF',
+        await avvisningsloype(basis, A, rolleRuter, okter, csrf, R), []);
+    sjekk('...de får 403 på siden, en ansatt får den',
+        [(await okter.moteleder.hent(R)).status, (await okter.ssleder.hent(R)).status, (await okter.medlem.hent(R)).status, (await okter.ansatt.hent(R)).status], [403, 403, 403, 200]);
+
+    // ---------------------------------------------------------------
+    overskrift('Roller: hva skjemaene gjør');
+    // ---------------------------------------------------------------
+    const rolle = async (id) => (await pool.query(
+        'SELECT navn, gruppe, er_matrolle AS mat, er_musikerrolle AS musiker, kan_eksportere_easyworship AS ew, meeting_id AS mote FROM staffing_roles WHERE id = ?', [id]))[0][0] || null;
+    const rekkefolge = async (o = A) => (await staffingRepo.hentAlle(o.tenantId)).map((x) => x.navn);
+    const medNavn = async (navn) => (await pool.query('SELECT id FROM staffing_roles WHERE tenant_id = ? AND navn = ?', [A.tenantId, navn]))[0].map((x) => x.id);
+    const vanlig = { gruppe: null, mat: 0, musiker: 0, ew: 0, mote: null };
+
+    const forNy = await rekkefolge();
+    await okter.ansatt.post(`${R}/lagre`, { csrf: csrf.ansatt, navn: '  Kamera  ' });
+    const kamera = (await medNavn('Kamera'))[0];
+    sjekk('ny rolle (også en ansatt): navnet trimmet, sist i lista, en vanlig rolle uten avkrysninger',
+        [await rekkefolge(), await rolle(kamera)], [[...forNy, 'Kamera'], { navn: 'Kamera', ...vanlig }]);
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, navn: 'Barnevakt', gruppe: 'sondagsskole', erMatrolle: 'on', erMusiker: 'on', kanEksportereEasyWorship: 'on' });
+    sjekk('...med søndagsskolen og alle avkrysningene',
+        await rolle((await medNavn('Barnevakt'))[0]), { navn: 'Barnevakt', gruppe: 'sondagsskole', mat: 1, musiker: 1, ew: 1, mote: null });
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, navn: 'Rar gruppe', gruppe: 'styret' });
+    sjekk('...en gruppe som ikke finnes, gir en vanlig rolle', await rolle((await medNavn('Rar gruppe'))[0]), { navn: 'Rar gruppe', ...vanlig });
+    for (const navn of ['', '   ']) await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, navn });
+    sjekk('...uten navn: ingenting', (await rekkefolge()).length, forNy.length + 3);
+    const langt = await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, navn: 'L'.repeat(300) });
+    sjekk('...et navn på 300 tegn gir ingen feilside: det kortes til det kolonnen tar',
+        [langt.status, (await pool.query('SELECT CHAR_LENGTH(navn) AS n FROM staffing_roles WHERE tenant_id = ? AND navn LIKE ?', [A.tenantId, 'LLLL%']))[0].map((x) => x.n)], [302, [255]]);
+
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, id: String(A.vert), navn: 'Vertskap', gruppe: 'sondagsskole', erMatrolle: 'on' });
+    sjekk('endre: nytt navn, flyttet til søndagsskolen, og kjøkkenrolle', await rolle(A.vert), { navn: 'Vertskap', gruppe: 'sondagsskole', mat: 1, musiker: 0, ew: 0, mote: null });
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, id: String(A.vert), navn: 'Vert' });
+    sjekk('...uten avkrysningene er de av igjen (skjemaet har dem alltid med)', await rolle(A.vert), { navn: 'Vert', ...vanlig });
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, id: String(A.vert), navn: '  ' });
+    sjekk('...uten navn: urørt', (await rolle(A.vert)).navn, 'Vert');
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, id: String(Bo.vert), navn: 'Kapret', gruppe: 'sondagsskole' });
+    sjekk('...en annen organisasjons rolle: urørt, og ingen ny rolle hos oss', [await rolle(Bo.vert), (await medNavn('Kapret')).length], [{ navn: 'Vert', ...vanlig }, 0]);
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, id: String(A.moteRolle), navn: 'Kapret type', gruppe: 'sondagsskole', erMatrolle: 'on' });
+    sjekk('...en type som hører til ett møte, endres ikke herfra (siden viser bare organisasjonens roller)',
+        await rolle(A.moteRolle), { navn: 'Tolk', gruppe: null, mat: 0, musiker: 0, ew: 0, mote: A.m2 });
+
+    const byttet = (liste, navn, d) => { const l = liste.slice(); const i = l.indexOf(navn); [l[i], l[i + d]] = [l[i + d], l[i]]; return l; };
+    let orden = await rekkefolge();
+    await okter.ansatt.post(`${R}/flytt`, { csrf: csrf.ansatt, id: String(kamera), retning: 'opp' });
+    sjekk('flytt opp: bytter plass med den over', await rekkefolge(), byttet(orden, 'Kamera', -1));
+    orden = await rekkefolge();
+    await okter.ansatt.post(`${R}/flytt`, { csrf: csrf.ansatt, id: String(kamera), retning: 'ned' });
+    sjekk('flytt ned: bytter plass med den under', await rekkefolge(), byttet(orden, 'Kamera', 1));
+    orden = await rekkefolge();
+    const ordenB = await rekkefolge(Bo);
+    const alleRoller = await staffingRepo.hentAlle(A.tenantId);
+    await okter.admin.post(`${R}/flytt`, { csrf: csrf.admin, id: String(alleRoller[0].id), retning: 'opp' });
+    await okter.admin.post(`${R}/flytt`, { csrf: csrf.admin, id: String(alleRoller[alleRoller.length - 1].id), retning: 'ned' });
+    await okter.admin.post(`${R}/flytt`, { csrf: csrf.admin, id: String(kamera), retning: 'bort' });
+    await okter.admin.post(`${R}/flytt`, { csrf: csrf.admin, id: String(kamera) });
+    await okter.admin.post(`${R}/flytt`, { csrf: csrf.admin, id: String(A.moteRolle), retning: 'opp' });
+    await okter.admin.post(`${R}/flytt`, { csrf: csrf.admin, id: String(Bo.laerer), retning: 'opp' });
+    sjekk('...den første opp, den siste ned, en retning som ikke finnes, en type på ett møte og en annen organisasjons rolle: ingenting',
+        [await rekkefolge(), await rekkefolge(Bo)], [orden, ordenB]);
+
+    await meetingsRepo.settTildelinger(A.tenantId, A.m2, [{ roleId: kamera, userId: A.fri }]);
+    await usersRepo.settVanligeRoller(A.tenantId, A.fri, [A.lyd, kamera]);
+    await okter.ansatt.post(`${R}/slett`, { csrf: csrf.ansatt, id: String(kamera) });
+    sjekk('slett: rollen er borte, og vaktene og «vanlige roller» som pekte på den',
+        [await rolle(kamera), (await pool.query('SELECT COUNT(*) AS n FROM tildelinger WHERE role_id = ?', [kamera]))[0][0].n,
+            (await pool.query('SELECT role_id FROM user_vanlige_roller WHERE user_id = ?', [A.fri]))[0].map((x) => x.role_id)], [null, 0, [A.lyd]]);
+    await okter.admin.post(`${R}/slett`, { csrf: csrf.admin, id: String(Bo.vert) });
+    await okter.admin.post(`${R}/slett`, { csrf: csrf.admin, id: String(A.moteRolle) });
+    sjekk('...en annen organisasjons rolle og en type på ett møte: urørt', [!!(await rolle(Bo.vert)), !!(await rolle(A.moteRolle))], [true, true]);
+    sjekk('...en id som ikke er et tall: et vanlig svar, aldri en feilside, og ingen ny rolle',
+        [await statuser(okter.admin, R, [['/lagre', { csrf: csrf.admin, id: 'abc', navn: 'Tull' }], ['/slett', { csrf: csrf.admin, id: 'abc' }], ['/flytt', { csrf: csrf.admin, id: 'abc', retning: 'opp' }]]),
+            (await medNavn('Tull')).length], [[302, 302, 302], 0]);
+    sjekk('aktivitetsloggen har det som ble laget, endret og slettet',
+        [(await logg('rolle.opprettet')).includes('Kamera'), (await logg('rolle.endret')).includes('Vertskap'), (await logg('rolle.slettet')).includes('Kamera')], [true, true, true]);
+    sjekk('...og ingenting for det som ble avvist',
+        [(await logg('rolle.endret')).includes('Kapret'), (await logg('rolle.endret')).includes('Kapret type'), (await logg('rolle.slettet')).includes('Tolk'), (await logg('rolle.slettet')).includes('Vert')],
+        [false, false, false, false]);
+
+    await okter.admin.post(`${R}/lagre`, { csrf: csrf.admin, navn: '<script>alert(1)</script>' });
+    const rolleSide = (await okter.admin.hent(R)).tekst;
+    sjekk('siden: rollens navn skrives trygt, og typen på ett møte står ikke i lista',
+        [rolleSide.includes('<script>alert(1)</script>'), rolleSide.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), rolleSide.includes('Tolk')], [false, true, false]);
+    sjekk('...«rediger» med en type på ett møte eller en annen organisasjons rolle gir det tomme skjemaet',
+        [(await okter.admin.hent(`${R}?rediger=${A.vert}`)).tekst.includes(`name="id" value="${A.vert}"`),
+            (await okter.admin.hent(`${R}?rediger=${A.moteRolle}`)).tekst.includes('name="id" value=""'),
+            (await okter.admin.hent(`${R}?rediger=${Bo.vert}`)).tekst.includes('name="id" value=""'),
+            (await okter.admin.hent(`${R}?rediger=abc`)).status], [true, true, true, 200]);
+
+    // ---------------------------------------------------------------
+    overskrift('Maler: hvem som får, og CSRF');
+    // ---------------------------------------------------------------
+    const ML = `${A.B}/admin-maler`;
+    const malRuter = [
+        { sti: '/lagre', felter: { id: String(A.mal), navn: 'Omdøpt mal', notat: 'Ny beskrivelse' } },
+        { sti: '/slett', felter: { id: String(A.mal) } },
+    ].map((r) => ({ ...r, avvist: ['moteleder', 'ssleder', 'medlem'], far: 'admin' }));
+    sjekk('møteleder, søndagsskoleleder og medlem får ikke endre malene, og ikke den som mangler innlogging eller CSRF',
+        await avvisningsloype(basis, A, malRuter, okter, csrf, ML), []);
+    sjekk('...de får 403 på siden, en ansatt får den',
+        [(await okter.moteleder.hent(ML)).status, (await okter.ssleder.hent(ML)).status, (await okter.medlem.hent(ML)).status, (await okter.ansatt.hent(ML)).status], [403, 403, 403, 200]);
+
+    // ---------------------------------------------------------------
+    overskrift('Maler: hva skjemaene gjør');
+    // ---------------------------------------------------------------
+    const mal = async (id) => (await pool.query('SELECT navn, notat FROM kjoreplan_maler WHERE id = ?', [id]))[0][0] || null;
+    const malPunkter = async (id) => (await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_mal_items WHERE mal_id = ?', [id]))[0][0].n;
+    await okter.ansatt.post(`${ML}/lagre`, { csrf: csrf.ansatt, id: String(A.mal), navn: '  Høytid  ', notat: '  Jul og påske ' });
+    sjekk('lagre (også en ansatt): navn og beskrivelse, trimmet, og punktene står', [await mal(A.mal), await malPunkter(A.mal)], [{ navn: 'Høytid', notat: 'Jul og påske' }, 2]);
+    await okter.admin.post(`${ML}/lagre`, { csrf: csrf.admin, id: String(A.mal), navn: 'Høytid', notat: '' });
+    sjekk('...en tom beskrivelse lagres som ingen', await mal(A.mal), { navn: 'Høytid', notat: null });
+    await okter.admin.post(`${ML}/lagre`, { csrf: csrf.admin, id: String(A.mal), navn: '   ', notat: 'Skal ikke lagres' });
+    sjekk('...uten navn: urørt', await mal(A.mal), { navn: 'Høytid', notat: null });
+    const langMal = await okter.admin.post(`${ML}/lagre`, { csrf: csrf.admin, id: String(A.mal), navn: 'M'.repeat(300), notat: 'n'.repeat(700) });
+    sjekk('...for langt navn og for lang beskrivelse gir ingen feilside: de kortes til det kolonnene tar',
+        [langMal.status, (await mal(A.mal)).navn.length, ((await mal(A.mal)).notat || '').length], [302, 255, 500]);
+    await okter.admin.post(`${ML}/lagre`, { csrf: csrf.admin, id: String(A.mal), navn: '<img src=x onerror=alert(1)>', notat: '"><script>alert(2)</script>' });
+    const malSide = (await okter.admin.hent(`${ML}?vis=${A.mal}`)).tekst;
+    sjekk('siden: navn og beskrivelse skrives trygt, og den åpne malen viser punktene sine',
+        [malSide.includes('<img src=x'), malSide.includes('<script>alert(2)</script>'), malSide.includes('&lt;img src=x onerror=alert(1)&gt;'), malSide.includes('1. Velkommen A'), malSide.includes('2. Tale')],
+        [false, false, true, true, true]);
+    const fremmedMal = await okter.admin.hent(`${ML}?vis=${Bo.mal}`);
+    sjekk('...«vis» med en annen organisasjons mal viser ingenting derfra, og en id som ikke er et tall gir siden som vanlig',
+        [fremmedMal.status, fremmedMal.tekst.includes('Velkommen B'), (await okter.admin.hent(`${ML}?vis=abc`)).status], [200, false, 200]);
+    await okter.admin.post(`${ML}/lagre`, { csrf: csrf.admin, id: String(Bo.mal), navn: 'Kapret', notat: 'Kapret' });
+    await okter.admin.post(`${ML}/slett`, { csrf: csrf.admin, id: String(Bo.mal) });
+    sjekk('...en annen organisasjons mal kan verken endres eller slettes', [await mal(Bo.mal), await malPunkter(Bo.mal)], [{ navn: 'Vanlig søndag', notat: 'Fast oppsett' }, 2]);
+    sjekk('...en id som ikke er et tall: et vanlig svar, aldri en feilside',
+        await statuser(okter.admin, ML, [['/lagre', { csrf: csrf.admin, id: 'abc', navn: 'Tull' }], ['/slett', { csrf: csrf.admin, id: 'abc' }]]), [302, 302]);
+    await okter.ansatt.post(`${ML}/slett`, { csrf: csrf.ansatt, id: String(A.mal) });
+    sjekk('slett: malen og punktene i den er borte, og det står i aktivitetsloggen',
+        [await mal(A.mal), await malPunkter(A.mal), (await logg('mal.slettet')).includes('<img src=x onerror=alert(1)>'), (await logg('mal.slettet')).includes('Vanlig søndag')], [null, 0, true, false]);
+
+    // ---------------------------------------------------------------
+    overskrift('Søndagsskolen: hvem som får, og CSRF');
+    // ---------------------------------------------------------------
+    const SS = `${A.B}/sondagsskole`;
+    const ssRuter = [
+        { sti: '/bemanning', felter: { moteId: String(A.m1), roleId: String(A.laerer), userIder: [String(A.fri)] } },
+        { sti: '/tekst', felter: { moteId: String(A.m1), tema_eldre: 'Noah', mat: 'Boller' } },
+    ].map((r) => ({ ...r, avvist: ['medlem', 'kokk'], far: 'ssleder' }));
+    sjekk('et medlem får ikke endre planen, og ikke den som mangler innlogging eller CSRF', await avvisningsloype(basis, A, ssRuter, okter, csrf, SS), []);
+    sjekk('...medlemmet får 403 på siden, søndagsskolelederen og møtelederen får den',
+        [(await okter.medlem.hent(SS)).status, (await okter.ssleder.hent(SS)).status, (await okter.moteleder.hent(SS)).status], [403, 200, 200]);
+
+    // ---------------------------------------------------------------
+    overskrift('Søndagsskolen: hva skjemaene gjør');
+    // ---------------------------------------------------------------
+    const tild = async (moteId, o = A) => (await pool.query(
+        'SELECT t.role_id AS r, t.user_id AS u, t.svar FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id WHERE m.tenant_id = ? AND t.meeting_id = ? ORDER BY 1, 2', [o.tenantId, moteId]))[0];
+    const iRolle = async (roleId) => (await tild(A.m1)).filter((t) => t.r === roleId).map((t) => t.u).sort((a, b) => a - b);
+    const sortert = (ider) => ider.slice().sort((a, b) => a - b);
+    const bemann = (okt, hvem, felter) => okt.post(`${SS}/bemanning`, { csrf: csrf[hvem], moteId: String(A.m1), ...felter });
+    const hovedmotet = await tild(A.m1);
+    const krevSvar = Number((await pool.query('SELECT krev_svar AS v FROM tenant_settings WHERE tenant_id = ?', [A.tenantId]))[0][0].v);
+
+    let r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.laerer), userIder: [String(A.fri), String(A.bestiller)] });
+    sjekk('søndagsskolelederen bemanner en celle: de to står i rollen, med menighetens startsvar, og resten av møtets bemanning er urørt',
+        [r.status, json(r).ok, await iRolle(A.laerer), (await tild(A.m1)).filter((t) => t.r === A.laerer).every((t) => t.svar === (krevSvar ? 'venter' : 'bekreftet')),
+            (await tild(A.m1)).filter((t) => t.r !== A.laerer)], [200, true, sortert([A.fri, A.bestiller]), true, hovedmotet]);
+    sjekk('...svaret har navnene til cella', (json(r).tildelinger || []).filter((t) => t.roleId === A.laerer).map((t) => t.navn).sort(), ['Berit Bestiller', 'Frida Fri']);
+    sjekk('...og de som ble satt opp, får et varsel fra den som gjorde det',
+        (await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND fra_user_id = ?', [A.tenantId, A.bestiller, A.ssleder]))[0][0].n > 0, true);
+
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.lyd), userIder: [String(A.fri)] });
+    sjekk('...men ikke en rolle i hovedmøtet: 403, og Lyd står som før', [r.status, json(r).feil, await iRolle(A.lyd)], [403, 'ikke_sondagsskolerolle', hovedmotet.filter((t) => t.r === A.lyd).map((t) => t.u)]);
+    r = await bemann(okter.admin, 'admin', { roleId: String(A.lyd), userIder: [String(A.fri)] });
+    sjekk('...heller ikke for admin: hovedmøtet bemannes fra møtet, ikke herfra', [r.status, await iRolle(A.lyd)], [403, hovedmotet.filter((t) => t.r === A.lyd).map((t) => t.u)]);
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(Bo.laerer), userIder: [String(A.fri)] });
+    sjekk('...en annen organisasjons rolle: 403', r.status, 403);
+    r = await okter.ssleder.post(`${SS}/bemanning`, { csrf: csrf.ssleder, moteId: String(Bo.m1), roleId: String(Bo.laerer), userIder: [String(Bo.fri)] });
+    sjekk('...en annen organisasjons møte: 404, og ingenting der', [r.status, json(r).feil, (await tild(Bo.m1, Bo)).filter((t) => t.r === Bo.laerer).length], [404, 'ukjent_mote', 0]);
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.laerer), userIder: [String(A.fri), String(Bo.fri), 'abc'] });
+    sjekk('...en person fra en annen organisasjon blir ikke med', [r.status, await iRolle(A.laerer)], [200, [A.fri]]);
+    await utilgjengelighetRepo.leggTil(A.tenantId, A.bestiller, { datoFra: '2099-05-01', datoTil: '2099-05-05', notat: '' });
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.laerer), userIder: [String(A.fri), String(A.bestiller)] });
+    sjekk('...en som har meldt fravær den dagen, settes ikke opp, og svaret sier at én ble hoppet over', [json(r).antallOversett, await iRolle(A.laerer)], [1, [A.fri]]);
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.hjelper), userIder: [String(A.fri)] });
+    sjekk('...samme person i to roller er lov, og svaret merker det', [await iRolle(A.hjelper), json(r).dobbeltbookede], [[A.fri], [A.fri]]);
+    await staffingRepo.fjernFraMote(A.tenantId, A.m1, A.hjelper);
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.hjelper), userIder: [String(A.ssleder)] });
+    sjekk('...en rolle som er tatt bort fra dette møtet, kan ikke bemannes', [r.status, await iRolle(A.hjelper)], [403, [A.fri]]);
+    await staffingRepo.leggTilbakePaMote(A.tenantId, A.m1, A.hjelper);
+    r = await bemann(okter.ssleder, 'ssleder', { roleId: String(A.laerer) });
+    sjekk('...ingen valgt tømmer cella, og bare den', [r.status, await iRolle(A.laerer), await iRolle(A.hjelper), (await tild(A.m1)).filter((t) => t.r !== A.laerer && t.r !== A.hjelper)], [200, [], [A.fri], hovedmotet]);
+    sjekk('...et møte eller en rolle som ikke er et tall: et vanlig svar, aldri en feilside',
+        await statuser(okter.ssleder, SS, [['/bemanning', { csrf: csrf.ssleder, moteId: 'abc', roleId: String(A.laerer) }], ['/bemanning', { csrf: csrf.ssleder, moteId: String(A.m1), roleId: 'abc' }],
+            ['/bemanning', { csrf: csrf.ssleder }], ['/tekst', { csrf: csrf.ssleder, moteId: 'abc', mat: 'x' }], ['/tekst', { csrf: csrf.ssleder }]]), [404, 403, 404, 404, 404]);
+
+    const ssTekst = async (moteId) => (await pool.query('SELECT tema_eldre, tema_yngre, mat, notat FROM mote_sondagsskole WHERE meeting_id = ?', [moteId]))[0][0] || null;
+    r = await okter.ssleder.post(`${SS}/tekst`, { csrf: csrf.ssleder, moteId: String(A.m1), tema_eldre: '  Noahs ark ', tema_yngre: '', mat: 'Boller', notat: 'Husk maling', meeting_id: String(A.m2), tull: 'x' });
+    sjekk('tema og mat: lagret trimmet, et tomt felt er tomt, og felt skjemaet ikke har, gjør ingenting',
+        [r.status, json(r).ok, await ssTekst(A.m1), await ssTekst(A.m2)], [200, true, { tema_eldre: 'Noahs ark', tema_yngre: null, mat: 'Boller', notat: 'Husk maling' }, null]);
+    r = await okter.ssleder.post(`${SS}/tekst`, { csrf: csrf.ssleder, moteId: String(A.m1), tema_eldre: 'T'.repeat(400), notat: 'N'.repeat(3000) });
+    sjekk('...lange tekster kortes (255 og 2000 tegn), og feltene som ikke ble sendt, tømmes',
+        [r.status, (await ssTekst(A.m1)).tema_eldre.length, (await ssTekst(A.m1)).notat.length, (await ssTekst(A.m1)).mat], [200, 255, 2000, null]);
+    await okter.ssleder.post(`${SS}/tekst`, { csrf: csrf.ssleder, moteId: String(A.m1), tema_eldre: '<script>alert(3)</script>', mat: 'Vafler & saft' });
+    const ssSide = (await okter.ssleder.hent(SS)).tekst;
+    sjekk('siden: tekstene skrives trygt, søndagsskolens roller er kolonner, og hovedmøtets roller er ikke med',
+        [ssSide.includes('<script>alert(3)</script>'), ssSide.includes('&lt;script&gt;alert(3)&lt;/script&gt;'), ssSide.includes('Vafler &amp; saft'), ssSide.includes('Lærer'), ssSide.includes('Hjelper'), ssSide.includes('>Kjøkken<')],
+        [false, true, true, true, true, false]);
+    await okter.ssleder.post(`${SS}/tekst`, { csrf: csrf.ssleder, moteId: String(A.m1), tema_eldre: ' ', tema_yngre: '', mat: '', notat: '' });
+    sjekk('...alt tomt: raden er borte', await ssTekst(A.m1), null);
+    r = await okter.ssleder.post(`${SS}/tekst`, { csrf: csrf.ssleder, moteId: String(Bo.m1), mat: 'Kapret' });
+    sjekk('...en annen organisasjons møte: 404, og ingenting der', [r.status, await ssTekst(Bo.m1)], [404, null]);
+
+    // ---------------------------------------------------------------
+    overskrift('Design: hvem som får, og CSRF, for hvert skjema');
+    // ---------------------------------------------------------------
+    // Virkningen av skjemaene prøves i test-sikkerhet og reglene i test-tilgang. Her: én løkke over alle skjemaene.
+    const D = `${A.B}/design`;
+    const designRuterFor = (b) => [
+        { sti: '/ny', felter: { type: 'annet', tittel: 'Ny bestilling' }, avvist: ['admin', 'medlem', 'designer'], far: 'bestiller' },
+        { sti: `/${b.id}/rediger`, felter: { type: 'annet', tittel: 'Ny tittel' }, avvist: ['admin', 'medlem', 'bestiller2', 'designer'], far: 'bestiller' },
+        { sti: `/${b.id}/kommentar`, felter: { tekst: 'Hei' }, avvist: ['admin', 'medlem', 'bestiller2'], far: 'bestiller' },
+        { sti: `/${b.id}/lever`, felter: { tekst: 'Ferdig' }, avvist: ['admin', 'medlem', 'bestiller', 'bestiller2'], far: 'designer' },
+        { sti: `/${b.id}/status`, felter: { handling: 'start' }, avvist: ['admin', 'medlem', 'bestiller', 'bestiller2'], far: 'designer' },
+        { sti: `/${b.id}/status`, felter: { handling: 'avbryt' }, avvist: ['admin', 'medlem', 'bestiller2'], far: 'bestiller' },
+        { sti: `/${b.id}/fil/${b.fil}/slett`, felter: {}, avvist: ['admin', 'medlem', 'bestiller2'], far: 'bestiller' },
+        { sti: `/${b.id}/slett`, felter: {}, avvist: ['admin', 'medlem', 'bestiller', 'bestiller2'], far: 'designer' },
+    ];
+    sjekk('admin uten avkrysning, et medlem, en annen bestiller og feil part får ikke endre en bestilling, og ikke den som mangler innlogging eller CSRF',
+        await avvisningsloype(basis, A, designRuterFor(A.d1), okter, csrf, D), []);
+    // Uten denne kunne løypa over vært grønn fordi skjemaene ikke virket i det hele tatt.
+    const virketIkke = [];
+    for (let i = 0; i < designRuterFor(A.d1).length; i++) {
+        const rute = designRuterFor(await lagBestilling(A))[i];
+        const for1 = await tilstand(A);
+        const svar = await okter[rute.far].post(D + rute.sti, { ...rute.felter, csrf: csrf[rute.far] });
+        if ((await tilstand(A)) === for1) virketIkke.push(`${rute.sti} (${rute.felter.handling || ''}): ${svar.status}`);
+    }
+    sjekk('...og hvert av skjemaene endrer noe når den som får, sender det med CSRF', virketIkke, []);
+    r = await okter.bestiller.post(`${D}/${Bo.d1.id}/kommentar`, { csrf: csrf.bestiller, tekst: 'Kapret' });
+    const designerB = await okter.designer.post(`${D}/${Bo.d1.id}/slett`, { csrf: csrf.designer });
+    sjekk('...en annen organisasjons bestilling: 404 for både bestiller og designer', [r.status, designerB.status], [404, 404]);
+
+    sjekkSant('ingenting i den andre organisasjonen er endret av noe av dette', (await tilstand(Bo)) === boFor);
+
+    // ---------------------------------------------------------------
+    overskrift('Delte notater på punktene (v1.88)');
+    // ---------------------------------------------------------------
+    {
+        const nm = await meetingsRepo.opprett(A.tenantId, { dato: '2099-07-05', tid: '11:00', tittel: 'Notatmøte', notat: '' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, nm, { tittel: 'Åpning', type: 'annet' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, nm, { tittel: 'Tale', type: 'annet' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, nm, { tittel: 'Avslutning', type: 'annet' });
+        const [p1, p2, p3] = (await meetingsRepo.finn(A.tenantId, nm)).kjoreplan.map((p) => p.id);
+        const nm2 = await meetingsRepo.opprett(A.tenantId, { dato: '2099-07-12', tid: '11:00', tittel: 'Uka etter', notat: '' });
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id IN (?)', [[nm, nm2]]);
+        // Medlem og Frida står i Vert på møtet, kokken i Lyd. Bestilleren står i Vert, men på et ANNET møte.
+        const bemanning = [{ roleId: A.vert, userId: A.medlem }, { roleId: A.vert, userId: A.fri }, { roleId: A.lyd, userId: A.kokk }];
+        await meetingsRepo.settTildelinger(A.tenantId, nm, bemanning);
+        await meetingsRepo.settTildelinger(A.tenantId, nm2, [{ roleId: A.vert, userId: A.bestiller }]);
+        const N = `${A.B}/mote/${nm}`;
+        const lagre = (hvem, felter) => okter[hvem].post(`${N}/notat`, { csrf: csrf[hvem], delSkjema: '1', ...felter });
+        const rad = async (bruker, punkt) => {
+            const [[n]] = await pool.query('SELECT id, notat, delt_alle AS alle FROM punkt_notater WHERE user_id = ? AND kjoreplan_item_id = ?', [bruker, punkt]);
+            if (!n) return null;
+            const [roller] = await pool.query('SELECT role_id FROM punkt_notat_roller WHERE notat_id = ? ORDER BY role_id', [n.id]);
+            return { notat: n.notat, alle: n.alle, roller: roller.map((x) => x.role_id) };
+        };
+        // Det leseren ser under punktene: [navn, tekst] for hvert delt notat på møtesiden.
+        const delte = async (hvem) => [...(await okter[hvem].hent(N)).tekst
+            .matchAll(/<li class="delt-notat"><span class="delt-notat-navn">([^<]*)<\/span> <span class="delt-notat-tekst">([^<]*)<\/span><\/li>/g)].map((m) => [m[1], m[2]]);
+        // Punktets del av møtesiden, slik den som skriver, ser den.
+        const punktHtml = async (hvem, punkt) => {
+            const side = (await okter[hvem].hent(N)).tekst;
+            const a = side.indexOf(`id="punkt-${punkt}"`);
+            const b = side.indexOf('id="punkt-', a + 10);
+            return a < 0 ? '' : side.slice(a, b < 0 ? a + 6000 : b);
+        };
+        const krysset = (html) => [...html.matchAll(/name="delRolle" value="(\d+)" checked/g)].map((m) => Number(m[1]));
+        const delesMed = (hvem) => nb['notat.delesMed'].replace('{hvem}', hvem);
+
+        let r = await lagre('medlem', { punktId: String(p1), notat: 'Husk dørene' });
+        sjekk('et notat uten avkrysning er privat: ingen andre ser det, siden sier det, og en kommer tilbake til punktet',
+            [r.status, (r.sted || '').endsWith(`/mote/${nm}#punkt-${p1}`), await rad(A.medlem, p1), await delte('fri'), (await punktHtml('medlem', p1)).includes(nb['notat.bareDu'])],
+            [302, true, { notat: 'Husk dørene', alle: 0, roller: [] }, [], true]);
+        sjekk('...og den som ikke har skrevet noe, får forklaringen, uten noe krysset av',
+            [(await punktHtml('fri', p1)).includes(nb['notat.delHint']), krysset(await punktHtml('fri', p1)), /name="delAlle" value="1" checked/.test(await punktHtml('fri', p1))], [true, [], false]);
+
+        await lagre('medlem', { punktId: String(p1), notat: 'Husk dørene', delRolle: [String(A.vert)] });
+        sjekk('delt med en rolle: de som står i rollen på møtet, ser det under punktet med navnet',
+            [await rad(A.medlem, p1), await delte('fri')], [{ notat: 'Husk dørene', alle: 0, roller: [A.vert] }, [['Medlem', 'Husk dørene']]]);
+        sjekk('...og ingen andre: en annen rolle på møtet, admin uten rolle, og en som står i rollen på et ANNET møte',
+            [await delte('kokk'), await delte('admin'), await delte('bestiller')], [[], [], []]);
+        let html = await punktHtml('medlem', p1);
+        sjekk('...den som skrev det, har det ikke blant de delte, men får merket «Delt», hvem det deles med, og rollen krysset av',
+            [await delte('medlem'), html.includes(`<span class="tag delt-merke">${nb['notat.delt']}</span>`), html.includes(delesMed('Vert')), krysset(html)], [[], true, true, [A.vert]]);
+        sjekk('...rollene det går an å dele med, er de som er bemannet på møtet, med ens egne først',
+            [...html.matchAll(/name="delRolle" value="(\d+)"/g)].map((m) => Number(m[1])), [A.vert, A.lyd]);
+
+        html = await punktHtml('medlem', p2);
+        sjekk('valget huskes: et punkt uten notat har samme rolle krysset av og sier hvem det vil deles med, og bare for den som valgte',
+            [krysset(html), html.includes(delesMed('Vert')), krysset(await punktHtml('fri', p2))], [[A.vert], true, []]);
+        await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, punktId: String(p2), notat: 'Fra live' });
+        sjekk('lagret uten valget (live-visningen har det ikke): et nytt notat får det huskede valget', await rad(A.medlem, p2), { notat: 'Fra live', alle: 0, roller: [A.vert] });
+        await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, punktId: String(p1), notat: 'Endret fra live' });
+        sjekk('...et notat som finnes, beholder delingen når bare teksten endres', await rad(A.medlem, p1), { notat: 'Endret fra live', alle: 0, roller: [A.vert] });
+        await okter.fri.post(`${N}/notat`, { csrf: csrf.fri, punktId: String(p1), notat: 'Fridas eget' });
+        sjekk('...og den som aldri har delt noe, får et privat notat, og rører ikke den andres',
+            [await rad(A.fri, p1), await delte('medlem'), (await rad(A.medlem, p1)).notat], [{ notat: 'Fridas eget', alle: 0, roller: [] }, [], 'Endret fra live']);
+
+        await lagre('medlem', { punktId: String(p2), notat: 'Til alle', delAlle: '1' });
+        sjekk('delt med alle: også de uten rolle på møtet ser det',
+            [await delte('kokk'), await delte('admin'), await delte('bestiller'), await delte('fri')],
+            [[['Medlem', 'Til alle']], [['Medlem', 'Til alle']], [['Medlem', 'Til alle']], [['Medlem', 'Endret fra live'], ['Medlem', 'Til alle']]]);
+        sjekk('...siden sier det til den som skrev det, og en annen organisasjon får ingenting',
+            [(await punktHtml('medlem', p2)).includes(nb['notat.delesMedAlle']), await punktNotaterRepo.hentDelteForLeser(Bo.tenantId, Bo.fri, nm), (await (await loggInn(basis, Bo, 'fri')).hent(`${Bo.B}/mote/${nm}`)).status],
+            [true, {}, 404]);
+
+        // Det sist endrede notatet er nå delt med alle. Det huskede valget gjelder bare NYE notater.
+        await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, punktId: String(p1), notat: 'Endret igjen' });
+        sjekk('...og et notat som finnes, tar ikke over valget fra notatet som ble endret sist', await rad(A.medlem, p1), { notat: 'Endret igjen', alle: 0, roller: [A.vert] });
+        // To notater med hvert sitt valg: det huskede er valget på det som ble endret SIST. Tiden settes i databasen,
+        // for de to er lagret i samme sekund.
+        await pool.query('UPDATE punkt_notater SET oppdatert = NOW() - INTERVAL 1 HOUR WHERE user_id = ? AND kjoreplan_item_id = ?', [A.medlem, p2]);
+        html = await punktHtml('medlem', p3);
+        sjekk('...på et punkt uten notat er det valget fra notatet som ble endret sist, som er krysset av',
+            [krysset(html), /name="delAlle" value="1" checked/.test(html)], [[A.vert], false]);
+        await pool.query('UPDATE punkt_notater SET oppdatert = NOW() - INTERVAL 2 HOUR WHERE user_id = ? AND kjoreplan_item_id = ?', [A.medlem, p1]);
+        html = await punktHtml('medlem', p3);
+        sjekk('...og det følger med når et annet notat er det siste', [krysset(html), /name="delAlle" value="1" checked/.test(html)], [[], true]);
+        const forside = (await okter.fri.hent(`${A.B}/`)).tekst;
+        const innlogging = (await lagOkt(basis).hent('/logg-inn')).tekst;
+        sjekk('bunnteksten inne hos en menighet er én liten linje uten merket, og merket står på Showflows egen innlogging',
+            [forside.includes('class="bunntekst bunntekst-diskret"'), forside.includes('class="wlg-merke"'), forside.includes('class="bunntekst-levert"'), innlogging.includes('class="wlg-merke"'), innlogging.includes('bunntekst-diskret')],
+            [true, false, true, true, false]);
+        const motesiden = (await okter.fri.hent(N)).tekst;
+        sjekk('kjøreplanen på møtesiden er merket som blokker, med et anker per punkt',
+            [motesiden.includes('<ul class="mote-liste plan-punkter">'), motesiden.includes(`id="punkt-${p1}"`), motesiden.includes(`id="punkt-${p2}"`)], [true, true, true]);
+
+        await staffingRepo.fjernFraMote(A.tenantId, nm, A.kjokken);
+        await lagre('medlem', { punktId: String(p2), notat: 'Rare roller', delRolle: [String(Bo.vert), String(A.moteRolle), String(A.kjokken), 'abc', String(A.lyd)] });
+        sjekk('bare rollene som gjelder dette møtet, kan velges: ikke en annen organisasjons, et annet møtes egen type, en som er tatt bort herfra eller tull',
+            [await rad(A.medlem, p2), await delte('kokk')], [{ notat: 'Rare roller', alle: 0, roller: [A.lyd] }, [['Medlem', 'Rare roller']]]);
+
+        await pool.query("UPDATE tildelinger SET svar = 'avslatt' WHERE meeting_id = ? AND user_id = ?", [nm, A.fri]);
+        sjekk('den som har takket nei til vakten, ser ikke rollens notater', await delte('fri'), []);
+        await pool.query("UPDATE tildelinger SET svar = 'bekreftet' WHERE meeting_id = ? AND user_id = ?", [nm, A.fri]);
+        await usersRepo.settStatus(A.tenantId, A.medlem, 'disabled');
+        sjekk('en deaktivert persons notater vises ikke', [await delte('fri'), await delte('kokk')], [[], []]);
+        await usersRepo.settStatus(A.tenantId, A.medlem, 'active');
+        sjekk('...og er tilbake når personen er aktiv igjen', await delte('fri'), [['Medlem', 'Endret igjen']]);
+
+        await staffingRepo.opprett(A.tenantId, 'Kamera');
+        const kameraId = (await staffingRepo.hentAlle(A.tenantId)).find((x) => x.navn === 'Kamera').id;
+        await meetingsRepo.settTildelinger(A.tenantId, nm, [...bemanning, { roleId: kameraId, userId: A.kokk }]);
+        await lagre('medlem', { punktId: String(p2), notat: 'Til kamera', delRolle: [String(kameraId)] });
+        const forSletting = await delte('kokk');
+        await staffingRepo.slett(A.tenantId, kameraId);
+        sjekk('slettes rollen, er delingen borte, og notatet står igjen som privat',
+            [forSletting, await delte('kokk'), await rad(A.medlem, p2)], [[['Medlem', 'Til kamera']], [], { notat: 'Til kamera', alle: 0, roller: [] }]);
+
+        await lagre('medlem', { punktId: String(p1), notat: '<script>alert(4)</script>', delAlle: '1' });
+        const lest = (await okter.kokk.hent(N)).tekst;
+        sjekk('et delt notat skrives trygt', [lest.includes('<script>alert(4)</script>'), lest.includes('<span class="delt-notat-tekst">&lt;script&gt;alert(4)&lt;/script&gt;</span>')], [false, true]);
+
+        // Live: statusen bygges per tilkobling, og et delt notat går ut med én gang.
+        const wsBasis = basis.replace(/^http/, 'ws');
+        const liveFri = liveKlient(wsBasis, A.fri, nm);
+        const liveKokk = liveKlient(wsBasis, A.kokk, nm);
+        try {
+            await Promise.all([liveFri.apen, liveKokk.apen]);
+            await ventPaa(() => liveFri.siste() && liveKokk.siste());
+            await lagre('medlem', { punktId: String(p1), notat: 'Kamera 2 tar nærbilde', delRolle: [String(A.vert)] });
+            const kom = await ventPaa(() => (liveFri.siste().kjoreplan[0].delteNotater || []).some((n) => n.notat === 'Kamera 2 tar nærbilde'));
+            sjekk('live: den som står i rollen, får notatet med én gang, den andre får det ikke, og ingen får andres private notat',
+                [kom, liveFri.siste().kjoreplan[0].delteNotater, liveKokk.siste().kjoreplan[0].delteNotater, liveKokk.siste().kjoreplan[0].mittNotat, liveFri.siste().kjoreplan[0].mittNotat],
+                [true, [{ navn: 'Medlem', notat: 'Kamera 2 tar nærbilde' }], [], null, 'Fridas eget']);
+            const antall = liveFri.meldinger.length;
+            await okter.kokk.post(`${N}/notat`, { csrf: csrf.kokk, punktId: String(p1), notat: 'Bare mitt' });
+            await new Promise((ok) => setTimeout(ok, 400));
+            sjekk('...et privat notat sendes ikke ut til noen', liveFri.meldinger.length, antall);
+        } finally {
+            liveFri.ws.close();
+            liveKokk.ws.close();
+        }
+
+        await lagre('medlem', { punktId: String(p1), notat: '   ', delRolle: [String(A.vert)] });
+        sjekk('tom tekst sletter notatet, og delingen med det',
+            [await rad(A.medlem, p1), (await pool.query('SELECT COUNT(*) AS n FROM punkt_notat_roller pr LEFT JOIN punkt_notater pn ON pn.id = pr.notat_id WHERE pn.id IS NULL'))[0][0].n, await delte('fri')], [null, 0, []]);
+
+        // Øvelsen: live-visningen har notatfeltet også der, og før 1.88 ble det aldri lagret.
+        await meetingsRepo.settOvelse(A.tenantId, nm, { dato: '2099-07-04', tid: '18:00' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, nm, { tittel: 'Lydprøve', type: 'annet', erOvelse: true });
+        const ovPunkt = (await meetingsRepo.finn(A.tenantId, nm)).ovelse.punkter[0].id;
+        await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, punktId: String(ovPunkt), notat: 'Sjekk mikrofon 3' });
+        sjekk('et notat på et punkt i øvelsen lagres', (await rad(A.medlem, ovPunkt) || {}).notat, 'Sjekk mikrofon 3');
+
+        // Utkast: kjøreplanen er skjult for dem som ikke redigerer møter, og notatene med den.
+        await lagre('medlem', { punktId: String(p2), notat: 'Synlig for alle', delAlle: '1' });
+        await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [nm]);
+        const utkastSide = (await okter.fri.hent(N)).tekst;
+        r = await lagre('fri', { punktId: String(p2), notat: 'Under utkast' });
+        sjekk('mens kjøreplanen er et utkast, ser et medlem verken punktene eller de delte notatene, og kan ikke lagre noe',
+            [utkastSide.includes('delt-notat'), utkastSide.includes('Synlig for alle'), utkastSide.includes(nb['utkast.ikkePublisert']), r.status, await rad(A.fri, p2)], [false, false, true, 404, null]);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [nm]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Lange tekster, store tall og id-er som ikke er tall: ingen skjema gir en feilside');
+    // ---------------------------------------------------------------
+    // Kjøres helt til slutt: den som får, sender hvert skjema med gyldig CSRF, så organisasjonen endres.
+    // Det som sletter eller deaktiverer, går sist, så det ikke tar bort det de andre skjemaene trenger.
+    const LANG = 'æ'.repeat(5000);
+    const erTekst = /^(navn|tekst|notat|tittel|beskrivelse|begrunnelse|meny|telefon|tema_eldre|tema_yngre|mat|eldre|yngre|toneart|nyttPassord|data|retning|handling|type|rolle|gruppe)$/;
+    const erTall = /^(antall|besok_\d+|paaminnelseDager|side|sideIndex|frist)$/;
+    const erId = /^(id|moteId|roleId|punktId|userIder|meetingId|sangId)$/;
+    const sist = (rute) => (/slett|deaktiver/.test(rute.sti) ? 1 : 0);
+    const alle = ALLE_RUTER.flatMap(({ rot, ruter }) => ruter.map((rute) => ({ ...rute, rot }))).sort((a, b) => sist(a) - sist(b));
+    const feilsider = [];
+    let sendt = 0;
+    for (const rute of alle) {
+        // Ett felt om gangen: sendes alt samtidig, stopper det første feltet som avvises, og de andre blir aldri prøvd.
+        const varianter = [];
+        for (const k of Object.keys(rute.felter)) {
+            if (erTekst.test(k)) varianter.push([rute.sti, { [k]: LANG }]);
+            if (erTall.test(k)) varianter.push([rute.sti, { [k]: '99999999999999999999' }]);
+            if (erId.test(k)) varianter.push([rute.sti, { [k]: 'abc' }]);
+        }
+        if (rute.felter.epost) varianter.push([rute.sti, { epost: 'a'.repeat(300) + '@zz.local' }]);
+        if (/\d/.test(rute.sti)) varianter.push([rute.sti.replace(/\d+/g, 'abc'), {}], [rute.sti.replace(/\d+/g, '99999999999999999999'), {}]);
+        for (const [sti, ekstra] of varianter) {
+            const svar = await okter[rute.far].post(rute.rot + sti, { ...rute.felter, ...ekstra, csrf: csrf[rute.far] });
+            sendt++;
+            if (svar.status >= 500) feilsider.push(`${rute.rot.replace(A.B, '')}${sti} med ${Object.keys(ekstra).join(', ') || 'adressen'}: ${svar.status}`);
+        }
+    }
+    sjekk(`${sendt} innsendinger med for lange tekster, for store tall og id-er som ikke er tall: ingen feilside`, feilsider, []);
 }
 
 async function kjor(basis, A, Bo) {
@@ -448,7 +985,6 @@ async function kjor(basis, A, Bo) {
     // ---------------------------------------------------------------
     {
         const { iDag } = require('../src/helpers');
-        const nb = require('../locales/nb.json');
         const { tilgjengelighetsfunn } = require('./test-crawl');
         // Et eget møte: de andre testene over har endret bemanningen på møtene i organisasjonen.
         const fm = await meetingsRepo.opprett(A.tenantId, { dato: '2099-06-07', tid: '11:00', tittel: 'Frivilligmøte', notat: '' });
@@ -564,6 +1100,8 @@ async function kjor(basis, A, Bo) {
         sjekk('...når kalenderen har hentet vaktene, er kortet borte, og lenken står nederst som før',
             [feed.status, side.includes('data-skjulbar="kalenderkort"'), side.includes('id="din-lenke"')], [200, false, true]);
     }
+
+    await kjorFlere(basis, A, Bo, okter, csrf);
 
     // Express 5 (v1.73) lar req.body være undefined når ingen parser tok imot forespørselen; rutene leser req.body.x.
     const annenType = await Promise.all([`${A.B}/logg-inn`, `${A.B}/admin-oppsett/paaminnelse`, `/logg-inn`].map((sti) =>
