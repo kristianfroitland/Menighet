@@ -2,6 +2,44 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.89.0 – 14. november 2026
+
+**Intercom uten internett, kalenderoppføringer så lange som møtet, og to feil i notestativet.**
+
+**Intercom**
+
+- **Intercomen fortsetter når internett faller ut.** Mens nettet virker, kobler enhetene seg også direkte til hverandre på
+  lokalnettet. Mister dere internett, går lyden den veien i stedet, og siden sier «Uten kontakt med serveren. Lyden går
+  direkte på lokalnettet.» Kanalene, «Lytt», «Kall» og basestasjonen mot det kablede anlegget virker som før. Når nettet er
+  tilbake, kobler alle til igjen av seg selv. Under kanalene står «Reserve uten internett: klar (n)» når n enheter nås direkte.
+- **Det reserven ikke gjør:** ingen ny kan koble seg til før nettet er tilbake, og en side som lastes på nytt, er ute.
+  Enhetene må være på samme nett, og et gjestenett som skiller enhetene fra hverandre, gir ingen reserve (da står det
+  «når ingen direkte»). Høyst 16 enheter per menighet er med i reserven.
+- Bare adresser på lokalnettet brukes. Reserven går aldri over internett, og ingen får adressen til en som sitter et annet sted.
+- Intercomen merker selv at serveren ikke svarer, også når tilkoblingen ikke er brutt (etter noen sekunder).
+- **Rettet: en sjelden gang ble en som nettopp hadde koblet til, kastet ut.** Én gang i minuttet sjekker serveren at alle
+  som er inne, fortsatt har tilgang. Koblet du til i akkurat det øyeblikket, kunne du få beskjed om at intercomen var
+  stengt eller at du ikke hadde tilgang, og siden prøvde ikke igjen før den ble lastet på nytt. Feilen har vært der siden
+  intercomen kom i 1.81.
+
+**Kalenderen**
+
+- **Oppføringen i kalenderen varer så lenge møtet gjør.** Har kjøreplanen varigheter, slutter oppføringen når «Ferdig ca.»
+  sier. Uten varigheter, og mens kjøreplanen er et utkast, gjelder menighetens faste møtelengde som før.
+
+**Rettet i notestativet**
+
+- **Merknader på notene virket ikke.** Tegning på notesidene ble ikke lagret, og lagrede merknader ble ikke vist. Nå virker
+  penn, marker, notat og viskelær igjen.
+- **Med «Husk for meg» manglet capo-hintet.** Hadde du lagret en egen toneart, stoppet siden med en feil når den ble åpnet:
+  «Capo 2 · Bandet spiller i A» kom ikke fram, og akkordarkene til sangene etter ble ikke tegnet.
+
+**Tester**
+
+- Nettlesertester for innboksen (samtalen som oppdaterer seg selv, begge veier, og «Kopier til Claude») og for notestativet
+  (toneart, capo, Nashville, «bla for alle» og merknader). Det var de siste som fant de to feilene over.
+- Intercom uten internett prøves med to ekte nettlesere og en basestasjon: serveren stoppes midt i samtalen.
+
 ## 1.88.0 – 13. november 2026
 
 **Delte notater på punktene, tydeligere kjøreplan i mørkt tema, og feilsiden som ikke kom fram.**

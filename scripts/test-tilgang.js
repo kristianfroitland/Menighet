@@ -1708,6 +1708,26 @@ async function kjor() {
         sjekk('ingen løs \\r igjen (\\r\\n og \\r fra tekstfeltet blir \\n)', (ics.match(/\r(?!\n)/g) || []).length, 0);
         sjekkSant('...og beskrivelsen har alle tre linjene', ics.includes('Linje 1\\nLinje 2\\nLinje 3'));
         sjekkSant('hele bemanningen står fortsatt i beskrivelsen', ics.includes('Lyd: Per · Lys: Kari · Vert: Per'));
+
+        // Lengden i kalenderen (v1.89): så lenge kjøreplanen sier («Ferdig ca.»), ellers menighetens faste lengde (90 her).
+        const tid = (verdi) => Date.UTC(Number(verdi.slice(0, 4)), Number(verdi.slice(4, 6)) - 1, Number(verdi.slice(6, 8)), Number(verdi.slice(9, 11)), Number(verdi.slice(11, 13)));
+        const lengder = (mote) => {
+            const linjer = bygIcs({ ...felles, moter: [mote], personId: 5, ovelseTittel: (n) => `Øvelse – ${n}` }).split('\r\n');
+            const start = linjer.filter((l) => l.startsWith('DTSTART:')).map((l) => tid(l.slice(8)));
+            const slutt = linjer.filter((l) => l.startsWith('DTEND:')).map((l) => tid(l.slice(6)));
+            return start.map((s, i) => (slutt[i] - s) / 60000);
+        };
+        const mote = (felter) => ({ id: 9, dato: '2026-10-04', tid: '11:00', tittel: 'Gudstjeneste', notat: '', tildelinger: [{ roleId: 1, userId: 5 }], kjoreplan: [], ...felter });
+        const punkt = (varighetMin) => ({ tittel: 'Punkt', type: 'annet', varighetMin, rolleIder: [], rolleNavn: [] });
+        sjekk('kalenderoppføringen varer så lenge kjøreplanen sier: summen av varighetene',
+            [lengder(mote({ kjoreplan: [punkt(5), punkt(30), punkt(10)] })), lengder(mote({ kjoreplan: [punkt(120), punkt(80)] }))], [[45], [200]]);
+        sjekk('...punkter uten varighet teller ikke, som i «Ferdig ca.»', lengder(mote({ kjoreplan: [punkt(5), punkt(null), punkt(20), punkt(0)] })), [25]);
+        sjekk('...uten kjøreplan, eller uten en eneste varighet: menighetens faste lengde',
+            [lengder(mote({})), lengder(mote({ kjoreplan: [punkt(null), punkt(null)] }))], [[90], [90]]);
+        sjekk('...og mens kjøreplanen er et utkast: den faste lengden, også for den som ser utkastet',
+            [lengder(mote({ planPublisert: false, kjoreplan: [punkt(5), punkt(30)] })), lengder(mote({ planSkjult: true, planPublisert: false, kjoreplan: [] }))], [[90], [90]]);
+        sjekk('...øvelsens egen oppføring har sin egen lengde, som før (her 40 min, og møtet 45)',
+            lengder(mote({ kjoreplan: [punkt(45)], ovelse: { dato: '2026-10-03', tid: '18:00', punkter: [punkt(25), punkt(15)] } })), [45, 40]);
     }
 
     // ---------------------------------------------------------------

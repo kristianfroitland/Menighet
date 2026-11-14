@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 13. november 2026, v1.88.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 14. november 2026, v1.89.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -245,11 +245,10 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
     spille lyd med låst skjerm på iPhone.
 19. ~~**Basestasjonens oppsett lagres bare i nettleseren**~~ — **gjort i 1.86.0** (migrering 081): navngitte oppsett på
     organisasjonen, hentet av seg selv på en ny maskin, og lydkortet funnet igjen på navnet.
-20b. **⚑ Intercom uten internett (spurt om 13. nov 2026)** — i dag går all lyd gjennom serveren, så uten internett er det stille,
-    også på samme wifi. To veier: **(a) direkte mellom enhetene (WebRTC)**, satt opp mens nettet virker, som fortsetter på
-    lokalnettet når internett faller ut (ingen nye kan koble seg til før nettet er tilbake, og gjestenett som skiller enhetene
-    fra hverandre, stopper det); **(b) en lokal sentral i kirken** (en liten maskin), helt uavhengig av internett, men
-    mikrofonen krever https, så den trenger et sertifikat og et oppsett per kirke. Anbefalt: (a) først. Ikke bygget.
+20b. ~~**Intercom uten internett**~~ — **gjort i 1.89.0** (valgt av brukeren 13. nov 2026: direkte mellom enhetene): enhetene
+    lenker seg til hverandre mens nettet virker, og lyden går direkte på lokalnettet når serveren ikke svarer. Også
+    basestasjonen. **Gjenstår:** prøve på et ekte nett med telefoner (bare prøvd med nettlesere på samme maskin), og
+    eventuelt en lokal sentral i kirken (⚑) hvis reserven ikke holder: den ville også latt nye koble seg til uten internett.
 
 **E. Salg og demo** — **gjort i 1.85.0:**
 
@@ -275,8 +274,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
   møtesiden~~ — **gjort i 1.73.0** (`test-skjema`); ~~skriptene i nettleseren~~ — **gjort i 1.73.0** (`test-nettleser`, Chrome via
   playwright-core); ~~påminnelsene, kalenderimporten og tofaktor~~ — **gjort i 1.74.0** (`test-bakgrunn`); ~~skjemaene for
   søndagsskolen, roller, maler og design~~ — **gjort i 1.88.0** (`test-skjema`, som også sender hvert skjema med for lange tekster,
-  for store tall og id-er som ikke er tall: runden fant at feilsiden ikke kom fram). Gjenstår: nettlesertester for samtalene i
-  innboksen og mer av notestativet (transponering, «bla for alle», merknader). (`ws` prøves av test-sikkerhet, test-redigering og
+  for store tall og id-er som ikke er tall: runden fant at feilsiden ikke kom fram). ~~Nettlesertester for samtalene i innboksen og
+  mer av notestativet~~ — **gjort i 1.89.0** (fant to feil i notestativet). (`ws` prøves av test-sikkerhet, test-redigering og
   test-skjema med ekte tilkoblinger.)
 - ~~**Crawleren inn i repoet**~~ — **gjort i 1.46.0** (`npm run test-crawl`, med i
   `npm test`; fant to feil på første kjøring). Sikkerhetssondene er skrevet om til

@@ -30,6 +30,8 @@ const { lagTeller, ventPaaServer, startServer } = require('./testhjelp');
 
 const PREFIKS = 'zz-nett-';
 const PASSORD = 'Testpassord123!';
+// Henvendelsene og MSP-adminen innbokstesten lager, har adresser her: det er dem ryddingen sletter.
+const TESTDOMENE = 'zz-nett.test';
 const { sjekk, sjekkSant, overskrift, feil, oppsummer } = (() => {
     const t = lagTeller();
     return { sjekk: t.sjekk.bind(t), sjekkSant: t.sjekkSant.bind(t), overskrift: t.overskrift, feil: t.feil, oppsummer: t.oppsummer };
@@ -40,7 +42,13 @@ async function ryddBort() {
     for (const r of rader) {
         await pool.query('DELETE FROM feillogg WHERE siste_tenant_id = ?', [r.id]);
         await pool.query('DELETE FROM tenants WHERE id = ?', [r.id]);
+        // Notesidene notestativtesten lagrer: bare mappene til testens egne organisasjoner (id-en kommer fra spørringen over).
+        if (Number.isInteger(r.id) && r.id > 0) {
+            require('fs').rmSync(path.join(require('../src/vedlegg').LAGRINGSROT, String(r.id)), { recursive: true, force: true });
+        }
     }
+    await pool.query('DELETE FROM henvendelser WHERE epost LIKE ?', [`%@${TESTDOMENE}`]);
+    await pool.query('DELETE FROM master_admins WHERE epost LIKE ?', [`%@${TESTDOMENE}`]);
     await pool.query('DELETE FROM feillogg WHERE sti LIKE ?', [`/t/${PREFIKS}%`]);
     const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%${PREFIKS}%`]);
     await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
@@ -155,6 +163,14 @@ async function kjor(chromium, o) {
         side.on('pageerror', (f) => konsollfeil.push(f.message));
         await loggInn(side, basis, o, 'admin');
         const KR = `${basis}${o.B}/kontrollrom/${o.mote}`;
+        /** En egen nettleser (uten noe felles med de andre), logget inn som personen. */
+        const kontekstFor = async (nokkel) => {
+            const k = await nettleser.newContext();
+            const fane = await k.newPage();
+            fane.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(fane, basis, o, nokkel);
+            return { k, side: fane };
+        };
 
         overskrift('Nettleserfeil i chatten og notestativet');
         const feilSide = await kontekst.newPage();
@@ -945,6 +961,177 @@ async function kjor(chromium, o) {
         await icA.close();
 
         // ---------------------------------------------------------------
+        overskrift('Intercom uten internett (v1.89): serveren stoppes midt i samtalen');
+        // ---------------------------------------------------------------
+        {
+            const nokkelIc = `showflow-intercom-${o.tenantId}`;
+            // Hver side kan «miste» serveren uten at tilkoblingen lukkes (window.__stille): ingenting går ut, og ingenting
+            // kommer inn. Slik ser det ut når ruteren mister internett.
+            const medStilleNett = async (k) => k.addInitScript(() => {
+                const Ekte = window.WebSocket;
+                window.WebSocket = function (adresse, protokoller) {
+                    const ws = protokoller === undefined ? new Ekte(adresse) : new Ekte(adresse, protokoller);
+                    const send = ws.send.bind(ws);
+                    ws.send = (d) => { if (!window.__stille) send(d); };
+                    // Før sidens egne lyttere (de settes etterpå), så en melding stoppes helt.
+                    ws.addEventListener('message', (e) => { if (window.__stille) e.stopImmediatePropagation(); });
+                    return ws;
+                };
+                window.WebSocket.prototype = Ekte.prototype;
+                Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+            });
+            const kA = await nettleser.newContext();
+            const kB = await nettleser.newContext();
+            await medStilleNett(kB);
+            const la = await kA.newPage();
+            const lb = await kB.newPage();
+            for (const s of [la, lb]) s.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(la, basis, o, 'admin');
+            await loggInn(lb, basis, o, 'moteleder');
+            const frisk = async (s) => {
+                await s.goto(IC);
+                await s.evaluate((n) => localStorage.removeItem(n), nokkelIc);
+                return kobleTil(s);
+            };
+            const tilstand = (s, hva, ms = 15000) => s.waitForFunction((h) => document.getElementById('ic-tilstand').dataset.tilstand === h, hva, { timeout: ms }).then(() => true, () => false);
+            const klar = (s) => s.waitForFunction(() => {
+                const e = document.getElementById('ic-lokal');
+                return e && !e.hidden && e.dataset.klar === '1';
+            }, null, { timeout: 15000 }).then(() => true, () => false);
+            const holdInne = async (s) => {
+                const b = await (await s.$('#ic-ptt')).boundingBox();
+                await s.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+                await s.mouse.down();
+            };
+            // Rammer per sekund hos mottakeren, lest av lydstatusen («↓N»).
+            const rate = (s) => s.evaluate(() => new Promise((ferdig) => setTimeout(() => {
+                const m = /↓(\d+)/.exec(document.getElementById('ic-lydstatus').textContent);
+                ferdig(m ? Number(m[1]) : -1);
+            }, 1200)));
+
+            sjekk('to personer kobler til', [await frisk(la), await frisk(lb)], [true, true]);
+            sjekk('reserven kommer opp av seg selv: begge når den andre direkte, og siden sier det',
+                [await klar(la), await klar(lb), await la.textContent('#ic-lokal')], [true, true, nb['intercom.lokalKlar'].replace('{n}', '1')]);
+            await holdInne(la);
+            const viaServer = await hoyesteNiva(lb, 2000);
+            const rateServer = await rate(lb);
+            await la.mouse.up();
+            sjekk('med serveren: lyden går som før, én gang (rundt femti rammer i sekundet)', [viaServer > 0.02, rateServer > 30 && rateServer < 70], [true, true]);
+
+            await server.stopp();
+            sjekk('serveren borte: begge sier at lyden går direkte på lokalnettet',
+                [await tilstand(la, 'lokal'), await tilstand(lb, 'lokal'), await la.textContent('#ic-tilstand')], [true, true, nb['intercom.lokal']]);
+            await holdInne(la);
+            const direkte = await hoyesteNiva(lb, 2500);
+            const hvem = await snakkerPa(lb, prod);
+            const knapp = await la.getAttribute('#ic-ptt', 'aria-pressed');
+            await la.mouse.up();
+            sjekk('...den andre hører fortsatt, og ser hvem som snakker på kanalen', [direkte > 0.02, hvem.includes('Admin'), knapp], [true, true, 'true']);
+            // Uten serveren vet de andre det av at rammene slutter å komme (regnet ut noen ganger i sekundet).
+            const stille = await lb.waitForFunction((k) => document.querySelector(`.intercom-kanal[data-kanal="${k}"] [data-snakker]`).textContent === '', prod, { timeout: 4000 }).then(() => true, () => false);
+            sjekk('...og «snakker» blir borte når knappen slippes', stille, true);
+            await lb.click(`.intercom-kanal[data-kanal="${prod}"] [data-lytt]`);
+            await holdInne(la);
+            const utenLytt = await hoyesteNiva(lb, 1500);
+            await la.mouse.up();
+            await lb.click(`.intercom-kanal[data-kanal="${prod}"] [data-lytt]`);
+            sjekk('...«Lytt» av gjelder også uten serveren', utenLytt < 0.01, true);
+            await lb.click(`.intercom-kanal[data-kanal="${prod}"] [data-kall]`);
+            const kalt = await la.waitForFunction(() => !document.getElementById('ic-kall').hidden, null, { timeout: 5000 }).then(() => true, () => false);
+            sjekk('...og «Kall» går direkte, med navnet fra serverens liste', [kalt, (await la.textContent('#ic-kall')).includes('Møteleder')], [true, true]);
+            await bilde(la, 'intercom-uten-server');
+
+            server = await startPaPort(port);
+            sjekk('serveren tilbake: begge kobler til igjen av seg selv, og reserven står klar som før',
+                [await tilstand(la, 'tilkoblet', 40000), await tilstand(lb, 'tilkoblet', 40000), await klar(la), await la.textContent('#ic-lokal')],
+                [true, true, true, nb['intercom.lokalKlar'].replace('{n}', '1')]);
+            await vent(1200);
+            await holdInne(la);
+            const tilbake = await hoyesteNiva(lb, 2000);
+            const rateTilbake = await rate(lb);
+            await la.mouse.up();
+            sjekk('...lyden går gjennom serveren igjen, og ingen ramme spilles to ganger', [tilbake > 0.02, rateTilbake > 30 && rateTilbake < 70], [true, true]);
+
+            // Bare den ene mister serveren, uten at tilkoblingen lukkes: den merker det selv etter to pulser uten svar.
+            await lb.evaluate(() => { window.__stille = true; });
+            const merket = await tilstand(lb, 'lokal', 20000);
+            await vent(1500);
+            sjekk('den ene mister serveren uten at tilkoblingen lukkes: den merker det selv, og den andre står som tilkoblet',
+                [merket, await la.getAttribute('#ic-tilstand', 'data-tilstand')], [true, 'tilkoblet']);
+            await holdInne(la);
+            const tilDenUten = await hoyesteNiva(lb, 2500);
+            const rateUten = await rate(lb);
+            await la.mouse.up();
+            sjekk('...den som har serveren, når den andre direkte, én gang', [tilDenUten > 0.02, rateUten > 30 && rateUten < 70], [true, true]);
+            await holdInne(lb);
+            const fraDenUten = await hoyesteNiva(la, 2500);
+            const inne = await la.$eval(`.intercom-kanal[data-kanal="${prod}"] [data-inne]`, (e) => e.textContent);
+            const snakkerHosA = await snakkerPa(la, prod);
+            await lb.mouse.up();
+            sjekk('...den uten serveren høres av den andre, som fortsatt ser den som inne og som den som snakker',
+                [fraDenUten > 0.02, inne.includes('Møteleder'), snakkerHosA.includes('Møteleder')], [true, true, true]);
+            await lb.evaluate(() => { window.__stille = false; });
+            sjekk('...og når nettet er tilbake, kobler den til igjen', await tilstand(lb, 'tilkoblet', 40000), true);
+
+            // Samme ramme to veier: den andre kastes.
+            const dobbel = await la.evaluate(() => {
+                const levert = [];
+                const f = new window.IntercomForbindelse({ tokenUrl: '', vedApen() {}, vedMelding() {}, vedLyd(l) { levert.push(l.kilde); }, vedTilstand() {} });
+                const forste = [f.erNy(7, 100), f.erNy(7, 100), f.erNy(8, 100), f.erNy(7, 101), f.erNy(7, 100)];
+                for (let i = 0; i < 200; i++) f.erNy(7, 200 + i);
+                // Slik lyden faktisk leveres: samme ramme gjennom serveren og direkte.
+                for (const kilde of [3, 3, 4]) f.lever({ kilde, kanaler: [1], ramme: new Uint8Array(164), seq: 55 });
+                return [forste, f.erNy(7, 100), f.erNy(7, 399), levert];
+            });
+            sjekk('samme ramme (kilde og sekvensnummer) leveres én gang, per kilde, og et nummer kan brukes igjen etter en runde',
+                dobbel, [[true, false, true, true, false], true, false, [3, 4]]);
+
+            // Basestasjonen (det kablede anlegget) er med i reserven: begge veier uten serveren.
+            await pool.query('DELETE FROM intercom_basestasjoner WHERE tenant_id = ?', [o.tenantId]);
+            const bs = await kB.newPage();
+            bs.on('pageerror', (f) => konsollfeil.push(f.message));
+            await bs.goto(`${IC}/base`);
+            await bs.click('#bs-tilgang');
+            await bs.waitForSelector('.intercom-port');
+            await bs.selectOption('.intercom-port select', String(lyd));
+            await bs.$eval('.intercom-port input[type="range"]', (g) => { g.value = '-80'; g.dispatchEvent(new Event('input', { bubbles: true })); });
+            await bs.click('#bs-start');
+            const bsTilstand = (hva, ms = 15000) => bs.waitForFunction((h) => document.getElementById('bs-tilstand').dataset.tilstand === h, hva, { timeout: ms }).then(() => true, () => false);
+            const bsKoblet = await bsTilstand('tilkoblet');
+            // Admin når nå to direkte: møtelederens side og basestasjonen.
+            const toKlare = await la.waitForFunction((t) => document.getElementById('ic-lokal').textContent === t, nb['intercom.lokalKlar'].replace('{n}', '2'), { timeout: 15000 }).then(() => true, () => false);
+            await la.click(`.intercom-kanal[data-kanal="${lyd}"] [data-snakk]`);
+            await server.stopp();
+            const bsLokal = await bsTilstand('lokal');
+            await tilstand(la, 'lokal');
+            const fraAnlegget = await hoyesteNiva(la, 2500);
+            const merketKablet = await snakkerPa(la, lyd);
+            await holdInne(la);
+            const tilAnlegget = await bs.evaluate(() => new Promise((ferdig) => {
+                let maks = 0;
+                const t = setInterval(() => { maks = Math.max(maks, Number(document.querySelector('[data-ut]').value) || 0); }, 20);
+                setTimeout(() => { clearInterval(t); ferdig(maks); }, 2500);
+            }));
+            await la.mouse.up();
+            sjekk('basestasjonen er med i reserven: den lenkes opp, og sier selv at lyden går direkte',
+                [bsKoblet, toKlare, bsLokal, await bs.textContent('#bs-tilstand')], [true, true, true, nb['intercom.lokal']]);
+            sjekk('...uten serveren går lyden fra det kablede anlegget til appen (merket som kablet), og fra appen ut på porten',
+                [fraAnlegget > 0.02, merketKablet.includes(nb['intercom.kablet']), tilAnlegget > 0.02], [true, true, true]);
+            server = await startPaPort(port);
+            sjekk('...og begge kobler til igjen når serveren er tilbake', [await tilstand(la, 'tilkoblet', 40000), await bsTilstand('tilkoblet', 40000)], [true, true]);
+            await bs.click('#bs-stopp');
+            await bs.close();
+
+            // Koblet fra av en selv: lenkene legges ned, og den andre mister reserven.
+            await lb.click('#ic-oppsett > summary');
+            await lb.click('#ic-koble-fra');
+            const uten = await la.waitForFunction(() => document.getElementById('ic-lokal').dataset.klar !== '1' || document.getElementById('ic-lokal').hidden, null, { timeout: 10000 }).then(() => true, () => false);
+            sjekk('«Koble fra» legger ned de direkte forbindelsene', [uten, await lb.$eval('#ic-lokal', (e) => e.hidden)], [true, true]);
+            await kA.close();
+            await kB.close();
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Notestativet under øvelsen (v1.87): følger lista styreren kjører');
         // ---------------------------------------------------------------
         {
@@ -1100,6 +1287,178 @@ async function kjor(chromium, o) {
             sjekk('søndagsskolen: samme velger, samme rekkefølge',
                 barnepass.liste, ['# ' + nb['matrise.vanligRolle'], 'Møteleder', '# ' + nb['matrise.andre'], ...uten('Møteleder')]);
             await velger.close();
+        }
+
+        // ---------------------------------------------------------------
+        overskrift('Innboksen (v1.89): samtalen henter nye meldinger av seg selv, begge veier');
+        // ---------------------------------------------------------------
+        {
+            const henvendelserRepo = require('../src/repos/henvendelser');
+            const sakId = await henvendelserRepo.opprettKontakt({ navn: 'Kari Kunde', kirke: 'Testkirken', epost: `kari@${TESTDOMENE}`, storrelse: 'Under 25', melding: 'Vi vil se en demo.' }, 'nb');
+            const { token } = await henvendelserRepo.finn(sakId);
+            // [klasser, navn, tekst] for hver melding i samtalen.
+            const samtale = (s) => s.$$eval('[data-samtale] [data-melding]', (els) => els.map((el) =>
+                [el.className, el.querySelector('.chat-meta').textContent.split(' · ')[0], el.querySelector('.chat-tekst').textContent]));
+            const antallBlir = (s, n) => s.waitForFunction((n) => document.querySelectorAll('[data-samtale] [data-melding]').length === n, n, { timeout: 8000 }).then(() => true, () => false);
+            // Meldingen slik den står i siden, uten luft mellom taggene: skriptets og malens skal være like.
+            const bygd = (s, id) => s.$eval(`[data-melding="${id}"]`, (el) => el.outerHTML.replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim());
+
+            // Kunden (ingen innlogging, bare lenken). Klokka på siden styres herfra: samtalen spør hvert tiende sekund.
+            const kundeKontekst = await nettleser.newContext();
+            const kunde = await kundeKontekst.newPage();
+            kunde.on('pageerror', (f) => konsollfeil.push(f.message));
+            await kunde.clock.install();
+            await kunde.goto(`${basis}/henvendelse/${token}`);
+            sjekk('kundens lenke viser det kunden skrev, som sin egen melding', await samtale(kunde), [['chat-melding egen', 'Kari Kunde', 'Vi vil se en demo.']]);
+            const svarId = await henvendelserRepo.fraMsp(sakId, 'Hei Kari! <b>Når passer det?</b>');
+            await kunde.clock.fastForward(10500);
+            const kom = await antallBlir(kunde, 2);
+            const hentet = await bygd(kunde, svarId);
+            await kunde.reload();
+            sjekk('et svar fra oss kommer av seg selv, bygd likt med det siden tegner ved innlasting, og teksten er tekst (ikke HTML)',
+                [kom, hentet === await bygd(kunde, svarId), hentet.includes('&lt;b&gt;'), (await samtale(kunde))[1]],
+                [true, true, true, ['chat-melding', 'Showflow', 'Hei Kari! <b>Når passer det?</b>']]);
+            await kunde.fill('#svar-tekst', 'Torsdag passer fint.');
+            await Promise.all([kunde.waitForNavigation(), kunde.click('#svar > form button[type="submit"]')]);
+            sjekk('kunden svarer i skjemaet: svaret står sist, som kundens eget', (await samtale(kunde)).slice(-1), [['chat-melding egen', 'Kari Kunde', 'Torsdag passer fint.']]);
+
+            // MSP-admin: ser samtalen, og kundens neste melding kommer av seg selv.
+            const masterEpost = `master-${Math.random().toString(36).slice(2, 8)}@${TESTDOMENE}`;
+            await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [masterEpost, bcrypt.hashSync(PASSORD, 4), 'Nettlesermaster']);
+            const masterKontekst = await nettleser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+            const mp = await masterKontekst.newPage();
+            mp.on('pageerror', (f) => konsollfeil.push(f.message));
+            await mp.clock.install();
+            await mp.goto(`${basis}/master`);
+            await mp.fill('#epost', masterEpost);
+            await mp.fill('#passord', PASSORD);
+            await Promise.all([mp.waitForNavigation(), mp.click('button[type="submit"]')]);
+            await mp.goto(`${basis}/master/innboks/${sakId}`);
+            sjekk('MSP-admin ser hele samtalen, med sine egne svar som «Du»',
+                (await samtale(mp)).map((m) => [m[0], m[1]]), [['chat-melding', 'Kari Kunde'], ['chat-melding egen', nb['innboks.du']], ['chat-melding', 'Kari Kunde']]);
+            await henvendelserRepo.fraKunde(sakId, 'En ting til: kan vi være fem?');
+            await mp.clock.fastForward(10500);
+            sjekk('...og kundens neste melding kommer av seg selv', [await antallBlir(mp, 4), (await samtale(mp)).slice(-1)], [true, [['chat-melding', 'Kari Kunde', 'En ting til: kan vi være fem?']]]);
+            await mp.fill('#svar-tekst', 'Ja, det går fint.');
+            await Promise.all([mp.waitForNavigation(), mp.click('#svar > form button[type="submit"]')]);
+            await kunde.clock.fastForward(10500);
+            sjekk('...og svaret derfra kommer hos kunden uten ny innlasting', [await antallBlir(kunde, 5), (await samtale(kunde)).slice(-1)], [true, [['chat-melding', 'Showflow', 'Ja, det går fint.']]]);
+
+            // En feilmelding fra en person i en organisasjon: «Kopier til Claude» hos MSP-admin, og svaret hos personen.
+            const feilId = await henvendelserRepo.opprettFeil(o.tenantId, { id: o.moteleder, navn: 'Møteleder', epost: `moteleder@${o.slug}.local`, rolle: 'moteleder' },
+                { tekst: 'Knappen virker ikke.', side: '/mote/1', nettleser: 'Testleser', versjon: '1.89.0', sprak: 'nb' });
+            await mp.goto(`${basis}/master/innboks/${feilId}`);
+            await mp.click('[data-kopier]');
+            const kopiert = await mp.waitForFunction((t) => document.querySelector('[data-kopier]').textContent === t, nb['innboks.kopiert'], { timeout: 5000 }).then(() => true, () => false);
+            const utklipp = await mp.evaluate(() => navigator.clipboard.readText());
+            sjekk('«Kopier til Claude» legger teksten på utklippstavla og sier fra',
+                [kopiert, utklipp === await mp.$eval('#til-claude', (e) => e.value), utklipp.includes('Knappen virker ikke.')], [true, true, true]);
+            const melder = await kontekstFor('moteleder');
+            await melder.side.clock.install();
+            await melder.side.goto(`${basis}${o.B}/feilmelding/${feilId}`);
+            await henvendelserRepo.fraMsp(feilId, 'Takk, vi ser på det.');
+            await melder.side.clock.fastForward(10500);
+            sjekk('personen som meldte feilen, får svaret i samtalen av seg selv, fra «Support»',
+                [await antallBlir(melder.side, 2), (await samtale(melder.side)).map((m) => [m[0], m[1]])], [true, [['chat-melding egen', nb['innboks.du']], ['chat-melding', nb['feilmelding.support']]]]);
+            await melder.k.close();
+            await masterKontekst.close();
+            await kundeKontekst.close();
+        }
+
+        // ---------------------------------------------------------------
+        overskrift('Notestativet (v1.89): toneart, capo, «bla for alle» og merknader');
+        // ---------------------------------------------------------------
+        {
+            const vedlegg = require('../src/vedlegg');
+            const { lagPng } = require('./testhjelp');
+            const sang = await sangerRepo.opprett(o.tenantId, {
+                tittel: 'Stor er din trofasthet', standardToneart: 'G',
+                chordproTekst: '[G]Stor er din [C]trofast[G]het\n[D]Morgen for [G]morgen',
+            }, o.admin);
+            // To notesider på sangen i biblioteket (ekte bildefiler, så sidene kan tegnes på).
+            const noteIder = [];
+            for (const navn of ['side1.png', 'side2.png']) {
+                const buffer = lagPng({ bredde: 320, hoyde: 200 });
+                const lagret = await vedlegg.lagreForSang(o.tenantId, sang, { originalname: navn, buffer });
+                await vedleggRepo.opprettForSang(o.tenantId, sang, { type: 'node', opprinneligNavn: navn, lagretFilnavn: lagret, mimetype: 'image/png', storrelseBytes: buffer.length });
+                noteIder.push((await pool.query('SELECT id FROM kjoreplan_vedlegg WHERE lagret_filnavn = ?', [lagret]))[0][0].id);
+            }
+            const sm = await meetingsRepo.opprett(o.tenantId, { dato: '2099-09-06', tid: '11:00', tittel: 'Notestativprøve', notat: '' });
+            await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [sm]);
+            // Møtet spiller sangen i A (sangen står i G i biblioteket).
+            await meetingsRepo.leggTilPunkt(o.tenantId, sm, { tittel: 'Stor er din trofasthet', type: 'sang', sangId: sang, toneart: 'A' });
+            const punkt = (await meetingsRepo.finn(o.tenantId, sm)).kjoreplan[0].id;
+            const STAND = `${basis}${o.B}/mote/${sm}/stand`;
+
+            const a = await kontekst.newPage();
+            a.on('pageerror', (f) => konsollfeil.push(f.message));
+            await a.goto(STAND);
+            // Akkordene i arket: enkeltstående A–G (med # eller b), eller tall i Nashville-visningen.
+            const akkorder = (s) => s.$eval('[data-akkordark-ut]', (el) => [...new Set((el.textContent.match(/(^|\s)([A-G][#b]?|[1-7])(?=\s|$)/g) || []).map((x) => x.trim()))].sort());
+            const hint = (s) => s.$eval('[data-capo-hint]', (el) => (el.hidden ? null : el.textContent));
+            sjekk('arket åpnes i tonearten møtet spiller i (A), ikke den det står i i biblioteket (G), og uten capo-hint',
+                [await akkorder(a), await a.$eval('[data-toneart-velger]', (v) => v.value), await hint(a)], [['A', 'D', 'E'], 'A', null]);
+            await a.selectOption('[data-toneart-velger]', 'G');
+            sjekk('en annen toneart: akkordene flyttes, og hintet sier hvor capoen skal og hva bandet spiller',
+                [await akkorder(a), (await hint(a) || '').endsWith(`${nb['stand.capo'].replace('{n}', '2')} · ${nb['stand.bandetSpiller'].replace('{toneart}', 'A')}`)], [['C', 'D', 'G'], true]);
+            await a.click('.stand-akkordark-verktoy details > summary');
+            await a.click('[data-modus="nashville"]');
+            const tall = await akkorder(a);
+            await a.click('[data-modus="tekst"]');
+            const bareTekst = await akkorder(a);
+            await a.click('[data-modus="akkorder"]');
+            sjekk('Nashville-tall og «skjul akkorder»', [tall, bareTekst, await akkorder(a)], [['1', '4', '5'], [], ['C', 'D', 'G']]);
+            await a.click('[data-min-toneart]');
+            const husket = await a.waitForFunction((t) => document.querySelector('[data-min-toneart]').textContent === t, nb['stand.minToneartFjern'], { timeout: 5000 }).then(() => true, () => false);
+            await a.reload();
+            sjekk('«Husk for meg»: tonearten er lagret på personen, og arket åpnes i den neste gang, med capo-hintet',
+                [husket, (await pool.query('SELECT toneart FROM bruker_sang_toneart WHERE user_id = ? AND sang_id = ?', [o.admin, sang]))[0].map((r) => r.toneart),
+                    await akkorder(a), (await hint(a) || '').includes(nb['stand.capo'].replace('{n}', '2'))], [true, ['G'], ['C', 'D', 'G'], true]);
+
+            // «Bla for alle»: den som tar styringen, blar for dem som følger.
+            const folger = await kontekstFor('moteleder');
+            const b = folger.side;
+            await b.goto(STAND);
+            const sideHos = (s) => s.$eval('[data-pager-status]', (el) => el.textContent);
+            const sideTekst = (i) => nb['stand.side'].replace('{i}', i).replace('{n}', '2');
+            const knappMed = (s, tekst) => s.locator('[data-leder-rad] button', { hasText: tekst });
+            await knappMed(a, nb['stand.taLederskap']).click();
+            const folgerNa = await b.waitForFunction((t) => document.querySelector('[data-leder-rad]').textContent.includes(t), nb['stand.folgerNavn'].replace('{navn}', 'Admin'), { timeout: 8000 }).then(() => true, () => false);
+            await a.click('[data-pager-neste]');
+            const bladd = await b.waitForFunction((t) => document.querySelector('[data-pager-status]').textContent === t, sideTekst(2), { timeout: 8000 }).then(() => true, () => false);
+            sjekk('den som tar styringen, blar for de andre: de ser hvem de følger, og siden bytter hos dem',
+                [folgerNa, bladd, await b.$$eval('.stand-bilde-wrap', (w) => w.map((x) => x.hidden))], [true, true, [true, false]]);
+            await knappMed(b, nb['stand.blaSelv']).click();
+            await a.click('[data-pager-forrige]');
+            await a.waitForFunction((t) => document.querySelector('[data-pager-status]').textContent === t, sideTekst(1), { timeout: 5000 });
+            await vent(600);
+            sjekk('«Bla selv»: den som har løsnet seg, blir stående når lederen blar', [await sideHos(a), await sideHos(b)], [sideTekst(1), sideTekst(2)]);
+            await knappMed(a, nb['stand.slippLederskap']).click();
+            const sluppet = await b.waitForFunction((t) => !document.querySelector('[data-leder-rad]').textContent.includes(t), nb['stand.folgerNavn'].replace('{navn}', 'Admin'), { timeout: 8000 }).then(() => true, () => false);
+            sjekk('...og når lederen slipper styringen, følger ingen lenger', sluppet, true);
+
+            // Merknader: en strek på en noteside fra biblioteket lagres (feilen fra før 1.87), og er bare ens egen.
+            const lerret = a.locator('.stand-bilde-wrap:not([hidden]) canvas.stand-merknad-lag');
+            await lerret.scrollIntoViewIfNeeded();
+            const flate = await lerret.boundingBox();
+            await a.mouse.move(flate.x + flate.width * 0.2, flate.y + flate.height * 0.3);
+            await a.mouse.down();
+            await a.mouse.move(flate.x + flate.width * 0.5, flate.y + flate.height * 0.5, { steps: 6 });
+            await a.mouse.move(flate.x + flate.width * 0.7, flate.y + flate.height * 0.4, { steps: 6 });
+            await a.mouse.up();
+            const lagret = await a.waitForFunction((t) => document.querySelector('[data-lagre-status]').textContent === t, nb['stand.lagret'], { timeout: 8000 }).then(() => true, () => false);
+            const iBasen = (await pool.query('SELECT data FROM vedlegg_merknader WHERE vedlegg_id = ? AND user_id = ?', [noteIder[0], o.admin]))[0];
+            const streker = iBasen[0] ? JSON.parse(iBasen[0].data).streker : [];
+            await a.reload();
+            const etter = await a.$eval(`canvas.stand-merknad-lag[data-vedlegg-id="${noteIder[0]}"]`, (c) => { const d = JSON.parse(c.dataset.initial || 'null'); return d ? JSON.parse(d).streker.length : 0; });
+            await b.reload();
+            const hosDenAndre = await b.$eval(`canvas.stand-merknad-lag[data-vedlegg-id="${noteIder[0]}"]`, (c) => c.dataset.initial);
+            sjekk('en strek på notesiden lagres (med punktene som andeler av siden), er der neste gang, og er bare ens egen',
+                [lagret, streker.length, streker[0] && streker[0].punkter.length > 3 && streker[0].punkter.every((p) => p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] < 1), etter, hosDenAndre],
+                [true, 1, true, 1, 'null']);
+            await bilde(a, 'notestativ-merknad');
+            await a.close();
+            await folger.k.close();
         }
 
         // ---------------------------------------------------------------

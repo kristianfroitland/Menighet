@@ -85,6 +85,7 @@ window.INTERCOM_BASE = {
         kobler: <%- jsonForScript(t('intercom.kobler')) %>,
         tilkoblet: <%- jsonForScript(t('intercom.tilkoblet')) %>,
         borte: <%- jsonForScript(t('intercom.borte')) %>,
+        lokal: <%- jsonForScript(t('intercom.lokal')) %>,
         utlogget: <%- jsonForScript(t('intercom.utlogget')) %>,
         tilgang: <%- jsonForScript(t('intercom.ingenTilgang')) %>,
         stengt: <%- jsonForScript(t('intercom.stengt')) %>,
@@ -131,6 +132,7 @@ window.INTERCOM_BASE = {
     },
 };
 </script>
+<script src="<%= eiendel('/intercom/lokal.js') %>"></script>
 <script src="<%= eiendel('/intercom/klient.js') %>" data-kodek="<%= eiendel('/intercom/kodek.js') %>" data-opptak="<%= eiendel('/intercom/opptak-worklet.js') %>" data-avspilling="<%= eiendel('/intercom/avspilling-worklet.js') %>"></script>
 <script src="<%= eiendel('/intercom/base.js') %>"></script>
 </body>

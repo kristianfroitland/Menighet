@@ -46,10 +46,15 @@ window.INTERCOM = {
         skjermPa: <%- jsonForScript(t('intercom.skjermPa')) %>,
         skjermAv: <%- jsonForScript(t('intercom.skjermAv')) %>,
         varBorte: <%- jsonForScript(t('intercom.varBorte')) %>,
+        lokal: <%- jsonForScript(t('intercom.lokal')) %>,
+        lokalKlar: <%- jsonForScript(t('intercom.lokalKlar')) %>,
+        lokalIngen: <%- jsonForScript(t('intercom.lokalIngen')) %>,
     },
 };
 </script>
 <%# kodek.js også her (v1.84.1): reserveopptaket uten lydtråd (IntercomLyd.lagOpptakSkript) koder på hovedtråden. %>
 <script src="<%= eiendel('/intercom/kodek.js') %>"></script>
+<%# lokal.js (v1.89): reserven uten internett. Før klient.js, som bruker den når den finnes. %>
+<script src="<%= eiendel('/intercom/lokal.js') %>"></script>
 <script src="<%= eiendel('/intercom/klient.js') %>" data-kodek="<%= eiendel('/intercom/kodek.js') %>" data-opptak="<%= eiendel('/intercom/opptak-worklet.js') %>" data-avspilling="<%= eiendel('/intercom/avspilling-worklet.js') %>"></script>
 <script src="<%= eiendel('/intercom/side.js') %>"></script>

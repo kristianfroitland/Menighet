@@ -9,23 +9,188 @@
      * Tilkoblingen. Henter et nytt token før hvert forsøk (det varer i ti minutter), og prøver igjen med økende pause
      * når nettet faller ut. Stopper ved en lukkekode som betyr at det ikke hjelper å prøve igjen.
      */
+    // Uten internett (v1.89, se lokal.js): hvor ofte serveren spørres om den svarer, og hvor ofte statusen for dem som
+    // bare nås direkte, regnes ut på nytt.
+    const PULS_MS = 2000;
+    const LOKAL_STATUS_MS = 300;
+    const SNAKKER_MS = 600;
+
+    function tilfeldigNokkel() {
+        const b = new Uint8Array(16);
+        (window.crypto || window.msCrypto).getRandomValues(b);
+        return Array.from(b, (x) => (x < 16 ? '0' : '') + x.toString(16)).join('');
+    }
+
     class IntercomForbindelse {
-        constructor({ tokenUrl, vedApen, vedMelding, vedLyd, vedTilstand }) {
-            Object.assign(this, { tokenUrl, vedApen, vedMelding, vedLyd, vedTilstand });
+        constructor({ tokenUrl, vedApen, vedMelding, vedLyd, vedTilstand, vedLokal }) {
+            Object.assign(this, { tokenUrl, vedApen, vedMelding, vedLyd, vedTilstand, vedLokal });
             this.ws = null;
             this.stoppet = true;
             this.forsok = 0;
             this.seq = 0;
+            // Reserven uten internett (v1.89). Nøkkelen gir tilkoblingen samme id hos serveren etter en ny oppkobling.
+            this.nokkel = tilfeldigNokkel();
+            this.lokal = null;
+            this.lokalPa = false;
+            this.erBase = false;
+            this.sisteStatus = null;
+            this.sistLokalStatus = '';
+            this.hort = new Map();
+            this.sistMottatt = 0;
+            this.sistSendt = 0;
+            // Serveren har svart på denne tilkoblingen. En tilkobling som åpnes uten at noe kommer (et nett som slipper
+            // gjennom oppkoblingen og ikke mer), regnes ikke som kontakt med serveren.
+            this.bekreftet = false;
+        }
+
+        /** Tilkoblingen er åpen OG serveren har svart på den. */
+        serverOk() {
+            return this.apen() && this.bekreftet;
         }
 
         start() {
             this.stoppet = false;
+            if (!this.lokal && window.IntercomLokal && window.IntercomLokal.stottet()) {
+                this.lokal = new window.IntercomLokal({
+                    signal: (til, data) => this.sendRaa({ type: 'rtc', til, data }),
+                    vedLyd: (lyd) => this.lever(lyd),
+                    vedKall: (m) => this.vedMelding(m),
+                    vedEndring: () => this.lokaltEndret(),
+                });
+            }
+            clearInterval(this.statusTimer);
+            this.statusTimer = setInterval(() => this.lokalStatus(), LOKAL_STATUS_MS);
             this.koble();
+        }
+
+        /** Reserven legges ned: ved «Koble fra», og når serveren har sagt at tilkoblingen ikke skal være her. */
+        stoppLokal() {
+            clearInterval(this.pulsTimer);
+            clearInterval(this.statusTimer);
+            if (this.lokal) {
+                this.lokal.stopp();
+                this.lokal = null;
+            }
+            this.lokalPa = false;
+            if (this.vedLokal) this.vedLokal({ apne: 0, mulige: 0 });
+        }
+
+        /** Har ikke serveren, men når noen direkte. */
+        iLokalModus() {
+            return !this.serverOk() && !!this.lokal && this.lokal.utenServer && this.lokal.antall() > 0;
+        }
+
+        lokaltEndret() {
+            if (!this.lokal) return;
+            if (this.vedLokal) this.vedLokal({ apne: this.lokal.antall(), mulige: this.lokal.mulige.size });
+            if (!this.stoppet && !this.serverOk() && this.lokal.utenServer) this.vedTilstand(this.lokal.antall() > 0 ? 'lokal' : 'borte');
+        }
+
+        /** Samme ramme kan komme to veier (gjennom serveren og direkte): den andre kastes. */
+        erNy(kilde, seq) {
+            let s = this.hort.get(kilde);
+            if (!s) {
+                s = { sett: new Set(), ko: [] };
+                this.hort.set(kilde, s);
+                if (this.hort.size > 256) this.hort.delete(this.hort.keys().next().value);
+            }
+            if (s.sett.has(seq)) return false;
+            s.sett.add(seq);
+            s.ko.push(seq);
+            if (s.ko.length > 96) s.sett.delete(s.ko.shift());
+            return true;
+        }
+
+        lever({ kilde, kanaler, ramme, seq }) {
+            if (!this.erNy(kilde, seq)) return;
+            this.vedLyd({ kilde, kanaler, ramme });
+        }
+
+        /**
+         * Statusen slik siden skal se den: serverens, pluss dem som bare nås direkte (de har mistet serveren, så
+         * serveren nevner dem ikke). Hvem av dem som snakker, vet vi av rammene som kommer.
+         */
+        medLokale(status) {
+            if (!this.lokal) return status;
+            const har = new Set((status.personer || []).map((p) => p.lokalId).filter(Boolean));
+            const ekstra = [];
+            const naa = Date.now();
+            for (const id of this.lokal.apne()) {
+                if (har.has(id)) continue;
+                const b = this.lokal.kjent.get(id);
+                if (!b) continue;
+                for (const o of b.oppforinger) {
+                    const s = this.lokal.snakker.get(o.kilde);
+                    const aktiv = !!s && naa - s.tid < SNAKKER_MS;
+                    const direkte = aktiv && !b.base && s.kanaler.length === 0;
+                    ekstra.push({
+                        kilde: o.kilde, userId: b.base ? undefined : b.userId, navn: b.navn, base: b.base, port: b.base ? o.port : undefined,
+                        lokalId: id, lokal: true, lytter: o.lytter,
+                        snakker: direkte ? [] : aktiv && !b.base ? s.kanaler : o.snakker,
+                        ptt: aktiv && !direkte, direkte: direkte ? true : undefined,
+                    });
+                }
+            }
+            return ekstra.length ? Object.assign({}, status, { personer: (status.personer || []).concat(ekstra) }) : status;
+        }
+
+        /** Mens serveren er borte, eller noen bare nås direkte: statusen regnes ut her og gis til siden når den endres. */
+        lokalStatus() {
+            if (this.stoppet || !this.lokal || !this.sisteStatus) return;
+            let status;
+            if (this.serverOk()) {
+                status = this.medLokale(this.sisteStatus);
+                if (status === this.sisteStatus) { this.sistLokalStatus = ''; return; }
+            } else {
+                if (!this.lokal.utenServer) return;
+                const meg = this.lokal.meg;
+                const sender = Date.now() - this.sistSendt < SNAKKER_MS;
+                const egne = (this.sisteStatus.personer || []).filter((p) => p.lokalId && p.lokalId === meg)
+                    .map((p) => Object.assign({}, p, { ptt: !this.erBase && sender && !this.lokal.tilstand.direkteTil, snakker: this.erBase ? p.snakker : this.lokal.tilstand.snakk }));
+                status = this.medLokale({ type: 'status', personer: egne });
+            }
+            const tekst = JSON.stringify(status.personer);
+            if (tekst === this.sistLokalStatus) return;
+            this.sistLokalStatus = tekst;
+            this.vedMelding(status);
+        }
+
+        /** Spør serveren om den svarer. To pulser uten svar: nettet er borte, selv om tilkoblingen ikke er lukket ennå. */
+        startPuls(ws) {
+            clearInterval(this.pulsTimer);
+            let sendt = 0;
+            let misser = 0;
+            this.pulsTimer = setInterval(() => {
+                if (this.ws !== ws || ws.readyState !== 1) return;
+                if (sendt && this.sistMottatt < sendt) {
+                    if (++misser >= 2) { this.mistet(ws); return; }
+                } else {
+                    misser = 0;
+                }
+                sendt = Date.now();
+                try { ws.send('{"type":"puls"}'); } catch (e) { /* på vei ned */ }
+            }, PULS_MS);
+        }
+
+        mistet(ws) {
+            if (this.ws !== ws) return;
+            this.ws = null;
+            clearInterval(this.pulsTimer);
+            try { ws.close(); } catch (e) { /* lukket */ }
+            if (!this.stoppet) this.igjen();
+        }
+
+        /** Rett til serveren, uten at reserven ser meldingen (oppkoblingen av reserven selv). */
+        sendRaa(m) {
+            if (!this.apen()) return false;
+            try { this.ws.send(JSON.stringify(m)); } catch (e) { return false; }
+            return true;
         }
 
         stopp() {
             this.stoppet = true;
             clearTimeout(this.timer);
+            this.stoppLokal();
             if (this.ws) {
                 try { this.ws.close(1000); } catch (e) { /* lukket */ }
             }
@@ -45,13 +210,15 @@
 
         async koble() {
             if (this.stoppet || this.henter) return;
-            this.vedTilstand('kobler');
+            // I lokal modus står det at lyden går direkte; forsøkene på å nå serveren skjer i bakgrunnen.
+            if (!this.iLokalModus()) this.vedTilstand('kobler');
             let wsUrl;
             this.henter = true;
             try {
                 const svar = await fetch(this.tokenUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
                 if (svar.status === 403 || svar.status === 404 || svar.redirected) {
                     this.stoppet = true;
+                    this.stoppLokal();
                     this.vedTilstand('utlogget');
                     return;
                 }
@@ -67,15 +234,44 @@
             const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + wsUrl);
             ws.binaryType = 'arraybuffer';
             this.ws = ws;
+            this.bekreftet = false;
             ws.onopen = () => {
                 this.forsok = 0;
-                this.vedTilstand('tilkoblet');
+                this.sistMottatt = Date.now();
+                this.startPuls(ws);
                 this.vedApen();
             };
             ws.onmessage = (e) => {
+                this.sistMottatt = Date.now();
+                if (!this.bekreftet && this.ws === ws) {
+                    // Første svar fra serveren: nå er den her, og de andre trenger ikke sende direkte til meg lenger.
+                    this.bekreftet = true;
+                    if (this.lokal) this.lokal.settUtenServer(false);
+                    this.vedTilstand('tilkoblet');
+                }
                 if (typeof e.data === 'string') {
                     let m;
                     try { m = JSON.parse(e.data); } catch (feil) { return; }
+                    if (m.type === 'puls') return;
+                    if (m.type === 'rtc') {
+                        if (this.lokal && this.lokalPa) this.lokal.mottaSignal(m.fra, m.data);
+                        return;
+                    }
+                    if (m.type === 'velkommen') {
+                        // Serveren sier om reserven er på (INTERCOM_LOKAL=0 slår den av).
+                        this.erBase = !!m.base;
+                        this.lokalPa = m.lokal === true && !!this.lokal;
+                        if (this.lokal) this.lokal.erBase = this.erBase;
+                        if (this.lokalPa) this.sendRaa({ type: 'lokal', nokkel: this.nokkel });
+                    } else if (m.type === 'status') {
+                        this.sisteStatus = m;
+                        if (this.lokal && this.lokalPa) {
+                            this.lokal.oppdater(m);
+                            if (this.vedLokal) this.vedLokal({ apne: this.lokal.antall(), mulige: this.lokal.mulige.size });
+                        }
+                        m = this.medLokale(m);
+                        this.sistLokalStatus = m === this.sisteStatus ? '' : JSON.stringify(m.personer);
+                    }
                     this.vedMelding(m);
                     return;
                 }
@@ -87,14 +283,17 @@
                 const v = new DataView(e.data);
                 const kanaler = [];
                 for (let i = 0; i < antall; i++) kanaler.push(v.getUint32(6 + 4 * i));
-                this.vedLyd({ kilde: v.getUint16(1), kanaler, ramme: b.slice(start) });
+                this.lever({ kilde: v.getUint16(1), kanaler, ramme: b.slice(start), seq: v.getUint16(3) });
             };
             ws.onclose = (e) => {
                 if (this.ws !== ws) return;
                 this.ws = null;
+                clearInterval(this.pulsTimer);
                 if (this.stoppet) return;
                 if (e.code === 4001 || e.code === 4003 || e.code === 4009) {
+                    // Serveren har sagt nei: da skal heller ikke de direkte forbindelsene stå.
                     this.stoppet = true;
+                    this.stoppLokal();
                     this.vedTilstand(e.code === 4001 ? 'tilgang' : e.code === 4003 ? 'stengt' : 'fullt');
                     return;
                 }
@@ -104,30 +303,44 @@
 
         igjen() {
             if (this.stoppet) return;
-            this.vedTilstand('borte');
+            // Nettet er borte (ikke et nei fra serveren): de andre får vite det, og lyden går direkte til dem som nås.
+            if (this.lokal) this.lokal.settUtenServer(true);
+            this.vedTilstand(this.iLokalModus() ? 'lokal' : 'borte');
             const pause = [1000, 2000, 4000, 8000, 15000][Math.min(this.forsok++, 4)];
             clearTimeout(this.timer);
             this.timer = setTimeout(() => this.koble(), pause);
         }
 
         sendJson(m) {
+            if (this.lokal) {
+                // Reserven følger med på hva jeg snakker og lytter på, også mens serveren er borte.
+                this.lokal.sett(m);
+                if (m && m.type === 'kall' && !this.serverOk()) this.lokal.kall(m);
+            }
             if (!this.apen()) return false;
             this.ws.send(JSON.stringify(m));
             return true;
         }
 
-        /** Én ramme (Uint8Array på 164 byte) fra `port` (0 for en person). */
+        /**
+         * Én ramme (Uint8Array på 164 byte) fra `port` (0 for en person). Gjennom serveren når den svarer, og direkte
+         * til dem som ikke har den (v1.89). Uten serveren: direkte til alle som nås. Samme sekvensnummer begge veier.
+         */
         sendLyd(port, ramme) {
-            if (!this.apen() || this.ws.bufferedAmount > 64 * 1024) return false;
-            const ut = new Uint8Array(4 + ramme.length);
-            ut[0] = 1;
-            ut[1] = port;
             this.seq = (this.seq + 1) & 0xffff;
-            ut[2] = this.seq >> 8;
-            ut[3] = this.seq & 0xff;
-            ut.set(ramme, 4);
-            this.ws.send(ut);
-            return true;
+            const viaServer = this.apen() && this.ws.bufferedAmount <= 64 * 1024;
+            if (viaServer) {
+                const ut = new Uint8Array(4 + ramme.length);
+                ut[0] = 1;
+                ut[1] = port;
+                ut[2] = this.seq >> 8;
+                ut[3] = this.seq & 0xff;
+                ut.set(ramme, 4);
+                this.ws.send(ut);
+            }
+            const direkte = this.lokal && this.lokalPa ? this.lokal.sendLyd(port, this.seq, ramme, !this.serverOk()) : 0;
+            if (viaServer || direkte > 0) this.sistSendt = Date.now();
+            return viaServer || direkte > 0;
         }
     }
 

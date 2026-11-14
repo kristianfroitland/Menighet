@@ -4,6 +4,17 @@ const { kjoreplanTypeNavn, punktTider } = require('./helpers');
 const OVELSE_UTEN_VARIGHET_MIN = 60;
 
 /**
+ * Hvor lenge møtet varer i kalenderen (v1.89): så lenge kjøreplanen sier, altså til «Ferdig ca.» (summen av punktenes
+ * varigheter, samme regel som `punktTider`). Uten varigheter gjelder menighetens faste møtelengde. Det gjør den også
+ * mens kjøreplanen er et utkast: den er ikke ferdig, og de fleste ser den ikke.
+ */
+function moteMinutter(m, standardMin) {
+    if (m.planPublisert === false || m.planSkjult) return standardMin;
+    const sum = (m.kjoreplan || []).reduce((s, p) => s + (p.varighetMin > 0 ? p.varighetMin : 0), 0);
+    return sum > 0 ? sum : standardMin;
+}
+
+/**
  * Gjelder øvelsen denne personen? Punktene kan merkes med roller, som i møteplanen, og et punkt
  * uten merking gjelder alle. Slik får ikke kjøkkenet en øvelse i kalenderen bandet skal på.
  */
@@ -76,7 +87,8 @@ function icsLinje(tekst) {
  * roller/personer: fulle lister, for oppslag av navn
  * kalendernavn: vises som kalenderens navn i abonnentens app
  * tenantSlug/kalenderDomene: brukt til å bygge kollisjonstrygge UID-er på tvers av tenants
- * moteVarighetMin: møtevarighet i minutter, brukt til å beregne DTEND
+ * moteVarighetMin: menighetens faste møtelengde i minutter, brukt til DTEND når kjøreplanen ikke har varigheter
+ *   (se moteMinutter)
  * personId: den kalenderen tilhører (lenkene er personlige fra 1.44). Da
  * står møtets tittel og DENNE personens roller i navnet — «Gudstjeneste –
  * Lyd» — ikke alle rollene som er bemannet. Hele bemanningen står i beskrivelsen.
@@ -107,7 +119,7 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
 
     for (const m of moter) {
         const start = tilUtcDato(m.dato, m.tid);
-        const slutt = new Date(start.getTime() + moteVarighetMin * 60000);
+        const slutt = new Date(start.getTime() + moteMinutter(m, moteVarighetMin) * 60000);
 
         const rolleTekster = [];
         for (const rolle of roller) {
@@ -175,4 +187,4 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
     return linjer.join('');
 }
 
-module.exports = { bygIcs, tilUtcDato, icsTidsstempel, icsLinje, ovelsenGjelder };
+module.exports = { bygIcs, tilUtcDato, icsTidsstempel, icsLinje, ovelsenGjelder, moteMinutter };

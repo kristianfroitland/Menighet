@@ -10,6 +10,8 @@
  *   npm run test-intercom
  */
 require('dotenv').config();
+const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const WebSocket = require('ws');
@@ -159,6 +161,134 @@ async function main() {
         sjekk('...mens det over 8 kHz tas bort (ellers blir det forvrengt)', c.rms < 0.05, true);
     }
 
+    // ---------- Reglene i reserven (v1.89), uten server og uten nettleser ----------
+    overskrift('Uten internett (v1.89): reglene i reserven (public/intercom/lokal.js)');
+    {
+        // lokal.js er skrevet for nettleseren. Her lastes den med et lite liksom-vindu og en liksom-forbindelse, så reglene
+        // for hvem som får hva kan prøves direkte: det er de som står i stedet for serveren når den er borte.
+        const vm = require('vm');
+        const lagDc = () => { const dc = { readyState: 'open', bufferedAmount: 0, sendt: [], send(d) { dc.sendt.push(d); }, close() {} }; return dc; };
+        const signaler = [];
+        class LiksomPc {
+            constructor() { this.signalingState = 'stable'; this.iceGatheringState = 'complete'; this.connectionState = 'new'; this.localDescription = null; }
+            createDataChannel() { return lagDc(); }
+            async createOffer() { return { type: 'offer', sdp: 'v=0 tilbud' }; }
+            async createAnswer() { return { type: 'answer', sdp: 'v=0 svar' }; }
+            async setLocalDescription(d) { this.localDescription = d; this.signalingState = d.type === 'offer' ? 'have-local-offer' : 'stable'; }
+            async setRemoteDescription() { this.signalingState = 'stable'; }
+            addEventListener() {}
+            close() {}
+        }
+        const vindu = { RTCPeerConnection: LiksomPc };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'intercom', 'lokal.js'), 'utf8'),
+            { window: vindu, RTCPeerConnection: LiksomPc, setInterval: () => 0, clearInterval() {}, setTimeout, clearTimeout, Date, JSON, Map, Set, Uint8Array, DataView, Number, String, Array, Promise });
+        const Lokal = vindu.IntercomLokal;
+        const mottatt = [];
+        const kall = [];
+        const L = new Lokal({ signal: (til, data) => signaler.push([til, data.sdp.type]), vedLyd: (l) => mottatt.push(l), vedKall: (m) => kall.push(m), vedEndring() {} });
+        // Jeg er «bbb» (person 1, kilde 10) og har kanal 1, 3 og 4. Per (ccc) har 1 og 3 felles med meg, Eva (eee) bare 1.
+        // Basestasjonen (ddd) har to porter: port 0 lytter og snakker på kanal 3, port 1 snakker bare, på kanal 4.
+        const status = (ute = []) => ({
+            lokalt: { meg: 'bbb', ute, andre: [{ id: 'ccc', userId: 2, navn: 'Per', base: false, tilgang: [1, 3] }, { id: 'ddd', userId: 3, navn: 'Anlegget', base: true, tilgang: [1, 3, 4] },
+                { id: 'eee', userId: 5, navn: 'Eva', base: false, tilgang: [1] }] },
+            personer: [
+                { kilde: 10, lokalId: 'bbb', userId: 1, lytter: [1], snakker: [1] },
+                { kilde: 20, lokalId: 'ccc', userId: 2, lytter: [1, 3], snakker: [1] },
+                { kilde: 30, lokalId: 'ddd', base: true, port: 0, lytter: [3], snakker: [3] },
+                { kilde: 31, lokalId: 'ddd', base: true, port: 1, lytter: [], snakker: [4] },
+                { kilde: 40, lokalId: 'eee', userId: 5, lytter: [1], snakker: [1] },
+            ],
+        });
+        // Uten serveren tar den ikke kontakt med noen selv, så lenkene under er de eneste.
+        L.utenServer = true;
+        L.oppdater(status());
+        const lenke = (id, utenServer = false) => {
+            const l = { id, apen: true, utenServer, dc: lagDc(), pc: new LiksomPc(), sistHort: Date.now(), startet: Date.now(), sistKall: 0 };
+            L.lenker.set(id, l);
+            return l;
+        };
+        const per = lenke('ccc');
+        const anlegget = lenke('ddd', true);
+        const eva = lenke('eee', true);
+        const ramme = tone();
+        const lest = (dc) => dc.sendt.map((b) => { const p = lesLyd(Buffer.from(b)); return [p.kilde, p.seq, p.kanaler]; });
+        const tom = () => { per.dc.sendt.length = 0; anlegget.dc.sendt.length = 0; eva.dc.sendt.length = 0; };
+
+        L.sett({ type: 'snakk', kanaler: [1, 4] });
+        L.sett({ type: 'lytt', kanaler: [1] });
+        L.sendLyd(0, 7, ramme, true);
+        sjekk('jeg sender bare på kanalene mottakeren har: Per og Eva får kanal 1 (ikke 4), basestasjonen ingenting (den lytter bare på 3)',
+            [lest(per.dc), lest(anlegget.dc), lest(eva.dc)], [[[10, 7, [1]]], [], [[10, 7, [1]]]]);
+        tom();
+        L.sett({ type: 'snakk', kanaler: [3, 4] });
+        L.sendLyd(0, 8, ramme, true);
+        sjekk('...på kanal 3 og 4: Per får 3, basestasjonen 3 (porten som lytter der), aldri 4, og Eva ingenting',
+            [lest(per.dc), lest(anlegget.dc), lest(eva.dc)], [[[10, 8, [3]]], [[10, 8, [3]]], []]);
+        tom();
+        L.sendLyd(0, 9, ramme, false);
+        sjekk('...mens jeg har serveren, går rammen bare direkte til den som har sagt at den ikke har den', [lest(per.dc).length, lest(anlegget.dc).length], [0, 1]);
+        tom();
+        L.sett({ type: 'direkte', til: 2 });
+        L.sendLyd(0, 10, ramme, true);
+        sjekk('...direkte til én person: bare den personen, uten kanaler i rammen, aldri en annen person eller en basestasjon',
+            [lest(per.dc), lest(anlegget.dc), lest(eva.dc)], [[[10, 10, []]], [], []]);
+        L.sett({ type: 'direkte', til: null });
+        tom();
+
+        // Det som kommer inn: avsender og kanaler er det serveren sa om lenken, ikke det rammen påstår.
+        const pakke = (kilde, seq, kanaler) => {
+            const ut = new Uint8Array(6 + 4 * kanaler.length + ramme.length);
+            const v = new DataView(ut.buffer);
+            ut[0] = 1; v.setUint16(1, kilde); v.setUint16(3, seq); ut[5] = kanaler.length;
+            kanaler.forEach((k, i) => v.setUint32(6 + 4 * i, k));
+            ut.set(ramme, 6 + 4 * kanaler.length);
+            return ut.buffer;
+        };
+        const inn = (l, kilde, seq, kanaler) => { mottatt.length = 0; L.mottaLyd(l, pakke(kilde, seq, kanaler)); return mottatt.map((m) => [m.kilde, m.seq, m.kanaler]); };
+        sjekk('en ramme fra Per som påstår å være en annen, og å snakke på en kanal han ikke har: levert som Per, bare på kanalen vi har felles',
+            inn(per, 99, 1, [1, 4]), [[20, 1, [1]]]);
+        sjekk('...bare kanaler han ikke har: kastet', inn(per, 20, 2, [4]), []);
+        sjekk('...uten kanaler er det en direkte samtale til meg', inn(per, 20, 3, []), [[20, 3, []]]);
+        sjekk('fra basestasjonen: kanalen er portens egen, uansett hva rammen sier, og en kilde som ikke er en av portene, kastes',
+            [inn(anlegget, 31, 4, [1]), inn(anlegget, 30, 5, []), inn(anlegget, 99, 6, [3])], [[[31, 4, [4]]], [[30, 5, [3]]], []]);
+        mottatt.length = 0;
+        L.mottaLyd(per, new Uint8Array(20).buffer);
+        L.mottaLyd(per, pakke(20, 7, [1]).slice(0, -1));
+        sjekk('...og noe som ikke er en hel ramme, kastes', mottatt.length, 0);
+
+        // Kall uten serveren: bare på en kanal avsenderen har og jeg lytter på, med navnet fra serverens liste.
+        const styr = (l, m) => L.mottaStyring(l, JSON.stringify(m));
+        // Jeg lytter på 1 og 4. Per har ikke kanal 4, og kanal 3 lytter jeg ikke på.
+        L.sett({ type: 'lytt', kanaler: [1, 4] });
+        styr(per, { t: 'kall', kanal: 4, navn: 'Sjefen' });
+        styr(per, { t: 'kall', kanal: 3 });
+        sjekk('et kall på en kanal avsenderen ikke har, eller som jeg ikke lytter på: ingenting', kall.length, 0);
+        styr(per, { t: 'kall', kanal: 1, navn: 'Sjefen' });
+        styr(per, { t: 'kall', kanal: 1 });
+        sjekk('...på en kanal vi deler og jeg lytter på: ett kall, med navnet serveren ga (og ikke flere på rad)',
+            kall.map((k) => [k.kanal, k.navn, k.kilde]), [[1, 'Per', 20]]);
+        styr(per, { t: 'p', u: true });
+        sjekk('lenkens hilsen sier om den andre har serveren', per.utenServer, true);
+
+        // Oppkoblingen: bare fra en serveren har nevnt, og bare fra den med lavest id.
+        const forOppkobling = L.lenker.size;
+        await L.mottaSignal('000', { sdp: { type: 'offer', sdp: 'x' } });
+        await L.mottaSignal('ccc', { sdp: { type: 'offer', sdp: 'x' } });
+        sjekk('et tilbud fra en serveren ikke har nevnt, eller fra den som ikke skal ta kontakt: ingen ny forbindelse og intet svar',
+            [L.lenker.size, signaler, L.lenker.get('ccc') === per], [forOppkobling, [], true]);
+        L.oppdater({ lokalt: { meg: 'bbb', ute: [], andre: [...status().lokalt.andre, { id: 'aaa', userId: 4, navn: 'Anne', base: false, tilgang: [1] }] }, personer: status().personer });
+        await L.mottaSignal('aaa', { sdp: { type: 'offer', sdp: 'x' } });
+        sjekk('...fra en serveren har nevnt, med lavere id enn min: forbindelsen settes opp, og svaret går tilbake gjennom serveren', [L.lenker.has('aaa'), signaler], [true, [['aaa', 'answer']]]);
+
+        // Den som er kastet ut, lukkes. Den som bare er borte fra serverens liste (har mistet nettet), beholdes.
+        L.oppdater({ lokalt: { meg: 'bbb', ute: [], andre: [status().lokalt.andre[0]] }, personer: status().personer.slice(0, 2) });
+        sjekk('en som er borte fra serverens liste uten å være kastet ut, beholdes (det er den som har mistet nettet)', [L.lenker.has('ddd'), L.kjent.has('ddd')], [true, true]);
+        L.oppdater(status(['ccc']));
+        sjekk('...en som er kastet ut, lukkes med én gang', [L.lenker.has('ccc'), L.lenker.has('ddd')], [false, true]);
+        L.stopp();
+        sjekk('stopp: alle forbindelsene legges ned', [L.lenker.size, L.kjent.size], [0, 0]);
+    }
+
     overskrift('Tokenet');
     {
         const tok = lagIntercomToken(7, 3, 'base');
@@ -178,7 +308,65 @@ async function main() {
     const C = await lagOrganisasjon('c', [['admin', 'admin'], ['medlem', 'member']]);
     const kB = await intercomRepo.opprettKanal(Bo.tenantId, 'Annen menighet');
 
-    const server = await startServer({ INTERCOM_SJEKK_MS: '300', INTERCOM_MAKS_PER_ORG: '8' });
+    // ---------- Minuttsjekken (v1.89), i denne prosessen med liksom-tilkoblinger ----------
+    overskrift('Minuttsjekken: den som kobler til mens databasen spørres');
+    {
+        // Sjekken spør databasen og går så gjennom dem som er koblet til. Den som kom til mens den ventet på svaret, fantes
+        // ikke i svaret, og ble kastet ut som «stengt» eller «ingen tilgang» (koder klienten ikke prøver igjen etter).
+        // Testene traff det av og til, fordi serveren deres sjekker tre ganger i sekundet. Her styres rekkefølgen.
+        const intercom = require('../src/intercom');
+        const liksom = (tenantId, userId, admin = false) => ({
+            tenantId, userId, admin, base: false, navn: 'x', readyState: 1, lokalId: null, kode: null, porter: [], ptt: false, direkteTil: null,
+            tilgang: new Set(), lytter: new Set(), snakker: new Set(),
+            send() {}, terminate() {}, close(kode) { this.kode = kode; this.readyState = 3; },
+        });
+        const nyttRom = () => ({ klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), nesteKilde: 0, statusTimer: null, ute: new Map() });
+        const ekte = { org: intercomRepo.hentOrganisasjoner, personer: intercomRepo.hentPersoner };
+        const romA = nyttRom();
+        const gammel = liksom(A.tenantId, A.medlem);
+        romA.klienter.add(gammel);
+        intercom.rom.set(A.tenantId, romA);
+        const forstIRommet = liksom(Bo.tenantId, Bo.admin, true);
+        const nyIRommet = liksom(A.tenantId, A.ansatt);
+        try {
+            // Mens sjekken venter på organisasjonene, åpner en annen menighet intercomen (et nytt rom). Mens den venter på
+            // personene i rom A, kobler en til der.
+            intercomRepo.hentOrganisasjoner = async (ider) => {
+                const svar = await ekte.org(ider);
+                const romB = nyttRom();
+                romB.klienter.add(forstIRommet);
+                intercom.rom.set(Bo.tenantId, romB);
+                return svar;
+            };
+            intercomRepo.hentPersoner = async (tenantId, ider) => {
+                const svar = await ekte.personer(tenantId, ider);
+                if (tenantId === A.tenantId) romA.klienter.add(nyIRommet);
+                return svar;
+            };
+            await intercom.sjekkAlle();
+            sjekk('den som kobler til mens sjekken spør databasen, kastes ikke ut: verken den første i en annen menighet (før: «stengt») eller en ny i et rom (før: «ingen tilgang»)',
+                [gammel.kode, forstIRommet.kode, nyIRommet.kode], [null, null, null]);
+            intercomRepo.hentOrganisasjoner = ekte.org;
+            intercomRepo.hentPersoner = ekte.personer;
+            // I neste runde står de i bildet og sjekkes som alle andre.
+            const fremmed = liksom(A.tenantId, Bo.admin);
+            romA.klienter.add(fremmed);
+            const romX = nyttRom();
+            const iUkjentRom = liksom(2147483000, A.medlem);
+            romX.klienter.add(iUkjentRom);
+            intercom.rom.set(2147483000, romX);
+            await intercom.sjekkAlle();
+            sjekk('...og i neste runde sjekkes alle: en som ikke hører til organisasjonen, kastes (4001), og en organisasjon som ikke finnes, stenges (4003)',
+                [gammel.kode, nyIRommet.kode, forstIRommet.kode, fremmed.kode, iUkjentRom.kode], [null, null, null, 4001, 4003]);
+        } finally {
+            intercomRepo.hentOrganisasjoner = ekte.org;
+            intercomRepo.hentPersoner = ekte.personer;
+            for (const r of intercom.rom.values()) if (r.statusTimer) clearTimeout(r.statusTimer);
+            intercom.rom.clear();
+        }
+    }
+
+    const server = await startServer({ INTERCOM_SJEKK_MS: '300', INTERCOM_MAKS_PER_ORG: '8', INTERCOM_LOKAL_MAKS: '4' });
     const { basis } = server;
     const wsBasis = basis.replace('http', 'ws');
     console.log(`(starter egen server på ${basis})`);
@@ -189,6 +377,9 @@ async function main() {
         klienter.push(k);
         await k.apen;
         await ventPaa(() => k.status());
+        // Kastet ut som «ingen tilgang» eller «stengt» før den første statusen: aldri ventet her. En død klient lar
+        // sjekkene om hvem som IKKE får noe, gå gjennom uten å prøve noe (de som skal avvises, bruker lagKlient).
+        if (k.lukket === 4001 || k.lukket === 4003) sjekk('en ny tilkobling kastes ikke ut med en gang', k.lukket, null);
         return k;
     };
     try {
@@ -546,7 +737,7 @@ async function main() {
         sjekk('ikke uten CSRF, og ikke et medlem', (await intercomRepo.hentKanaler(A.tenantId)).find((k) => k.id === k4).tilgang, 'alle');
         tr.send({ type: 'lytt', kanaler: [k4] });
         await tilgang(k4, { tilgang: 'medlemmer', medlem: [String(A.tredje), String(Bo.admin)] });
-        await ventPaa(() => !kanalerI(m).includes(k4) && kanalerI(tr).includes(k4));
+        await ventPaa(() => !kanalerI(m).includes(k4) && !kanalerI(an).includes(k4) && (tr.status().kanaler.find((k) => k.id === k4) || {}).medlem === true);
         const scene = tr.status().kanaler.find((k) => k.id === k4);
         sjekk('«bare de som er lagt til»: den som er lagt til, har kanalen (med varsel på), de andre mister den med én gang; en fra en annen organisasjon blir ikke med',
             [kanalerI(m), kanalerI(an), scene && [scene.medlem, scene.varsle], (await pool.query('SELECT user_id FROM intercom_medlemmer WHERE kanal_id = ?', [k4]))[0].map((x) => x.user_id)],
@@ -666,13 +857,145 @@ async function main() {
         const direkteVarsel = await varslerFor(A.annen, 'varseltekst.intercomDirekte');
         sjekk('...til en som ikke er inne: et varsel «vil snakke med deg», med lenke til intercomen', [direkteVarsel.length, direkteVarsel[0] && direkteVarsel[0].lenke], [1, `${A.B}/intercom`]);
 
+        // ---------- Uten internett (v1.89): serveren formidler bare oppkoblingen av de direkte forbindelsene ----------
+        overskrift('Uten internett (v1.89): oppkoblingen av reserven');
+        const lokalt = (k) => (k.status() || {}).lokalt || {};
+        const lenkbare = (k) => (lokalt(k).andre || []).map((a) => a.id).sort();
+        const lokalId = {};
+        {
+            const nok = (tegn) => tegn.repeat(32);
+            const rtcTil = (k) => k.meldinger.filter((x) => x.type === 'rtc');
+            sjekk('serveren sier at reserven er på, og ingen står i den før de har meldt seg', [m.velkommen().lokal, lokalt(m).meg, lokalt(m).andre], [true, null, []]);
+            m.send({ type: 'puls' });
+            sjekk('en puls får svar (slik merker klienten at serveren er borte, også når tilkoblingen ikke er lukket)',
+                await ventPaa(() => m.meldinger.some((x) => x.type === 'puls')), true);
+            m.send({ type: 'lokal', nokkel: 'ikke-en-nokkel' });
+            m.send({ type: 'lokal', nokkel: nok('a').slice(1) });
+            m.send({ type: 'lokal' });
+            await vent(200);
+            sjekk('en nøkkel som ikke er 32 heksadesimale tegn, gir ingen id', lokalt(m).meg, null);
+
+            m.send({ type: 'lokal', nokkel: nok('a') });
+            an.send({ type: 'lokal', nokkel: nok('b') });
+            tr.send({ type: 'lokal', nokkel: nok('c') });
+            base.send({ type: 'lokal', nokkel: nok('d') });
+            b.send({ type: 'lokal', nokkel: nok('a') });
+            await ventPaa(() => [m, an, tr, base, b].every((k) => lokalt(k).meg) && lenkbare(m).length === 3);
+            Object.assign(lokalId, { m: lokalt(m).meg, an: lokalt(an).meg, tr: lokalt(tr).meg, base: lokalt(base).meg, b: lokalt(b).meg });
+            sjekk('hver tilkobling får sin id, og samme nøkkel gir en annen id til en annen person i en annen organisasjon',
+                [Object.values(lokalId).every((id) => /^[a-f0-9]{20}$/.test(id)), new Set(Object.values(lokalId)).size, b.lukket], [true, 5, null]);
+            sjekk('lista over dem en kan lenke seg til: de andre i organisasjonen, aldri en annen organisasjon',
+                [lenkbare(m), lenkbare(b), lokalt(m).andre.find((a) => a.id === lokalId.an).userId], [[lokalId.an, lokalId.tr, lokalId.base].sort(), [], A.ansatt]);
+            // Kanal fire er lukket, og bare den tredje er lagt til (admin og basestasjonen har den alltid).
+            await tilgang(k4, { tilgang: 'medlemmer', medlem: [String(A.tredje)] });
+            await ventPaa(() => kanalerI(tr).includes(k4) && !kanalerI(m).includes(k4));
+            await vent(150);
+            const felles = (k, hvem) => (lokalt(k).andre.find((a) => a.id === hvem) || {}).tilgang;
+            sjekk('...med kanalene de to har felles: en lukket kanal røpes ikke til den som ikke har den',
+                [felles(m, lokalId.tr), felles(tr, lokalId.m), felles(tr, lokalId.base), felles(m, lokalId.base)], [[k1, k3], [k1, k3], [k1, k3, k4], [k1, k3]]);
+            sjekk('...og personene i statusen har id-en, så lyden kan knyttes til riktig forbindelse',
+                m.status().personer.find((p) => p.userId === A.ansatt).lokalId, lokalId.an);
+
+            const tilbud = { sdp: { type: 'offer', sdp: 'v=0 prøve', ekstra: 'x' }, annet: 1 };
+            m.send({ type: 'rtc', til: lokalId.an, fra: lokalId.tr, data: tilbud });
+            await ventPaa(() => rtcTil(an).length === 1);
+            sjekk('oppkoblingen formidles til den ene, med avsenderen satt av serveren og bare selve tilbudet',
+                [rtcTil(an), rtcTil(tr).length, rtcTil(b).length], [[{ type: 'rtc', fra: lokalId.m, data: { sdp: { type: 'offer', sdp: 'v=0 prøve' } } }], 0, 0]);
+            m.send({ type: 'rtc', til: lokalId.b, data: tilbud });
+            m.send({ type: 'rtc', til: lokalId.an, data: { sdp: { type: 'rull', sdp: 'x' } } });
+            m.send({ type: 'rtc', til: lokalId.an, data: { sdp: { type: 'offer', sdp: 'x'.repeat(6001) } } });
+            m.send({ type: 'rtc', til: 42, data: tilbud });
+            m.send({ type: 'rtc', til: lokalId.an });
+            await vent(250);
+            sjekk('...ikke til en annen organisasjon, ikke noe annet enn et tilbud eller et svar, og ikke et som er for langt',
+                [rtcTil(b).length, rtcTil(an).length], [0, 1]);
+
+            // Nettleseren legger ALLE adressene sine i tilbudet, også en offentlig. Bare de på lokalnettet skal videre:
+            // ellers fikk de andre adressen til en som sitter hjemme, og «reserven» kunne gått over internett.
+            const sdpLinjer = [
+                'v=0', 'c=IN IP6 2001:db8::7',
+                'a=candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host generation 0',
+                'a=candidate:2 1 udp 2122194687 10.0.0.7 50001 typ host',
+                'a=candidate:3 1 tcp 2122129151 172.20.10.2 9 typ host tcptype active',
+                'a=candidate:4 1 udp 2122063615 3f0c1a2b-1c2d-4e5f-8a9b-0c1d2e3f4a5b.local 50003 typ host',
+                'a=candidate:5 1 udp 2121998079 fe80::1c2d:3e4f:5a6b:7c8d 50004 typ host',
+                'a=candidate:6 1 udp 2121932543 fd12:3456:789a::1 50005 typ host',
+                'a=candidate:7 1 udp 2121867007 203.0.113.9 50006 typ host',
+                'a=candidate:8 1 udp 2121801471 2001:db8:1234:5600:1c2d:3e4f:5a6b:7c8d 50007 typ host',
+                'a=candidate:9 1 udp 1686052607 192.168.1.20 50008 typ srflx raddr 192.168.1.20 rport 50008',
+                'a=candidate:10 1 udp 2121735935 172.32.0.1 50009 typ host',
+                'a=candidate:11 1 udp 2121670399 100.70.1.1 50010 typ host',
+                'a=candidate:12 1 udp 2121604863 evil.example 50011 typ host',
+                'a=ice-ufrag:abcd', 'a=end-of-candidates', '',
+            ];
+            m.send({ type: 'rtc', til: lokalId.an, data: { sdp: { type: 'answer', sdp: sdpLinjer.join('\r\n') } } });
+            await ventPaa(() => rtcTil(an).length === 2);
+            sjekk('bare adresser på lokalnettet følger med i tilbudet: private adresser og nettleserens skjulte navn, aldri en offentlig adresse, et vertsnavn eller noe annet enn enhetens egne',
+                ((rtcTil(an)[1] || { data: { sdp: { sdp: '' } } }).data.sdp.sdp).split('\r\n'),
+                ['v=0', 'c=IN IP4 0.0.0.0', ...sdpLinjer.slice(2, 8), 'a=ice-ufrag:abcd', 'a=end-of-candidates', '']);
+
+            // En annen person med MIN nøkkel (den står ikke i noe de andre ser, men id-en skal uansett være bundet til personen).
+            const frekk = await koble(annen, A);
+            frekk.send({ type: 'lokal', nokkel: nok('a') });
+            await ventPaa(() => lokalt(frekk).meg);
+            await vent(200);
+            sjekk('en annen person med samme nøkkel får en annen id, og den første blir ikke kastet ut',
+                [lokalt(frekk).meg !== lokalId.m, m.lukket, lokalt(m).meg], [true, null, lokalId.m]);
+            frekk.lukk();
+            await ventPaa(() => !m.status().personer.some((p) => p.lokalId === lokalt(frekk).meg));
+
+            // Den femte: reserven er full (fire i testen). Og en som ikke har meldt seg, kan ikke ta kontakt med noen.
+            const x = await koble(annen, A);
+            x.send({ type: 'rtc', til: lokalId.m, data: tilbud });
+            x.send({ type: 'lokal', nokkel: nok('e') });
+            await ventPaa(() => lokalt(x).meg);
+            const idX = lokalt(x).meg;
+            x.send({ type: 'rtc', til: lokalId.m, data: tilbud });
+            await vent(250);
+            sjekk('reserven er full (INTERCOM_LOKAL_MAKS er 4 i testen): den femte får en id, men ingen å lenke seg til, og kan ikke ta kontakt',
+                [rtcTil(m).length, lokalt(x).andre, lenkbare(m).includes(idX)], [0, [], false]);
+
+            // Samme side som kobler til på nytt (nettet falt ut): samme id, og den gamle tilkoblingen ryddes bort.
+            const x2 = await koble(annen, A);
+            x2.send({ type: 'lokal', nokkel: nok('e') });
+            await ventPaa(() => x.lukket !== null && lokalt(x2).meg);
+            await vent(150);
+            sjekk('samme nøkkel etter en ny oppkobling gir samme id, og den gamle tilkoblingen er borte',
+                [lokalt(x2).meg, x.lukket !== null, m.status().personer.filter((p) => p.lokalId === idX).length], [idX, true, 1]);
+            x2.lukk();
+            await ventPaa(() => !m.status().personer.some((p) => p.lokalId === idX));
+
+            // En basestasjon lenkes bare til dem den har en kanal felles med. Her mister den ansatte alle kanalene sine.
+            await tilgang(k1, { tilgang: 'medlemmer' });
+            await tilgang(k3, { tilgang: 'medlemmer' });
+            await ventPaa(() => kanalerI(an).length === 0);
+            await vent(150);
+            const tilBaseFor = rtcTil(base).length;
+            const tilMFor = rtcTil(m).length;
+            an.send({ type: 'rtc', til: lokalId.base, data: tilbud });
+            an.send({ type: 'rtc', til: lokalId.m, data: tilbud });
+            await ventPaa(() => rtcTil(m).length === tilMFor + 1);
+            await vent(150);
+            sjekk('en som ikke har noen kanal, lenkes ikke til basestasjonen og kan ikke ta kontakt med den, men fortsatt med personene',
+                [kanalerI(an), lenkbare(an).includes(lokalId.base), lenkbare(base).includes(lokalId.an), rtcTil(base).length - tilBaseFor, lenkbare(an).includes(lokalId.m), rtcTil(m).length - tilMFor],
+                [[], false, false, 0, true, 1]);
+            await tilgang(k1, { tilgang: 'alle' });
+            await tilgang(k3, { tilgang: 'alle' });
+            await ventPaa(() => kanalerI(an).includes(k1) && kanalerI(an).includes(k3));
+        }
+
         overskrift('Den som mister tilgangen, kobles fra');
         await pool.query("UPDATE users SET status = 'disabled' WHERE id = ?", [A.tredje]);
         await ventPaa(() => tr.lukket !== null, 3000);
         sjekk('deaktivert: koblet fra med kode 4001', tr.lukket, 4001);
+        await ventPaa(() => (lokalt(m).ute || []).includes(lokalId.tr));
+        sjekk('...og de andre får vite at den er kastet ut, så de lukker den direkte forbindelsen dit (v1.89)',
+            [lokalt(m).ute.includes(lokalId.tr), lenkbare(m).includes(lokalId.tr), lokalt(b).ute], [true, false, []]);
         await usersRepo.settIntercomBase(A.tenantId, A.moteleder, false);
         await ventPaa(() => base.lukket !== null, 3000);
         sjekk('basestasjonen til en som er tatt ut av gruppen «Basestasjoner»: koblet fra (4001), de andre står', [base.lukket, m.lukket, an.lukket], [4001, null, null]);
+        await ventPaa(() => (lokalt(m).ute || []).includes(lokalId.base));
+        sjekk('...også den står som kastet ut', [lokalt(m).ute.includes(lokalId.base), lokalt(m).ute.includes(lokalId.an)], [true, false]);
         await pool.query("UPDATE users SET navn = 'Nytt Navn' WHERE id = ?", [A.ansatt]);
         await ventPaa(() => m.status().personer.some((p) => p.navn === 'Nytt Navn'), 3000);
         sjekk('et nytt navn slår gjennom uten ny tilkobling', m.status().personer.some((p) => p.navn === 'Nytt Navn'), true);

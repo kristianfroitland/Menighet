@@ -168,6 +168,14 @@ async function main() {
         sjekk('kalenderen: et medlem får møtet og øvelsen, men ingen punkter; møtelederen får dem',
             [feedM.includes('SUMMARY:Julecountry'), feedM.includes('-ovelse@'), feedM.includes(HEMMELIG), feedM.includes(HEMMELIG_OVELSE), feedL.includes(HEMMELIG), feedL.includes(HEMMELIG_OVELSE)],
             [true, true, false, false, true, true]);
+        // Lengden på møtets oppføring i minutter (v1.89): følger kjøreplanen når den er publisert.
+        const moteLengde = (ics) => {
+            const del = ics.split('BEGIN:VEVENT').find((v) => v.includes(`UID:meeting-${M}@`)) || '';
+            const tid = (navn) => { const m = new RegExp(navn + ':(\\d{4})(\\d\\d)(\\d\\d)T(\\d\\d)(\\d\\d)').exec(del); return m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5]) : NaN; };
+            return (tid('DTEND') - tid('DTSTART')) / 60000;
+        };
+        sjekk('...og mens kjøreplanen er et utkast, har møtet den faste lengden i kalenderen (120 min), også for møtelederen som ser punktene',
+            [moteLengde(feedM), moteLengde(feedL)], [120, 120]);
         const sok = async (okt) => (await okt.hent(`${A.B}/sok?q=${encodeURIComponent('Hemmelig')}`)).tekst;
         sjekk('søket: et medlem treffer ikke punktene, møtelederen gjør', [(await sok(medlem)).includes(`/mote/${M}`), (await sok(leder)).includes(`/mote/${M}`)], [false, true]);
         // «Sist brukt» på en sang i søket (v1.85): et møte i dag med kjøreplanen som utkast røper ikke at sangen står der.
@@ -201,6 +209,9 @@ async function main() {
         sjekk('publisert: medlemmet ser punktene, øvelsens også, på møtesiden, i kalenderen og i søket',
             [r.tekst.includes(HEMMELIG), r.tekst.includes(HEMMELIG_OVELSE), r.tekst.includes(nb['utkast.ikkePublisert']), (await feed(A.medlem)).includes(HEMMELIG), (await sok(medlem)).includes(`/mote/${M}`)],
             [true, true, false, true, true]);
+        await pool.query('UPDATE kjoreplan_items SET varighet_min = 35 WHERE id = ?', [punkt]);
+        sjekk('...og kalenderoppføringen varer nå så lenge kjøreplanen sier (35 min), ikke den faste lengden (v1.89)',
+            [moteLengde(await feed(A.medlem)), moteLengde(await feed(A.leder))], [35, 35]);
         r = await medlem.post(`${A.B}/mote/${M}/notat`, { csrf: medlemCsrf, punktId: punkt, notat: 'mitt' });
         sjekk('...og kan skrive sitt eget notat på et punkt', r.status, 302);
         sjekk('redigeringssiden: «Gjør til utkast» når planen er publisert', (await leder.hent(`${A.B}/mote/${M}/rediger`)).tekst.includes(nb['utkast.tilUtkast']), true);

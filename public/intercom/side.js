@@ -65,9 +65,28 @@
     let inneNa = new Set();
     const kallTimere = new Map();
 
+    // Reserven uten internett (v1.89): «klar (n)» når noen nås direkte. At ingen nås, sies først etter en stund:
+    // lenkene trenger et sekund eller to på å komme opp.
+    let lokalTimer = null;
+    function visLokal({ apne, mulige }) {
+        const el = $('ic-lokal');
+        if (!el) return;
+        clearTimeout(lokalTimer);
+        const vis = (tekst, klar) => {
+            el.textContent = tekst;
+            el.dataset.klar = klar ? '1' : '0';
+            el.hidden = false;
+        };
+        if (forbindelse.stoppet || (apne === 0 && mulige === 0)) { el.hidden = true; return; }
+        if (apne > 0) { vis(T.lokalKlar.replace('{n}', apne), true); return; }
+        if (el.dataset.klar === '1') el.hidden = true;
+        lokalTimer = setTimeout(() => vis(T.lokalIngen, false), 6000);
+    }
+
     const forbindelse = new IntercomForbindelse({
         tokenUrl: C.tokenUrl,
         vedTilstand: visTilstand,
+        vedLokal: visLokal,
         vedApen() {
             forbindelse.sendJson({ type: 'lytt', kanaler: [...valg.lytt] });
             forbindelse.sendJson({ type: 'snakk', kanaler: [...valg.snakk] });
@@ -589,7 +608,7 @@
 
     /** Ikke tilkoblet lenger: det som står om skjermen, gjelder ikke. Tåler en eldre side uten feltene. */
     function skjulSkjerm() {
-        for (const id of ['ic-skjerm', 'ic-borte']) {
+        for (const id of ['ic-skjerm', 'ic-borte', 'ic-lokal']) {
             const el = $(id);
             if (el) el.hidden = true;
         }

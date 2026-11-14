@@ -26,9 +26,18 @@
  *     inne i intercomen (høyst én gang per AKTIVITET_PAUSE_MS per kanal og person). Direkte (`direkteTil`): lyden går bare
  *     til den ene personens tilkoblinger; er de ikke inne, kan et kall sende «X vil snakke med deg».
  *
+ *  8. Uten internett (v1.89): enhetene på samme nett har direkte forbindelser til hverandre (WebRTC, datakanal), som tar
+ *     over når serveren ikke svarer. Serveren formidler bare oppkoblingen (`rtc`) mellom to tilkoblinger i samme
+ *     organisasjon, og forteller hver tilkobling hvem den kan lenke seg til og hvilke kanaler de har felles (`lokalt` i
+ *     statusen). Hver tilkobling har en fast id (`lokalId`), laget av en hemmelighet nettleseren velger og bundet til
+ *     personen, så den er den samme etter en ny oppkobling og kan ikke lages av en annen. Den som blir kastet ut, står i
+ *     `ute`, og de andre lukker lenken dit. Se public/intercom/lokal.js.
+ *
  * Lukkekoder klienten forstår: 4001 ingen tilgang, 4003 stengt (modul/organisasjon), 4009 for mange tilkoblet.
  */
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const { config } = require('./config');
 const intercomRepo = require('./repos/intercom');
 const usersRepo = require('./repos/users');
 const tenantsRepo = require('./repos/tenants');
@@ -53,11 +62,69 @@ const KODE = { tilgang: 4001, stengt: 4003, fullt: 4009 };
 const maksPerOrg = () => Number(process.env.INTERCOM_MAKS_PER_ORG) || 40;
 const MAKS_PER_PERSON = 4;
 
+// Uten internett (v1.89). INTERCOM_LOKAL=0 slår reserven av uten en ny utgave. De første LOKAL_MAKS tilkoblingene i en
+// organisasjon lenker seg til hverandre (alle til alle, så tallet må være lite). En som er kastet ut, huskes i UTE_MS.
+const lokalPa = () => process.env.INTERCOM_LOKAL !== '0';
+const lokalMaks = () => Number(process.env.INTERCOM_LOKAL_MAKS) || 16;
+const UTE_MS = 15 * 60 * 1000;
+const SDP_MAKS = 6000;
+
+/**
+ * Tilkoblingens id i reserven: den samme så lenge siden står oppe (hemmeligheten velges av nettleseren), og bundet til
+ * organisasjonen, personen og typen, så ingen annen kan lage den.
+ */
+function lokalIdFor(ws, nokkel) {
+    if (typeof nokkel !== 'string' || !/^[a-f0-9]{32}$/.test(nokkel)) return null;
+    return crypto.createHmac('sha256', config.sessionSecret)
+        .update(`intercom-lokal:${ws.tenantId}:${ws.userId}:${ws.base ? 'b' : 'p'}:${nokkel}`).digest('hex').slice(0, 20);
+}
+
+/** Tilkoblingene som er med i reserven: de første med en id, i den rekkefølgen de kom. */
+function lokaltNett(r) {
+    const nett = new Set();
+    for (const c of r.klienter) {
+        if (c.lokalId && c.readyState === 1 && nett.size < lokalMaks()) nett.add(c);
+    }
+    return nett;
+}
+
+/**
+ * Bare adresser på lokalnettet i et tilbud om en direkte forbindelse. Nettleseren legger ved ALLE adressene sine, også en
+ * offentlig IPv6-adresse: uten dette fikk de andre i organisasjonen adressen til en som sitter hjemme, og «reserven» kunne
+ * gått over internett (og sagt «klar» om en som ikke er på nettet i kirken). Slipper gjennom: private IPv4-adresser,
+ * lenkelokale og unike lokale IPv6-adresser, og nettleserens skjulte navn (`<uuid>.local`, som bare kan slås opp på samme
+ * nett). `c=`-linja har enhetens foretrukne adresse og nulles; forbindelsen bruker bare kandidatene.
+ */
+const PRIVAT_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/;
+function lokalAdresse(adresse) {
+    const a = String(adresse || '').toLowerCase();
+    if (/^[a-f0-9-]{8,64}\.local$/.test(a)) return true;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(a)) return PRIVAT_V4.test(a);
+    return /^(fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}):[0-9a-f:]+$/.test(a);
+}
+function rensSdp(sdp) {
+    return sdp.split(/\r?\n/).map((linje) => {
+        if (linje.startsWith('c=')) return 'c=IN IP4 0.0.0.0';
+        if (!linje.startsWith('a=candidate:')) return linje;
+        // a=candidate:<id> <komponent> <transport> <prioritet> <adresse> <port> typ <type> ...
+        const d = linje.split(' ');
+        return d[6] === 'typ' && d[7] === 'host' && lokalAdresse(d[4]) ? linje : null;
+    }).filter((linje) => linje !== null).join('\r\n');
+}
+
+/** To personer kan alltid snakke direkte. En basestasjon lenkes bare til dem den har en kanal felles med. */
+function kanLenke(a, b) {
+    if (!a.base && !b.base) return true;
+    for (const k of a.tilgang) if (b.tilgang.has(k)) return true;
+    return false;
+}
+
 // tenantId -> { klienter: Set<ws>, kanaler: Map<id, {id, navn, tilgang}>, medlemmer: Map<kanalId, Map<userId, varsle>>,
 //              basePath, nesteKilde, statusTimer }
 const rom = new Map();
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+// 8192: et tilbud om en direkte forbindelse (v1.89) er noen kB på en maskin med mange nettverkskort. Lyden er 168 byte.
+const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
 
 /** Tokenbøtte: `rate` per sekund, høyst `maks` på lager. Gir false når den er tom. */
 function lagBotte(rate, maks) {
@@ -114,7 +181,7 @@ function gyldigeKanaler(r, raa, ws) {
  * Statusen slik `seer` skal se den: bare kanalene seeren får bruke, og ingen direkte samtale mellom andre. Den som får
  * en direkte samtale, ser `direkte: true` på den som snakker (og ikke at den snakker på en kanal).
  */
-function statusFor(r, seer) {
+function statusFor(r, seer, nett) {
     const synlig = (k) => seer.tilgang.has(k);
     const personer = [];
     for (const c of r.klienter) {
@@ -122,21 +189,33 @@ function statusFor(r, seer) {
             c.porter.forEach((p, i) => {
                 if (!p || !synlig(p.kanal)) return;
                 personer.push({
-                    kilde: p.kilde, navn: c.navn, base: true, port: i,
+                    kilde: p.kilde, navn: c.navn, base: true, port: i, lokalId: c.lokalId || undefined,
                     lytter: p.motta ? [p.kanal] : [], snakker: p.send ? [p.kanal] : [], ptt: p.ptt,
                 });
             });
         } else {
             const direkte = !!c.direkteTil;
             personer.push({
-                kilde: c.kilde, userId: c.userId, navn: c.navn, base: false,
+                kilde: c.kilde, userId: c.userId, navn: c.navn, base: false, lokalId: c.lokalId || undefined,
                 lytter: [...c.lytter].filter(synlig), snakker: direkte ? [] : [...c.snakker].filter(synlig),
                 ptt: c.ptt && !direkte,
                 direkte: direkte && c.ptt && c.direkteTil === seer.userId ? true : undefined,
             });
         }
     }
-    return { type: 'status', kanaler: kanalListe(r, seer), personer };
+    const status = { type: 'status', kanaler: kanalListe(r, seer), personer };
+    // Reserven (v1.89): hvem seeren kan lenke seg til, med kanalene de to har felles, og hvem som er kastet ut.
+    if (nett) {
+        status.lokalt = {
+            meg: seer.lokalId || null,
+            andre: nett.has(seer)
+                ? [...nett].filter((c) => c !== seer && kanLenke(seer, c))
+                    .map((c) => ({ id: c.lokalId, userId: c.userId, navn: c.navn, base: c.base, tilgang: [...c.tilgang].filter(synlig) }))
+                : [],
+            ute: [...r.ute.keys()],
+        };
+    }
+    return status;
 }
 
 function sendJson(ws, melding) {
@@ -148,9 +227,12 @@ function planStatus(r) {
     if (r.statusTimer) return;
     r.statusTimer = setTimeout(() => {
         r.statusTimer = null;
+        const grense = Date.now() - UTE_MS;
+        for (const [id, tid] of r.ute) if (tid < grense) r.ute.delete(id);
+        const nett = lokalPa() ? lokaltNett(r) : null;
         for (const c of r.klienter) {
             if (c.readyState === 1) {
-                try { c.send(JSON.stringify(statusFor(r, c))); } catch { /* på vei ned */ }
+                try { c.send(JSON.stringify(statusFor(r, c, nett))); } catch { /* på vei ned */ }
             }
         }
     }, STATUS_FORSINKELSE_MS);
@@ -248,6 +330,43 @@ function melding(ws, m) {
                 if (paa && !ws.direkteTil) varsleAktivitet(r, ws, [...ws.snakker], 'aktivitet');
             }
             break;
+        }
+        case 'puls':
+            // Klientens egen sjekk av at serveren svarer (v1.89): uten svar på to pulser regner den nettet som borte.
+            sendJson(ws, { type: 'puls' });
+            return;
+        case 'lokal': {
+            // Tilkoblingen melder seg til reserven. Samme id fra før er den samme siden som har koblet til på nytt:
+            // den gamle tilkoblingen er død (nettet falt ut), også om serveren ikke har merket det ennå.
+            if (!lokalPa()) return;
+            const id = lokalIdFor(ws, m.nokkel);
+            if (!id || ws.lokalId === id) return;
+            for (const c of r.klienter) {
+                if (c !== ws && c.lokalId === id) {
+                    c.lokalId = null;
+                    try { c.terminate(); } catch { /* allerede nede */ }
+                }
+            }
+            ws.lokalId = id;
+            r.ute.delete(id);
+            break;
+        }
+        case 'rtc': {
+            // Oppkoblingen av en direkte forbindelse: bare et tilbud eller et svar, bare til en tilkobling i samme
+            // organisasjon som avsenderen kan lenkes til, bare med adresser på lokalnettet (rensSdp), og avsenderen
+            // (`fra`) settes her, aldri av klienten.
+            if (!ws.lokalId || !ta(ws.rtcBotte) || typeof m.til !== 'string') return;
+            const sdp = m.data && m.data.sdp;
+            if (!sdp || (sdp.type !== 'offer' && sdp.type !== 'answer') || typeof sdp.sdp !== 'string' || sdp.sdp.length > SDP_MAKS) return;
+            const nett = lokaltNett(r);
+            if (!nett.has(ws)) return;
+            const renset = rensSdp(sdp.sdp);
+            for (const c of nett) {
+                if (c !== ws && c.lokalId === m.til && kanLenke(ws, c)) {
+                    sendJson(c, { type: 'rtc', fra: ws.lokalId, data: { sdp: { type: sdp.type, sdp: renset } } });
+                }
+            }
+            return;
         }
         case 'direkte':
             // Til én person (v1.83). Sjekkes mot databasen (aktiv, i organisasjonen); knappen slippes ved bytte.
@@ -374,6 +493,10 @@ async function kallDirekte(r, ws, til) {
 
 /** Lukker med en kode klienten forstår. `terminate` etter et sekund, i tilfelle den andre siden aldri svarer. */
 function kast(ws, kode) {
+    // Reserven (v1.89): de andre lukker den direkte forbindelsen til en som er kastet ut. Uten dette kunne en som er
+    // deaktivert, fortsatt høre de andre direkte.
+    const r = rom.get(ws.tenantId);
+    if (r && ws.lokalId && kode !== KODE.fullt) r.ute.set(ws.lokalId, Date.now());
     try { ws.close(kode); } catch { /* allerede lukket */ }
     setTimeout(() => { try { ws.terminate(); } catch { /* lukket */ } }, 1000).unref();
 }
@@ -407,7 +530,7 @@ async function haandter(req, socket, head, url) {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
-        if (!rom.has(v.tenantId)) rom.set(v.tenantId, { klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), nesteKilde: 0, statusTimer: null });
+        if (!rom.has(v.tenantId)) rom.set(v.tenantId, { klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), nesteKilde: 0, statusTimer: null, ute: new Map() });
         const r = rom.get(v.tenantId);
         r.kanaler = new Map(kanaler.map((k) => [k.id, k]));
         r.medlemmer = medlemmer;
@@ -438,6 +561,9 @@ async function haandter(req, socket, head, url) {
             kilde: 0,
             lydBotter: [],
             meldingBotte: lagBotte(20, 40),
+            // Oppkoblingen av reserven har sin egen bøtte: to meldinger per lenke, og mange lenker på en gang.
+            rtcBotte: lagBotte(10, 80),
+            lokalId: null,
             lever: true,
         });
         if (!v.base) ws.kilde = nyKilde(r);
@@ -465,7 +591,7 @@ async function haandter(req, socket, head, url) {
             melding(ws, m);
         });
 
-        sendJson(ws, { type: 'velkommen', kilde: ws.kilde || null, userId: ws.userId, base: ws.base, navn: ws.navn, kanaler: kanalListe(r, ws), maksPorter: MAKS_PORTER });
+        sendJson(ws, { type: 'velkommen', kilde: ws.kilde || null, userId: ws.userId, base: ws.base, navn: ws.navn, kanaler: kanalListe(r, ws), maksPorter: MAKS_PORTER, lokal: lokalPa() });
         planStatus(r);
     });
 }
@@ -487,17 +613,20 @@ async function oppdaterKanaler(tenantId) {
 /** Sjekken hvert minutt (se 5 øverst). Eksportert, så testene kan kjøre den uten å vente. */
 async function sjekkAlle() {
     if (!rom.size) return;
-    const tenantIder = [...rom.keys()];
+    // Et øyeblikksbilde FØR databasen spørres (v1.89), og bare de som står i det, sjekkes. Den som kobler til mens vi venter
+    // på svaret, finnes ikke i svaret: før ble den kastet ut som «stengt» (et nytt rom) eller «ingen tilgang» (en ny person i
+    // et rom), og de kodene prøver ikke klienten igjen etter. Den som kom til underveis, sjekkes i neste runde.
+    const bilde = [...rom].map(([tenantId, r]) => ({ tenantId, r, klienter: [...r.klienter] }));
     const [organisasjoner, moduler] = await Promise.all([
-        intercomRepo.hentOrganisasjoner(tenantIder),
+        intercomRepo.hentOrganisasjoner(bilde.map((b) => b.tenantId)),
         tenantsRepo.hentModulerForAlle(),
     ]);
-    for (const [tenantId, r] of rom) {
+    for (const { tenantId, r, klienter } of bilde) {
         const org = organisasjoner.get(tenantId);
         const stengt = !org || !org.aktiv || org.proveUte || !tenantsRepo.harModulIKart(moduler, tenantId, 'intercom');
-        const personer = await intercomRepo.hentPersoner(tenantId, [...new Set([...r.klienter].map((c) => c.userId))]);
+        const personer = await intercomRepo.hentPersoner(tenantId, [...new Set(klienter.map((c) => c.userId))]);
         let endret = false;
-        for (const c of r.klienter) {
+        for (const c of klienter) {
             const p = personer.get(c.userId);
             if (stengt) kast(c, KODE.stengt);
             else if (!p || p.status !== 'active' || (c.base && !kanBase(p))) kast(c, KODE.tilgang);
@@ -539,4 +668,5 @@ function startTimere() {
     }, Number(process.env.INTERCOM_SJEKK_MS) || 60000).unref();
 }
 
-module.exports = { haandter, oppdaterKanaler, sjekkAlle, startTimere, MAKS_PORTER, RAMME_BYTES, KODE };
+// `rom` er med for testene (minuttsjekken prøves med liksom-tilkoblinger).
+module.exports = { haandter, oppdaterKanaler, sjekkAlle, startTimere, MAKS_PORTER, RAMME_BYTES, KODE, SDP_MAKS, rom };

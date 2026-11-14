@@ -784,7 +784,7 @@ h1 {
 .intercom-ramme { padding-bottom: max(3rem, env(safe-area-inset-bottom, 0px)); }
 .intercom-tilstand { font-size: 0.85rem; color: var(--live-tekst-75); text-align: right; }
 .intercom-tilstand[data-tilstand="tilkoblet"] { color: var(--live-ok); }
-.intercom-tilstand[data-tilstand="borte"], .intercom-tilstand[data-tilstand="tilgang"],
+.intercom-tilstand[data-tilstand="borte"], .intercom-tilstand[data-tilstand="lokal"], .intercom-tilstand[data-tilstand="tilgang"],
 .intercom-tilstand[data-tilstand="stengt"], .intercom-tilstand[data-tilstand="fullt"],
 .intercom-tilstand[data-tilstand="utlogget"] { color: var(--live-aksent); }
 .intercom-start, .intercom-tom { color: var(--live-tekst-85); line-height: 1.5; max-width: 40rem; }

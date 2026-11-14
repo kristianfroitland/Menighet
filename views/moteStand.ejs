@@ -274,10 +274,10 @@
 </main>
     </div>
 
-<script src="<%= eiendel('/akkordteori.js') %>"></script>
-<script src="<%= eiendel('/akkorddiagrammer.js') %>"></script>
-<script src="<%= eiendel('/akkordark.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
+// akkordark.js henter TEKST og CSRF fra siden, og tegner arkene med én gang den lastes. De MÅ derfor stå før fila
+// (v1.89). Sto de etter, stoppet skriptet for den som hadde lagret en egen toneart («Husk for meg»): capo-hintet
+// kom ikke, og akkordarkene til sangene etter ble ikke tegnet.
 var TEKST = {
     lys: <%- jsonForScript(t('live.lysModus')) %>,
     mork: <%- jsonForScript(t('live.morkModus')) %>,
@@ -321,6 +321,11 @@ var EGEN_BRUKER_ID = <%- jsonForScript(egenBrukerId) %>;
 var CSRF = <%- jsonForScript(csrf) %>;
 var BASE = <%- jsonForScript(tenant.basePath) %>;
 var MOTE_ID = <%- jsonForScript(mote.id) %>;
+</script>
+<script src="<%= eiendel('/akkordteori.js') %>"></script>
+<script src="<%= eiendel('/akkorddiagrammer.js') %>"></script>
+<script src="<%= eiendel('/akkordark.js') %>"></script>
+<script nonce="<%= locals.nonce %>">
 
 // ---------- Lys/mørk (uendret mønster fra tidligere) ----------
 var temaKnapp = document.getElementById('stand-tema-knapp');
@@ -586,7 +591,10 @@ oppdaterLederUI();
 // ---------- Merknader: frihånd + notatpunkter, private og autolagret ----------
 (function () {
     document.querySelectorAll('.stand-verktoylinje').forEach(function (linje) {
-        var bildeliste = linje.previousElementSibling; // .stand-bildeliste rett over verktøylinjen
+        // Notesidene verktøylinja hører til: i samme gruppe. (Før 1.89: «elementet rett over», som ble teksten om at
+        // merknadene er private da den kom til, og da ble ingen noteside koblet til: tegning og lagrede merknader virket ikke.)
+        var bildeliste = linje.closest('.stand-gruppe').querySelector('.stand-bildeliste');
+        if (!bildeliste) return;
         var aktivtVerktoy = 'penn';
         var aktivFarge = '#d1372c';
 

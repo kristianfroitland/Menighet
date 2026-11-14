@@ -12,6 +12,9 @@
 <%# Skjermen (v1.86), bare på telefon: lyden stopper når skjermen låses. side.js fyller teksten når du er tilkoblet. %>
 <p class="intercom-merk intercom-skjerm" id="ic-skjerm" role="status" hidden></p>
 
+<%# Reserven uten internett (v1.89): hvor mange enheter som nås direkte på lokalnettet. Fylles av side.js. %>
+<p class="intercom-merk intercom-lokal" id="ic-lokal" role="status" hidden></p>
+
 <%# Direkte til én person (v1.83): bare den personen hører deg. Fylles og holdes oppdatert av side.js. %>
 <section class="intercom-direkte" id="ic-direkte" hidden>
     <h3 class="intercom-direkte-tittel"><%= t('intercom.direkte') %></h3>
@@ -30,5 +33,6 @@
     </div>
     <p><button type="button" class="knapp liten sekundaer" id="ic-koble-fra"><%= t('intercom.kobleFra') %></button></p>
     <%# Lydstatus (v1.84.1): lydmotorene, mikrofonen og rammene per sekund, til feilsøking. Bare tekniske verdier. %>
+    <p class="intercom-merk"><%= t('intercom.lokalForklaring') %></p>
     <p class="intercom-merk"><%= t('intercom.lydstatus') %>: <span id="ic-lydstatus">–</span></p>
 </details>
