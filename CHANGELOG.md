@@ -2,6 +2,48 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.91.0 – 15. november 2026
+
+**API og webhooks: andre systemer kan lese fra Showflow og få beskjed når noe endres.**
+
+**Integrasjoner (ny side under Innstillinger, bare for admin)**
+
+- **API-nøkler for menigheten.** Admin lager en nøkkel og velger hva den får lese: møter (med kjøreplan, øvelse,
+  bemanning og roller), personer (med e-post og telefon) eller sangbiblioteket (uten tekst og akkorder). Nøkkelen vises
+  én gang, hører til menigheten og ikke til personen som laget den, og kan slettes når som helst. Høyst 10 nøkler.
+- **Lese-API** på `/t/<menigheten>/api/v1`: `organisasjon`, `moter`, `moter/{id}`, `roller`, `personer` og `sanger`.
+  Bare med nøkkelen i overskriften `Authorization`. Aldri personlige notater, private samtaler, designbestillinger,
+  merknader på svar eller sangtekster.
+- **Webhooks.** Showflow sender en signert melding til en adresse dere velger når et møte lages, endres eller slettes,
+  når bemanningen endres, når noen svarer ja eller nei, og når en kjøreplan publiseres. Også møter fra faste serier og
+  fra kalenderen. Meldingene har navn på møter, roller og personer, men aldri e-post eller telefon.
+- **Sikker sending.** Bare offentlige https-adresser: interne adresser, localhost og Showflow selv avvises, og
+  omdirigeringer følges ikke. Adressen og signeringsnøkkelen lagres kryptert, for en adresse kan selv inneholde en
+  nøkkel (Slack og Zapier).
+- **Nye forsøk.** Svarer ikke mottakeren, prøver Showflow igjen etter 1 minutt, 5 minutter, 30 minutter, 2 timer,
+  6 timer og 24 timer. Feiler 5 meldinger på rad, stoppes webhooken til admin slår den på igjen. Siden viser de siste
+  leveringene, og admin kan sende en test og sende en melding på nytt. Leveringene slettes etter 30 dager.
+- **Dokumentasjon** for dem som bygger integrasjonen, på norsk og engelsk: `/api-dokumentasjon` og `/api-docs`.
+- Ny modul, **Integrasjoner**, som MSP-admin kan slå av og på per menighet. Den er på for alle. Stengt i demoene.
+- Det som gjøres med nøklene og webhookene, står i aktivitetsloggen.
+
+**Personvern**
+
+- Utkastene til personvernerklæringen og databehandleravtalen sier nå at opplysninger som hentes med API-et eller
+  sendes med webhooks, går til systemer menigheten selv har valgt, og at de ikke er våre underdatabehandlere.
+
+**Drift**
+
+- Migrering 087 (nøklene, webhookene og leveringskøen). Ingen nye miljøvariabler: adressene krypteres med
+  `KRYPTERINGSNOKKEL`, som SSO og tofaktor.
+
+**Tester**
+
+- Lese-API-et, siden og webhookene over HTTP (test-api), og leveringen mot en mottaker på maskinen (test-bakgrunn):
+  signaturen, nye forsøk, stopp, tidsavbrudd, omdirigering, interne adresser, tre som kjører køen samtidig, grensen
+  for det som venter, og ryddingen.
+- At API-dokumentasjonen sier det samme som koden om forsøk, grenser og hendelser.
+
 ## 1.90.0 – 14. november 2026
 
 **Personvernerklæring, vilkår og databehandleravtale, og skriftene på vår egen server.**

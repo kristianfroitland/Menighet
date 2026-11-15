@@ -54,6 +54,9 @@ function innstillingssider(basePath, t, rolle, erMasterAdmin = false, erDemo = f
           beskrivelse: t('innst.url'),       vis: erAdmin && !erDemo && !erProve },
         { key: 'eksport',   url: `${basePath}/admin-eksport`,   tekst: t('nav.eksport'),
           beskrivelse: t('innst.eksport'),   vis: erAdmin },
+        // API-nøkler og webhooks (v1.91): bare admin, og ikke i en demo (de når ut av sandkassen).
+        { key: 'integrasjoner', url: `${basePath}/admin-integrasjoner`, tekst: t('nav.integrasjoner'),
+          beskrivelse: t('innst.integrasjoner'), vis: erAdmin && !erDemo && har('integrasjoner') },
         // Bare admin: loggen viser hva alle andre har gjort, også med personer.
         { key: 'aktivitet', url: `${basePath}/admin-aktivitet`, tekst: t('nav.aktivitet'),
           beskrivelse: t('innst.aktivitet'), vis: erAdmin },

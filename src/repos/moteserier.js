@@ -6,6 +6,7 @@ const malerRepo = require('./kjoreplanMaler');
 const matRepo = require('./mat');
 const punktRoller = require('./punktRoller');
 const staffingRepo = require('./staffingRoles');
+const webhooks = require('../webhooks');
 
 /**
  * Møteserier: «hver søndag kl. 11». Migrering 051.
@@ -164,7 +165,15 @@ async function fyllFram(tenantId, serieId, { idag = iDag() } = {}) {
         await matRepo.kopierMalTilMote(tenantId, id);
         await brukMal(tenantId, id, serie.kjoreplanMalId);
     }
+    await webhooks.moter(tenantId, 'mote.opprettet', nyeIder, 'serie');
     return nyeIder;
+}
+
+/** Møtene slik de er før en sletting, til webhookene (v1.91): etterpå finnes de ikke å slå opp. */
+async function raderFor(tilkobling, ider) {
+    if (!ider || ider.length === 0) return [];
+    const [rader] = await tilkobling.query('SELECT id, dato, tid, tittel, kalender_avlyst FROM meetings WHERE id IN (?) ORDER BY dato, id', [ider]);
+    return rader;
 }
 
 /** Kommende møter i serien som ingen har gjort noe med ennå — se regel 3 øverst. */
@@ -208,6 +217,8 @@ async function tellKommende(tilkobling, serieId, etter) {
  */
 async function oppdater(tenantId, serieId, { tittel, tid, notat, sluttDato, kjoreplanMalId }, { idag = iDag() } = {}) {
     const malId = await gyldigMal(tenantId, kjoreplanMalId);
+    let endrede = [];
+    let slettede = [];
     const tilkobling = await pool.getConnection();
     try {
         await tilkobling.beginTransaction();
@@ -225,6 +236,10 @@ async function oppdater(tenantId, serieId, { tittel, tid, notat, sluttDato, kjor
             [nyTittel, tid, nyNotat, nySlutt, malId, serieId]
         );
 
+        // Til webhookene (v1.91): hvilke kommende møter som faktisk fikk en annen tittel, tid eller beskrivelse.
+        const bilde = async () => (await tilkobling.query(
+            'SELECT id, tittel, tid, notat FROM meetings WHERE tenant_id = ? AND serie_id = ? AND dato >= ?', [tenantId, serieId, idag]))[0];
+        const forEndring = new Map((await bilde()).map((r) => [r.id, JSON.stringify([r.tittel, String(r.tid), r.notat])]));
         let oppdatert = 0;
         for (const [kolonne, ny, gml] of [['tittel', nyTittel, gammel.tittel], ['tid', tid, gammel.tid], ['notat', nyNotat, gammel.notat]]) {
             const [res] = await tilkobling.query(
@@ -233,6 +248,7 @@ async function oppdater(tenantId, serieId, { tittel, tid, notat, sluttDato, kjor
             );
             oppdatert = Math.max(oppdatert, res.affectedRows);
         }
+        endrede = (await bilde()).filter((r) => forEndring.get(r.id) !== JSON.stringify([r.tittel, String(r.tid), r.notat])).map((r) => r.id);
 
         // Kortet ned: urørte møter etter ny slutt forsvinner, og utfyllingen
         // starter derfra igjen hvis slutten senere flyttes ut.
@@ -241,6 +257,7 @@ async function oppdater(tenantId, serieId, { tittel, tid, notat, sluttDato, kjor
         if (nySlutt && (!gammel.slutt_dato || nySlutt < gammel.slutt_dato)) {
             const grense = nySlutt > idag ? nySlutt : idag;
             const ider = await urorteEtter(tilkobling, tenantId, serieId, grense);
+            slettede = await raderFor(tilkobling, ider);
             if (ider.length > 0) await tilkobling.query('DELETE FROM meetings WHERE id IN (?)', [ider]);
             slettet = ider.length;
             beholdt = await tellKommende(tilkobling, serieId, grense);
@@ -249,6 +266,8 @@ async function oppdater(tenantId, serieId, { tittel, tid, notat, sluttDato, kjor
             }
         }
         await tilkobling.commit();
+        await webhooks.moter(tenantId, 'mote.endret', endrede, 'serie');
+        await webhooks.moter(tenantId, 'mote.slettet', slettede, 'serie');
         return { oppdatert, slettet, beholdt };
     } catch (feil) {
         await tilkobling.rollback();
@@ -271,10 +290,12 @@ async function stopp(tenantId, serieId, { idag = iDag() } = {}) {
         );
         if (!rader[0]) { await tilkobling.rollback(); return null; }
         const ider = await urorteEtter(tilkobling, tenantId, serieId, idag);
+        const slettede = await raderFor(tilkobling, ider);
         if (ider.length > 0) await tilkobling.query('DELETE FROM meetings WHERE id IN (?)', [ider]);
         const beholdt = await tellKommende(tilkobling, serieId, idag);
         await tilkobling.query('DELETE FROM moteserier WHERE tenant_id = ? AND id = ?', [tenantId, serieId]);
         await tilkobling.commit();
+        await webhooks.moter(tenantId, 'mote.slettet', slettede, 'serie');
         return { slettet: ider.length, beholdt };
     } catch (feil) {
         await tilkobling.rollback();

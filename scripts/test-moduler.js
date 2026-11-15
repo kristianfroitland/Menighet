@@ -116,6 +116,9 @@ async function kjor(basis, o) {
         intercom: [['GET', '/intercom'], ['GET', '/intercom/token'], ['GET', '/intercom/base'], ['GET', '/intercom/base/token'],
             ['GET', '/intercom/kanaler'], ['GET', '/intercom/manifest.webmanifest'], ['POST', '/intercom/kanaler'],
             ['POST', '/intercom/base/oppsett'], ['POST', '/intercom/base/oppsett/1/slett']],
+        // Integrasjoner (v1.91): siden, skjemaene og lese-API-et (uten nøkkel 401 når modulen er på, 404 når den er av).
+        integrasjoner: [['GET', '/admin-integrasjoner'], ['POST', '/admin-integrasjoner/nokkel'], ['POST', '/admin-integrasjoner/webhook'],
+            ['GET', '/api/v1/organisasjon'], ['GET', '/api/v1/moter']],
     };
     const kall = (metode, sti, medCsrf) => (metode === 'GET' ? admin.hent(o.B + sti)
         : admin.post(o.B + sti, medCsrf ? { csrf: csrf.admin } : {}));

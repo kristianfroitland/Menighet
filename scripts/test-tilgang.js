@@ -288,7 +288,12 @@ async function kjor() {
     {
         const t2 = (n) => n;
         const antall = (rolle, master) => innstillingssider('/t/x', t2, rolle, master).length;
-        sjekk('admin ser alle innstillingssidene', antall('admin'), 13); // 13 fra 1.81 (intercom-kanalene og basestasjonen)
+        sjekk('admin ser alle innstillingssidene', antall('admin'), 14); // 13 fra 1.81 (intercom-kanalene og basestasjonen), 14 fra 1.91 (integrasjoner)
+        const nokler = (...a) => innstillingssider('/t/x', t2, ...a).map((p) => p.key);
+        sjekk('Integrasjoner: bare admin, ikke i en demo, og bare med modulen (v1.91)', [
+            nokler('admin').includes('integrasjoner'), nokler('ansatt').includes('integrasjoner'), nokler('admin', false, true).includes('integrasjoner'),
+            nokler('admin', false, false, new Set(['moter', 'kjoreplan'])).includes('integrasjoner'), nokler('admin', false, false, new Set(['integrasjoner'])).includes('integrasjoner'),
+        ], [true, false, false, false, true]);
         sjekk('et medlem i gruppen «Basestasjoner» ser bare basestasjonen',
             innstillingssider('/t/x', t2, 'member', false, false, null, false, true).map((p) => p.key), ['intercom-base']);
         sjekk('ansatt ser færre enn admin', antall('ansatt') < antall('admin'), true);
@@ -3367,6 +3372,8 @@ async function kjor() {
             h('Første\nlinje.\n\n## Del én\n\n### Under\n\n- a\n- **b**\n\n1. en\n2. to\n\n| A | B |\n|---|---|\n| `x` | y |\n\n---\n'),
             '<p>Første linje.</p>\n<h2 id="del-1">Del én</h2>\n<h3>Under</h3>\n<ul><li>a</li><li><strong>b</strong></li></ul>\n<ol><li>en</li><li>to</li></ol>\n'
             + '<div class="juss-tabell"><table><thead><tr><th scope="col">A</th><th scope="col">B</th></tr></thead><tbody><tr><td><code>x</code></td><td>y</td></tr></tbody></table></div>\n<hr>');
+        sjekk('kodeblokker (v1.91) står som de er og escapes, også med # og | inni, og stenges ved slutten av teksten',
+            [h('```\n# x\n<b>a</b> | b |\n```'), h('Før\n```\nåpen')], ['<pre><code># x\n&lt;b&gt;a&lt;/b&gt; | b |</code></pre>', '<p>Før</p>\n<pre><code>åpen</code></pre>']);
         sjekk('overskriftene får hver sin id, til innholdslista', juss.tilHtml('## A\n\n## B\n\n### C\n\n## D').overskrifter, [{ id: 'del-1', tekst: 'A' }, { id: 'del-2', tekst: 'B' }, { id: 'del-3', tekst: 'D' }]);
         const farlig = h('<script>alert(1)</script>\n\n## <img src=x onerror=alert(1)>\n\n- <b>x</b>\n\n| <i>a</i> |\n|---|\n| "<u>b</u>" |\n\n[<s>x</s>](/vilkar)');
         sjekk('HTML i teksten escapes: i avsnitt, overskrift, punkt, celle og lenketekst', [
@@ -3440,7 +3447,8 @@ async function kjor() {
             juss.DOKUMENTER.map((d) => { const x = ekte(d.nokkel, 'nb'); return [x.status, x.versjon, x.gjelderFra, x.apne.length]; }));
         sjekk('et dokument som er merket publisert, ER publisert: ingenting står igjen i klammer, og datoen er satt',
             alle.filter((d) => d.status === 'publisert' && !d.publisert).map((d) => `${d.sprak}/${d.nokkel}: ${d.apne.join(' ') || 'tittel, versjon eller dato mangler'}`), []);
-        sjekk('ingen rå Markdown igjen i sidene', alle.filter((d) => /\*\*|\]\(|(^|\n)#|(^|\n)\|/.test(d.html)).map((d) => `${d.sprak}/${d.nokkel}`), []);
+        // Kodeblokkene (API-dokumentasjonen) står som de er, så de tas ut først.
+        sjekk('ingen rå Markdown igjen i sidene', alle.filter((d) => /\*\*|\]\(|(^|\n)#|(^|\n)\|/.test(d.html.replace(/<pre>[\s\S]*?<\/pre>/g, ''))).map((d) => `${d.sprak}/${d.nokkel}`), []);
         sjekk('lenkene mellom dokumentene går til sider som finnes på samme språk',
             alle.flatMap((d) => [...d.html.matchAll(/<a href="(\/[^"#]*)/g)].map((treff) => treff[1])
                 .filter((sti) => !juss.DOKUMENTER.some((x) => x.sti[d.sprak] === sti)).map((sti) => `${d.sprak}/${d.nokkel}: ${sti}`)), []);
@@ -3457,6 +3465,30 @@ async function kjor() {
             /name: 'tk_sesjon'/.test(serverKode) && /maxAge: 30 \* 24 \* 60 \* 60 \* 1000/.test(serverKode)
                 && ren('personvern', 'nb').includes('tk_sesjon holder deg innlogget i inntil 30 dager') && ren('personvern', 'en').includes('tk_sesjon keeps you signed in for up to 30 days'),
         ], [true, true, true, true, true, true, true, true]);
+        const W = require('../src/webhooks');
+        const I = require('../src/repos/integrasjoner');
+        const G = require('../src/routes/apiData').GRENSER;
+        const [apiNb, apiEn] = [ren('api', 'nb'), ren('api', 'en')];
+        sjekk('API-dokumentasjonen sier det koden gjør: forsøkene, stopp, rydding, grensene og hendelsene (v1.91)', [
+            W.VENT_MIN.join(',') === '1,5,30,120,360,1440' && apiNb.includes('etter 1 minutt, 5 minutter, 30 minutter, 2 timer, 6 timer og 24 timer')
+                && apiEn.includes('after 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours and 24 hours'),
+            apiNb.includes(`Feiler ${W.STOPP_ETTER} meldinger på rad`) && apiEn.includes(`If ${W.STOPP_ETTER} messages in a row fail`),
+            apiNb.includes(`slettes etter ${W.LAGRES_DAGER} dager`) && apiEn.includes(`deleted after ${W.LAGRES_DAGER} days`),
+            apiNb.includes(`${G.MAKS_PER_MINUTT} forespørsler i minuttet per nøkkel`) && apiEn.includes(`${G.MAKS_PER_MINUTT} requests per minute per key`),
+            apiNb.includes(`${G.MAKS_FEIL_PER_MINUTT} feil i minuttet`) && apiEn.includes(`${G.MAKS_FEIL_PER_MINUTT} errors per minute`),
+            apiNb.includes(`Høyst ${I.MAKS_NOKLER} nøkler og ${I.MAKS_WEBHOOKS} webhooks`) && apiEn.includes(`At most ${I.MAKS_NOKLER} keys and ${I.MAKS_WEBHOOKS} webhooks`),
+            apiNb.includes(`høyst ${G.MAKS_DAGER} dager og ${G.MAKS_MOTER} møter`) && apiEn.includes(`at most ${G.MAKS_DAGER} days and ${G.MAKS_MOTER} services`),
+            W.HENDELSER.every((x) => apiNb.includes(x) && apiEn.includes(x)) && I.OMFANG.every((x) => apiNb.includes(x) && apiEn.includes(x)),
+        ], [true, true, true, true, true, true, true, true]);
+        // Tabellene skal være NØYAKTIG det koden har: et navn som står et annet sted i teksten, er ikke nok.
+        const tabell = (sprak, re) => [...ekte('api', sprak).html.matchAll(re)].map((x) => x.slice(1).join(':'));
+        const HENDELSE_RAD = /<tr><td><code>([a-z]+\.[a-z]+)<\/code><\/td>/g;
+        const FEIL_RAD = /<tr><td><code>([a-z-]+)<\/code><\/td><td>(\d{3})<\/td>/g;
+        const apiKilde = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'apiData.js'), 'utf8');
+        const koderIKoden = [...new Set([...apiKilde.matchAll(/feil\(res, (\d{3}), '([a-z-]+)'\)/g)].map((x) => `${x[2]}:${x[1]}`))].sort();
+        sjekk('API-dokumentasjonen: hendelsestabellen er hendelsene koden har, og feiltabellen feilkodene med status, på begge språk', [
+            tabell('nb', HENDELSE_RAD), tabell('en', HENDELSE_RAD), tabell('nb', FEIL_RAD).sort(), tabell('en', FEIL_RAD).sort(), koderIKoden.length >= 7,
+        ], [W.HENDELSER, W.HENDELSER, koderIKoden, koderIKoden, true]);
     }
 
     // ---------------------------------------------------------------

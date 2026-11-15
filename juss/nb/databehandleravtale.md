@@ -86,7 +86,7 @@ Avtalen er inngått elektronisk da Kunden godtok vilkårene for Showflow. Levera
 
 **Formål.** Levere Showflow til Kunden: planlegge møter og bemanning, vise kjøreplan og noter, la brukerne skrive til hverandre, og varsle dem på e-post, i kalenderen og med push-varsler.
 
-**Hva som gjøres med opplysningene.** Lagring, visning for dem som har tilgang, sending av e-post og varsler, sikkerhetskopiering og sletting.
+**Hva som gjøres med opplysningene.** Lagring, visning for dem som har tilgang, sending av e-post og varsler, utlevering til systemer Kunden har koblet til (API og webhooks), sikkerhetskopiering og sletting.
 
 **Varighet.** Så lenge avtalen om Showflow varer, og til opplysningene er slettet etter punkt 11.
 
@@ -122,6 +122,7 @@ Avtalen er inngått elektronisk da Kunden godtok vilkårene for Showflow. Levera
 - Tofaktor er tilgjengelig for alle som logger inn med passord. Gjentatte feil passord gir en sperre.
 - Et passordbytte logger ut alle andre økter. En deaktivert bruker mister tilgangen med én gang.
 - Hos Leverandøren har bare de som trenger det for drift og støtte, tilgang til servere og database.
+- API-nøkler lagres bare som en enveis kode, og hver nøkkel får bare lese det administratoren har valgt. Webhooks sendes bare til offentlige https-adresser, og hver melding er signert.
 
 **Vern mot angrep**
 
@@ -160,4 +161,4 @@ Leverandøren eier og driver selv serverne, databasen og sikkerhetskopiene. De s
 | Cloudflare, Inc., USA | Nettverk og vern mot angrep. Trafikken går kryptert gjennom Cloudflare | Alt som sendes mellom brukeren og tjenesten | Globalt, også USA | EU-kommisjonens standardavtaler og EU–US Data Privacy Framework |
 | Sand Dune Mail Ltd (SMTP2GO), New Zealand | Sender e-post fra tjenesten | Mottakerens navn og e-postadresse, og innholdet i e-posten | EØS og New Zealand | EU-kommisjonens beslutning om tilstrekkelig vernenivå for New Zealand |
 
-**Andre mottakere.** Push-varsler leveres gjennom tjenesten til den som har laget brukerens nettleser eller telefon (Apple, Google eller Mozilla). Innholdet er kryptert, så de kan ikke lese det. Innlogging med Google eller Microsoft bruker Kundens eget oppsett hos den leverandøren.
+**Andre mottakere.** Push-varsler leveres gjennom tjenesten til den som har laget brukerens nettleser eller telefon (Apple, Google eller Mozilla). Innholdet er kryptert, så de kan ikke lese det. Innlogging med Google eller Microsoft bruker Kundens eget oppsett hos den leverandøren. Har Kunden laget API-nøkler eller webhooks (Innstillinger → Integrasjoner), hentes eller sendes opplysninger til systemene Kunden har valgt, etter Kundens instruks. Disse systemene er ikke Leverandørens underdatabehandlere.

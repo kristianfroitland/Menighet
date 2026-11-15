@@ -35,6 +35,8 @@ const DOKUMENTER = [
     { nokkel: 'personvern', sti: { nb: '/personvern', en: '/privacy' } },
     { nokkel: 'vilkar', sti: { nb: '/vilkar', en: '/terms' } },
     { nokkel: 'databehandleravtale', sti: { nb: '/databehandleravtale', en: '/dpa' } },
+    // API-dokumentasjonen (v1.91): ingen avtale, men samme slags side, på de samme to språkene.
+    { nokkel: 'api', sti: { nb: '/api-dokumentasjon', en: '/api-docs' } },
 ];
 /** Noe i klammer med store bokstaver: [AVKLARES: …], [FYLL INN: …], [DATO], [TO BE DECIDED: …]. */
 const APEN = /\[[A-ZÆØÅ][A-ZÆØÅ -]{2,}(?::[^\]]*)?\]/g;
@@ -62,6 +64,7 @@ function tilHtml(markdown) {
     let avsnitt = null;   // linjene i avsnittet som samles
     let liste = null;     // { type: 'ul' | 'ol', punkter: [tekst] }
     let tabell = null;    // { hode: [celler], rader: [[celler]] }
+    let kode = null;      // linjene i en kodeblokk (```), som de står
 
     const lukk = () => {
         if (avsnitt) ut.push(`<p>${inline(avsnitt.join(' '))}</p>`);
@@ -79,6 +82,21 @@ function tilHtml(markdown) {
     };
 
     for (const linje of String(markdown).replace(/\r\n?/g, '\n').split('\n')) {
+        // Kodeblokker (v1.91, API-dokumentasjonen): alt mellom ``` og ``` står som det er, escapet.
+        if (/^```/.test(linje)) {
+            if (kode) {
+                ut.push(`<pre><code>${escapeHtml(kode.join('\n'))}</code></pre>`);
+                kode = null;
+            } else {
+                lukk();
+                kode = [];
+            }
+            continue;
+        }
+        if (kode) {
+            kode.push(linje);
+            continue;
+        }
         if (!linje.trim()) {
             lukk();
             continue;
@@ -124,6 +142,7 @@ function tilHtml(markdown) {
         (avsnitt = avsnitt || []).push(linje.trim());
     }
     lukk();
+    if (kode) ut.push(`<pre><code>${escapeHtml(kode.join('\n'))}</code></pre>`);
     return { html: ut.join('\n'), overskrifter };
 }
 

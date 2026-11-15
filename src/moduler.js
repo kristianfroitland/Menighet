@@ -16,7 +16,7 @@
  */
 
 /** Rekkefølgen er visningsrekkefølgen i /master og under Oppsett. */
-const MODULER = ['bemanning', 'kjoreplan', 'sanger', 'chat', 'sondagsskole', 'besok', 'mat', 'design', 'intercom'];
+const MODULER = ['bemanning', 'kjoreplan', 'sanger', 'chat', 'sondagsskole', 'besok', 'mat', 'design', 'intercom', 'integrasjoner'];
 
 /** Moduler som hører til et møte — én av dem gir møtelista («moter»). */
 const MOTEMODULER = ['bemanning', 'kjoreplan', 'sondagsskole', 'besok', 'mat'];
@@ -75,6 +75,7 @@ function tekster(t) {
         mat: [t('modul.mat'), t('modul.matHjelp')],
         design: [t('modul.design'), t('modul.designHjelp')],
         intercom: [t('modul.intercom'), t('modul.intercomHjelp')],
+        integrasjoner: [t('modul.integrasjoner'), t('modul.integrasjonerHjelp')],
     };
     return MODULER.map((key) => ({ key, navn: T[key][0], hjelp: T[key][1] }));
 }

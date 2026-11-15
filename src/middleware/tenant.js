@@ -66,7 +66,8 @@ function kreverModul(...moduler) {
  * (src/innstillinger.js); denne sperren gjelder uansett hvordan man kommer dit.
  */
 // '/api' og nøkkelen til den (v1.77): en demo er åpen for alle, og en nøkkel derfra ville virket utenfor nettleseren.
-const DEMO_SPERRET = ['/admin-sso', '/admin-url', '/admin-kalender', '/push', '/feilmelding', '/nettleserfeil', '/api', '/min-konto/api-nokkel'];
+// '/admin-integrasjoner' (v1.91): API-nøkler og webhooks når ut av sandkassen på samme måte.
+const DEMO_SPERRET = ['/admin-sso', '/admin-url', '/admin-kalender', '/push', '/feilmelding', '/nettleserfeil', '/api', '/min-konto/api-nokkel', '/admin-integrasjoner'];
 
 function demoSperre(req, res, next) {
     if (!req.tenant || !req.tenant.demo) return next();

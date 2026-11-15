@@ -247,4 +247,65 @@ function forStor(o) {
     return new HentingFeil('storrelse', `Kalenderfilen er større enn ${Math.round(o.maksBytes / 1024 / 1024)} MB. Bruk en kalender med færre hendelser.`);
 }
 
-module.exports = { hentTrygt, erPrivatAdresse, tryggLookup, HentingFeil, STANDARD };
+/**
+ * Sender en POST til en adresse en KUNDE har skrevet inn (webhooks, v1.91). Samme vern som `hentTrygt`: ingen interne
+ * adresser (sjekket i DNS ved tilkoblingen), en frist og en grense på hvor mye av svaret som leses. Tre forskjeller:
+ *  - bare https (`tillatPrivat`, bare fra testene, slipper også http);
+ *  - omdirigeringer følges ALDRI: en POST som sendes videre, kunne ellers havnet et annet sted med innholdet, og
+ *    status 3xx gis tilbake som den er (kalleren regner den som en feil);
+ *  - svaret leses bare for å tømme forbindelsen (høyst `maksBytes`), og gis ikke tilbake: det er kundens server
+ *    som har skrevet det, og det skal ikke lagres eller vises.
+ * Gir `{ status }`, eller kaster en `HentingFeil` med en kode (privat, adresse, dns, tilkobling, sertifikat, tid, ukjent).
+ */
+function sendTrygt(adresse, { body = '', headers = {}, tidsavbruddMs = 10000, maksBytes = 64 * 1024, tillatPrivat = false } = {}) {
+    return new Promise((resolve, reject) => {
+        let url;
+        try {
+            url = new URL(adresse);
+        } catch {
+            return reject(new HentingFeil('adresse', 'Ugyldig adresse.'));
+        }
+        const tillat = tillatPrivat === true || (Array.isArray(tillatPrivat) && tillatPrivat.includes(url.host));
+        if (url.protocol !== 'https:' && !(tillat && url.protocol === 'http:')) {
+            return reject(new HentingFeil('adresse', 'Adressen må begynne med https://.'));
+        }
+        const vert = url.hostname.replace(/^\[|\]$/g, '');
+        if (!tillat && net.isIP(vert) && erPrivatAdresse(vert)) {
+            return reject(new HentingFeil('privat', 'Adressen peker til et internt nettverk.'));
+        }
+        const data = Buffer.from(String(body), 'utf8');
+        let ferdig = false;
+        let timer = null;
+        const avslutt = (feil, verdi) => {
+            if (ferdig) return;
+            ferdig = true;
+            clearTimeout(timer);
+            if (feil) reject(feil); else resolve(verdi);
+        };
+        const modul = url.protocol === 'https:' ? https : http;
+        const req = modul.request(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers, 'Content-Length': data.length },
+            lookup: tillat ? dns.lookup : tryggLookup,
+        }, (res) => {
+            let lest = 0;
+            res.on('data', (bit) => {
+                lest += bit.length;
+                if (lest > maksBytes) {
+                    res.destroy();
+                    avslutt(null, { status: res.statusCode });
+                }
+            });
+            res.on('end', () => avslutt(null, { status: res.statusCode }));
+            res.on('error', (feil) => avslutt(oversettNettverksfeil(feil)));
+        });
+        timer = setTimeout(() => {
+            avslutt(new HentingFeil('tid', 'Svarte ikke i tide.'));
+            req.destroy();
+        }, tidsavbruddMs);
+        req.on('error', (feil) => avslutt(oversettNettverksfeil(feil)));
+        req.end(data);
+    });
+}
+
+module.exports = { hentTrygt, sendTrygt, erPrivatAdresse, tryggLookup, HentingFeil, STANDARD };

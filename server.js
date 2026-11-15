@@ -286,6 +286,8 @@ tenantRouter.use('/innstillinger', require('./src/routes/innstillinger'));
 tenantRouter.get('/admin-visning', (req, res) => res.redirect(`${req.tenant.basePath}/admin-oppsett`));
 tenantRouter.use('/admin-eksport', require('./src/routes/adminEksport'));
 tenantRouter.use('/admin-aktivitet', require('./src/routes/adminAktivitet'));
+// API-nøkler og webhooks (v1.91): bare admin, se src/routes/adminIntegrasjoner.js.
+tenantRouter.use('/admin-integrasjoner', kreverModul('integrasjoner'), require('./src/routes/adminIntegrasjoner'));
 tenantRouter.use('/chat', kreverModul('chat'), require('./src/routes/chat'));
 tenantRouter.use('/push', require('./src/routes/push'));
 tenantRouter.use('/sondagsskole', kreverModul('sondagsskole'), require('./src/routes/sondagsskole'));
@@ -295,6 +297,9 @@ tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/mote'));
 tenantRouter.use('/feed.ics', kreverModul('bemanning'), require('./src/routes/feed'));
 tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLive'));
 tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes/kontrollrom'));
+// Lese-API-et med organisasjonens nøkler (v1.91, src/routes/apiData.js). Først: det svarer bare på sine egne adresser,
+// og resten går videre til Stream Deck-API-et under. Modulen sjekkes i ruten, så den kan svare med JSON.
+tenantRouter.use('/api/v1', require('./src/routes/apiData'));
 // Stream Deck / Companion (v1.77): bare med personens nøkkel, aldri økten. Se src/routes/api.js.
 tenantRouter.use('/api/v1', kreverModul('kjoreplan'), require('./src/routes/api'));
 // Intercom (v1.81): sidene og kanalene. Lyden går over /ws/intercom (src/intercom.js).
@@ -516,6 +521,10 @@ function ryddHenvendelser() {
 }
 setTimeout(ryddHenvendelser, 5 * 60 * 1000).unref();
 setInterval(ryddHenvendelser, SYNK_INTERVALL_MS).unref();
+
+// Webhooks (v1.91, src/webhooks.js): køen sendes hvert 15. sekund og med én gang etter en hendelse, og leveringer
+// eldre enn 30 dager ryddes hver time.
+require('./src/webhooks').startTimere();
 
 // Kontoer uten noen rad igjen (v1.64): personen er slettet i alle organisasjonene sine.
 function ryddKontoer() {

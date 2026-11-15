@@ -635,7 +635,8 @@
     "navn": {
       "personvern": "Privacy",
       "vilkar": "Terms",
-      "databehandleravtale": "Data processing agreement"
+      "databehandleravtale": "Data processing agreement",
+      "api": "API"
     },
     "les": "Read the privacy policy.",
     "tilbake": "← Back to the front page",

@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 14. november 2026, v1.90.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 15. november 2026, v1.91.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -155,8 +155,11 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    under Min konto, `/t/<navn>/api/v1/live`: status og Neste/Forrige/Stopp/±tid). ~~OBS-kilde~~ **gjort i 1.80.0**
    (`/api/v1/obs?nokkel=…`, gjennomsiktig felt med punktet og tiden). **Gjenstår:** ProPresenter (via Companion, som har en egen modul
    for det). Ikke prøvd i ekte Companion eller OBS.
-4. **API og webhooks** (L) — grunnlaget for alt av integrasjoner fra andre.
-5. **Varsler til Slack/Teams** (M).
+4. ~~**API og webhooks**~~ — **gjort i 1.91.0** (organisasjonens nøkler med omfang, lese-API for møter, bemanning, personer og
+   sanger, og signerte webhooks med nye forsøk; dokumentasjon på `/api-docs`). **Gjenstår:** skriving gjennom API-et (lage
+   møter, sette bemanning), og hendelser for kjøreplanendringer og personer. Ikke prøvd mot en ekte mottaker på nett.
+5. **Varsler til Slack/Teams** (M) — bygger på webhookene fra 1.91: Slack og Teams vil ha sitt eget format, så det
+   trengs et valg av format per webhook.
 6. **SMS-varsler** (M) ⚑ — for dem som ikke bruker appen eller e-post. Koster per
    melding.
 7. **Import fra Planning Center** (M) — senker terskelen for menigheter som
@@ -365,7 +368,7 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
    valget huskes, og live-visningen får notatet med én gang.
 3. ~~**Notestativet under øvelsen**~~ — **gjort i 1.87.0:** viser øvelsens sanger når styreren kjører øvelsen (faner for å bytte,
    beskjed når styreren bytter), og merknader på noter fra sangbiblioteket blir lagret.
-4. **Integrasjoner (Fase 4):** ProPresenter (Companion og OBS er gjort i 1.77 og 1.80), API og webhooks,
-   Slack/Teams, import fra Planning Center, DNS-verifisering av egendomener.
+4. **Integrasjoner (Fase 4):** ProPresenter (Companion og OBS er gjort i 1.77 og 1.80), Slack/Teams (bygger på webhookene
+   fra 1.91), import fra Planning Center, DNS-verifisering av egendomener.
 
 Det neste store steget for salg er **priser og betaling** — det trenger en egen samtale (⚑).

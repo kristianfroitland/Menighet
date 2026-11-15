@@ -357,6 +357,15 @@ async function lagOrganisasjon() {
 
     await matRepo.leggTilMal(T, 'Sett på kaffe');
     await malerRepo.opprettMedPunkter(T, { navn: 'Vanlig søndag' }, [{ tittel: 'Velkommen', type: 'annet' }, { tittel: 'Tale', type: 'tale' }]);
+    // Integrasjoner (v1.91): en nøkkel og en webhook med en levering som feilet og en som kom fram, så lista, webhookens side
+    // og leveringene tegnes. Adressen kan ikke nås (.invalid), og ingen leveringer venter.
+    const intRepo = require('../src/repos/integrasjoner');
+    await intRepo.lagNokkel(T, { navn: 'Crawl-nøkkel', omfang: ['moter', 'personer'], lagetAv: brukere.admin });
+    const crawlHook = await intRepo.lagWebhook(T, { navn: 'Crawl-webhook', url: 'https://hooks.crawl.invalid/x', vert: 'hooks.crawl.invalid', hendelser: ['mote.opprettet'] });
+    await pool.query(
+        `INSERT INTO webhook_leveringer (webhook_id, hendelse_id, type, innhold, status, forsok, http_status, feilkode, sist_forsok)
+         VALUES (?, 'a', 'mote.opprettet', '{}', 'feilet', 7, 500, 'status', NOW()), (?, 'b', 'ping', '{}', 'levert', 1, 200, NULL, NOW())`,
+        [crawlHook.id, crawlHook.id]);
     const kategori = await besokRepo.opprettKategori(T, 'Voksne');
     // Egen logo, så også bildene sjekkes (alt-tekst) — uten logo tegnes ingen <img>.
     await tenantsRepo.lagreMerkevare(T, { logoUrl: '/ikon-192.png', logoUrlNegativ: '/ikon-192.png', fargePrimaer: '', fargeAksent: '' });

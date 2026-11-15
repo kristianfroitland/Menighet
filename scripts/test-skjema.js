@@ -827,9 +827,9 @@ async function kjor(basis, A, Bo) {
     await okter.admin.post(`${O}/visning`, { csrf: csrf.admin, vis: ['vis_merknader', 'vis_live_nedtelling', 'ikke_en_kolonne'], krevSvar: '1' });
     sjekk('visning: bare de avkryssede er på, og et oppdiktet felt treffer ingenting',
         [await innstilling('vis_merknader'), await innstilling('vis_autoscroll'), await innstilling('vis_live_nedtelling'), await innstilling('vis_live_notater'), await innstilling('krev_svar')].map(Number), [1, 0, 1, 0, 1]);
-    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'intercom'] });
+    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'intercom', 'integrasjoner'] });
     sjekk('funksjoner: det som ikke er krysset av, er av på organisasjonsnivå', (await pool.query("SELECT modul FROM tenant_moduler_av WHERE tenant_id = ? AND niva = 'org'", [A.tenantId]))[0].map((x) => x.modul), ['design']);
-    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'design', 'intercom'] });
+    await okter.admin.post(`${O}/moduler`, { csrf: csrf.admin, modul: ['kjoreplan', 'bemanning', 'sanger', 'besok', 'mat', 'sondagsskole', 'chat', 'design', 'intercom', 'integrasjoner'] });
     await okter.admin.post(`${O}/paaminnelse`, { csrf: csrf.admin, paaminnelseDager: '7' });
     sjekk('påminnelse: dagene lagres', Number(await innstilling('paaminnelse_dager')), 7);
     await okter.admin.post(`${O}/paaminnelse`, { csrf: csrf.admin, paaminnelseDager: '6' });

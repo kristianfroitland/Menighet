@@ -635,7 +635,8 @@
     "navn": {
       "personvern": "Personvern",
       "vilkar": "Vilkår",
-      "databehandleravtale": "Databehandleravtale"
+      "databehandleravtale": "Databehandleravtale",
+      "api": "API"
     },
     "les": "Les personvernerklæringen.",
     "tilbake": "← Til forsiden",

@@ -88,7 +88,7 @@ The agreement was entered into electronically when the Customer accepted the ter
 
 **Purpose.** Provide Showflow to the Customer: plan services and scheduling, show run sheets and sheet music, let the users write to each other, and notify them by email, in the calendar and with push notifications.
 
-**What is done with the data.** Storage, display to those who have access, sending of email and notifications, backup and deletion.
+**What is done with the data.** Storage, display to those who have access, sending of email and notifications, disclosure to systems the Customer has connected (API and webhooks), backup and deletion.
 
 **Duration.** As long as the agreement on Showflow lasts, and until the data is deleted under section 11.
 
@@ -124,6 +124,7 @@ The agreement was entered into electronically when the Customer accepted the ter
 - Two-factor is available to everyone who signs in with a password. Repeated wrong passwords give a lockout.
 - A password change signs out all other sessions. A deactivated user loses access at once.
 - At the Supplier, only those who need it for operations and support have access to servers and the database.
+- API keys are stored only as a one-way code, and each key may only read what the administrator has chosen. Webhooks are only sent to public https addresses, and every message is signed.
 
 **Protection against attacks**
 
@@ -162,4 +163,4 @@ The Supplier owns and runs the servers, the database and the backups itself. The
 | Cloudflare, Inc., USA | Network and protection against attacks. The traffic passes encrypted through Cloudflare | Everything sent between the user and the service | Globally, including the USA | The European Commission's standard contractual clauses and the EU–US Data Privacy Framework |
 | Sand Dune Mail Ltd (SMTP2GO), New Zealand | Sends email from the service | The recipient's name and email address, and the content of the email | The EEA and New Zealand | The European Commission's adequacy decision for New Zealand |
 
-**Other recipients.** Push notifications are delivered through the service of whoever made the user's browser or phone (Apple, Google or Mozilla). The content is encrypted, so they cannot read it. Sign-in with Google or Microsoft uses the Customer's own setup with that provider.
+**Other recipients.** Push notifications are delivered through the service of whoever made the user's browser or phone (Apple, Google or Mozilla). The content is encrypted, so they cannot read it. Sign-in with Google or Microsoft uses the Customer's own setup with that provider. If the Customer has created API keys or webhooks (Settings → Integrations), data is fetched by or sent to the systems the Customer has chosen, on the Customer's instructions. Those systems are not the Supplier's sub-processors.

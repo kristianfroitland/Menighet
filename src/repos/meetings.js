@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const punktRoller = require('./punktRoller');
 const { startsvarFor } = require('./tenants');
+const webhooks = require('../webhooks');
 
 // Kolonnen er en ENUM: en annen verdi ga «Data truncated» og en 500 (v1.62). Ukjent → «annet».
 const PUNKTTYPER = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet'];
@@ -271,6 +272,7 @@ async function opprett(tenantId, { dato, tid, tittel, notat }) {
          VALUES (?, ?, ?, ?, ?, NOT COALESCE((SELECT nye_planer_utkast FROM tenant_settings WHERE tenant_id = ?), FALSE))`,
         [tenantId, dato, tid, tittel || null, notat || null, tenantId]
     );
+    await webhooks.moter(tenantId, 'mote.opprettet', [resultat.insertId], 'app');
     return resultat.insertId;
 }
 
@@ -283,6 +285,7 @@ async function settPlanPublisert(tenantId, id, publisert) {
         'UPDATE meetings SET plan_publisert = ? WHERE tenant_id = ? AND id = ? AND plan_publisert = ?',
         [publisert ? 1 : 0, tenantId, id, publisert ? 0 : 1]
     );
+    if (res.affectedRows > 0 && publisert) await webhooks.planPublisert(tenantId, id);
     return res.affectedRows > 0;
 }
 
@@ -303,6 +306,7 @@ async function oppdaterDetaljer(tenantId, id, { dato, tid, tittel, notat }) {
         `UPDATE meetings SET ${FLYTT_OVELSEN}, dato = ?, tid = ?, tittel = ?, notat = ? WHERE tenant_id = ? AND id = ?`,
         [dato, dato, tid, tittel || null, notat || null, tenantId, id]
     );
+    await webhooks.moter(tenantId, 'mote.endret', [id], 'app');
 }
 
 async function settOvelse(tenantId, id, { dato, tid }) {
@@ -394,11 +398,15 @@ async function settSvar(tenantId, meetingId, userId, roleId, svar, notat) {
          WHERE meeting_id = ? AND user_id = ? AND role_id = ?`,
         [svar, notat || null, meetingId, userId, roleId]
     );
+    if (res.affectedRows > 0) await webhooks.svar(tenantId, meetingId, roleId, userId, svar);
     return res.affectedRows > 0;
 }
 
 async function slett(tenantId, id) {
-    await pool.query('DELETE FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    // Møtet slik det var, til webhooken (v1.91): etter slettingen finnes det ikke å slå opp.
+    const for_ = await webhooks.moteRader(tenantId, [id]);
+    const [res] = await pool.query('DELETE FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    if (res.affectedRows > 0) await webhooks.moter(tenantId, 'mote.slettet', for_, 'app');
 }
 
 /** Erstatter HELE bemanningen for et møte i én transaksjon (ett skjema, én lagre-knapp). */
@@ -408,6 +416,7 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
 
+    let bemanningFor = [];
     const tilkobling = await pool.getConnection();
     try {
         await tilkobling.beginTransaction();
@@ -439,12 +448,15 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
             );
         }
         await tilkobling.commit();
+        bemanningFor = gamle.map((g) => ({ roleId: g.role_id, userId: g.user_id }));
     } catch (feil) {
         await tilkobling.rollback();
         throw feil;
     } finally {
         tilkobling.release();
     }
+    // Etter commit (v1.91): hvem som ble satt på og tatt av, til webhookene.
+    await webhooks.bemanning(tenantId, meetingId, bemanningFor);
 }
 
 async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin, erOvelse }) {

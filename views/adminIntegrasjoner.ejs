@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nav.integrasjoner') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<%#
+    Innstillinger → Integrasjoner (v1.91, src/routes/adminIntegrasjoner.js): API-nøkler og webhooks.
+    En ny nøkkel og en ny signeringsnøkkel vises bare i svaret på skjemaet som laget dem.
+%>
+<%
+    const omfangTekst = { moter: t('intg.omfangMoter'), personer: t('intg.omfangPersoner'), sanger: t('intg.omfangSanger') };
+    const hendelseTekst = {
+        'mote.opprettet': t('intg.hMoteOpprettet'), 'mote.endret': t('intg.hMoteEndret'), 'mote.slettet': t('intg.hMoteSlettet'),
+        'bemanning.endret': t('intg.hBemanningEndret'), 'bemanning.svar': t('intg.hBemanningSvar'), 'plan.publisert': t('intg.hPlanPublisert'),
+    };
+    const feilTekst = {
+        navn: t('intg.feilNavn'), omfang: t('intg.feilOmfang'), hendelser: t('intg.feilHendelser'), adresse: t('intg.feilAdresse'),
+        https: t('intg.feilHttps'), intern: t('intg.feilIntern'), grense: t('intg.feilGrense'),
+    };
+    const statusTekst = { venter: t('intg.stVenter'), sender: t('intg.stSender'), levert: t('intg.stLevert'), feilet: t('intg.stFeilet'), avbrutt: t('intg.stAvbrutt') };
+%>
+<div class="side">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+    <h2><%= t('nav.integrasjoner') %></h2>
+    <p class="forklaring"><%= t('intg.intro') %></p>
+    <p class="hjelpetekst"><%= t('intg.adresse') %> <code><%= apiAdresse %></code><% if (dokumentasjon) { %> · <a href="<%= dokumentasjon.href %>" target="_blank" rel="noopener"><%= t('intg.dokumentasjon') %></a><% } %></p>
+
+    <% if (feil) { %><div class="melding feil" role="alert"><%= feilTekst[feil] %></div><% } %>
+    <% if (slettet) { %><div class="melding" role="status"><%= t('intg.slettet') %></div><% } %>
+
+    <% if (nyNokkel) { %>
+    <div class="melding ok" role="status">
+        <p><strong><%= nyNokkel.navn %></strong>: <%= t('intg.nyNokkel') %></p>
+        <div class="lenke-boks">
+            <input type="text" id="ny-nokkel" value="<%= nyNokkel.nokkel %>" readonly aria-label="<%= t('intg.nokkel') %>">
+            <button type="button" class="knapp liten" data-kopier="ny-nokkel" data-kopiert="<%= t('moter.kopiert') %>"><%= t('felles.kopier') %></button>
+        </div>
+    </div>
+    <% } %>
+    <% if (nyWebhook) { %>
+    <div class="melding ok" role="status">
+        <p><strong><%= nyWebhook.navn %></strong>: <%= t('intg.nyWebhook') %></p>
+        <div class="lenke-boks">
+            <input type="text" id="ny-hemmelighet" value="<%= nyWebhook.hemmelighet %>" readonly aria-label="<%= t('intg.signeringsnokkel') %>">
+            <button type="button" class="knapp liten" data-kopier="ny-hemmelighet" data-kopiert="<%= t('moter.kopiert') %>"><%= t('felles.kopier') %></button>
+        </div>
+        <p><a href="<%= tenant.basePath %>/admin-integrasjoner/webhook/<%= nyWebhook.id %>"><%= t('intg.tilWebhook') %></a></p>
+    </div>
+    <% } %>
+
+    <div class="kort">
+        <h2><%= t('intg.nokler') %></h2>
+        <p class="forklaring"><%= t('intg.noklerHjelp') %></p>
+        <% if (nokler.length === 0) { %>
+            <p class="hjelpetekst"><%= t('intg.ingenNokler') %></p>
+        <% } else { %>
+        <ul class="mote-liste">
+            <% nokler.forEach(function (n) { %>
+            <li class="mote-rad">
+                <div>
+                    <div class="mote-tittel"><%= n.navn %> <code><%= n.prefiks %>…</code></div>
+                    <div class="hjelpetekst"><%= n.omfang.map(function (o) { return omfangTekst[o]; }).join(' · ') %></div>
+                    <div class="hjelpetekst"><%= t('intg.lagetDato', { dato: String(n.laget).slice(0, 10) }) %><% if (n.laget_av_navn) { %> · <%= n.laget_av_navn %><% } %> · <%= n.sist_brukt ? t('intg.sistBrukt', { tid: formaterVarselTid(String(n.sist_brukt).replace(' ', 'T'), t) }) : t('intg.aldriBrukt') %></div>
+                </div>
+                <div class="rad-knapper">
+                    <form method="post" action="<%= tenant.basePath %>/admin-integrasjoner/nokkel/<%= n.id %>/slett" data-bekreft="<%= t('intg.bekreftSlettNokkel') %>" style="margin:0;">
+                        <input type="hidden" name="csrf" value="<%= csrf %>">
+                        <button type="submit" class="knapp liten faresone" aria-label="<%= t('felles.slett') %>: <%= n.navn %>"><%= t('felles.slett') %></button>
+                    </form>
+                </div>
+            </li>
+            <% }) %>
+        </ul>
+        <% } %>
+
+        <% if (nokler.length < maksNokler) { %>
+        <form method="post" action="<%= tenant.basePath %>/admin-integrasjoner/nokkel">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <h3><%= t('intg.lagNokkel') %></h3>
+            <label for="nokkel-navn"><%= t('felles.navn') %></label>
+            <input type="text" id="nokkel-navn" name="navn" maxlength="80" required>
+            <p class="hjelpetekst"><%= t('intg.nokkelNavnHjelp') %></p>
+            <fieldset class="visning-gruppe">
+                <legend><%= t('intg.omfang') %></legend>
+                <% omfangListe.forEach(function (o) { %>
+                <label class="visning-valg"><input type="checkbox" name="omfang" value="<%= o %>"<% if (o === 'moter') { %> checked<% } %>> <%= omfangTekst[o] %></label>
+                <% }) %>
+            </fieldset>
+            <button type="submit" class="knapp"><%= t('intg.lagNokkel') %></button>
+        </form>
+        <% } else { %>
+            <p class="hjelpetekst"><%= t('intg.grenseNokler', { n: maksNokler }) %></p>
+        <% } %>
+    </div>
+
+    <div class="kort">
+        <h2><%= t('intg.webhooks') %></h2>
+        <p class="forklaring"><%= t('intg.webhooksHjelp') %></p>
+        <% if (webhookListe.length === 0) { %>
+            <p class="hjelpetekst"><%= t('intg.ingenWebhooks') %></p>
+        <% } else { %>
+        <ul class="mote-liste">
+            <% webhookListe.forEach(function (w) { %>
+            <li class="mote-rad">
+                <div>
+                    <div class="mote-tittel"><a href="<%= tenant.basePath %>/admin-integrasjoner/webhook/<%= w.id %>"><%= w.navn %></a></div>
+                    <div class="hjelpetekst"><%= w.vert %> · <%= w.hendelser.map(function (h) { return hendelseTekst[h] || h; }).join(', ') %></div>
+                    <div class="hjelpetekst">
+                        <% if (w.aktiv) { %><%= t('intg.aktiv') %><% } else if (w.stoppetGrunn === 'feil') { %><strong><%= t('intg.stoppetFeil', { n: w.feilPaRad }) %></strong><% } else { %><%= t('intg.stoppetAdmin') %><% } %>
+                        <% if (w.sisteStatus) { %> · <%= statusTekst[w.sisteStatus] %> <%= formaterVarselTid(String(w.sisteTid).replace(' ', 'T'), t) %><% } %>
+                        <% if (w.venter > 0) { %> · <%= t('intg.venter', { n: w.venter }) %><% } %>
+                    </div>
+                </div>
+            </li>
+            <% }) %>
+        </ul>
+        <% } %>
+
+        <% if (webhookListe.length < maksWebhooks) { %>
+        <form method="post" action="<%= tenant.basePath %>/admin-integrasjoner/webhook">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <h3><%= t('intg.lagWebhook') %></h3>
+            <label for="webhook-navn"><%= t('felles.navn') %></label>
+            <input type="text" id="webhook-navn" name="navn" maxlength="80" required>
+            <label for="webhook-url"><%= t('intg.url') %></label>
+            <input type="url" id="webhook-url" name="url" maxlength="2000" required inputmode="url" autocomplete="off">
+            <p class="hjelpetekst"><%= t('intg.urlHjelp') %></p>
+            <fieldset class="visning-gruppe">
+                <legend><%= t('intg.velgHendelser') %></legend>
+                <% hendelser.forEach(function (h) { %>
+                <label class="visning-valg"><input type="checkbox" name="hendelser" value="<%= h %>" checked> <%= hendelseTekst[h] %> <code><%= h %></code></label>
+                <% }) %>
+            </fieldset>
+            <button type="submit" class="knapp"><%= t('intg.lagWebhook') %></button>
+        </form>
+        <% } else { %>
+            <p class="hjelpetekst"><%= t('intg.grenseWebhooks', { n: maksWebhooks }) %></p>
+        <% } %>
+    </div>
+    </main>
+</div>
+<%- include('partials/footer') %>
+</body>
+</html>

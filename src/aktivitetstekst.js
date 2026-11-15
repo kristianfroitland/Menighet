@@ -63,6 +63,11 @@ const HANDLINGER = {
     'innstillinger.kalenderlenker': { nokkel: 'aktivitet.innstKalenderlenker', kategori: 'innstillinger' },
     'innstillinger.kalenderimport': { nokkel: 'aktivitet.innstKalenderimport', kategori: 'innstillinger' },
     'eksport.lastetNed': { nokkel: 'aktivitet.eksportLastetNed', kategori: 'innstillinger' },
+    'integrasjon.nokkelLaget': { nokkel: 'aktivitet.integrasjonNokkelLaget', kategori: 'innstillinger' },
+    'integrasjon.nokkelSlettet': { nokkel: 'aktivitet.integrasjonNokkelSlettet', kategori: 'innstillinger' },
+    'integrasjon.webhookLaget': { nokkel: 'aktivitet.integrasjonWebhookLaget', kategori: 'innstillinger' },
+    'integrasjon.webhookEndret': { nokkel: 'aktivitet.integrasjonWebhookEndret', kategori: 'innstillinger' },
+    'integrasjon.webhookSlettet': { nokkel: 'aktivitet.integrasjonWebhookSlettet', kategori: 'innstillinger' },
 };
 
 const KATEGORIER = {

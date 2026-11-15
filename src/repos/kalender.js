@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const { FLYTT_OVELSEN } = require('./meetings');
 const matRepo = require('./mat');
+const webhooks = require('../webhooks');
 
 async function hentFeed(tenantId) {
     const [rader] = await pool.query('SELECT * FROM tenant_kalender_feed WHERE tenant_id = ?', [tenantId]);
@@ -68,6 +69,7 @@ async function registrerForekomst(tenantId, { nokkel, tittel, dato, tid }) {
                     kalender_avlyst = FALSE, kalender_dato = ?, kalender_tid = ?, kalender_tittel = ? WHERE id = ?`,
             [...(nyDato ? [dato, dato] : []), ...(nyTid ? [tid] : []), ...(nyTittel ? [tittel || null] : []), dato, tid, tittel || null, m.id]
         );
+        if (endretMote) await webhooks.moter(tenantId, 'mote.endret', [m.id], 'kalender');
         return endretMote ? 'oppdatert-mote' : 'uendret';
     }
 
@@ -129,6 +131,8 @@ async function markerBortfalte(tenantId, aktiveNokler) {
            AND kalender_avlyst = FALSE` + vilkaar,
         parametre
     );
+    // Til webhookene (v1.91): møtet finnes fortsatt, men er borte fra kalenderen.
+    await webhooks.moter(tenantId, 'mote.endret', rammede.map((r) => ({ ...r, kalender_avlyst: 1 })), 'kalender');
     return rammede;
 }
 
@@ -168,6 +172,7 @@ async function godta(tenantId, forslag) {
     // Utenfor transaksjonen, på delingspoolen — samme mønster som møter
     // opprettet manuelt i src/routes/admin.js. No-op uten en mal satt opp.
     await matRepo.kopierMalTilMote(tenantId, nyMoteId);
+    await webhooks.moter(tenantId, 'mote.opprettet', [nyMoteId], 'kalender');
     return nyMoteId;
 }
 

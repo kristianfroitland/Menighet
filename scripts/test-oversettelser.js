@@ -384,7 +384,7 @@ for (const sprak of salgstekst.SPRAK) {
 }
 sjekk('sidene for personvern, vilkår og databehandleravtale har et navn på hvert dokument, og versjonslinja har plass til versjon og dato',
     salgstekst.SPRAK.map((sprak) => [Object.keys(S[sprak].juss.navn).sort().join(','), /\{versjon\}.*\{dato\}/.test(S[sprak].juss.versjon)]),
-    salgstekst.SPRAK.map(() => ['databehandleravtale,personvern,vilkar', true]));
+    salgstekst.SPRAK.map(() => ['api,databehandleravtale,personvern,vilkar', true]));
 sjekk('/demo har tekst for nøyaktig de fire rollene demoen kan lages som',
     salgstekst.SPRAK.map((sprak) => Object.keys(S[sprak].demo.personas).sort().join(',')), salgstekst.SPRAK.map(() => [...demoPersonas].sort().join(',')));
 
