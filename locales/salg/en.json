@@ -630,5 +630,21 @@
     "kontakt": "Contact",
     "designetAv": "Designed and delivered by",
     "ingenSporing": "No tracking scripts on this page."
+  },
+  "juss": {
+    "navn": {
+      "personvern": "Privacy",
+      "vilkar": "Terms",
+      "databehandleravtale": "Data processing agreement"
+    },
+    "les": "Read the privacy policy.",
+    "tilbake": "← Back to the front page",
+    "versjon": "Version {versjon} · In effect from {dato}",
+    "ikkeSatt": "not set",
+    "utkast": "Draft. This page is not published, and only you, signed in to /master, can see it.",
+    "utkastApne": "Open items:",
+    "skrivUt": "Print or save as PDF",
+    "innhold": "Contents",
+    "andre": "See also:"
   }
 }

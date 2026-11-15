@@ -20,6 +20,11 @@
     <% if (hosKunde) { %>
         · <a href="https://wlg.no" target="_blank" rel="noopener" class="bunntekst-levert"><%= t('bunn.designetOgLevertAv') %> WLG Media</a>
     <% } %>
+    <%# Personvernerklæringen (v1.90, src/juss.js): lenken finnes først når dokumentet er publisert. %>
+    <% var personvernLenke = typeof jussLenke === 'function' ? jussLenke('personvern', t.sprak) : null; %>
+    <% if (personvernLenke) { %>
+        · <a href="<%= personvernLenke.href %>" class="bunntekst-levert"><%= t('bunn.personvern') %></a>
+    <% } %>
     </p>
 </div>
 

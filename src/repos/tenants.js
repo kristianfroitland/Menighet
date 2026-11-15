@@ -11,6 +11,7 @@ const TENANT_SELECT = `
     SELECT t.id, t.slug, t.navn, t.status, t.custom_domain,
            t.demo_utloper, TIMESTAMPDIFF(MINUTE, NOW(), t.demo_utloper) AS demo_minutter_igjen,
            t.prove_utloper, TIMESTAMPDIFF(SECOND, NOW(), t.prove_utloper) AS prove_sekunder_igjen,
+           t.vilkar_godtatt, t.vilkar_versjon, t.vilkar_godtatt_av,
            ts.site_navn, ts.site_undertekst, ts.mote_varighet_min, ts.kalender_domene,
            ts.feed_nokkel, ts.live_nokkel, ts.logo_url, ts.logo_url_negativ, ts.plan_toppbilde, ts.plan_logo, ts.plan_skjul, ts.farge_primaer, ts.farge_aksent, ts.paaminnelse_dager,
            ts.vis_merknader, ts.vis_autoscroll, ts.vis_programpanel, ts.vis_presentasjon,
@@ -44,6 +45,8 @@ function tilTenantObjekt(rad, { viaCustomDomain } = {}) {
         demo: rad.demo_utloper ? { minutterIgjen: Number(rad.demo_minutter_igjen) } : null,
         // En prøveperiode fra salgssiden (v1.73, src/proveperiode.js): stengt når tiden er ute, uten eget domene.
         prove: rad.prove_utloper ? { utloper: rad.prove_utloper, utlopt: Number(rad.prove_sekunder_igjen) <= 0 } : null,
+        // Vilkårene og databehandleravtalen godtatt da prøveperioden ble startet (v1.90). Null = ikke godtatt i appen.
+        vilkar: rad.vilkar_godtatt ? { godtatt: rad.vilkar_godtatt, versjon: rad.vilkar_versjon, av: rad.vilkar_godtatt_av } : null,
         basePath: viaCustomDomain ? '' : `/t/${rad.slug}`,
         // Hvilke funksjoner organisasjonen har (v1.63, src/moduler.js): et Set med de
         // aktive, og hva som er slått av på hvert nivå (til skjemaene).
@@ -337,6 +340,18 @@ async function listAlle() {
          FROM tenants t WHERE t.demo_utloper IS NULL ORDER BY t.opprettet DESC`
     );
     return rader;
+}
+
+/**
+ * Fører at vilkårene og databehandleravtalen er godtatt (v1.90): tidspunktet, versjonene og hvem som trykket.
+ * Bare første gang: en senere start av samme organisasjon skal ikke flytte tidspunktet avtalen ble inngått.
+ */
+async function settVilkarGodtatt(tenantId, versjon, av) {
+    const [r] = await pool.query(
+        'UPDATE tenants SET vilkar_godtatt = NOW(), vilkar_versjon = ?, vilkar_godtatt_av = ? WHERE id = ? AND vilkar_godtatt IS NULL',
+        [String(versjon).slice(0, 80), String(av).slice(0, 400), tenantId]
+    );
+    return r.affectedRows === 1;
 }
 
 /** Antall demoer som fortsatt lever (v1.58). */
@@ -711,6 +726,7 @@ module.exports = {
     normaliserEgendomene,
     listAlle,
     settProve,
+    settVilkarGodtatt,
     gjorTilLisens,
     forlengProve,
     proverForPaaminnelse,

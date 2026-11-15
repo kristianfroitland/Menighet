@@ -630,5 +630,21 @@
     "kontakt": "Kontakt",
     "designetAv": "Designet og levert av",
     "ingenSporing": "Ingen sporingsskript på denne siden."
+  },
+  "juss": {
+    "navn": {
+      "personvern": "Personvern",
+      "vilkar": "Vilkår",
+      "databehandleravtale": "Databehandleravtale"
+    },
+    "les": "Les personvernerklæringen.",
+    "tilbake": "← Til forsiden",
+    "versjon": "Versjon {versjon} · Gjelder fra {dato}",
+    "ikkeSatt": "ikke bestemt",
+    "utkast": "Utkast. Siden er ikke publisert, og bare du som er innlogget i /master, ser den.",
+    "utkastApne": "Punkter som står åpne:",
+    "skrivUt": "Skriv ut eller lagre som PDF",
+    "innhold": "Innhold",
+    "andre": "Se også:"
   }
 }

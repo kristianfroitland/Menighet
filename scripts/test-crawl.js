@@ -539,8 +539,47 @@ function fargesjekk() {
     sjekk('ingen regel for hele appen (rene elementer som input/select) bruker live-variabler', globaleMedLive, []);
 }
 
+/**
+ * Skriftene (v1.90) ligger i public/fonter. Før ble de hentet fra Google Fonts, og da fikk Google IP-adressen til
+ * alle som åpnet en side: personvernerklæringen sier nå at ingen andre enn vi og Cloudflare ser besøket. Her
+ * sjekkes at ingen mal og ikke noe stilark henter et stilark eller en skrift fra en fremmed vert, og at hver
+ * skriftfil reglene peker på, finnes (en adresse som ikke finnes, gir bare systemskrift, uten feil).
+ */
+function skriftsjekk() {
+    const rot = path.join(__dirname, '..');
+    const filerI = (mappe, endelse) => fs.readdirSync(path.join(rot, mappe), { recursive: true })
+        .filter((f) => String(f).endsWith(endelse)).map((f) => path.join(mappe, String(f)));
+    const kilder = [...filerI('views', '.ejs'), ...filerI('public', '.css')];
+    const fremmede = [];
+    const mangler = [];
+    const familier = new Set();
+    let antall = 0;
+    for (const fil of kilder) {
+        const tekst = fs.readFileSync(path.join(rot, fil), 'utf8');
+        if (/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(tekst)
+            || /@import\s+(url\()?\s*['"]?(https?:)?\/\//i.test(tekst)
+            || /<link\b[^>]*rel=["']?(stylesheet|preconnect|preload)[^>]*href=["']?(https?:)?\/\//i.test(tekst)
+            || /<link\b[^>]*href=["']?(https?:)?\/\/[^>]*rel=["']?(stylesheet|preconnect|preload)/i.test(tekst)
+            || /url\(\s*['"]?(https?:)?\/\/[^)]*\.(woff2?|ttf|otf)/i.test(tekst)) fremmede.push(fil);
+        for (const regel of tekst.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+            const familie = (regel[1].match(/font-family:\s*['"]?([^;'"]+)/) || [])[1];
+            for (const m of regel[1].matchAll(/url\(\s*['"]?([^'")\s]+)['"]?\s*\)/g)) {
+                antall++;
+                familier.add(familie);
+                if (!/^\/fonter\/[a-z0-9-]+-v\d+\.woff2$/.test(m[1]) || !fs.existsSync(path.join(rot, 'public', m[1]))) mangler.push(`${fil}: ${m[1]}`);
+            }
+        }
+    }
+    sjekk('ingen mal og ikke noe stilark henter stiler eller skrifter fra en fremmed vert (Google Fonts)', fremmede, []);
+    sjekk('hver skriftfil reglene peker på, ligger i public/fonter med versjonen i navnet', [mangler, antall > 0], [[], true]);
+    sjekk('...og appens tre skrifter har regler', [...familier].sort(), ['Fraunces', 'Inter', 'Work Sans']);
+    const lisenser = fs.readdirSync(path.join(rot, 'public', 'fonter')).filter((f) => /^OFL-.*\.txt$/.test(f));
+    sjekk('...med lisensen (SIL OFL) ved siden av filene', lisenser.sort(), ['OFL-fraunces.txt', 'OFL-inter.txt', 'OFL-worksans.txt']);
+}
+
 async function kjor(basis, org, serverlogg) {
     fargesjekk();
+    skriftsjekk();
 
     const B = `/t/${org.slug}`;
     const iOrg = (sti) => sti.startsWith(B + '/') || sti === B;
@@ -679,6 +718,27 @@ async function kjor(basis, org, serverlogg) {
         sjekk(`${sti.slice(0, 20)}${sprakHode ? ' (' + sprakHode.slice(0, 5) + ')' : ''}: ${status}, <html lang="${lang}">, landemerker og ledetekster`,
             [svar.status, htmlLang(svar.tekst), tilgjengelighetsfunn(svar.tekst)], [status, lang, []]);
     }
+    // Personvernerklæringen, vilkårene og databehandleravtalen (v1.90, src/juss.js): serveren har testens egne
+    // dokumenter, alle publisert, så sidene og lenkene dit (salgssiden over, og bunnteksten i appen) er med her.
+    console.log('\nPersonvern, vilkår og databehandleravtale');
+    for (const [sti, lang] of [['/personvern', 'nb'], ['/vilkar', 'nb'], ['/databehandleravtale', 'nb'], ['/privacy', 'en'], ['/terms', 'en'], ['/dpa', 'en']]) {
+        const svar = await besokende.hent(sti);
+        sjekk(`${sti}: 200, <html lang="${lang}">, landemerker, en vei tilbake og ingen skript uten engangskode`,
+            [svar.status, htmlLang(svar.tekst), tilgjengelighetsfunn(svar.tekst), navigasjonsfunn(svar.tekst, basis, sti), skriptfunn(svar.tekst, svar.csp)],
+            [200, lang, [], [], []]);
+        const filer = [...svar.tekst.matchAll(/<(?:link|script)\b[^>]*\s(?:href|src)="(\/[^"/][^"]*)"/gi)].map((m) => m[1]);
+        const doede = [];
+        for (const mal of [...new Set([...lenkerFra(svar.tekst, sti, basis), ...filer])]) {
+            const r = await besokende.hent(mal);
+            if (r.status !== 200) doede.push(`${r.status} ${mal}`);
+        }
+        sjekk(`${sti}: hver lenke og fil på siden svarer`, doede, []);
+    }
+    const lenkerTil = async (okt, sti) => [...new Set([...(await okt.hent(sti)).tekst.matchAll(/<a\b[^>]*href="(\/(?:personvern|vilkar|databehandleravtale|privacy|terms|dpa))"/g)].map((m) => m[1]))].sort();
+    sjekk('salgssiden lenker til de tre dokumentene på sitt språk, og appen til personvernerklæringen',
+        [await lenkerTil(besokende, '/no'), await lenkerTil(besokende, '/?lang=en'), await lenkerTil(besokende, '/logg-inn')],
+        [['/databehandleravtale', '/personvern', '/vilkar'], ['/dpa', '/privacy', '/terms'], ['/personvern']]);
+
     // En engelsk demo i en tysk nettleser: personene får tysk, og hver side i demoen svarer på tysk.
     const enOkt = lagOkt(basis);
     const tysk = { headers: { 'Accept-Language': 'de-DE,de;q=0.9' } };
@@ -734,6 +794,7 @@ if (require.main === module) (async () => {
     let kode = 0;
     let server = null;
     let logg = '';
+    let jussMappe = null;
     try {
         const gamle = await ryddBort();
         if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
@@ -742,8 +803,10 @@ if (require.main === module) (async () => {
         const port = await ledigPort();
         const basis = `http://127.0.0.1:${port}`;
         console.log(`(starter egen server på port ${port})`);
+        jussMappe = require('./testhjelp').lagJussMappe();
         server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-            env: Object.assign({}, process.env, { PORT: String(port), FEILLOGG_FLUSH_MS: '100' }),
+            // JUSS_MAPPE (v1.90): testens egne dokumenter, alle publisert, så sidene og lenkene dit er med i gjennomgangen.
+            env: Object.assign({}, process.env, { PORT: String(port), FEILLOGG_FLUSH_MS: '100', JUSS_MAPPE: jussMappe.mappe }),
             stdio: ['ignore', 'pipe', 'pipe'],
         });
         server.stdout.on('data', (d) => { logg += d; });

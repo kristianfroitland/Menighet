@@ -97,6 +97,9 @@ function lagOkt(basis) {
     };
 }
 
+/** Testens egne dokumenter (v1.90, lagJussMappe i testhjelp): serveren får mappa i JUSS_MAPPE. */
+let jussMappe = null;
+
 /** Plukker ut csrf-tokenet fra et skjema på siden. */
 function csrfFra(html) {
     const m = html.match(/name="csrf" value="([a-f0-9]+)"/);
@@ -247,6 +250,16 @@ async function kjor(basis, org, annen, epostStub) {
     const feilAvtrykk = await okt.hent('/style.css?v=0000000000');
     sjekk('uten avtrykk eller med feil avtrykk: spør igjen hver gang, som før',
         [utenAvtrykk.headers.get('cache-control'), feilAvtrykk.headers.get('cache-control')], ['public, max-age=0', 'public, max-age=0']);
+    // Skriftene ligger hos oss (v1.90): ingen fremmede verter i CSP-en, og filene får et år ut fra navnet.
+    const csp = h.get('content-security-policy') || '';
+    sjekk('CSP: stiler og skrifter bare fra appen selv (ingen Google Fonts)',
+        [/style-src [^;]*\bhttps?:/.test(csp), /font-src [^;]*\bhttps?:/.test(csp), /(^|; )font-src 'self'(;|$)/.test(csp)], [false, false, true]);
+    const skriftSti = (fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8').match(/url\('(\/fonter\/[^']+\.woff2)'\)/) || [])[1];
+    const skrift = await okt.hent(skriftSti || '/fonter/mangler.woff2', { binaer: true });
+    sjekk('skriftfilene serveres av appen selv, med et år i nettleseren (versjonen står i navnet)',
+        [skrift.status, skrift.headers.get('content-type'), skrift.headers.get('cache-control')], [200, 'font/woff2', require('../src/eiendeler').ETT_AAR]);
+    const skriftLisens = await okt.hent('/fonter/OFL-fraunces.txt');
+    sjekk('...lisensen ligger ved siden av, uten langt hurtigbuffer', [skriftLisens.status, skriftLisens.headers.get('cache-control')], [200, 'public, max-age=0']);
     const ikon = await okt.hent('/ikon-192.png', { headers: { 'Accept-Encoding': 'gzip' }, binaer: true });
     sjekk('bilder komprimeres ikke på nytt', [ikon.status, ikon.headers.get('content-encoding')], [200, null]);
 
@@ -2215,6 +2228,77 @@ async function kjor(basis, org, annen, epostStub) {
             [404, false, 'User-agent: *\nDisallow: /', 404]);
         await tenantsRepo.settCustomDomain(org.tenantId, '', new Set());
 
+        // Personvernerklæringen, vilkårene og databehandleravtalen (v1.90, src/juss.js). Serveren har testens egne
+        // dokumenter (JUSS_MAPPE), så sjekkene ikke avhenger av hva som er publisert i juss/.
+        {
+            const T = jussMappe.TITLER;
+            jussMappe.alle();
+            const pv = await besokende.hent('/personvern');
+            sjekk('publisert: siden vises for alle, på norsk og engelsk, uten merke til søkemotorene og uten å kunne lagres av andre',
+                [pv.status, /<html lang="nb">/.test(pv.tekst), pv.tekst.includes(T.nb.personvern), pv.headers.get('x-robots-tag'), pv.headers.get('cache-control'),
+                    (await besokende.hent('/dpa')).tekst.includes(T.en.databehandleravtale)],
+                [200, true, true, null, 'private, no-cache', true]);
+            const lenkerPaa = async (sti) => [...(await besokende.hent(sti)).tekst.matchAll(/<a href="(\/(?:personvern|vilkar|databehandleravtale|privacy|terms|dpa))"/g)].map((m) => m[1]);
+            sjekk('salgssiden lenker til de tre dokumentene på sidens språk, og skjemaet til personvernerklæringen',
+                [[...new Set(await lenkerPaa('/no'))].sort(), [...new Set(await lenkerPaa('/?lang=en'))].sort(), (await lenkerPaa('/no')).filter((l) => l === '/personvern').length],
+                [['/databehandleravtale', '/personvern', '/vilkar'], ['/dpa', '/privacy', '/terms'], 2]);
+            sjekk('/demo og innloggingen lenker dit også', [(await lenkerPaa('/demo?lang=nb')).length, await lenkerPaa('/logg-inn')], [3, ['/personvern']]);
+            sjekk('innlogget i en organisasjon: lenken til personvernerklæringen står nederst', (await okt.hent(B + '/')).tekst.includes('href="/personvern"'), true);
+
+            // Et utkast finnes ikke: ingen side for besøkende, og ingen lenker dit.
+            jussMappe.sett('vilkar', 'nb', { status: 'utkast' });
+            const utkast = await besokende.hent('/vilkar');
+            sjekk('et utkast finnes ikke for besøkende, og salgssiden lenker ikke dit lenger',
+                [utkast.status, utkast.tekst.includes(T.nb.vilkar), [...new Set(await lenkerPaa('/no'))].sort(), (await besokende.hent('/terms')).status],
+                [404, false, ['/databehandleravtale', '/personvern'], 200]);
+            sjekk('...heller ikke for en innlogget admin i en organisasjon', (await okt.hent('/vilkar')).status, 404);
+            const DOK_STIER = ['/personvern', '/vilkar', '/databehandleravtale', '/privacy', '/terms', '/dpa'];
+            const dokLenker = async (sti) => [...(await besokende.hent(sti)).tekst.matchAll(/href="(\/[a-z]+)"/g)].map((m) => m[1]).filter((h) => DOK_STIER.includes(h)).sort();
+            sjekk('...og de andre sidene lenker ikke dit: verken «Se også» eller språkbryteren på den engelske',
+                [await dokLenker('/personvern'), await dokLenker('/terms')], [['/databehandleravtale', '/privacy'], ['/dpa', '/privacy']]);
+            jussMappe.sett('personvern', 'nb', { status: 'utkast' });
+            jussMappe.sett('personvern', 'en', { status: 'utkast' });
+            sjekk('personvernerklæringen som utkast: ingen lenke i appens bunntekst, på innloggingen eller ved skjemaet på salgssiden',
+                [(await okt.hent(B + '/')).tekst.includes('href="/personvern"'), await lenkerPaa('/logg-inn'), await lenkerPaa('/no')], [false, [], ['/databehandleravtale']]);
+            jussMappe.sett('personvern', 'nb');
+            jussMappe.sett('personvern', 'en');
+            const jussEpost = `${PREFIKS}master-juss-${Date.now()}@system.local`;
+            await pool.query('INSERT INTO master_admins (epost, passord_hash, navn) VALUES (?, ?, ?)', [jussEpost, bcrypt.hashSync(PASSORD, 4), 'Jussmaster']);
+            const jussMaster = lagOkt(basis);
+            await jussMaster.post('/master/logg-inn', { epost: jussEpost, passord: PASSORD });
+            const forhand = await jussMaster.hent('/vilkar');
+            sjekk('master-admin ser utkastet, merket som utkast og stengt for søkemotorene',
+                [forhand.status, forhand.tekst.includes(T.nb.vilkar), forhand.tekst.includes('class="juss-utkast"'), forhand.headers.get('x-robots-tag'), /<meta name="robots" content="noindex">/.test(forhand.tekst)],
+                [200, true, true, 'noindex', true]);
+            sjekk('...og en publisert side har ikke utkastmerket, heller ikke for master-admin',
+                [(await jussMaster.hent('/personvern')).tekst.includes('class="juss-utkast"'), pv.tekst.includes('class="juss-utkast"')], [false, false]);
+            await pool.query('DELETE FROM master_admins WHERE epost = ?', [jussEpost]);
+            sjekk('en master-admin som er fjernet, ser ikke utkastet lenger', (await jussMaster.hent('/vilkar')).status, 404);
+
+            // Merket «publisert» er ikke nok: står det noe igjen i klammer, er dokumentet fortsatt et utkast.
+            jussMappe.sett('vilkar', 'nb', { tekst: 'Prisen er [AVKLARES: pris].' });
+            sjekk('merket publisert, men med noe igjen i klammer: finnes ikke', (await besokende.hent('/vilkar')).status, 404);
+            jussMappe.sett('vilkar', 'nb', { dato: '2026-02-30' });
+            sjekk('...og heller ikke med en dato som ikke finnes', (await besokende.hent('/vilkar')).status, 404);
+
+            // Teksten i dokumentet escapes: bare den lille Markdown-leseren lager HTML.
+            jussMappe.sett('vilkar', 'nb', { tekst: '<script>alert(1)</script>\n\n## <img src=x onerror=alert(1)>\n\n[trykk](javascript:alert(1))\n\n| <b>a</b> |\n|---|\n| b |' });
+            const skadelig = await besokende.hent('/vilkar');
+            sjekk('HTML og skript i dokumentet skrives ut som tekst', [
+                skadelig.status, skadelig.tekst.includes('<script>alert(1)'), /<img src=x/.test(skadelig.tekst), skadelig.tekst.includes('href="javascript:'), skadelig.tekst.includes('<b>a</b>'),
+                skadelig.tekst.includes('&lt;script&gt;alert(1)&lt;/script&gt;'),
+            ], [200, false, false, false, false, true]);
+            jussMappe.alle();
+
+            // Sidene er Showflows: på en menighets eget domene finnes de ikke.
+            const jussDomene = `juss-${org.slug}.no`;
+            await tenantsRepo.settCustomDomain(org.tenantId, jussDomene, new Set());
+            sjekk('på en menighets egendomene: ingen av sidene', await Promise.all(['/personvern', '/vilkar', '/databehandleravtale', '/privacy', '/terms', '/dpa']
+                .map(async (sti) => (await beMedVertsnavn(port, sti, jussDomene)).status)), [404, 404, 404, 404, 404, 404]);
+            await tenantsRepo.settCustomDomain(org.tenantId, '', new Set());
+            sjekk('...men på vår egen adresse, og en ukjent underside finnes ikke', [(await besokende.hent('/privacy')).status, (await besokende.hent('/personvern/annet')).status], [200, 404]);
+        }
+
         // Innloggingen på showflow.church (v1.64): e-post OG passord, og organisasjonene vises først
         // etter riktig passord. Før viste siden hvilke organisasjoner en e-post var med i, til alle.
         const bareEpost = await besokende.post('/logg-inn', { epost: org.epost });
@@ -2579,6 +2663,7 @@ async function lagOrganisasjon(navn) {
         const org = await lagOrganisasjon('a');
         const annen = await lagOrganisasjon('b');
         epostStub = await lagEpostStub();
+        jussMappe = require('./testhjelp').lagJussMappe();
 
         const port = await ledigPort();
         const basis = `http://127.0.0.1:${port}`;
@@ -2587,7 +2672,7 @@ async function lagOrganisasjon(navn) {
             // DESIGN_MAKS_MB=1: så «for stor fil» kan testes uten å sende titalls MB.
             env: Object.assign({}, process.env, { PORT: String(port), DESIGN_MAKS_MB: '1', WS_HJERTESLAG_MS: '200', FEILLOGG_FLUSH_MS: '100',
                 SMTP2GO_API_KEY: NOKKEL_EPOST, EPOST_FRA: 'salg@zz-sec.test', SMTP2GO_API_URL: `http://127.0.0.1:${epostStub.port}/v3/email/send`,
-                KONTAKT_TIL: 'mottak@zz-sec.test',
+                KONTAKT_TIL: 'mottak@zz-sec.test', JUSS_MAPPE: jussMappe.mappe,
                 AAPANEL_URL: 'http://127.0.0.1:1/' + AAPANEL_STI, AAPANEL_API_KEY: PREFIKS + 'nokkel' }),
             // TEST_SERVERLOGG=fil.log tar vare på serverens utdata. Uten det kastes de,
             // og en 500 i en test gir ingen ledetråd om hva som gikk galt.
@@ -2611,6 +2696,7 @@ async function lagOrganisasjon(navn) {
             if (ferdig) await ferdig;
         }
         if (epostStub) epostStub.server.close();
+        if (jussMappe) jussMappe.fjern();
         if (demoSlugger.length) await pool.query("DELETE FROM tenants WHERE slug IN (?) AND slug LIKE 'demo-%'", [demoSlugger]);
         const ryddet = await ryddBort();
         console.log(`\n(ryddet bort ${ryddet} testorganisasjon(er))`);

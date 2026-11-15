@@ -3320,9 +3320,143 @@ async function kjor() {
             sjekk('et år bare når ?v= er avtrykket fila har nå', [
                 hode(sha(fil)), hode(for1.split('=')[1]), hode('tull'), hode(undefined), hode([sha(fil), 'x']),
             ], [ETT_AAR, null, null, null, null]);
+            // Skriftfilene (v1.90) har versjonen i navnet, så de får et år uten avtrykk. Bare .woff2 i public/fonter.
+            const utenAvtrykk = (sti) => {
+                const hoder = {};
+                settHurtigbuffer({ req: { query: {} }, setHeader: (k, x) => { hoder[k] = x; } }, path.join(PUBLIC, sti));
+                return hoder['Cache-Control'] || null;
+            };
+            sjekk('skriftfilene får et år ut fra navnet; ikke lisensen, og ikke en fil utenfor public/fonter',
+                [utenAvtrykk('fonter/fraunces-latin-v38.woff2'), utenAvtrykk('fonter/OFL-fraunces.txt'), utenAvtrykk('fonterx/a-v1.woff2'), utenAvtrykk('a-v1.woff2')],
+                [ETT_AAR, null, null, null]);
         } finally {
             fs.rmSync(fil, { force: true });
         }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Personvernerklæringen, vilkårene og databehandleravtalen (src/juss.js)');
+    // ---------------------------------------------------------------
+    {
+        const fs = require('fs');
+        const path = require('path');
+        const juss = require('../src/juss');
+        const { config: appConfig } = require('../src/config');
+        const dok = (linjer, tekst) => juss.lesTekst(`---\n${linjer.join('\n')}\n---\n\n${tekst}`);
+        const HODE = ['tittel: Test', 'versjon: 1.0', 'gjelder-fra: 2026-12-01', 'status: publisert'];
+        const uten = (felt) => HODE.filter((l) => !l.startsWith(felt + ':'));
+
+        // Publisert bare når alt er på plass. Ellers er dokumentet et utkast, uten side og uten lenker.
+        sjekk('publisert: status, tittel, versjon, en ekte dato og ingenting igjen i klammer', dok(HODE, 'Tekst.').publisert, true);
+        sjekk('...ikke uten status, med en annen status, uten tittel, uten versjon eller uten dato', [
+            dok(uten('status'), 'x').publisert, dok([...uten('status'), 'status: klar'], 'x').publisert, dok(uten('tittel'), 'x').publisert,
+            dok(uten('versjon'), 'x').publisert, dok(uten('gjelder-fra'), 'x').publisert,
+        ], [false, false, false, false, false]);
+        sjekk('...ikke med en dato som ikke finnes (30. februar) eller som er skrevet på en annen måte', [
+            dok([...uten('gjelder-fra'), 'gjelder-fra: 2026-02-30'], 'x').publisert, dok([...uten('gjelder-fra'), 'gjelder-fra: 1.12.2026'], 'x').publisert,
+            dok([...uten('gjelder-fra'), 'gjelder-fra: 2026-02-30'], 'x').gjelderFra,
+        ], [false, false, '']);
+        const apent = dok(HODE, 'Beholdes i [AVKLARES: antall dager]. Sted: [FYLL INN]. Fra [DATO]. In English [TO BE DECIDED: x].');
+        sjekk('...og ikke med noe igjen i klammer, som alle listes', [apent.publisert, apent.apne.length, apent.apne[0]], [false, 4, '[AVKLARES: antall dager]']);
+        sjekk('vanlige klammer i teksten teller ikke: [1], [se over] og en lenke', dok(HODE, 'Se [1] og [se over] og [lenke](/vilkar).').apne, []);
+        sjekk('en fil uten linjene øverst er et utkast', [juss.lesTekst('Bare tekst.').publisert, juss.lesTekst('Bare tekst.').status], [false, 'utkast']);
+
+        // Markdown-leseren: alt escapes, og bare trygge lenker blir lenker.
+        const h = (md) => juss.tilHtml(md).html;
+        sjekk('avsnitt, overskrifter, lister, tabell, fet, kode og skillelinje',
+            h('Første\nlinje.\n\n## Del én\n\n### Under\n\n- a\n- **b**\n\n1. en\n2. to\n\n| A | B |\n|---|---|\n| `x` | y |\n\n---\n'),
+            '<p>Første linje.</p>\n<h2 id="del-1">Del én</h2>\n<h3>Under</h3>\n<ul><li>a</li><li><strong>b</strong></li></ul>\n<ol><li>en</li><li>to</li></ol>\n'
+            + '<div class="juss-tabell"><table><thead><tr><th scope="col">A</th><th scope="col">B</th></tr></thead><tbody><tr><td><code>x</code></td><td>y</td></tr></tbody></table></div>\n<hr>');
+        sjekk('overskriftene får hver sin id, til innholdslista', juss.tilHtml('## A\n\n## B\n\n### C\n\n## D').overskrifter, [{ id: 'del-1', tekst: 'A' }, { id: 'del-2', tekst: 'B' }, { id: 'del-3', tekst: 'D' }]);
+        const farlig = h('<script>alert(1)</script>\n\n## <img src=x onerror=alert(1)>\n\n- <b>x</b>\n\n| <i>a</i> |\n|---|\n| "<u>b</u>" |\n\n[<s>x</s>](/vilkar)');
+        sjekk('HTML i teksten escapes: i avsnitt, overskrift, punkt, celle og lenketekst', [
+            /<(script|img|b|i|u|s)\b/.test(farlig), farlig.includes('&lt;script&gt;alert(1)&lt;/script&gt;'),
+            farlig.includes('<a href="/vilkar">&lt;s&gt;x&lt;/s&gt;</a>'), farlig.includes('&quot;&lt;u&gt;b&lt;/u&gt;&quot;'),
+        ], [false, true, true, true]);
+        const lenker = (md) => [...h(md).matchAll(/<a href="([^"]*)">/g)].map((m) => m[1]);
+        sjekk('lenker: bare til egne sider, https og e-post',
+            lenker('[a](/vilkar) [b](https://www.datatilsynet.no) [c](mailto:post@wlg.no) [d](/personvern#del-2)'),
+            ['/vilkar', 'https://www.datatilsynet.no', 'mailto:post@wlg.no', '/personvern#del-2']);
+        sjekk('...ikke javascript:, data:, http:, en annen vert uten protokoll, eller en adresse uten skråstrek først',
+            lenker('[a](javascript:alert(1)) [b](data:text/html,x) [c](http://x.no) [d](//x.no) [e](//2130706433) [f](vilkar) [g](JAVASCRIPT:alert(1))'), []);
+        const anforsel = h('[x](/x"onclick="y) [z](https://x.no/"onmouseover="y)');
+        sjekk('...og et anførselstegn i adressen kommer aldri ut av attributtet', [/on(click|mouseover)="/.test(anforsel), (anforsel.match(/"/g) || []).length % 2], [false, 0]);
+
+        // Lenkene og godkjenningen, med testens egne dokumenter i stedet for dem i juss/.
+        const { lagJussMappe } = require('./testhjelp');
+        const m = lagJussMappe();
+        const forrigeMappe = process.env.JUSS_MAPPE;
+        const forrigeBase = appConfig.baseUrlOverride;
+        process.env.JUSS_MAPPE = m.mappe;
+        appConfig.baseUrlOverride = '';
+        try {
+            sjekk('alt publisert: lenkene på norsk og engelsk, i fast rekkefølge',
+                [juss.publiserte('nb').map((l) => l.href), juss.publiserte('en').map((l) => l.href)], [['/personvern', '/vilkar', '/databehandleravtale'], ['/privacy', '/terms', '/dpa']]);
+            sjekk('appens åtte språk: norsk for norsk, engelsk for alle andre', ['nb', 'en', 'de', 'uk'].map((s) => juss.lenke('personvern', s).href), ['/personvern', '/privacy', '/privacy', '/privacy']);
+            appConfig.baseUrlOverride = 'https://showflow.test/';
+            sjekk('med BASE_URL er adressen hel, så lenken virker fra en menighets eget domene', juss.lenke('personvern', 'nb').href, 'https://showflow.test/personvern');
+            appConfig.baseUrlOverride = '';
+            m.sett('personvern', 'en', { status: 'utkast' });
+            sjekk('finnes dokumentet bare på norsk, får de andre språkene den norske',
+                [juss.lenke('personvern', 'de').href, juss.publiserte('en').map((l) => l.nokkel)], ['/personvern', ['vilkar', 'databehandleravtale']]);
+            m.sett('personvern', 'nb', { status: 'utkast' });
+            sjekk('et utkast har ingen lenke', [juss.lenke('personvern', 'nb'), juss.lenke('personvern', 'en'), juss.publiserte('nb').map((l) => l.nokkel)], [null, null, ['vilkar', 'databehandleravtale']]);
+            sjekk('godkjenningen: vilkårene og databehandleravtalen, med versjonene',
+                [juss.forAksept('nb').tekst, juss.forAksept('nb').vilkar.href, juss.forAksept('en').databehandleravtale.href], ['vilkår 1.0, databehandleravtale 1.0', '/vilkar', '/dpa']);
+            m.sett('vilkar', 'nb', { versjon: '2.1' });
+            sjekk('...versjonen følger dokumentet', juss.forAksept('nb').tekst, 'vilkår 2.1, databehandleravtale 1.0');
+            m.sett('databehandleravtale', 'nb', { status: 'utkast' });
+            m.sett('databehandleravtale', 'en', { status: 'utkast' });
+            sjekk('...og mangler ett av de to, er det ingenting å godta', [juss.forAksept('nb'), juss.forAksept('en')], [null, null]);
+            m.alle();
+            m.sett('vilkar', 'nb', { tekst: 'Prisen er [AVKLARES: pris].' });
+            sjekk('et dokument merket publisert med noe igjen i klammer er likevel et utkast',
+                [juss.les('vilkar', 'nb').status, juss.les('vilkar', 'nb').publisert, juss.lenke('vilkar', 'nb').sprak, juss.publiserte('nb').map((l) => l.nokkel)],
+                ['publisert', false, 'en', ['personvern', 'databehandleravtale']]);
+            // To filer ved siden av språkmappene, så en manglende sjekk av dokument eller språk faktisk ville funnet noe.
+            const utenfor = '---\ntittel: Utenfor\nversjon: 1\ngjelder-fra: 2026-01-01\nstatus: publisert\n---\n\nUtenfor.\n';
+            fs.writeFileSync(path.join(m.mappe, 'hemmelig.md'), utenfor);
+            fs.writeFileSync(path.join(m.mappe, 'vilkar.md'), utenfor);
+            sjekk('ukjent dokument eller språk: ingenting, heller ikke en fil utenfor språkmappene',
+                [juss.les('finnes-ikke', 'nb'), juss.les('vilkar', 'de'), juss.les('../hemmelig', 'nb'), juss.les('vilkar', '.')], [null, null, null, null]);
+            sjekk('datoen på sidens språk', [juss.datoTekst('2026-12-01', 'nb'), juss.datoTekst('2026-12-01', 'en'), juss.datoTekst('tull', 'nb')], ['1. desember 2026', '1 December 2026', '']);
+        } finally {
+            if (forrigeMappe === undefined) delete process.env.JUSS_MAPPE;
+            else process.env.JUSS_MAPPE = forrigeMappe;
+            appConfig.baseUrlOverride = forrigeBase;
+            m.fjern();
+        }
+        sjekk('testens mappe er borte, og de ekte dokumentene leses igjen', [fs.existsSync(m.mappe), !!juss.les('vilkar', 'nb')], [false, true]);
+
+        // De ekte dokumentene i juss/: begge språk, samme oppbygning, og tallene i teksten er kodens egne.
+        const ekte = (nokkel, sprak) => juss.les(nokkel, sprak);
+        const alle = juss.DOKUMENTER.flatMap((d) => juss.SPRAK.map((s) => ekte(d.nokkel, s)));
+        sjekk('hvert dokument finnes på norsk og engelsk', alle.map((d) => !!d), alle.map(() => true));
+        const form = (d) => [d.overskrifter.length, ...['<table>', '<tr>', '<li>', '<h3>', '<a href'].map((kode) => d.html.split(kode).length - 1)];
+        sjekk('...med samme oppbygning på begge språk (overskrifter, tabeller, rader, punkter, lenker)',
+            juss.DOKUMENTER.map((d) => form(ekte(d.nokkel, 'en'))), juss.DOKUMENTER.map((d) => form(ekte(d.nokkel, 'nb'))));
+        sjekk('...samme status, versjon, dato og antall åpne punkter på begge språk',
+            juss.DOKUMENTER.map((d) => { const x = ekte(d.nokkel, 'en'); return [x.status, x.versjon, x.gjelderFra, x.apne.length]; }),
+            juss.DOKUMENTER.map((d) => { const x = ekte(d.nokkel, 'nb'); return [x.status, x.versjon, x.gjelderFra, x.apne.length]; }));
+        sjekk('et dokument som er merket publisert, ER publisert: ingenting står igjen i klammer, og datoen er satt',
+            alle.filter((d) => d.status === 'publisert' && !d.publisert).map((d) => `${d.sprak}/${d.nokkel}: ${d.apne.join(' ') || 'tittel, versjon eller dato mangler'}`), []);
+        sjekk('ingen rå Markdown igjen i sidene', alle.filter((d) => /\*\*|\]\(|(^|\n)#|(^|\n)\|/.test(d.html)).map((d) => `${d.sprak}/${d.nokkel}`), []);
+        sjekk('lenkene mellom dokumentene går til sider som finnes på samme språk',
+            alle.flatMap((d) => [...d.html.matchAll(/<a href="(\/[^"#]*)/g)].map((treff) => treff[1])
+                .filter((sti) => !juss.DOKUMENTER.some((x) => x.sti[d.sprak] === sti)).map((sti) => `${d.sprak}/${d.nokkel}: ${sti}`)), []);
+        const ren = (nokkel, sprak) => ekte(nokkel, sprak).html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        const proveperiode = require('../src/proveperiode');
+        const demoModul = require('../src/demo');
+        const henvendelserRepo = require('../src/repos/henvendelser');
+        const serverKode = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+        sjekk('tallene i dokumentene er kodens egne: prøveperioden, slettingen etter den, demoen, henvendelsene og innloggingen', [
+            ren('vilkar', 'nb').includes(`varer i ${proveperiode.PROVE_DAGER} dager`), ren('vilkar', 'en').includes(`lasts ${proveperiode.PROVE_DAGER} days`),
+            ren('vilkar', 'nb').includes(`slettes innholdet ${proveperiode.SLETT_ETTER_DAGER} dager etter`), ren('vilkar', 'en').includes(`deleted ${proveperiode.SLETT_ETTER_DAGER} days after`),
+            ren('personvern', 'nb').includes(`slettes etter ${demoModul.VARIGHET_TIMER} timer`), ren('personvern', 'en').includes(`deleted after ${demoModul.VARIGHET_TIMER} hours`),
+            henvendelserRepo.LAGRES_DAGER === 730 && ren('personvern', 'nb').includes('To år etter siste melding') && ren('personvern', 'en').includes('Two years after the last message'),
+            /name: 'tk_sesjon'/.test(serverKode) && /maxAge: 30 \* 24 \* 60 \* 60 \* 1000/.test(serverKode)
+                && ren('personvern', 'nb').includes('tk_sesjon holder deg innlogget i inntil 30 dager') && ren('personvern', 'en').includes('tk_sesjon keeps you signed in for up to 30 days'),
+        ], [true, true, true, true, true, true, true, true]);
     }
 
     // ---------------------------------------------------------------

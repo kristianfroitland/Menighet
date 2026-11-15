@@ -5,10 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title><%= t('obs.tittel') %></title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@500;700;800&display=swap">
 <%# OBS-kilde (v1.80): en nettleserkilde i OBS med punktet som går og tiden igjen, på gjennomsiktig bakgrunn. Åpnes med
     personens nøkkel i adressen (OBS kan ikke logge inn), og henter /api/v1/live hvert sekund. Uten noe i gang er feltet borte. %>
 <style>
+    /* Work Sans, latin-ext */
+    @font-face {
+        font-family: 'Work Sans';
+        font-style: normal;
+        font-weight: 400 800;
+        font-display: swap;
+        src: url('/fonter/work-sans-latin-ext-v24.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+    /* Work Sans, latin */
+    @font-face {
+        font-family: 'Work Sans';
+        font-style: normal;
+        font-weight: 400 800;
+        font-display: swap;
+        src: url('/fonter/work-sans-latin-v24.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
     html, body { margin: 0; background: transparent; overflow: hidden; }
     body { font-family: 'Work Sans', system-ui, sans-serif; color: #fff; height: 100vh; }
     .obs { position: absolute; left: 3vw; right: 3vw; display: flex; align-items: center; gap: 2vw; padding: 1.6vh 2.2vw; border-radius: 1.2vh;

@@ -54,6 +54,8 @@ app.locals.appVersjon = require('./src/config').appVersjon;
 app.locals.eiendel = require('./src/eiendeler').eiendel;
 // harModul(tenant, 'chat') i malene: om organisasjonen har modulen (v1.63, src/moduler.js).
 app.locals.harModul = require('./src/moduler').harModul;
+// Lenken til personvernerklæringen i bunnteksten (v1.90): null til dokumentet er publisert.
+app.locals.jussLenke = require('./src/juss').lenke;
 // Riktig protokoll, vert og klient-IP bak reverse proxyen — men bare fra proxyer vi
 // faktisk står bak (TRUST_PROXY, standard loopback; se src/config.js).
 app.set('trust proxy', require('./src/config').config.trustProxy);
@@ -93,11 +95,10 @@ app.use(require('./src/flytting').mellomvare);
 const lagCsp = (nonce) => [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,
-    // Designskriftene (Fraunces og Work Sans) hentes med @import øverst i
-    // style.css. Uten disse to vertene faller hele appen tilbake til
-    // systemskrift.
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    // Skriftene ligger i public/fonter (v1.90). Før ble de hentet fra Google Fonts, og da
+    // fikk Google IP-adressen til alle som åpnet en side. Ingen fremmede verter her.
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' data: https:",
     "media-src 'self'",
     "connect-src 'self' ws: wss:",
@@ -345,6 +346,7 @@ app.use(async (req, res, next) => {
 app.use(require('./src/routes/konto'));
 app.use('/henvendelse', require('./src/routes/henvendelse'));
 app.use('/prov', require('./src/routes/prov'));
+app.use(require('./src/routes/juss'));
 app.use(require('./src/routes/salg'));
 
 app.use('/master', require('./src/routes/masterAdmin'));
@@ -502,6 +504,18 @@ function ryddRessursbruk() {
         .catch((feil) => console.error('Rydding av ressursbruk feilet:', feil.message));
 }
 setInterval(ryddRessursbruk, SYNK_INTERVALL_MS).unref();
+
+// Henvendelser fra kontaktskjemaet (v1.90): slettes to år etter siste melding, som personvernerklæringen sier.
+function ryddHenvendelser() {
+    require('./src/repos/henvendelser')
+        .ryddGamle()
+        .then((antall) => {
+            if (antall) console.log(`Henvendelser: ${antall} eldre enn to år slettet.`);
+        })
+        .catch((feil) => console.error('Rydding av henvendelser feilet:', feil.message));
+}
+setTimeout(ryddHenvendelser, 5 * 60 * 1000).unref();
+setInterval(ryddHenvendelser, SYNK_INTERVALL_MS).unref();
 
 // Kontoer uten noen rad igjen (v1.64): personen er slettet i alle organisasjonene sine.
 function ryddKontoer() {

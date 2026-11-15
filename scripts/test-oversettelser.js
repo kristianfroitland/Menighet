@@ -342,6 +342,8 @@ const ejs = require(path.join(ROT, 'node_modules', 'ejs'));
 const demoPersonas = Object.keys(require(path.join(ROT, 'src', 'demodata')).PERSONAS);
 const { jsonForScript } = require(path.join(ROT, 'src', 'helpers'));
 const { eiendel } = require(path.join(ROT, 'src', 'eiendeler'));
+// Lenkene til personvernerklæringen, vilkårene og databehandleravtalen (v1.90), så de delene av sidene også tegnes.
+const JUSS_LENKER = ['personvern', 'vilkar', 'databehandleravtale'].map((nokkel) => ({ nokkel, href: '/' + nokkel }));
 for (const sprak of salgstekst.SPRAK) {
     const mangler = [];
     const vakt = (obj, sti) => new Proxy(obj, {
@@ -354,24 +356,35 @@ for (const sprak of salgstekst.SPRAK) {
     });
     let html = '';
     let demoHtml = '';
+    let jussHtml = '';
     try {
         html = ejs.render(les(path.join(ROT, 'views', 'salg.ejs')), {
             s: vakt(S[sprak], 's'), sprak, m: salgstekst.medFormatering, base: 'https://x.test', kanonisk: 'https://x.test/',
-            annenSti: '/no', annetSprak: 'nb', strukturert: [], kontaktEpost: 'post@x.test', jsonForScript, eiendel,
+            annenSti: '/no', annetSprak: 'nb', strukturert: [], kontaktEpost: 'post@x.test', jsonForScript, eiendel, jussLenker: JUSS_LENKER,
         });
         // /demo (v1.58): samme tekstfiler. Med en beskjed, så den delen også tegnes.
         demoHtml = ejs.render(les(path.join(ROT, 'views', 'demo.ejs')), {
             s: vakt(S[sprak], 's'), sprak, m: salgstekst.medFormatering, base: 'https://x.test', kanonisk: 'https://x.test/demo',
-            hjem: '/', annenSti: '/demo?lang=nb', annetSprak: 'nb', beskjed: 'utlopt', personas: demoPersonas, csrf: 'x', eiendel,
+            hjem: '/', annenSti: '/demo?lang=nb', annetSprak: 'nb', beskjed: 'utlopt', personas: demoPersonas, csrf: 'x', eiendel, jussLenker: JUSS_LENKER,
+        });
+        // Sidene for personvernerklæringen, vilkårene og databehandleravtalen (v1.90, views/juss.ejs): samme tekstfiler.
+        // Som et utkast med åpne punkter, og med lenker til de andre, så hver del av siden tegnes.
+        jussHtml = ejs.render(les(path.join(ROT, 'views', 'juss.ejs')), {
+            s: vakt(S[sprak], 's'), sprak, hjem: '/', kanonisk: 'https://x.test/vilkar', annenSti: '/terms', annetSprak: 'en', forhandsvisning: true,
+            versjonstekst: 'v', andre: JUSS_LENKER.slice(1), eiendel,
+            dok: { tittel: 'T', html: '<p>x</p>', apne: ['[AVKLARES: x]'], overskrifter: [1, 2, 3].map((n) => ({ id: 'del-' + n, tekst: 'Del ' + n })) },
         });
     } catch (e) {
         mangler.push(`malen kastet: ${e.message.split('\n')[0]}`);
     }
     sjekk(`${sprak}: salgssiden og /demo finner hver tekst de bruker`, [...new Set(mangler)], []);
     sjekk(`${sprak}: ingen «undefined» i sidene, og <html lang="${S[sprak].meta.lang}">`,
-        [html.includes('undefined') || demoHtml.includes('undefined'), html.includes(`<html lang="${S[sprak].meta.lang}">`), demoHtml.includes(`<html lang="${S[sprak].meta.lang}">`)],
+        [html.includes('undefined') || demoHtml.includes('undefined') || jussHtml.includes('undefined'), html.includes(`<html lang="${S[sprak].meta.lang}">`), demoHtml.includes(`<html lang="${S[sprak].meta.lang}">`)],
         [false, true, true]);
 }
+sjekk('sidene for personvern, vilkår og databehandleravtale har et navn på hvert dokument, og versjonslinja har plass til versjon og dato',
+    salgstekst.SPRAK.map((sprak) => [Object.keys(S[sprak].juss.navn).sort().join(','), /\{versjon\}.*\{dato\}/.test(S[sprak].juss.versjon)]),
+    salgstekst.SPRAK.map(() => ['databehandleravtale,personvern,vilkar', true]));
 sjekk('/demo har tekst for nøyaktig de fire rollene demoen kan lages som',
     salgstekst.SPRAK.map((sprak) => Object.keys(S[sprak].demo.personas).sort().join(',')), salgstekst.SPRAK.map(() => [...demoPersonas].sort().join(',')));
 

@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 14. november 2026, v1.89.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 14. november 2026, v1.90.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -21,7 +21,7 @@ selge til flere menigheter, og til slutt nye funksjoner.
 |---|---|---|
 | ✓ | ~~**Deploy 1.55.1**~~ — **gjort 3. okt 2026** (migrering 047–056 kjørt i produksjonen) | 047 stoppet først på serverens eldre MariaDB; rettet i 1.55.1 |
 | ✓ | ~~**`X-Forwarded-Proto` for hvert egendomene**~~ — Nodedash sender den for alle domener (fra flyttingen 17. okt) | |
-| S | **Showflow inn i Vaktbikkja:** `Showflow=https://showflow.church/healthz` i `CHECKS` (Nodedash → vaktbikkje → Miljø) | Fra 1.61 svarer `/healthz` 503 når databasen er nede, ikke bare når prosessen er det. Nodedash melder selv fra når appen krasjer |
+| ✓ | ~~**Showflow inn i Vaktbikkja**~~ — `Showflow=https://showflow.church/healthz` har stått i `CHECKS` siden domeneflyttingen i oktober (bekreftet 13. nov 2026) | Fra 1.61 svarer `/healthz` 503 når databasen er nede, ikke bare når prosessen er det. Nodedash melder selv fra når appen krasjer |
 | ✓ | ~~**Én prøvegjenoppretting av en ekte dump**~~ — **gjort 31. okt 2026** med en dump lastet ned fra Nodedash rett før 1.64 (5 organisasjoner, 30 personer) | En sikkerhetskopi er ikke bevist før den er lest inn igjen |
 
 ---
@@ -76,7 +76,7 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 10. ~~**Øvelse før møtet, toppbilde og logo, flere tilganger på samme person**~~ — **gjort i
     1.67.0–1.68.0** (øvelsen med egne punkter og egen kalenderoppføring, og som egen PDF). Maler, faste møter og
     påminnelsen på e-post tar den med fra **1.74.0**, og live-visningen, styringen, sceneklokka og kontrollrommet fra **1.75.0**
-    (bryteren «Møtet | Øvelsen»), og «Start <møtet> →» på det siste punktet i øvelsen går rett over fra **1.76.0**. **Gjenstår for øvelsen:** notestativet følger bare møtet.
+    (bryteren «Møtet | Øvelsen»), og «Start <møtet> →» på det siste punktet i øvelsen går rett over fra **1.76.0**. Notestativet viser øvelsens sanger fra **1.87.0**.
 11. ~~**Livestyringen**~~ — **gjort i 1.69.0** (klokke og tid igjen, kjapp endring, bare én styrer
     om gangen, sceneklokke, roller på ett møte, «Informasjon til alle som er med», og kalendersynken
     skriver ikke lenger over det som er endret i appen).
@@ -91,13 +91,19 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 
 1. **Personvernerklæring, vilkår og databehandleravtale** ⚑ (juss, ikke kode) —
    menigheter som kjøper vil be om en databehandleravtale. Dere behandler navn,
-   e-post og telefon på deres vegne.
+   e-post og telefon på deres vegne. **Skrevet og bygget i 1.90.0** (14. nov 2026): de tre dokumentene på norsk og
+   engelsk i `juss/`, som sider på showflow.church, med lenker fra salgssiden, demoen, bunnteksten og kontaktskjemaet,
+   og godkjenning ført på organisasjonen når prøveperioden startes. **De er utkast** og vises ikke før de publiseres
+   (status og dato øverst i hver fil). **Gjenstår før publisering:** gjennomlesing av en jurist; hvor lenge serverloggene
+   beholdes (ett åpent punkt i personvernerklæringen); betalingsfrist og fakturering når prismodellen er bestemt (ett åpent
+   punkt i vilkårene); databehandleravtale med SMTP2GO; og eventuelt «Keep Yearly» = 0 i Proxmox, så slettede opplysninger
+   er ute av sikkerhetskopiene etter tre måneder i stedet for 14. **Gjenstår etterpå:** eksisterende kunder (laget for
+   hånd) har ikke godtatt i appen, så de må få avtalen på e-post, eller appen må få en «godta vilkårene»-side for admin.
 2. ~~**Avslutte en organisasjon: utlevering + sletting**~~ — **gjort i 1.53.0**
    (alle data som zip med filene, uten private samtaler/notater, designbestillinger
    og hemmeligheter; slett for godt når suspendert og adressen er skrevet inn).
-   ⚑ Vil dere at utleveringen også skal ha designbestillinger eller private
-   samtaler, er det en beslutning — i dag er grensen den samme som i admins
-   CSV-eksport.
+   **Besluttet 14. nov 2026:** designbestillinger og private samtaler skal IKKE være med i
+   utleveringen. Grensen er den samme som i admins CSV-eksport.
 3. ~~**Master-admin: redigere en organisasjon etter opprettelse**~~ — **gjort i
    1.52.0** (navn, adresse, visningsnavn, kalenderdomene, møtelengde; gamle
    adresser sendes videre og kan ikke tas av andre; visningsnavnet også under
@@ -298,8 +304,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
   notestativ-synk). Greit nå, men må løses før flere instanser.
 - **SSO er aldri testet mot ekte Google/Microsoft** — krever at noen setter opp en
   ekte app-registrering.
-- **Nettlesertestene:** dra-og-slipp i kjøreplanen sjekkes også etter ny innlasting.
-  Notestativet og innboksens samtaler kan fortsatt få egne tester i `test-nettleser`.
+- ~~**Nettlesertestene:**~~ dra-og-slipp i kjøreplanen sjekkes også etter ny innlasting, og notestativet og innboksens
+  samtaler har egne tester i `test-nettleser` fra 1.89.0.
 
 ---
 
@@ -342,8 +348,8 @@ kontrollrommet (skjerm 2 og uten nett).
 4. ~~**Feillogging**~~ — egen løsning valgt (1.47.0).
 5. **SMS:** verdt kostnaden?
 6. ~~**Git**~~ — i bruk fra flyttingen til Nodedash, med testene før hver push (1.61).
-7. **Utleveringen:** skal designbestillinger og private samtaler være med når en menighet
-   sier opp? (I dag ikke.)
+7. ~~**Utleveringen**~~ — besluttet 14. nov 2026: designbestillinger og private samtaler er ikke med
+   når en menighet sier opp.
 
 ## Anbefalt neste
 
@@ -351,10 +357,10 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 
 0. **Fase 6 D, punkt 17:** intercomen på ekte telefoner (prøv 1.84.1 og 1.86 på iPhone) og basestasjonen med et ekte lydkort.
    Resten av Fase 6 er gjort i 1.83.1–1.86.0.
-1. **Drift (5 minutter, ingen kode):** Showflow inn i Vaktbikkja (Fase 0).
+1. ~~**Drift:** Showflow inn i Vaktbikkja~~ — sto der alt (Fase 0).
 2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
-   anlegget (1.81), prøveperioden fra start til slutt med din egen e-post, PDF-arket på en ekte iPhone som app (1.73),
-   og kontrollrommet på Windows (Mac virket).
+   anlegget (1.81), reserven uten internett på kirkens wifi (1.89), prøveperioden fra start til slutt med din egen e-post,
+   PDF-arket på en ekte iPhone som app (1.73), og kontrollrommet på Windows (Mac virket).
 2b. ~~**Delte notater på punktene**~~ — **gjort i 1.88.0** (ønsket av brukeren 12. nov): del med roller på møtet eller alle,
    valget huskes, og live-visningen får notatet med én gang.
 3. ~~**Notestativet under øvelsen**~~ — **gjort i 1.87.0:** viser øvelsens sanger når styreren kjører øvelsen (faner for å bytte,

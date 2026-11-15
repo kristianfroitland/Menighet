@@ -444,6 +444,38 @@ async function kjor(basis, port, stub, A, B, masterEpost) {
     const bortSak = await repo.opprettFeil(B2.T, bortPerson, { tekst: 'Blir borte', side: null, nettleser: 'x', versjon: version, sprak: 'nb' });
     await pool.query('DELETE FROM tenants WHERE id = ?', [B2.T]);
     sjekk('en slettet organisasjon tar feilmeldingene med seg, ikke andres', [await repo.finn(bortSak), !!(await repo.finn(sakId)), !!(await repo.finn(kari.id))], [null, true, true]);
+
+    // ---------------------------------------------------------------
+    overskrift('Gamle henvendelser fra kontaktskjemaet slettes etter to år');
+    // ---------------------------------------------------------------
+    // Personvernerklæringen sier to år etter siste melding (v1.90). Ryddingen kjøres bare blant testens egne id-er
+    // (`bare`), så en ødelagt spørring ikke kan treffe andres henvendelser. «kanari» er like gammel, men står
+    // utenfor `bare`: den må stå igjen uansett.
+    const kontakt = (navn) => repo.opprettKontakt({ navn, kirke: 'Zz Inn', epost: `${navn}-rydd@${DOMENE}`, telefon: '', storrelse: '', melding: 'Hei' }, 'nb');
+    const eldre = (id, dager) => pool.query('UPDATE henvendelser SET sist_melding = NOW() - INTERVAL ? DAY WHERE id = ?', [dager, id]);
+    const gammel = await kontakt('gammel');
+    const nesten = await kontakt('nesten');
+    const fersk = await kontakt('fersk');
+    const kanari = await kontakt('kanari');
+    const gammelFeil = await repo.opprettFeil(A.T, per, { tekst: 'Gammel feil', side: null, nettleser: 'x', versjon: version, sprak: 'nb' });
+    await eldre(gammel, repo.LAGRES_DAGER + 1);
+    await eldre(nesten, repo.LAGRES_DAGER - 1);
+    await eldre(kanari, repo.LAGRES_DAGER + 1);
+    await eldre(gammelFeil, repo.LAGRES_DAGER + 1);
+    sjekk('to år, som personvernerklæringen sier', repo.LAGRES_DAGER, 730);
+    sjekk('uten noen id-er å rydde blant, slettes ingenting', [await repo.ryddGamle({ bare: [] }), !!(await repo.finn(gammel))], [0, true]);
+    const antallRyddet = await repo.ryddGamle({ bare: [gammel, nesten, fersk, gammelFeil] });
+    sjekk('bare kontakthenvendelsen som er over to år gammel, slettes: ikke den på 729 dager, den ferske eller feilmeldingen',
+        [antallRyddet, await repo.finn(gammel), !!(await repo.finn(nesten)), !!(await repo.finn(fersk)), !!(await repo.finn(gammelFeil))], [1, null, true, true, true]);
+    sjekk('...meldingene i samtalen følger med',
+        Number((await pool.query('SELECT COUNT(*) AS n FROM henvendelse_meldinger WHERE henvendelse_id = ?', [gammel]))[0][0].n), 0);
+    sjekk('...og en like gammel henvendelse utenfor testens egne står urørt', !!(await repo.finn(kanari)), true);
+    await eldre(nesten, repo.LAGRES_DAGER + 5);
+    await repo.fraKunde(nesten, 'Hei igjen');
+    sjekk('en ny melding i samtalen gir to nye år', [await repo.ryddGamle({ bare: [nesten] }), !!(await repo.finn(nesten))], [0, true]);
+    await eldre(fersk, repo.LAGRES_DAGER + 5);
+    await repo.fraMsp(fersk, 'Svar fra oss');
+    sjekk('...også et svar fra oss', [await repo.ryddGamle({ bare: [fersk] }), !!(await repo.finn(fersk))], [0, true]);
 }
 
 (async () => {

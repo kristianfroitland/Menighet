@@ -24,6 +24,7 @@ const { tilgjengeligeSprak } = require('../i18n');
 const demo = require('../demo');
 const proveperiode = require('../proveperiode');
 const { TEKSTER, medFormatering, utenFormatering } = require('../salgstekst');
+const juss = require('../juss');
 
 const router = lagRouter();
 
@@ -74,6 +75,8 @@ function visSalgsside(req, res, sprak) {
         annetSprak: sprak === 'nb' ? 'en' : 'nb',
         strukturert,
         kontaktEpost: config.kontakt.til,
+        // Personvernerklæringen, vilkårene og databehandleravtalen (v1.90): bare de som er publisert.
+        jussLenker: juss.publiserte(sprak),
     });
 }
 
@@ -148,6 +151,7 @@ function visDemo(req, res, sprak, beskjed, status = 200) {
         beskjed: beskjed && s.demo.beskjeder[beskjed] ? beskjed : null,
         personas: demo.PERSONA_NAVN,
         csrf: sikreCsrf(req),
+        jussLenker: juss.publiserte(sprak),
     });
 }
 

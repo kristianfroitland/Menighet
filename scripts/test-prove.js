@@ -22,12 +22,14 @@ const proveperiode = require('../src/proveperiode');
 const vedlegg = require('../src/vedlegg');
 const nb = require('../locales/nb.json');
 const en = require('../locales/en.json');
-const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
+const { lagTeller, lagOkt, csrfFra, startServer, lagJussMappe } = require('./testhjelp');
 
 const DOMENE = 'zz-prv.test';
 const PREFIKS = 'zz-prv-';
 const PASSORD = 'Testpassord123!';
 const KONTAKT_TIL = `salg@${DOMENE}`;
+/** Testens egne dokumenter (v1.90): serveren får mappa i JUSS_MAPPE. Utkast til testen publiserer dem. */
+let jussMappe = null;
 const { sjekk, sjekkSant, overskrift, feil, oppsummer } = (() => {
     const t = lagTeller();
     return { sjekk: t.sjekk.bind(t), sjekkSant: t.sjekkSant.bind(t), overskrift: t.overskrift, feil: t.feil, oppsummer: t.oppsummer };
@@ -233,6 +235,68 @@ async function kjor(basis, stub, masterEpost) {
     sjekk('henvendelsen i innboksen viser prøveperioden og organisasjonen', [innboks.tekst.includes(nb['prove.innboksTittel']), innboks.tekst.includes(`/master/tenants/${org.id}`)], [true, true]);
 
     // ---------------------------------------------------------------
+    overskrift('Vilkårene og databehandleravtalen godtas når prøveperioden startes');
+    // ---------------------------------------------------------------
+    // Serveren har testens egne dokumenter (JUSS_MAPPE). Til nå har alle vært utkast, så siden sa ingenting om dem.
+    const registreringer = require('../src/repos/proveregistreringer');
+    const tenantsRepo = require('../src/repos/tenants');
+    const godtatt = async (s) => (await pool.query(
+        'SELECT vilkar_godtatt, vilkar_versjon, vilkar_godtatt_av, TIMESTAMPDIFF(SECOND, vilkar_godtatt, NOW()) AS sek FROM tenants WHERE slug = ?', [s]))[0][0];
+    sjekk('mens dokumentene er utkast: siden sier ingenting om dem, og ingenting er ført på organisasjonen',
+        [side.tekst.includes('id="prov-aksept"'), (await godtatt(slug)).vilkar_godtatt], [false, null]);
+    sjekk('...og MSP-admin ser at avtalen ikke er inngått i appen', masterSide.tekst.includes(nb['mst.vilkarIkke']), true);
+
+    const nyReg = async (navn, sprak = 'nb') => {
+        const kirkeNavn = `Zz Prv Juss ${tilfeldig()}`;
+        const adresse = `${navn}-${tilfeldig()}@${DOMENE}`;
+        const token = await registreringer.opprett({ navn: 'Guro Godtar', kirke: kirkeNavn, epost: adresse, sprak });
+        return { token, epost: adresse, slug: proveperiode.lagSlug(kirkeNavn) };
+    };
+
+    // Bare vilkårene publisert er ikke nok: avtalen er begge dokumentene.
+    jussMappe.sett('vilkar', 'nb');
+    jussMappe.sett('vilkar', 'en');
+    const halv = await nyReg('halv');
+    const halvOkt = lagOkt(basis);
+    const halvSide = await halvOkt.hent(`/prov/${halv.token}`);
+    const halvStart = await halvOkt.post(`/prov/${halv.token}`, { csrf: csrfFra(halvSide.tekst), passord: PASSORD, passordIgjen: PASSORD });
+    sjekk('bare vilkårene publisert: fortsatt ingenting på siden, og ingenting ført',
+        [halvSide.tekst.includes('id="prov-aksept"'), halvStart.status, (await godtatt(halv.slug)).vilkar_godtatt], [false, 302, null]);
+
+    // Begge publisert: siden sier det, og starten føres.
+    jussMappe.alle();
+    jussMappe.sett('vilkar', 'nb', { versjon: '1.2' });
+    const full = await nyReg('full');
+    const fullOkt = lagOkt(basis);
+    const fullSide = await fullOkt.hent(`/prov/${full.token}`);
+    sjekk('begge publisert: siden sier at starten er et ja, med lenker til de to dokumentene', [
+        fullSide.tekst.includes(nb['prov.godtar']), /<a href="\/vilkar" target="_blank" rel="noopener">/.test(fullSide.tekst),
+        /<a href="\/databehandleravtale" target="_blank" rel="noopener">/.test(fullSide.tekst), /aria-describedby="prov-aksept"/.test(fullSide.tekst),
+    ], [true, true, true, true]);
+    await fullOkt.post(`/prov/${full.token}`, { passord: PASSORD, passordIgjen: PASSORD });
+    sjekk('uten CSRF: ingen organisasjon, så ingenting er godtatt', Number((await pool.query('SELECT COUNT(*) AS n FROM tenants WHERE slug = ?', [full.slug]))[0][0].n), 0);
+    const fullStart = await fullOkt.post(`/prov/${full.token}`, { csrf: csrfFra(fullSide.tekst), passord: PASSORD, passordIgjen: PASSORD });
+    const fort = await godtatt(full.slug);
+    sjekk('startet: tidspunktet, versjonene og hvem som trykket, står på organisasjonen',
+        [fullStart.status, fort.sek >= 0 && fort.sek < 120, fort.vilkar_versjon, fort.vilkar_godtatt_av],
+        [302, true, 'vilkår 1.2, databehandleravtale 1.0', `Guro Godtar <${full.epost}>`]);
+    const fullOrg = await tenantMedSlug(full.slug);
+    const fullMaster = await master.hent(`/master/tenants/${fullOrg.id}`);
+    sjekk('MSP-admin ser hvem og hvilke versjoner, og ikke lenger «ikke godtatt»',
+        [fullMaster.tekst.includes(`Guro Godtar &lt;${full.epost}&gt;`), fullMaster.tekst.includes('vilkår 1.2, databehandleravtale 1.0'), fullMaster.tekst.includes(nb['mst.vilkarIkke'])],
+        [true, true, false]);
+    sjekk('godkjenningen føres bare én gang: et senere forsøk flytter verken tidspunktet eller versjonen',
+        [await tenantsRepo.settVilkarGodtatt(fullOrg.id, 'noe annet', 'en annen'), (await godtatt(full.slug)).vilkar_versjon, (await godtatt(full.slug)).vilkar_godtatt_av],
+        [false, 'vilkår 1.2, databehandleravtale 1.0', `Guro Godtar <${full.epost}>`]);
+    sjekk('...og den følger organisasjonen når den lastes', (await tenantsRepo.hentTenantVedId(fullOrg.id)).vilkar.versjon, 'vilkår 1.2, databehandleravtale 1.0');
+    sjekk('...mens en organisasjon uten har ingenting', (await tenantsRepo.hentTenantVedId((await tenantMedSlug(halv.slug)).id)).vilkar, null);
+
+    const engelsk = await nyReg('eng', 'en');
+    const engelskSide = await lagOkt(basis).hent(`/prov/${engelsk.token}`);
+    sjekk('en som registrerte seg på engelsk, får setningen på engelsk med lenker til de engelske sidene',
+        [engelskSide.tekst.includes(en['prov.godtar']), /<a href="\/terms"/.test(engelskSide.tekst), /<a href="\/dpa"/.test(engelskSide.tekst)], [true, true, true]);
+
+    // ---------------------------------------------------------------
     overskrift('Påminnelser og sletting (timesjobben)');
     // ---------------------------------------------------------------
     const p = await tenantMedSlug(proveperiode.lagSlug(kirke2));
@@ -268,7 +332,10 @@ async function kjor(basis, stub, masterEpost) {
         const gamle = await ryddBort();
         if (gamle > 0) console.log(`(ryddet bort ${gamle} testorganisasjon(er) fra en tidligere kjøring)`);
         stub = await lagEpostStub();
+        jussMappe = lagJussMappe();
+        jussMappe.alle({ status: 'utkast' });
         server = await startServer({
+            JUSS_MAPPE: jussMappe.mappe,
             SMTP2GO_API_KEY: 'test-nokkel', EPOST_FRA: `post@${DOMENE}`, SMTP2GO_API_URL: `http://127.0.0.1:${stub.port}/v3/email/send`, KONTAKT_TIL,
         });
         // Påminnelsene sendes fra testen selv (proveperiode.kjor). config er lest fra .env da modulene ble lastet,
@@ -284,6 +351,7 @@ async function kjor(basis, stub, masterEpost) {
     } finally {
         if (server) await server.stopp();
         if (stub) stub.server.close();
+        if (jussMappe) jussMappe.fjern();
         const ryddet = await ryddBort();
         console.log(`\n(ryddet bort ${ryddet} testorganisasjon(er))`);
     }

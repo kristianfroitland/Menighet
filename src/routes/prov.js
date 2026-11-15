@@ -10,6 +10,7 @@ const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { config } = require('../config');
 const { grunnUrlFraForesporsel } = require('../helpers');
 const { lagOversetter } = require('../i18n');
+const juss = require('../juss');
 
 /**
  * Lenken som starter prøveperioden (v1.73, src/proveperiode.js): `/prov/<token>` fra e-posten etter «Bestill en demo».
@@ -47,6 +48,9 @@ async function visSide(req, res, { feilKode = null } = {}) {
         tilstand: 'klar', reg, token, feil, csrf: sikreCsrf(req),
         harKonto: !!(await proveperiode.harEgenKonto(reg.epost)),
         dager: proveperiode.PROVE_DAGER, minPassord: proveperiode.MIN_PASSORD,
+        // Vilkårene og databehandleravtalen (v1.90): starten er et ja til dem, og det føres på organisasjonen
+        // (proveperiode.start). Null til begge er publisert, og da står det ingenting om dem på siden.
+        aksept: juss.forAksept(res.locals.t.sprak),
     });
 }
 

@@ -24,6 +24,7 @@ const vedlegg = require('./vedlegg');
 const { config } = require('./config');
 const { lagOversetter } = require('./i18n');
 const { datoISetning } = require('./helpers');
+const juss = require('./juss');
 
 const PROVE_DAGER = 30;
 const SLETT_ETTER_DAGER = 60;
@@ -88,6 +89,10 @@ async function start(token, { passord = '', passordIgjen = '', kalenderDomene })
         }
         if (!tenantId) throw new Error('fant ingen ledig adresse');
         await tenantsRepo.settProve(tenantId, PROVE_DAGER);
+        // Siden sa at starten er et ja til vilkårene og databehandleravtalen (v1.90). Uten publiserte dokumenter
+        // sto det ingenting der, og da føres ingenting.
+        const aksept = juss.forAksept(reg.sprak === 'nb' ? 'nb' : 'en');
+        if (aksept) await tenantsRepo.settVilkarGodtatt(tenantId, aksept.tekst, `${reg.navn} <${reg.epost}>`);
         await staffingRolesRepo.seedStandardroller(tenantId, reg.sprak);
         let userId;
         if (konto) {

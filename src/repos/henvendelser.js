@@ -113,6 +113,27 @@ async function slett(id) {
     await pool.query('DELETE FROM henvendelser WHERE id = ?', [id]);
 }
 
+/** Så lenge lagres en henvendelse fra kontaktskjemaet etter siste melding. Tallet står i personvernerklæringen. */
+const LAGRES_DAGER = 730;
+
+/**
+ * Sletter henvendelser fra kontaktskjemaet der siste melding er eldre enn to år (v1.90). Før ble de liggende til
+ * MSP-admin slettet dem for hånd. Vilkårene står i spørringen: bare typen «kontakt» (en feilmelding følger
+ * organisasjonen den kom fra), og bare etter alderen. Meldingene i samtalen følger med (CASCADE).
+ *
+ * `bare` avgrenser til bestemte id-er og brukes av testene: en test skal bare kunne treffe sine egne rader, også
+ * når spørringen er ødelagt (lærdommen 13. okt 2026).
+ */
+async function ryddGamle({ bare } = {}) {
+    if (bare && !bare.length) return 0;
+    const [resultat] = await pool.query(
+        `DELETE FROM henvendelser
+          WHERE type = 'kontakt' AND sist_melding < NOW() - INTERVAL ? DAY${bare ? ' AND id IN (?)' : ''}`,
+        bare ? [LAGRES_DAGER, bare] : [LAGRES_DAGER]
+    );
+    return resultat.affectedRows;
+}
+
 // ---------- Personen selv ----------
 
 async function listeForBruker(tenantId, userId) {
@@ -141,5 +162,5 @@ async function finnVedToken(token) {
 
 module.exports = {
     opprettKontakt, opprettFeil, fraKunde, fraMsp, settEpostStatus, finnSvarSomFeilet, meldinger,
-    liste, finn, antallUleste, merkLest, merkUlest, settStatus, slett, listeForBruker, finnForBruker, finnVedToken,
+    liste, finn, antallUleste, merkLest, merkUlest, settStatus, slett, ryddGamle, LAGRES_DAGER, listeForBruker, finnForBruker, finnVedToken,
 };

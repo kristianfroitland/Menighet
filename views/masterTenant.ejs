@@ -21,6 +21,12 @@
     <% if (lagret) { %><div class="melding"><%= t(lagret) %></div><% } %>
     <% feil.forEach(function (tekst) { %><div class="melding feil"><%= tekst %></div><% }); %>
 
+    <%# Vilkårene og databehandleravtalen (v1.90): godtatt da prøveperioden ble startet, eller ikke i appen. %>
+    <div class="kort">
+        <h2><%= t('mst.vilkarTittel') %></h2>
+        <p class="forklaring"><%= org.vilkar ? t('mst.vilkarGodtatt', { dato: String(org.vilkar.godtatt).slice(0, 10), av: org.vilkar.av || '', versjon: org.vilkar.versjon || '' }) : t('mst.vilkarIkke') %></p>
+    </div>
+
     <%# Prøveperioden fra salgssiden (v1.73, src/proveperiode.js). %>
     <% if (org.prove) { %>
     <div class="kort">

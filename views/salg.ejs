@@ -38,9 +38,6 @@
 <% strukturert.forEach(function (objekt) { %>
 <script type="application/ld+json" nonce="<%= locals.nonce %>"><%- jsonForScript(objekt) %></script>
 <% }) %>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<%= eiendel('/salg/salg.css') %>">
 </head>
 <body>
@@ -518,7 +515,7 @@
             <input id="f-check" type="text" inputmode="numeric" autocomplete="off">
           </div>
           <button class="btn btn--primary" type="submit"><%= s.kontakt.send %></button>
-          <p class="formnote"><%= s.kontakt.personvern %></p>
+          <p class="formnote"><%= s.kontakt.personvern %><% var _pv = jussLenker.find(function (l) { return l.nokkel === 'personvern'; }); if (_pv) { %> <a href="<%= _pv.href %>"><%= s.juss.les %></a><% } %></p>
           <p class="formstatus" id="formStatus" role="status" aria-live="polite"></p>
         </form>
       </div>
@@ -541,6 +538,9 @@
     <div class="fine">
       <span>© <span data-year>2026</span> Showflow</span>
       <span><%= s.bunn.ingenSporing %></span>
+      <% if (jussLenker.length) { %>
+      <span class="juss-lenker"><% jussLenker.forEach(function (l) { %><a href="<%= l.href %>"><%= s.juss.navn[l.nokkel] %></a><% }) %></span>
+      <% } %>
     </div>
     <a class="made-by" href="https://wlg.no" target="_blank" rel="noopener">
       <span class="made-by__logo" aria-hidden="true"></span>

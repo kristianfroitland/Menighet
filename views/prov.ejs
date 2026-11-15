@@ -25,7 +25,10 @@
                 <label for="passordIgjen"><%= t('prov.passordIgjen') %></label>
                 <input type="password" id="passordIgjen" name="passordIgjen" required minlength="<%= minPassord %>" autocomplete="new-password">
             <% } %>
-            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('prov.start') %></button>
+            <% if (aksept) { %>
+            <p class="hjelpetekst" id="prov-aksept"><%= t('prov.godtar') %> <a href="<%= aksept.vilkar.href %>" target="_blank" rel="noopener"><%= t('prov.godtarVilkar') %></a> <%= t('prov.godtarOg') %> <a href="<%= aksept.databehandleravtale.href %>" target="_blank" rel="noopener"><%= t('prov.godtarDba') %></a>.</p>
+            <% } %>
+            <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"<% if (aksept) { %> aria-describedby="prov-aksept"<% } %>><%= t('prov.start') %></button>
         </form>
     <% } else if (tilstand === 'brukt') { %>
         <div class="melding info"><%= t('prov.brukt') %></div>

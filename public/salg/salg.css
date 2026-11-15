@@ -1,6 +1,43 @@
 /* Showflow – salgssiden (v1.57). Flyttet inn i appen fra det frittstående
    nettstedet (salgsside-pakke/site, aug. 2026); reglene er de samme. Brukes bare
    av views/salg.ejs — appens egne sider bruker /style.css. */
+/* Skriftene ligger hos oss (v1.90), se forklaringen øverst i /style.css. */
+/* Fraunces, latin-ext */
+@font-face {
+    font-family: 'Fraunces';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('/fonter/fraunces-latin-ext-v38.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* Fraunces, latin */
+@font-face {
+    font-family: 'Fraunces';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('/fonter/fraunces-latin-v38.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Inter, latin-ext */
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('/fonter/inter-latin-ext-v20.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* Inter, latin */
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('/fonter/inter-latin-v20.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 /* --- tokens: straight from the product's style.css ------------------ */
 :root{
   --green:#1f3a2e; --green-light:#2c4d3c;
@@ -456,3 +493,45 @@ footer{background:var(--paper-dark);padding:3rem 0 3.5rem;font-size:.92rem;color
 .made-by:hover .made-by__logo{transform:rotate(-12deg) scale(1.06)}
 .made-by:hover svg{transform:translate(2px,-2px);color:var(--green)}
 @media (prefers-reduced-motion:reduce){.made-by__logo,.made-by svg{transition:none}}
+
+/* --- Personvernerklæringen, vilkårene og databehandleravtalen (v1.90, views/juss.ejs) --- */
+.juss{max-width:820px}
+.juss-tilbake{margin-bottom:1.5rem;font-size:.95rem}
+.juss-tilbake a,.juss-andre a,.juss-tekst a,.juss-innhold a{color:var(--green);font-weight:600}
+.juss-utkast{background:#fff7e8;border:1px solid var(--lamp);border-radius:var(--r);padding:.9rem 1.1rem;margin:0 0 1.5rem;color:var(--ink)}
+.juss-tittel{font-size:clamp(1.9rem,4vw,2.7rem)}
+.juss-meta{color:var(--ink-soft);margin-top:.6rem;font-size:.95rem}
+.juss-handlinger{margin-top:1.25rem}
+.juss-handlinger .btn{padding:.55rem 1rem;font-size:.9rem}
+.juss-innhold{margin-top:2rem;padding:1.1rem 1.3rem;background:var(--paper-dark);border-radius:var(--r)}
+.juss-innhold-tittel{font-family:var(--sans);font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:.6rem}
+.juss-innhold ul{list-style:none;margin:0;padding:0;columns:2;column-gap:2rem}
+.juss-innhold li{margin:.25rem 0;break-inside:avoid;font-size:.95rem}
+.juss-innhold a{font-weight:500;text-decoration:none}
+.juss-innhold a:hover{text-decoration:underline}
+.juss-tekst{margin-top:2.25rem}
+.juss-tekst h2{font-size:1.45rem;margin:2.4rem 0 .8rem;scroll-margin-top:84px}
+.juss-tekst h3{font-size:1.12rem;margin:1.6rem 0 .5rem}
+.juss-tekst p{margin:0 0 1rem}
+.juss-tekst ul,.juss-tekst ol{margin:0 0 1rem;padding-left:1.4rem}
+.juss-tekst li{margin:.35rem 0}
+.juss-tekst hr{border:0;border-top:1px solid var(--stone);margin:2.5rem 0}
+.juss-tekst code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--paper-dark);padding:.1em .35em;border-radius:5px}
+.juss-tabell{overflow-x:auto;margin:0 0 1.25rem;border:1px solid var(--stone);border-radius:var(--r);background:#fff}
+.juss-tabell table{border-collapse:collapse;width:100%;font-size:.92rem;line-height:1.45}
+.juss-tabell th,.juss-tabell td{text-align:left;vertical-align:top;padding:.65rem .8rem;border-bottom:1px solid var(--stone);min-width:8.5rem}
+.juss-tabell th{background:var(--paper-dark);font-weight:600;color:var(--green)}
+.juss-tabell tr:last-child td{border-bottom:0}
+.juss-andre{margin-top:2.5rem;padding-top:1.25rem;border-top:1px solid var(--stone);color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:.4rem 1.1rem}
+.foot .juss-lenker{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem}
+@media (max-width:600px){.juss-innhold ul{columns:1}}
+@media print{
+  header,footer,.hopp-lenke,.juss-tilbake,.juss-handlinger,.juss-innhold,.juss-andre{display:none!important}
+  body{background:#fff;font-size:11pt}
+  .section{padding:0}
+  .juss{max-width:none}
+  .juss-tabell{overflow:visible;border:0}
+  .juss-tabell th,.juss-tabell td{border:1px solid #999;min-width:0}
+  .juss-tekst h2{break-after:avoid}
+  .juss-tekst a{color:inherit;font-weight:inherit;text-decoration:none}
+}

@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const zlib = require('zlib');
+const os = require('os');
 
 /** sjekk/sjekkSant/overskrift og oppsummeringen til slutt, som i de andre pakkene. */
 function lagTeller() {
@@ -156,6 +157,42 @@ async function startServer(env = {}) {
 }
 
 /**
+ * En egen mappe med personvernerklæringen, vilkårene og databehandleravtalen til testene (v1.90, src/juss.js),
+ * så de ikke avhenger av hva som er publisert i juss/. Serveren får mappa i JUSS_MAPPE. `sett` skriver ett
+ * dokument på nytt, og koden leser fila igjen når den endres (hver skriving gir en annen lengde).
+ */
+function lagJussMappe() {
+    const mappe = fs.mkdtempSync(path.join(os.tmpdir(), 'zz-juss-'));
+    const TITLER = {
+        nb: { personvern: 'Personvernerklæring (test)', vilkar: 'Vilkår (test)', databehandleravtale: 'Databehandleravtale (test)' },
+        en: { personvern: 'Privacy policy (test)', vilkar: 'Terms (test)', databehandleravtale: 'Data processing agreement (test)' },
+    };
+    let teller = 0;
+    const sett = (nokkel, sprak, { status = 'publisert', dato = '2026-01-01', versjon = '1.0', tekst = null } = {}) => {
+        fs.mkdirSync(path.join(mappe, sprak), { recursive: true });
+        const kropp = tekst !== null ? tekst
+            : `Innledning for ${nokkel} (${sprak}).\n\n## Første del\n\n- et punkt\n- et punkt til\n\n## Andre del\n\n| Hva | Hvor |\n|---|---|\n| Servere | Norge |\n\n## Tredje del\n\nSlutt.\n`;
+        teller += 1;
+        fs.writeFileSync(path.join(mappe, sprak, `${nokkel}.md`),
+            `---\ntittel: ${TITLER[sprak][nokkel]}\nversjon: ${versjon}\ngjelder-fra: ${dato}\nstatus: ${status}\n---\n\n${kropp}\n${'.'.repeat(teller)}\n`);
+    };
+    const alle = (valg) => {
+        for (const sprak of ['nb', 'en']) for (const nokkel of ['personvern', 'vilkar', 'databehandleravtale']) sett(nokkel, sprak, valg);
+    };
+    alle();
+    return {
+        mappe,
+        TITLER,
+        sett,
+        alle,
+        fjern() {
+            // Bare testens egen mappe: laget over, i systemets mappe for midlertidige filer.
+            if (mappe.startsWith(os.tmpdir()) && path.basename(mappe).startsWith('zz-juss-')) fs.rmSync(mappe, { recursive: true, force: true });
+        },
+    };
+}
+
+/**
  * Tekstlinjene i en PDF fra pdfkit, i tegnerekkefølge: pakker ut sidene og leser strengene med
  * fontens ToUnicode-tabell (v1.66.1), som er det kopiering og søk i PDF-en også bruker. Tegnet
  * fonten mangler, leses som \0. En font uten tabell (pdfkits Helvetica) leses som latin1.
@@ -240,4 +277,4 @@ const JPEG = Buffer.from('FFD8FFDB0043000302020202020302020203030303040604040404
     '0A0A090809090A0C0F0C0A0B0E0B09090D110D0E0F101011100A0C12131210130F101010' +
     'FFC9000B080001000101011100FFCC000600101005FFDA0008010100003F00D2CF20FFD9', 'hex');
 
-module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer, pdfLinjer, lagPng, JPEG };
+module.exports = { lagTeller, lagOkt, folg, csrfFra, ledigPort, ventPaaServer, startServer, lagJussMappe, pdfLinjer, lagPng, JPEG };

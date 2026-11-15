@@ -2,6 +2,43 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.90.0 – 14. november 2026
+
+**Personvernerklæring, vilkår og databehandleravtale, og skriftene på vår egen server.**
+
+**Personvern, vilkår og databehandleravtale**
+
+- **De tre dokumentene er skrevet**, på norsk og engelsk, ut fra hva Showflow faktisk lagrer, hvem som ser hva, og hvem
+  opplysningene sendes videre til. **De er utkast** til de er gjennomgått og har fått en dato. Et utkast vises ikke for
+  besøkende, og ingen lenker peker dit. MSP-admin ser utkastene på `/personvern`, `/vilkar` og `/databehandleravtale`
+  (engelsk: `/privacy`, `/terms` og `/dpa`), merket som utkast.
+- **Når de publiseres**, får salgssiden, demosiden og bunnteksten i appen lenker til dem, og kontaktskjemaet en lenke til
+  personvernerklæringen. Sidene kan skrives ut eller lagres som PDF.
+- **Avtalen inngås når prøveperioden startes.** Siden sier da at starten er et ja til vilkårene og databehandleravtalen.
+  Tidspunktet, versjonene og hvem som trykket, står på organisasjonen i `/master`. En organisasjon som er laget for hånd,
+  står som «ikke godtatt i appen».
+- Et dokument med noe igjen i [KLAMMER] (noe som skal fylles inn eller avklares) kan ikke publiseres ved et uhell: det er
+  et utkast til klammene er borte.
+
+**Personvern i appen**
+
+- **Skriftene ligger på vår egen server.** Før ble de hentet fra Google, som da fikk IP-adressen til alle som åpnet en
+  side. Nå henter sidene ingenting fra andre enn oss.
+- **Henvendelser fra kontaktskjemaet slettes to år etter siste melding.** Før ble de liggende til de ble slettet for hånd.
+  Feilmeldinger fra kunder følger menigheten, som før.
+- Utleveringen når en menighet sier opp, har med når vilkårene ble godtatt. Designbestillinger og private samtaler er
+  fortsatt ikke med (besluttet 14. november).
+
+**Drift**
+
+- Migrering 086 (når vilkårene ble godtatt). Ingen nye miljøvariabler.
+
+**Tester**
+
+- Nye sjekker for dokumentene og sidene: at et utkast aldri vises, at teksten ikke kan inneholde skript, at norsk og engelsk
+  har samme oppbygning, og at tallene i dokumentene (prøveperiode, sletting, innlogging) er de samme som koden bruker.
+- Sjekker for at ingen side henter skrifter eller stilark fra en fremmed vert.
+
 ## 1.89.0 – 14. november 2026
 
 **Intercom uten internett, kalenderoppføringer så lange som møtet, og to feil i notestativet.**

@@ -31,7 +31,7 @@ const { lagZip, trygtFilnavn } = require('./zip');
 
 // Hver spørring har nøyaktig én «?» — organisasjonens id — og henter bare egne rader.
 const DATASETT = [
-    ['organisasjon', `SELECT t.id, t.slug, t.navn, t.opprettet, t.custom_domain, s.site_navn, s.site_undertekst,
+    ['organisasjon', `SELECT t.id, t.slug, t.navn, t.opprettet, t.custom_domain, t.vilkar_godtatt, t.vilkar_versjon, s.site_navn, s.site_undertekst,
         s.mote_varighet_min, s.kalender_domene, s.logo_url, s.logo_url_negativ, s.plan_toppbilde, s.plan_logo, s.plan_skjul, s.farge_primaer, s.farge_aksent,
         s.paaminnelse_dager, s.krev_svar, s.nye_planer_utkast, s.ss_etikett_eldre, s.ss_etikett_yngre, s.ss_etikett_mat, s.ss_etikett_notat
         FROM tenants t JOIN tenant_settings s ON s.tenant_id = t.id WHERE t.id = ?`],

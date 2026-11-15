@@ -18,6 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
+const FONTER = path.join(PUBLIC, 'fonter') + path.sep;
 const ETT_AAR = 'public, max-age=31536000, immutable';
 const minne = new Map(); // full sti → { mtimeMs, size, v }
 
@@ -44,6 +45,12 @@ function eiendel(sti) {
 
 /** `setHeaders` for express.static: et år når ?v= er filas avtrykk nå, ellers som før. */
 function settHurtigbuffer(res, fil) {
+    // Skriftfilene (v1.90) har versjonen i navnet (fraunces-latin-v38.woff2), så innholdet bak et navn endres
+    // aldri. CSS kan ikke bruke eiendel(), så de får et år ut fra navnet.
+    if (fil.startsWith(FONTER) && fil.endsWith('.woff2')) {
+        res.setHeader('Cache-Control', ETT_AAR);
+        return;
+    }
     const v = res.req && res.req.query ? res.req.query.v : undefined;
     if (typeof v !== 'string') return;
     try {
