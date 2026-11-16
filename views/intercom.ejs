@@ -29,7 +29,24 @@
             <% } else { %>
                 <p><%= t('intercom.beAdmin') %></p>
             <% } %>
+            <p class="hjelpetekst"><%= t('intercom.oppdaterSeg') %></p>
         </div>
+        <%# Uten kanaler (v1.92): siden spør hvert 15. sekund (og når den vises igjen) om personen har fått en, og laster seg på nytt da. %>
+        <script nonce="<%= locals.nonce %>">
+        (function () {
+            var adresse = <%- jsonForScript(tenant.basePath + '/intercom/antall') %>;
+            var ferdig = false;
+            function sjekk() {
+                if (ferdig || document.hidden) return;
+                fetch(adresse, { credentials: 'same-origin', cache: 'no-store' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (d) { if (d && d.antall > 0 && !ferdig) { ferdig = true; location.reload(); } })
+                    .catch(function () {});
+            }
+            setInterval(sjekk, 15000);
+            document.addEventListener('visibilitychange', sjekk);
+        })();
+        </script>
     <% } else { %>
         <%- include('partials/intercomPanel') %>
         <%- include('partials/intercomKnapper') %>

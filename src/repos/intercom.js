@@ -5,6 +5,7 @@
  * én gang (`intercom.oppdaterKanaler`, kalt fra ruten).
  */
 const { pool } = require('../db');
+const { iDag } = require('../helpers');
 
 const MAKS_KANALER = 16;
 const MAKS_NAVN = 40;
@@ -41,29 +42,76 @@ async function hentMedlemmer(tenantId) {
     return kart;
 }
 
+/** Rollene hver kanal har (v1.92): Map kanalId -> [roleId]. Til skjemaet. */
+async function hentKanalRoller(tenantId) {
+    const [rader] = await pool.query(
+        `SELECT kr.kanal_id, kr.role_id FROM intercom_kanal_roller kr JOIN intercom_kanaler k ON k.id = kr.kanal_id
+          WHERE k.tenant_id = ? ORDER BY kr.role_id`,
+        [tenantId]
+    );
+    const kart = new Map();
+    for (const r of rader) {
+        if (!kart.has(r.kanal_id)) kart.set(r.kanal_id, []);
+        kart.get(r.kanal_id).push(r.role_id);
+    }
+    return kart;
+}
+
 /**
- * Regelen for hvem som får bruke en kanal (v1.83), ÉN plass: admin alltid, ellers «alle»-kanaler og kanaler personen er
- * lagt til i. Basestasjonen (admin eller gruppen «Basestasjoner») kobler sammen alle kanalene og får alle.
+ * Hvem som får bruke en kanal på grunn av en rolle (v1.92): Map kanalId -> Set userId. Rollen som vanlig rolle, eller
+ * rollen på et møte (eller en øvelse) i dag, norsk dato, når personen ikke har takket nei. Bare aktive, ikke skjulte personer.
+ * «I dag» endrer seg, og det gjør bemanningen: intercomen leser dette på nytt hvert minutt (src/intercom.js#sjekkAlle).
  */
-function harTilgang(kanal, medlemmer, userId, { admin = false, base = false } = {}) {
+async function hentRolletilgang(tenantId, idag = iDag()) {
+    const [rader] = await pool.query(
+        `SELECT DISTINCT kr.kanal_id, u.id AS user_id
+           FROM intercom_kanal_roller kr
+           JOIN intercom_kanaler k ON k.id = kr.kanal_id
+           JOIN users u ON u.tenant_id = k.tenant_id
+          WHERE k.tenant_id = ? AND u.status = 'active' AND u.skjult = FALSE
+            AND (EXISTS (SELECT 1 FROM user_vanlige_roller v WHERE v.user_id = u.id AND v.role_id = kr.role_id)
+              OR EXISTS (SELECT 1 FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id
+                          WHERE t.user_id = u.id AND t.role_id = kr.role_id AND m.tenant_id = k.tenant_id
+                            AND (m.dato = ? OR m.ovelse_dato = ?) AND t.svar <> 'avslatt'))`,
+        [tenantId, idag, idag]
+    );
+    const kart = new Map();
+    for (const r of rader) {
+        if (!kart.has(r.kanal_id)) kart.set(r.kanal_id, new Set());
+        kart.get(r.kanal_id).add(r.user_id);
+    }
+    return kart;
+}
+
+/**
+ * Regelen for hvem som får bruke en kanal (v1.83), ÉN plass: admin alltid, ellers «alle»-kanaler, kanaler personen er
+ * lagt til i, og (v1.92) kanaler med en rolle personen har (`roller`, fra hentRolletilgang). Basestasjonen (admin eller
+ * gruppen «Basestasjoner») kobler sammen alle kanalene og får alle.
+ */
+function harTilgang(kanal, medlemmer, userId, { admin = false, base = false, roller = null } = {}) {
     if (admin || base || kanal.tilgang !== 'medlemmer') return true;
     const m = medlemmer.get(kanal.id);
-    return !!m && m.has(userId);
+    if (m && m.has(userId)) return true;
+    const r = roller && roller.get(kanal.id);
+    return !!r && r.has(userId);
 }
 
 /** Kanalene personen får bruke, med `medlem` (lagt til) og `varsle` (sitt eget valg). Til sidene. */
 async function kanalerFor(tenantId, userId, { admin = false, base = false } = {}) {
-    const [kanaler, medlemmer] = await Promise.all([hentKanaler(tenantId), hentMedlemmer(tenantId)]);
+    const [kanaler, medlemmer, roller] = await Promise.all([hentKanaler(tenantId), hentMedlemmer(tenantId), hentRolletilgang(tenantId)]);
     return kanaler
-        .filter((k) => harTilgang(k, medlemmer, userId, { admin, base }))
+        .filter((k) => harTilgang(k, medlemmer, userId, { admin, base, roller }))
         .map((k) => {
             const m = medlemmer.get(k.id);
             return { ...k, medlem: !!m && m.has(userId), varsle: !!m && m.get(userId) === true };
         });
 }
 
-/** Hvem som er lagt til i kanalen, og om bare de får bruke den. Bare personer i organisasjonen tas med. */
-async function settTilgang(tenantId, kanalId, { tilgang, userIder }) {
+/**
+ * Hvem som er lagt til i kanalen, og om bare de får bruke den. Bare personer i organisasjonen tas med. `rolleIder` (v1.92):
+ * kanalens roller, bare organisasjonens egne (ikke et møtes). `undefined` = rør dem ikke (skjemaet viste dem ikke).
+ */
+async function settTilgang(tenantId, kanalId, { tilgang, userIder, rolleIder }) {
     const [[kanal]] = await pool.query('SELECT id FROM intercom_kanaler WHERE tenant_id = ? AND id = ?', [tenantId, kanalId]);
     if (!kanal) return false;
     await pool.query('UPDATE intercom_kanaler SET tilgang = ? WHERE id = ?', [tilgang === 'medlemmer' ? 'medlemmer' : 'alle', kanal.id]);
@@ -76,6 +124,14 @@ async function settTilgang(tenantId, kanalId, { tilgang, userIder }) {
     if (ider.length) await pool.query('DELETE FROM intercom_medlemmer WHERE kanal_id = ? AND user_id NOT IN (?)', [kanal.id, ider]);
     else await pool.query('DELETE FROM intercom_medlemmer WHERE kanal_id = ?', [kanal.id]);
     for (const id of ider) await pool.query('INSERT IGNORE INTO intercom_medlemmer (kanal_id, user_id) VALUES (?, ?)', [kanal.id, id]);
+    if (rolleIder !== undefined) {
+        const onsketRoller = [...new Set((rolleIder || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+        const [roller] = onsketRoller.length
+            ? await pool.query('SELECT id FROM staffing_roles WHERE tenant_id = ? AND id IN (?) AND meeting_id IS NULL', [tenantId, onsketRoller])
+            : [[]];
+        await pool.query('DELETE FROM intercom_kanal_roller WHERE kanal_id = ?', [kanal.id]);
+        for (const r of roller) await pool.query('INSERT INTO intercom_kanal_roller (kanal_id, role_id) VALUES (?, ?)', [kanal.id, r.id]);
+    }
     return true;
 }
 
@@ -241,5 +297,5 @@ async function slettBase(tenantId, id) {
     return res.affectedRows > 0;
 }
 
-module.exports = { MAKS_KANALER, MAKS_NAVN, rensNavn, hentKanaler, hentMedlemmer, harTilgang, kanalerFor, settTilgang, settVarsle, hentPersonerIOrg, opprettKanal, endreKanal, slettKanal, flyttKanal, hentPersoner, hentOrganisasjoner,
+module.exports = { MAKS_KANALER, MAKS_NAVN, rensNavn, hentKanaler, hentMedlemmer, hentKanalRoller, hentRolletilgang, harTilgang, kanalerFor, settTilgang, settVarsle, hentPersonerIOrg, opprettKanal, endreKanal, slettKanal, flyttKanal, hentPersoner, hentOrganisasjoner,
     MAKS_BASER, MAKS_PORTER, rensPorter, hentBaser, lagreBase, slettBase };

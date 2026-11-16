@@ -63,7 +63,7 @@
                         <%# Tilgang (v1.83): hvem som får bruke kanalen, og hvem som er lagt til (de får varsel ved aktivitet). %>
                         <details class="intercom-tilgang">
                             <summary><%= t('intercom.tilgang') %>: <strong><%= k.tilgang === 'medlemmer' ? t('intercom.tilgangMedlemmerKort') : t('intercom.tilgangAlleKort') %></strong>
-                                · <%= t('intercom.antallLagtTil', { n: k.medlemmer.length }) %></summary>
+                                · <%= t('intercom.antallLagtTil', { n: k.medlemmer.length }) %><% if (k.roller.length) { %> · <%= t('intercom.antallRoller', { n: k.roller.length }) %><% } %></summary>
                             <form method="post" action="<%= tenant.basePath %>/intercom/kanaler/<%= k.id %>/tilgang">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">
                                 <fieldset class="visning-gruppe">
@@ -77,6 +77,17 @@
                                         <label class="visning-valg"><input type="checkbox" name="medlem" value="<%= p.id %>"<% if (k.medlemmer.includes(p.id)) { %> checked<% } %>> <%= p.navn %></label>
                                     <% }); %>
                                 </fieldset>
+                                <%# Roller (v1.92): de som har rollen som vanlig rolle, eller står i den i dag. Markøren sier at rollene var med i skjemaet. %>
+                                <% if (roller.length) { %>
+                                <input type="hidden" name="rolleSkjema" value="1">
+                                <fieldset class="visning-gruppe">
+                                    <legend><%= t('intercom.roller') %></legend>
+                                    <p class="hjelpetekst"><%= t('intercom.rollerHjelp') %></p>
+                                    <% roller.forEach(function (r) { %>
+                                        <label class="visning-valg"><input type="checkbox" name="rolle" value="<%= r.id %>"<% if (k.roller.includes(r.id)) { %> checked<% } %>> <%= r.navn %></label>
+                                    <% }); %>
+                                </fieldset>
+                                <% } %>
                                 <button type="submit" class="knapp liten"><%= t('intercom.lagreTilgang') %></button>
                             </form>
                         </details>

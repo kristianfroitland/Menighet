@@ -81,6 +81,9 @@ const DATASETT = [
     ['intercom_medlemmer', `SELECT m.kanal_id, m.user_id, m.varsle FROM intercom_medlemmer m
         JOIN intercom_kanaler k ON k.id = m.kanal_id WHERE k.tenant_id = ? ORDER BY m.kanal_id, m.user_id`],
     // Basestasjonens lagrede oppsett (v1.86): porter, lydkortenes navn og nivåer.
+    // Rollene på en kanal (v1.92).
+    ['intercom_kanal_roller', `SELECT kr.kanal_id, kr.role_id FROM intercom_kanal_roller kr
+        JOIN intercom_kanaler k ON k.id = kr.kanal_id WHERE k.tenant_id = ? ORDER BY kr.kanal_id, kr.role_id`],
     ['intercom_basestasjoner', 'SELECT id, navn, oppsett, oppdatert FROM intercom_basestasjoner WHERE tenant_id = ? ORDER BY navn, id'],
     ['mat_oppgaver', `SELECT o.id, o.meeting_id, o.tekst, o.rekkefolge, o.fullfort, o.fullfort_tid FROM mat_oppgaver o
         JOIN meetings m ON m.id = o.meeting_id WHERE m.tenant_id = ? ORDER BY o.id`],

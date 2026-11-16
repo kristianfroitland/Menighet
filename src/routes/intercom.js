@@ -13,6 +13,7 @@ const { lagRouter } = require('../ruter');
 const router = lagRouter();
 
 const intercomRepo = require('../repos/intercom');
+const staffingRolesRepo = require('../repos/staffingRoles');
 const intercom = require('../intercom');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverInnlogget, kreverIntercomBase, kreverAnsattEllerHoyere } = require('../middleware/tenant');
@@ -79,6 +80,17 @@ router.get('/', async (req, res) => {
     });
 });
 
+/**
+ * Hvor mange kanaler personen får bruke nå (v1.92). Intercomsiden uten kanaler spør her med jevne mellomrom og laster seg
+ * selv på nytt når svaret er over null: uten det sto en som nettopp ble lagt til i en kanal, og så «ingen kanaler» til
+ * siden ble lastet på nytt for hånd (på iPhone som app: lukket og åpnet).
+ */
+router.get('/antall', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { kanaler } = await forSiden(req, res);
+    res.json({ ok: true, antall: kanaler.length });
+});
+
 // Tokenet varer i ti minutter og brukes bare idet tilkoblingen åpnes. Siden henter et nytt før hvert forsøk.
 router.get('/token', (req, res) => {
     if (!egenId(res)) return res.status(403).json({ ok: false });
@@ -126,14 +138,18 @@ router.get('/base/token', kreverIntercomBase, (req, res) => {
 const kanalSide = (req) => `${req.tenant.basePath}/intercom/kanaler`;
 
 router.get('/kanaler', kreverAnsattEllerHoyere, async (req, res) => {
-    const [kanaler, medlemmer, personer] = await Promise.all([
+    const [kanaler, medlemmer, personer, kanalRoller, roller] = await Promise.all([
         intercomRepo.hentKanaler(req.tenant.id),
         intercomRepo.hentMedlemmer(req.tenant.id),
         intercomRepo.hentPersonerIOrg(req.tenant.id),
+        intercomRepo.hentKanalRoller(req.tenant.id),
+        staffingRolesRepo.hentAlle(req.tenant.id),
     ]);
     res.render('intercomKanaler', {
-        kanaler: kanaler.map((k) => ({ ...k, medlemmer: [...(medlemmer.get(k.id) || new Map()).keys()] })),
+        kanaler: kanaler.map((k) => ({ ...k, medlemmer: [...(medlemmer.get(k.id) || new Map()).keys()], roller: kanalRoller.get(k.id) || [] })),
         personer,
+        // Tilgang med roller (v1.92): organisasjonens bemanningsroller. Uten roller vises ikke valget.
+        roller: roller.map((r) => ({ id: r.id, navn: r.navn })),
         csrf: sikreCsrf(req),
         kanBase: kanBase(res),
         aktivFane: 'intercom-kanaler',
@@ -165,7 +181,11 @@ router.post('/kanaler/:id/endre', kreverAnsattEllerHoyere, async (req, res) => {
 router.post('/kanaler/:id/tilgang', kreverAnsattEllerHoyere, async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(kanalSide(req));
     const medlemmer = [].concat(req.body.medlem || []);
-    await intercomRepo.settTilgang(req.tenant.id, req.params.id, { tilgang: req.body.tilgang === 'medlemmer' ? 'medlemmer' : 'alle', userIder: medlemmer });
+    // Rollene (v1.92) bare når skjemaet viste dem (markøren `rolleSkjema`): ellers ville et skjema uten rollene slettet dem.
+    const rolleIder = req.body.rolleSkjema === '1' ? [].concat(req.body.rolle || []) : undefined;
+    await intercomRepo.settTilgang(req.tenant.id, req.params.id, {
+        tilgang: req.body.tilgang === 'medlemmer' ? 'medlemmer' : 'alle', userIder: medlemmer, rolleIder,
+    });
     await ferdig(req, res);
 });
 

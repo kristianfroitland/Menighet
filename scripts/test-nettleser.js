@@ -1132,6 +1132,58 @@ async function kjor(chromium, o) {
         }
 
         // ---------------------------------------------------------------
+        overskrift('Intercom (v1.92): en kanal du får, lyttes på, og siden uten kanaler laster seg selv');
+        // ---------------------------------------------------------------
+        {
+            const ny = await intercomRepo.opprettKanal(o.tenantId, 'Ny kanal');
+            const csrfK = ((await (await kontekst.request.get(`${IC}/kanaler`)).text()).match(/name="csrf" value="([a-f0-9]+)"/) || [])[1];
+            const settTilgang = (kanal, felter) => kontekst.request.post(`${IC}/kanaler/${kanal}/tilgang`, { form: { csrf: csrfK, ...felter }, maxRedirects: 0 });
+            await settTilgang(ny, { tilgang: 'medlemmer' });
+            const mtKontekst = await nettleser.newContext();
+            const mt = await mtKontekst.newPage();
+            mt.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(mt, basis, o, 'moteleder');
+            const lyttPa = (s, k) => s.$eval(`.intercom-kanal[data-kanal="${k}"] [data-lytt]`, (b) => b.checked);
+            sjekk('møteleder kobler til, uten den nye kanalen', [await kobleTil(mt), await mt.$(`.intercom-kanal[data-kanal="${ny}"]`)], [true, null]);
+            if (await lyttPa(mt, lyd)) await mt.click(`.intercom-kanal[data-kanal="${lyd}"] [data-lytt]`);
+            await settTilgang(ny, { tilgang: 'medlemmer', medlem: String(o.moteleder) });
+            const dukketOpp = await mt.waitForSelector(`.intercom-kanal[data-kanal="${ny}"]`, { timeout: 5000 }).then(() => true, () => false);
+            const lagret = await mt.evaluate((n) => JSON.parse(localStorage.getItem(n) || 'null'), `showflow-intercom-${o.tenantId}`);
+            sjekk('lagt til mens siden er åpen: kanalen dukker opp med lytting på, og huskes', [dukketOpp, dukketOpp && await lyttPa(mt, ny), !!lagret && Array.isArray(lagret.lytt) && lagret.lytt.includes(ny), !!lagret && Array.isArray(lagret.kjente) && lagret.kjente.includes(ny)],
+                [true, true, true, true]);
+            await mt.click(`.intercom-kanal[data-kanal="${ny}"] [data-lytt]`);
+            await kobleTil(mt);
+            sjekk('etter at siden er åpnet igjen: en kanal du har slått av lytting på, står av (også den nye)', [await lyttPa(mt, lyd), await lyttPa(mt, ny)], [false, false]);
+            await mt.goto('about:blank');
+            const ny2 = await intercomRepo.opprettKanal(o.tenantId, 'Kanal mens siden var lukket');
+            await settTilgang(ny2, { tilgang: 'medlemmer', medlem: String(o.moteleder) });
+            await kobleTil(mt);
+            sjekk('en kanal du fikk mens siden var lukket: lytting på når den åpnes, og det du slo av, står av',
+                [await lyttPa(mt, ny2), await lyttPa(mt, lyd), await lyttPa(mt, ny)], [true, false, false]);
+
+            // En som ikke har noen kanaler, får en mens siden står åpen.
+            const tom = await usersRepo.opprettInvitasjon(o.tenantId, { navn: 'Tom', epost: `tom@${o.slug}.local`, rolle: 'member' });
+            await usersRepo.settPassordOgAktiver(tom.id, bcrypt.hashSync(PASSORD, 4));
+            for (const k of [prod, lyd]) await settTilgang(k, { tilgang: 'medlemmer', medlem: String(o.moteleder) });
+            const tomKontekst = await nettleser.newContext();
+            const tp = await tomKontekst.newPage();
+            tp.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(tp, basis, o, 'tom');
+            await tp.goto(IC);
+            sjekk('uten kanaler: siden sier det, og at den oppdaterer seg selv', [(await tp.textContent('main')).includes(nb['intercom.ingenKanaler']),
+                (await tp.textContent('main')).includes(nb['intercom.oppdaterSeg']), await tp.$('#ic-koble')], [true, true, null]);
+            await settTilgang(ny, { tilgang: 'medlemmer', medlem: String(tom.id) });
+            // Hvert 15. sekund, og når siden vises igjen: her det siste, så testen slipper å vente.
+            const lastet = await Promise.all([tp.waitForNavigation({ timeout: 8000 }), tp.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))])
+                .then(() => true, () => false);
+            sjekk('...lagt til: siden laster seg selv på nytt, med kanalen og knappen for å koble til',
+                [lastet, !!(await tp.$('#ic-koble')), !!(await tp.$(`.intercom-kanal[data-kanal="${ny}"]`)) || (await tp.content()).includes('Ny kanal')], [true, true, true]);
+            for (const k of [prod, lyd]) await settTilgang(k, { tilgang: 'alle' });
+            await mtKontekst.close();
+            await tomKontekst.close();
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Notestativet under øvelsen (v1.87): følger lista styreren kjører');
         // ---------------------------------------------------------------
         {

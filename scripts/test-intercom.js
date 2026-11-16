@@ -781,6 +781,71 @@ async function main() {
         await tilgang(kB, { tilgang: 'medlemmer', medlem: [String(A.medlem)] });
         sjekk('en annen organisasjons kanal kan ikke endres', [(await intercomRepo.hentKanaler(Bo.tenantId))[0].tilgang, (await intercomRepo.hentMedlemmer(Bo.tenantId)).size], ['alle', 0]);
 
+        overskrift('Tilgang med roller (v1.92)');
+        {
+            const { iDag } = require('../src/helpers');
+            const idag = iDag();
+            const rolle = async (org, navn) => {
+                await pool.query('INSERT INTO staffing_roles (tenant_id, navn, rekkefolge) VALUES (?, ?, 9)', [org.tenantId, navn]);
+                return (await pool.query('SELECT id FROM staffing_roles WHERE tenant_id = ? AND navn = ?', [org.tenantId, navn]))[0][0].id;
+            };
+            const sceneRolle = await rolle(A, 'Scenerolle');
+            const lysRolle = await rolle(A, 'Lysrolle');
+            const bRolle = await rolle(Bo, 'B-rolle');
+            await pool.query('INSERT INTO user_vanlige_roller (user_id, role_id) VALUES (?, ?)', [A.medlem, sceneRolle]);
+            sjekk('regelen: lagt til, eller med en rolle kanalen har', [
+                intercomRepo.harTilgang({ id: 9, tilgang: 'medlemmer' }, new Map(), 5, { roller: new Map([[9, new Set([5])]]) }),
+                intercomRepo.harTilgang({ id: 9, tilgang: 'medlemmer' }, new Map(), 6, { roller: new Map([[9, new Set([5])]]) }),
+                intercomRepo.harTilgang({ id: 9, tilgang: 'medlemmer' }, new Map(), 5, { roller: new Map([[8, new Set([5])]]) }),
+                intercomRepo.harTilgang({ id: 9, tilgang: 'medlemmer' }, new Map(), 5),
+            ], [true, false, false, false]);
+            side = await admin.hent(A.B + '/intercom/kanaler');
+            sjekk('kanalsiden viser organisasjonens roller, med markøren, og ikke en annen organisasjons',
+                [side.tekst.includes(`name="rolle" value="${sceneRolle}"`), side.tekst.includes('name="rolleSkjema" value="1"'), side.tekst.includes(`value="${bRolle}"`)], [true, true, false]);
+            await tilgang(k4, { csrf: 'feil', tilgang: 'medlemmer', rolleSkjema: '1', rolle: [String(sceneRolle)] });
+            sjekk('uten CSRF: ingen rolle', (await intercomRepo.hentKanalRoller(A.tenantId)).get(k4), undefined);
+            await tilgang(k4, { tilgang: 'medlemmer', rolleSkjema: '1', rolle: [String(sceneRolle), String(bRolle), 'tull'] });
+            await ventPaa(() => kanalerI(m).includes(k4));
+            sjekk('rollen som vanlig rolle: medlemmet får kanalen med én gang, de andre ikke, og en annen organisasjons rolle blir ikke med',
+                [kanalerI(m), kanalerI(an), kanalerI(tr), (await intercomRepo.hentKanalRoller(A.tenantId)).get(k4)], [[k1, k3, k4], [k1, k3], [k1, k3], [sceneRolle]]);
+            sjekk('...men er ikke «lagt til» (de som får kanalen med en rolle, får ikke varsel)', (m.status().kanaler.find((k) => k.id === k4) || {}).medlem, false);
+            m.send({ type: 'lytt', kanaler: [k1, k4] });
+            await ventPaa(() => m.status().personer.find((p) => p.navn === 'Medlem').lytter.includes(k4));
+            sjekk('...og kan lytte på den', m.status().personer.find((p) => p.navn === 'Medlem').lytter, [k1, k4]);
+            sjekk('...og ser den på siden', (await medlem.hent(A.B + '/intercom')).tekst.includes('"Scene"'), true);
+            await tilgang(k4, { tilgang: 'medlemmer' });
+            sjekk('et skjema uten rollene (markøren mangler) rører dem ikke', (await intercomRepo.hentKanalRoller(A.tenantId)).get(k4), [sceneRolle]);
+
+            // Satt opp i rollen på et møte i dag: minuttsjekken (300 ms her) gir tilgangen, uten at noen kobler til på nytt.
+            const [mr] = await pool.query("INSERT INTO meetings (tenant_id, dato, tid, tittel) VALUES (?, ?, '11:00', 'Rollemøte')", [A.tenantId, idag]);
+            await pool.query("INSERT INTO tildelinger (meeting_id, role_id, user_id, svar) VALUES (?, ?, ?, 'venter')", [mr.insertId, sceneRolle, A.tredje]);
+            await ventPaa(() => kanalerI(tr).includes(k4), 4000);
+            sjekk('satt opp i rollen på et møte i dag: får kanalen innen minuttsjekken, uten å koble til på nytt', kanalerI(tr), [k1, k3, k4]);
+            await pool.query("UPDATE tildelinger SET svar = 'avslatt' WHERE meeting_id = ? AND user_id = ?", [mr.insertId, A.tredje]);
+            await ventPaa(() => !kanalerI(tr).includes(k4), 4000);
+            sjekk('...takker nei: mister den igjen', kanalerI(tr), [k1, k3]);
+            await pool.query("UPDATE tildelinger SET svar = 'bekreftet' WHERE meeting_id = ? AND user_id = ?", [mr.insertId, A.tredje]);
+            await pool.query('UPDATE meetings SET dato = DATE_ADD(dato, INTERVAL 1 DAY) WHERE id = ?', [mr.insertId]);
+            await vent(1000);
+            sjekk('...et møte i morgen teller ikke', kanalerI(tr), [k1, k3]);
+            await pool.query("UPDATE meetings SET ovelse_dato = ?, ovelse_tid = '09:00' WHERE id = ?", [idag, mr.insertId]);
+            await ventPaa(() => kanalerI(tr).includes(k4), 4000);
+            sjekk('...men en øvelse i dag gjør', kanalerI(tr), [k1, k3, k4]);
+            await pool.query("UPDATE tildelinger SET role_id = ? WHERE meeting_id = ? AND user_id = ?", [lysRolle, mr.insertId, A.tredje]);
+            await ventPaa(() => !kanalerI(tr).includes(k4), 4000);
+            sjekk('...en annen rolle enn kanalens gir den ikke', kanalerI(tr), [k1, k3]);
+            await pool.query('DELETE FROM meetings WHERE id = ?', [mr.insertId]);
+
+            await tilgang(k4, { tilgang: 'medlemmer', rolleSkjema: '1' });
+            await ventPaa(() => !kanalerI(m).includes(k4));
+            sjekk('rollen tatt av kanalen: borte med én gang, også fra det medlemmet lyttet på',
+                [kanalerI(m), m.status().personer.find((p) => p.navn === 'Medlem').lytter, (await intercomRepo.hentKanalRoller(A.tenantId)).get(k4)], [[k1, k3], [k1], undefined]);
+            const antall = JSON.parse((await medlem.hent(A.B + '/intercom/antall')).tekst);
+            sjekk('hvor mange kanaler personen har (til siden uten kanaler), og bare for innloggede',
+                [antall, (await lagOkt(basis).hent(A.B + '/intercom/antall')).status], [{ ok: true, antall: 2 }, 302]);
+            await pool.query('DELETE FROM user_vanlige_roller WHERE user_id = ?', [A.medlem]);
+        }
+
         overskrift('Varsel når det skjer noe på en kanal (v1.83)');
         const varslerFor = async (id, nokkel) => (await pool.query('SELECT lenke, verdier FROM varsler WHERE user_id = ? AND nokkel = ? ORDER BY id', [id, nokkel]))[0];
         // Annen er lagt til i Prod og Lyd og lys, men ikke inne. Medlemmet er lagt til i Prod og inne.

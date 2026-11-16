@@ -120,7 +120,7 @@ function kanLenke(a, b) {
 }
 
 // tenantId -> { klienter: Set<ws>, kanaler: Map<id, {id, navn, tilgang}>, medlemmer: Map<kanalId, Map<userId, varsle>>,
-//              basePath, nesteKilde, statusTimer }
+//              rolletilgang: Map<kanalId, Set<userId>> (v1.92), basePath, nesteKilde, statusTimer }
 const rom = new Map();
 
 // 8192: et tilbud om en direkte forbindelse (v1.89) er noen kB på en maskin med mange nettverkskort. Lyden er 168 byte.
@@ -163,7 +163,7 @@ function kanalListe(r, ws) {
 /** Hvilke kanaler tilkoblingen får bruke (regelen står i intercomRepo.harTilgang), og det den ikke lenger får, tas bort. */
 function beregnTilgang(r, ws) {
     ws.tilgang = new Set([...r.kanaler.values()]
-        .filter((k) => intercomRepo.harTilgang(k, r.medlemmer, ws.userId, { admin: ws.admin, base: ws.base }))
+        .filter((k) => intercomRepo.harTilgang(k, r.medlemmer, ws.userId, { admin: ws.admin, base: ws.base, roller: r.rolletilgang }))
         .map((k) => k.id));
     ws.lytter = new Set([...ws.lytter].filter((k) => ws.tilgang.has(k)));
     ws.snakker = new Set([...ws.snakker].filter((k) => ws.tilgang.has(k)));
@@ -511,12 +511,14 @@ async function haandter(req, socket, head, url) {
     let tenant;
     let kanaler;
     let medlemmer;
+    let rolletilgang;
     try {
-        [bruker, tenant, kanaler, medlemmer] = await Promise.all([
+        [bruker, tenant, kanaler, medlemmer, rolletilgang] = await Promise.all([
             usersRepo.finn(v.tenantId, v.userId),
             tenantsRepo.hentTenantVedId(v.tenantId),
             intercomRepo.hentKanaler(v.tenantId),
             intercomRepo.hentMedlemmer(v.tenantId),
+            intercomRepo.hentRolletilgang(v.tenantId),
         ]);
     } catch {
         socket.destroy();
@@ -530,10 +532,11 @@ async function haandter(req, socket, head, url) {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
-        if (!rom.has(v.tenantId)) rom.set(v.tenantId, { klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), nesteKilde: 0, statusTimer: null, ute: new Map() });
+        if (!rom.has(v.tenantId)) rom.set(v.tenantId, { klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), rolletilgang: new Map(), nesteKilde: 0, statusTimer: null, ute: new Map() });
         const r = rom.get(v.tenantId);
         r.kanaler = new Map(kanaler.map((k) => [k.id, k]));
         r.medlemmer = medlemmer;
+        r.rolletilgang = rolletilgang;
         r.basePath = tenant.basePath;
         // De andre i rommet kan ha fått eller mistet kanaler siden sist (ruten varsler bare når noen er koblet til).
         for (const c of r.klienter) beregnTilgang(r, c);
@@ -603,9 +606,12 @@ async function haandter(req, socket, head, url) {
 async function oppdaterKanaler(tenantId) {
     const r = rom.get(Number(tenantId));
     if (!r) return;
-    const [kanaler, medlemmer] = await Promise.all([intercomRepo.hentKanaler(tenantId), intercomRepo.hentMedlemmer(tenantId)]);
+    const [kanaler, medlemmer, rolletilgang] = await Promise.all([
+        intercomRepo.hentKanaler(tenantId), intercomRepo.hentMedlemmer(tenantId), intercomRepo.hentRolletilgang(tenantId),
+    ]);
     r.kanaler = new Map(kanaler.map((k) => [k.id, k]));
     r.medlemmer = medlemmer;
+    r.rolletilgang = rolletilgang;
     for (const c of r.klienter) beregnTilgang(r, c);
     planStatus(r);
 }
@@ -626,6 +632,17 @@ async function sjekkAlle() {
         const stengt = !org || !org.aktiv || org.proveUte || !tenantsRepo.harModulIKart(moduler, tenantId, 'intercom');
         const personer = await intercomRepo.hentPersoner(tenantId, [...new Set(klienter.map((c) => c.userId))]);
         let endret = false;
+        // Tilgang med roller (v1.92): dagens bemanning og datoen endrer seg uten at noen rører kanalene. Leses på nytt, og bare
+        // når noe faktisk er endret, regnes tilgangen ut på nytt (for dem i øyeblikksbildet; en som kom til underveis, tas neste runde).
+        if (!stengt) {
+            const nye = await intercomRepo.hentRolletilgang(tenantId);
+            const tekst = (kart) => JSON.stringify([...kart].map(([k, sett]) => [k, [...sett].sort((a, b) => a - b)]).sort((a, b) => a[0] - b[0]));
+            if (tekst(nye) !== tekst(r.rolletilgang || new Map())) {
+                r.rolletilgang = nye;
+                for (const c of klienter) if (r.klienter.has(c)) beregnTilgang(r, c);
+                endret = true;
+            }
+        }
         for (const c of klienter) {
             const p = personer.get(c.userId);
             if (stengt) kast(c, KODE.stengt);

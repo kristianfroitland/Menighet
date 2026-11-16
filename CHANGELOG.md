@@ -2,6 +2,30 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.92.0 – 16. november 2026
+
+**Intercom: tilgang med roller, og ny tilgang virker med én gang.**
+
+- **Tilgang med roller.** En kanal med «bare de som er lagt til» kan nå også få roller (Intercom-kanaler → Tilgang).
+  Alle som har rollen som vanlig rolle, eller står i den på et møte eller en øvelse i dag og ikke har takket nei, får
+  bruke kanalen. Varsel ved aktivitet får fortsatt bare de som er lagt til.
+- **Rettet: den som fikk tilgang, så den ikke før intercomen ble åpnet på nytt.** Hadde personen ingen kanaler da
+  intercomen ble åpnet, sto det «ingen kanaler» til siden ble lastet på nytt (på iPhone som app: lukket og åpnet). Nå
+  sjekker siden selv hvert 15. sekund og hver gang den vises igjen, og laster seg på nytt når personen har fått en kanal.
+- **Rettet: en kanal du nettopp hadde fått, sto med lytting av.** Telefonen husket hvilke kanaler du lyttet på, og en ny
+  kanal var ikke med i den lista, så ingen hørte noe der. Nå er lytting på for en kanal du får, både mens intercomen er
+  åpen og når du åpner den igjen. En kanal du har slått av selv, står fortsatt av.
+- Intercomen leser rollene på nytt hvert minutt, så endringer i bemanningen og et nytt døgn slår gjennom av seg selv.
+
+**Drift**
+
+- Migrering 088 (rollene på kanalene). Ingen nye miljøvariabler.
+
+**Tester**
+
+- Tilgang med roller over sentralbordet (vanlig rolle, møtet i dag, øvelsen i dag, takket nei, i morgen, en annen
+  organisasjons rolle, skjemaet uten rollene) i test-intercom, og intercomsiden i en ekte nettleser i test-nettleser.
+
 ## 1.91.0 – 15. november 2026
 
 **API og webhooks: andre systemer kan lese fra Showflow og få beskjed når noe endres.**

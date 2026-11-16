@@ -25,7 +25,7 @@
     function lagre() {
         try {
             localStorage.setItem(C.lagring, JSON.stringify({
-                lytt: [...valg.lytt], snakk: [...valg.snakk], volum: valg.volum, mik: valg.mik, utgang: valg.utgang,
+                lytt: [...valg.lytt], snakk: [...valg.snakk], volum: valg.volum, mik: valg.mik, utgang: valg.utgang, kjente: [...kjente],
             }));
         } catch (e) { /* privat vindu */ }
     }
@@ -38,6 +38,16 @@
         mik: (lagret && lagret.mik) || '',
         utgang: (lagret && lagret.utgang) || '',
     };
+    // Kanalene personen hadde sist (v1.92). En kanal som er ny siden da (personen er lagt til, eller den er laget), lyttes det
+    // på med én gang: valgene over husker bare det som ble valgt, så en ny kanal sto ellers av, og ingen hørte noe der.
+    // Lagret fra før 1.92 (uten `kjente`): kanalene som er der nå, regnes som kjente, så ingen valg endres.
+    const kjente = new Set(lagret && Array.isArray(lagret.kjente) ? lagret.kjente : C.kanaler.map((k) => k.id));
+    let nyeVedStart = false;
+    for (const k of C.kanaler) {
+        if (!kjente.has(k.id)) { valg.lytt.add(k.id); nyeVedStart = true; }
+        kjente.add(k.id);
+    }
+    if (nyeVedStart) lagre();
 
     // ---------- Tilstand ----------
     let kanaler = C.kanaler;
@@ -138,6 +148,13 @@
             || !!kanaler[i].medlem !== !!k.medlem || !!kanaler[i].varsle !== !!k.varsle);
         kanaler = nye;
         for (const sett of [valg.lytt, valg.snakk]) for (const k of [...sett]) if (!ider.has(k)) sett.delete(k);
+        // En kanal personen nettopp har fått: lytt på den (v1.92). En som forsvant, glemmes, så den lyttes på igjen om den kommer tilbake.
+        const nyLytting = nye.filter((k) => !kjente.has(k.id));
+        for (const k of nyLytting) valg.lytt.add(k.id);
+        kjente.clear();
+        for (const id of ider) kjente.add(id);
+        if (nyLytting.length) forbindelse.sendJson({ type: 'lytt', kanaler: [...valg.lytt] });
+        if (nyLytting.length || endret) lagre();
         if (endret) tegnKanaler();
     }
 

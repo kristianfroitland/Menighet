@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 15. november 2026, v1.91.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 16. november 2026, v1.92.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -246,8 +246,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 **D. Intercom videre**
 
 17. **Prøv på ekte utstyr** — første prøve på iPhone som app (9. nov) ga ingen lyd fra mikrofonen; 1.84.1 tar opp på en måte iPhone
-    tåler, med reserve, beskjed og lydstatus. Prøv igjen, også i Safari-fanen. — telefoner (iPhone og Android, med skjermen låst og ulåst), push-varsel ved aktivitet, og
-    basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen.
+    tåler. **Virket på to iPhoner som app 15. nov** (under prøven uten internett). **Gjenstår:** Android, iPhone i Safari-fanen, med
+    skjermen låst, push-varsel ved aktivitet, og basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen.
 18. ~~**iPhone: lyden stopper når skjermen låses**~~ — **gjort i 1.86.0:** på telefon står det hva som gjelder (skjermen holdes
     på, eller «Hold skjermen på» når telefonen ikke tillater det), og «Lyden var av …» når du kommer tilbake etter at lydmotoren
     har stått. **Gjenstår (⚑ App Store):** en app-innpakning, hvis låst skjerm blir et problem i praksis. En nettside kan ikke
@@ -256,8 +256,12 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
     organisasjonen, hentet av seg selv på en ny maskin, og lydkortet funnet igjen på navnet.
 20b. ~~**Intercom uten internett**~~ — **gjort i 1.89.0** (valgt av brukeren 13. nov 2026: direkte mellom enhetene): enhetene
     lenker seg til hverandre mens nettet virker, og lyden går direkte på lokalnettet når serveren ikke svarer. Også
-    basestasjonen. **Gjenstår:** prøve på et ekte nett med telefoner (bare prøvd med nettlesere på samme maskin), og
-    eventuelt en lokal sentral i kirken (⚑) hvis reserven ikke holder: den ville også latt nye koble seg til uten internett.
+    basestasjonen. **Prøvd av brukeren 15. nov 2026** med to iPhoner som app på kirkens wifi: virket. **Gjenstår:** Android og
+    basestasjonen på et ekte nett, og eventuelt en lokal sentral i kirken (⚑) hvis reserven ikke holder: den ville også latt nye
+    koble seg til uten internett.
+
+20c. ~~**Tilgang til kanaler med roller**~~ — **gjort i 1.92.0** (ønsket av brukeren 16. nov 2026): roller på en kanal gir tilgang til
+    dem som har rollen som vanlig rolle eller står i den i dag. Samtidig rettet: ny tilgang synes med én gang, og en ny kanal lyttes på.
 
 **E. Salg og demo** — **gjort i 1.85.0:**
 
@@ -361,8 +365,8 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 0. **Fase 6 D, punkt 17:** intercomen på ekte telefoner (prøv 1.84.1 og 1.86 på iPhone) og basestasjonen med et ekte lydkort.
    Resten av Fase 6 er gjort i 1.83.1–1.86.0.
 1. ~~**Drift:** Showflow inn i Vaktbikkja~~ — sto der alt (Fase 0).
-2. **Prøve for hånd:** intercomen på ekte telefoner (iPhone og Android) og basestasjonen med et ekte lydkort mot det kablede
-   anlegget (1.81), reserven uten internett på kirkens wifi (1.89), prøveperioden fra start til slutt med din egen e-post,
+2. **Prøve for hånd:** intercomen på Android og basestasjonen med et ekte lydkort mot det kablede anlegget (1.81; iPhone som app og
+   reserven uten internett virket 15. nov), prøveperioden fra start til slutt med din egen e-post,
    PDF-arket på en ekte iPhone som app (1.73), og kontrollrommet på Windows (Mac virket).
 2b. ~~**Delte notater på punktene**~~ — **gjort i 1.88.0** (ønsket av brukeren 12. nov): del med roller på møtet eller alle,
    valget huskes, og live-visningen får notatet med én gang.
