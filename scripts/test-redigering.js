@@ -165,13 +165,20 @@ async function kjor(basis, A, Bo) {
         const [r] = await pool.query('SELECT k.kjoreplan_item_id, k.role_id FROM kjoreplan_item_roller k JOIN staffing_roles s ON s.id = k.role_id WHERE s.tenant_id = ? ORDER BY 1, 2', [A.tenantId]);
         const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_maler WHERE tenant_id = ?', [A.tenantId]);
         const [s] = await pool.query('SELECT s.meeting_id, s.user_id, s.onsker_user_id FROM mote_styring s JOIN meetings m ON m.id = s.meeting_id WHERE m.tenant_id = ? ORDER BY s.meeting_id', [A.tenantId]);
-        return JSON.stringify({ m, p, t, v, r, s, maler: Number(n), filM1: fs.existsSync(filM1.sti) });
+        // Rollene og intercomkanalene på møtene (v1.93): et skjema som lager en av dem, skal også fanges når det ikke skal få.
+        const [sr] = await pool.query('SELECT id, navn, meeting_id FROM staffing_roles WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
+        const [ik] = await pool.query(
+            `SELECT k.id, k.navn, k.meeting_id, (SELECT GROUP_CONCAT(kr.role_id ORDER BY kr.role_id) FROM intercom_kanal_roller kr WHERE kr.kanal_id = k.id) AS roller
+               FROM intercom_kanaler k WHERE k.tenant_id = ? ORDER BY k.id`, [A.tenantId]);
+        return JSON.stringify({ m, p, t, v, r, s, sr, ik, maler: Number(n), filM1: fs.existsSync(filM1.sti) });
     }
 
     // ---------------------------------------------------------------
     overskrift('Møteredigering: hvem som får, og CSRF');
     // ---------------------------------------------------------------
     const [p1, p2] = A.m1Punkter;
+    // En kanal på møtet (v1.93), så «lagre» og «slett» har noe å endre.
+    const motekanal = await require('../src/repos/intercom').opprettMoteKanal(A.tenantId, A.m1, 'Fra testen');
     const moteRuter = [
         ['/oppdater-detaljer', { dato: '2099-04-01', tid: '12:00', tittel: 'Endret', notat: 'x' }],
         ['/oppdater-bemanning', { [`rolle_${A.lyd}_personer`]: A.fri }],
@@ -202,6 +209,10 @@ async function kjor(basis, A, Bo) {
         ['/planbilde/logo/fjern', {}],
         // Kjøreplanen som utkast (v1.82): møtet er publisert, så «gjør til utkast» endrer noe.
         ['/publiser', { publisert: '0' }],
+        // Intercomkanalene på møtet (v1.93).
+        ['/intercom', { navn: 'Kamera/TV' }],
+        [`/intercom/${motekanal}/lagre`, { navn: 'Endret', rolle: String(A.lyd) }],
+        [`/intercom/${motekanal}/slett`, {}],
     ];
     // Øvelse og bilde på møtet under løkka: uten dem kunne ikke «fjern» endret noe, og testen ikke feilet.
     await meetingsRepo.settOvelse(A.tenantId, A.m1, { dato: '2099-03-01', tid: '09:00' });

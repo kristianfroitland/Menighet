@@ -196,6 +196,7 @@ async function urorteEtter(tilkobling, tenantId, serieId, etter) {
             AND NOT EXISTS (SELECT 1 FROM mote_sondagsskole s WHERE s.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM mat_mote f WHERE f.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM design_bestillinger d WHERE d.meeting_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM intercom_kanaler ik WHERE ik.meeting_id = m.id)
             AND NOT EXISTS (SELECT 1 FROM kjoreplan_items k JOIN kjoreplan_vedlegg v ON v.kjoreplan_item_id = k.id
                              WHERE k.meeting_id = m.id)`,
         [tenantId, serieId, etter]

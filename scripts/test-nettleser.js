@@ -1184,6 +1184,46 @@ async function kjor(chromium, o) {
         }
 
         // ---------------------------------------------------------------
+        overskrift('Intercomkanaler på et møte (v1.93): kortet under Rediger');
+        // ---------------------------------------------------------------
+        {
+            const { iDag } = require('../src/helpers');
+            const mId = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '19:00', tittel: 'Konsert med kamera', notat: '' });
+            const kamera = await staffingRolesRepo.opprettForMote(o.tenantId, mId, 'Konsertkamera');
+            await meetingsRepo.settTildelinger(o.tenantId, mId, [{ roleId: kamera, userId: o.moteleder }]);
+            const RED = `${basis}${o.B}/mote/${mId}/rediger`;
+            await side.goto(`${RED}#intercom`);
+            sjekk('kortet står på redigeringssiden, uten kanaler', [await side.isVisible('#intercom'), (await side.textContent('#intercom')).includes(nb['motekanal.ingen'])], [true, true]);
+            await side.fill('#ny-motekanal', 'Kamera/TV');
+            await Promise.all([side.waitForNavigation(), side.click('#intercom form[action$="/intercom"] button[type="submit"]')]);
+            const [kanal] = await intercomRepo.hentMoteKanaler(o.tenantId, mId);
+            sjekk('«Legg til»: kanalen står i kortet, og siden er tilbake ved kortet',
+                [kanal && kanal.navn, kanal && await side.inputValue(`#motekanal-${kanal.id}`), new URL(side.url()).hash], ['Kamera/TV', 'Kamera/TV', '#intercom']);
+            const rad = side.locator('.intercom-motekanal');
+            await rad.getByLabel('Konsertkamera').check();
+            await Promise.all([side.waitForNavigation(), rad.locator('form[action$="/lagre"] button[type="submit"]').click()]);
+            sjekk('krysser av rollen og lagrer: lagret, og avkrysset når siden kommer tilbake',
+                [(await intercomRepo.hentMoteKanaler(o.tenantId, mId))[0].roller, await side.locator('.intercom-motekanal').getByLabel('Konsertkamera').isChecked()], [[kamera], true]);
+            await side.setViewportSize({ width: 375, height: 800 });
+            await side.goto(`${RED}#intercom`);
+            sjekk('på telefon: siden må ikke rulles sidelengs', await side.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+            await bilde(side, 'motekanal-mobil');
+            await side.setViewportSize({ width: 1280, height: 720 });
+            await side.goto(`${RED}#intercom`);
+            await bilde(side, 'motekanal');
+            const ml = await kontekstFor('moteleder');
+            const koblet = await kobleTil(ml.side);
+            const rekkefolge = await ml.side.$$eval('.intercom-kanal', (k) => k.map((el) => Number(el.dataset.kanal)));
+            sjekk('møtelederen står i rollen: kanalen står øverst i intercomen', [koblet, rekkefolge[0]], [true, kanal.id]);
+            await ml.k.close();
+            side.once('dialog', (d) => d.accept());
+            await Promise.all([side.waitForNavigation(), side.click('.intercom-motekanal form[action$="/slett"] button')]);
+            sjekk('«Slett» med bekreftelse: kanalen er borte, og kortet sier det', [(await intercomRepo.hentMoteKanaler(o.tenantId, mId)).length,
+                (await side.textContent('#intercom')).includes(nb['motekanal.ingen'])], [0, true]);
+            await meetingsRepo.slett(o.tenantId, mId);
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Notestativet under øvelsen (v1.87): følger lista styreren kjører');
         // ---------------------------------------------------------------
         {

@@ -846,6 +846,97 @@ async function main() {
             await pool.query('DELETE FROM user_vanlige_roller WHERE user_id = ?', [A.medlem]);
         }
 
+        overskrift('Kanaler på et møte (v1.93)');
+        {
+            const { iDag } = require('../src/helpers');
+            const idag = iDag();
+            const [mm] = await pool.query("INSERT INTO meetings (tenant_id, dato, tid, tittel) VALUES (?, ?, '19:00', 'Konsertkveld')", [A.tenantId, idag]);
+            const moteId = mm.insertId;
+            await pool.query("INSERT INTO staffing_roles (tenant_id, navn, rekkefolge) VALUES (?, 'Regi', 5)", [A.tenantId]);
+            const regi = (await pool.query("SELECT id FROM staffing_roles WHERE tenant_id = ? AND navn = 'Regi'", [A.tenantId]))[0][0].id;
+            const [mr] = await pool.query("INSERT INTO staffing_roles (tenant_id, navn, rekkefolge, meeting_id) VALUES (?, 'Konsertkamera', 1, ?)", [A.tenantId, moteId]);
+            const kamera = mr.insertId;
+            const [annet] = await pool.query("INSERT INTO meetings (tenant_id, dato, tid, tittel) VALUES (?, ?, '10:00', 'Annet møte')", [A.tenantId, idag]);
+            const [annenRolle] = await pool.query("INSERT INTO staffing_roles (tenant_id, navn, rekkefolge, meeting_id) VALUES (?, 'Annet møtes rolle', 1, ?)", [A.tenantId, annet.insertId]);
+            await pool.query("INSERT INTO staffing_roles (tenant_id, navn, rekkefolge) VALUES (?, 'B-regi', 1)", [Bo.tenantId]);
+            const bRegi = (await pool.query("SELECT id FROM staffing_roles WHERE tenant_id = ? AND navn = 'B-regi'", [Bo.tenantId]))[0][0].id;
+            await pool.query("INSERT INTO tildelinger (meeting_id, role_id, user_id, svar) VALUES (?, ?, ?, 'venter'), (?, ?, ?, 'bekreftet')",
+                [moteId, kamera, A.tredje, moteId, regi, A.ansatt]);
+            const MK = `${A.B}/mote/${moteId}`;
+            const csrfM = csrfFra((await admin.hent(`${MK}/rediger`)).tekst);
+            const moteKanaler = () => intercomRepo.hentMoteKanaler(A.tenantId, moteId);
+            // Admin har alltid tilgang, så det admin ser, er bare lista over dagens kanaler.
+            const adm = await koble(admin, A);
+            side = await admin.hent(`${MK}/rediger`);
+            sjekk('redigeringssiden har intercomkanalene, med skjemaet for en ny', [side.tekst.includes('id="intercom"'), side.tekst.includes(`action="${MK}/intercom"`)], [true, true]);
+            await admin.post(`${MK}/intercom`, { navn: 'Uten CSRF' });
+            const medlemSvar = await medlem.post(`${MK}/intercom`, { csrf: csrfFra((await medlem.hent(A.B + '/min-konto')).tekst), navn: 'Medlem' });
+            sjekk('uten CSRF, og som medlem: ingen kanal', [medlemSvar.status, (await moteKanaler()).length], [403, 0]);
+            const csrfMl = csrfFra((await moteleder.hent(`${MK}/rediger`)).tekst);
+            r = await moteleder.post(`${MK}/intercom`, { csrf: csrfMl, navn: '  Konsert  ' });
+            const [kon] = await moteKanaler();
+            await ventPaa(() => kanalerI(tr).includes(kon.id) && kanalerI(an).includes(kon.id));
+            sjekk('møtelederen lager en kanal: alle som står på møtet får den med én gang (ingen roller valgt), de andre ikke',
+                [r.sted, kon.navn, kanalerI(tr).includes(kon.id), kanalerI(an).includes(kon.id), kanalerI(m).includes(kon.id)], [`${MK}/rediger#intercom`, 'Konsert', true, true, false]);
+            sjekk('...møtets kanal står først, og står ikke under Innstillinger',
+                [kanalerI(tr)[0], (await admin.hent(A.B + '/intercom/kanaler')).tekst.includes('value="Konsert"')], [kon.id, false]);
+            await admin.post(`${MK}/intercom/${kon.id}/lagre`, { csrf: csrfM, navn: 'Kamera/TV', rolle: [String(kamera), String(annenRolle.insertId), String(bRegi)] });
+            await ventPaa(() => !kanalerI(an).includes(kon.id));
+            sjekk('bare møtets rolle Konsertkamera: den som står i den, beholder kanalen, den andre på møtet mister den; en rolle fra et annet møte eller en annen organisasjon blir ikke med',
+                [kanalerI(tr).includes(kon.id), kanalerI(an).includes(kon.id), (await moteKanaler())[0]], [true, false, { id: kon.id, navn: 'Kamera/TV', roller: [kamera] }]);
+            await pool.query('INSERT IGNORE INTO user_vanlige_roller (user_id, role_id) VALUES (?, ?)', [A.medlem, regi]);
+            await admin.post(`${MK}/intercom/${kon.id}/lagre`, { csrf: csrfM, navn: 'Kamera/TV', rolle: [String(kamera), String(regi)] });
+            const sammeNavn = (await moteKanaler())[0].roller.slice().sort((x, y) => x - y);
+            await ventPaa(() => kanalerI(an).includes(kon.id));
+            await vent(300);
+            sjekk('med rollen Regi: den som står i den på møtet, får kanalen, men ikke den som bare har Regi som vanlig rolle',
+                [kanalerI(an).includes(kon.id), kanalerI(m).includes(kon.id)], [true, false]);
+            await admin.post(`${MK}/intercom/${kon.id}/lagre`, { csrf: csrfM, navn: 'Kamera/TV', rolle: String(kamera) });
+            sjekk('...rollene lagres også når navnet er det samme', [sammeNavn, (await moteKanaler())[0].roller], [[kamera, regi].sort((x, y) => x - y), [kamera]]);
+            await pool.query("UPDATE tildelinger SET svar = 'avslatt' WHERE meeting_id = ? AND user_id = ?", [moteId, A.tredje]);
+            await ventPaa(() => !kanalerI(tr).includes(kon.id), 4000);
+            sjekk('...takker nei: mister den (minuttsjekken)', kanalerI(tr).includes(kon.id), false);
+            await pool.query("UPDATE tildelinger SET svar = 'bekreftet' WHERE meeting_id = ? AND user_id = ?", [moteId, A.tredje]);
+            await ventPaa(() => kanalerI(tr).includes(kon.id), 4000);
+            await pool.query('UPDATE meetings SET dato = DATE_ADD(dato, INTERVAL 1 DAY) WHERE id = ?', [moteId]);
+            await ventPaa(() => !kanalerI(tr).includes(kon.id) && !kanalerI(adm).includes(kon.id), 4000);
+            sjekk('møtet er i morgen: kanalen er ikke i intercomen i dag (minuttsjekken tar den bort, også for admin)',
+                [kanalerI(tr).includes(kon.id), kanalerI(adm).includes(kon.id), (await intercomRepo.hentKanaler(A.tenantId)).some((k) => k.id === kon.id)], [false, false, false]);
+            await pool.query("UPDATE meetings SET ovelse_dato = ?, ovelse_tid = '17:00' WHERE id = ?", [idag, moteId]);
+            await ventPaa(() => kanalerI(tr).includes(kon.id), 4000);
+            sjekk('...men øvelsen er i dag: da er den med', kanalerI(tr).includes(kon.id), true);
+
+            await tilgang(kon.id, { tilgang: 'alle' });
+            await admin.post(`${A.B}/intercom/kanaler/${kon.id}/endre`, { csrf: csrf3, navn: 'Kapret' });
+            await admin.post(`${A.B}/intercom/kanaler/${kon.id}/slett`, { csrf: csrf3 });
+            await admin.post(`${A.B}/mote/${annet.insertId}/intercom/${kon.id}/slett`, { csrf: csrfM });
+            await admin.post(`${A.B}/mote/${annet.insertId}/intercom/${kon.id}/lagre`, { csrf: csrfM, navn: 'Kapret' });
+            const bCsrf = csrfFra((await adminB.hent(Bo.B + '/min-konto')).tekst);
+            await adminB.post(`${Bo.B}/mote/${moteId}/intercom/${kon.id}/slett`, { csrf: bCsrf });
+            sjekk('Innstillinger, et annet møtes sider og en annen organisasjon kan ikke endre eller slette møtets kanal',
+                (await pool.query('SELECT navn, tilgang, meeting_id FROM intercom_kanaler WHERE id = ?', [kon.id]))[0][0], { navn: 'Kamera/TV', tilgang: 'medlemmer', meeting_id: moteId });
+            const k1Navn = (await intercomRepo.hentKanaler(A.tenantId)).find((k) => k.id === k1).navn;
+            sjekk('...og en annen organisasjon kan ikke lage en kanal på møtet', [await intercomRepo.opprettMoteKanal(Bo.tenantId, moteId, 'Fra B'), (await moteKanaler()).length], [null, 1]);
+            sjekk('...og en fast kanal kan ikke endres fra et møte', [await intercomRepo.lagreMoteKanal(A.tenantId, moteId, k1, { navn: 'Kapret' }),
+                (await intercomRepo.hentKanaler(A.tenantId)).find((k) => k.id === k1).navn], [false, k1Navn]);
+            r = await admin.post(`${MK}/intercom`, { csrf: csrfM, navn: '   ' });
+            sjekk('et tomt navn avvises med en forklaring', [r.sted, (await moteKanaler()).length], [`${MK}/rediger?motekanalFeil=tomt#intercom`, 1]);
+            for (let i = 0; i < intercomRepo.MAKS_MOTEKANALER; i++) r = await admin.post(`${MK}/intercom`, { csrf: csrfM, navn: `K${i}` });
+            sjekk(`høyst ${intercomRepo.MAKS_MOTEKANALER} kanaler på et møte`, [(await moteKanaler()).length, r.sted], [intercomRepo.MAKS_MOTEKANALER, `${MK}/rediger?motekanalFeil=fullt#intercom`]);
+            r = await admin.post(`${MK}/intercom/${kon.id}/slett`, { csrf: csrfM });
+            await ventPaa(() => !kanalerI(tr).includes(kon.id));
+            sjekk('slettet fra møtet: borte fra intercomen med én gang', [r.sted, kanalerI(tr).includes(kon.id), (await moteKanaler()).length],
+                [`${MK}/rediger#intercom`, false, intercomRepo.MAKS_MOTEKANALER - 1]);
+            const igjen = (await moteKanaler()).map((k) => k.id);
+            await ventPaa(() => igjen.every((id) => kanalerI(adm).includes(id)));
+            await pool.query('DELETE FROM meetings WHERE id IN (?)', [[moteId, annet.insertId]]);
+            await ventPaa(() => kanalerI(tr).length === 2 && !igjen.some((id) => kanalerI(adm).includes(id)), 4000);
+            sjekk('møtet slettes: kanalene følger med, også ut av intercomen (minuttsjekken)',
+                [Number((await pool.query('SELECT COUNT(*) AS n FROM intercom_kanaler WHERE meeting_id = ?', [moteId]))[0][0].n), kanalerI(tr), igjen.some((id) => kanalerI(adm).includes(id))],
+                [0, [k1, k3], false]);
+            adm.lukk();
+        }
+
         overskrift('Varsel når det skjer noe på en kanal (v1.83)');
         const varslerFor = async (id, nokkel) => (await pool.query('SELECT lenke, verdier FROM varsler WHERE user_id = ? AND nokkel = ? ORDER BY id', [id, nokkel]))[0];
         // Annen er lagt til i Prod og Lyd og lys, men ikke inne. Medlemmet er lagt til i Prod og inne.

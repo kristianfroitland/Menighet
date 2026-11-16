@@ -1867,12 +1867,14 @@ async function kjor() {
         await meetingsRepo.settPlanSkjul(T, medValgUnderBildet.id, []);
         const medSluttTekst = (await moterI(sOvelse))[7];
         await meetingsRepo.settSluttTekst(T, medSluttTekst.id, 'mote', 'Kirkekaffe');
+        const medIntercom = (await moterI(sOvelse))[8];
+        await require('../src/repos/intercom').opprettMoteKanal(T, medIntercom.id, 'Kamera/TV');
         await meetingsRepo.settOvelse(T, medOvelse.id, { dato: medOvelse.dato, tid: '09:00' });
         await meetingsRepo.settPlanbilde(T, medToppbilde.id, 'toppbilde', 'zz-test.png');
         await meetingsRepo.settPlanbilde(T, medLogo.id, 'logo', 'zz-test.png');
         await serierRepo.stopp(T, sOvelse, { idag: IDAG });
-        const [igjenOvelse] = await pool.query('SELECT id FROM meetings WHERE id IN (?) ORDER BY dato', [[medOvelse.id, medToppbilde.id, medLogo.id, medEgenType.id, medFjernetRolle.id, medValgUnderBildet.id, medSluttTekst.id]]);
-        sjekk('stopp: et møte med øvelse, toppbilde, logo, egen rolle, fjernet rolle eller valg under bildet eller egen sluttekst er ikke urørt, og blir', igjenOvelse.map((r) => r.id), [medOvelse.id, medToppbilde.id, medLogo.id, medEgenType.id, medFjernetRolle.id, medValgUnderBildet.id, medSluttTekst.id]);
+        const [igjenOvelse] = await pool.query('SELECT id FROM meetings WHERE id IN (?) ORDER BY dato', [[medOvelse.id, medToppbilde.id, medLogo.id, medEgenType.id, medFjernetRolle.id, medValgUnderBildet.id, medSluttTekst.id, medIntercom.id]]);
+        sjekk('stopp: et møte med øvelse, toppbilde, logo, egen rolle, fjernet rolle, valg under bildet, egen sluttekst eller en intercomkanal er ikke urørt, og blir', igjenOvelse.map((r) => r.id), [medOvelse.id, medToppbilde.id, medLogo.id, medEgenType.id, medFjernetRolle.id, medValgUnderBildet.id, medSluttTekst.id, medIntercom.id]);
         const stopp = await serierRepo.stopp(T, s3, { idag: IDAG });
         const [igjen] = await pool.query('SELECT id, dato, serie_id FROM meetings WHERE id IN (?)', [r3.map((r) => r.id)]);
         sjekk('stopp: bemannet og chattet kommende møte blir, resten av de kommende slettes',

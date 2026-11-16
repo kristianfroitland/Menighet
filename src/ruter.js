@@ -56,7 +56,7 @@ function pakkInn(fn) {
  * («Unknown column 'NaN'»): feilsiden (og et feilvarsel) for noe som bare er en adresse som ikke finnes.
  * Express 5 har ikke lenger `/:id(\d+)`. Et nytt navn på en id i en adresse må inn her.
  */
-const TALLPARAMETRE = ['id', 'punktId', 'vedleggId', 'meldingId', 'sangId', 'oppgaveId', 'arrId', 'rolleId', 'filId', 'bytteId', 'moteId', 'leveringId'];
+const TALLPARAMETRE = ['id', 'punktId', 'vedleggId', 'meldingId', 'sangId', 'oppgaveId', 'arrId', 'rolleId', 'filId', 'bytteId', 'moteId', 'leveringId', 'kanalId'];
 const ER_ID = /^[1-9]\d{0,14}$/;
 
 function lagRouter(opsjoner) {

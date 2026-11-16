@@ -632,12 +632,15 @@ async function sjekkAlle() {
         const stengt = !org || !org.aktiv || org.proveUte || !tenantsRepo.harModulIKart(moduler, tenantId, 'intercom');
         const personer = await intercomRepo.hentPersoner(tenantId, [...new Set(klienter.map((c) => c.userId))]);
         let endret = false;
-        // Tilgang med roller (v1.92): dagens bemanning og datoen endrer seg uten at noen rører kanalene. Leses på nytt, og bare
-        // når noe faktisk er endret, regnes tilgangen ut på nytt (for dem i øyeblikksbildet; en som kom til underveis, tas neste runde).
+        // Tilgang med roller (v1.92) og kanalene på et møte (v1.93): dagens bemanning og datoen endrer seg uten at noen rører
+        // kanalene, og et møtes kanaler kommer og går med dagen. Leses på nytt, og bare når noe faktisk er endret, regnes tilgangen
+        // ut på nytt (for dem i øyeblikksbildet; en som kom til underveis, tas neste runde).
         if (!stengt) {
-            const nye = await intercomRepo.hentRolletilgang(tenantId);
+            const [nyeKanaler, nye] = await Promise.all([intercomRepo.hentKanaler(tenantId), intercomRepo.hentRolletilgang(tenantId)]);
             const tekst = (kart) => JSON.stringify([...kart].map(([k, sett]) => [k, [...sett].sort((a, b) => a - b)]).sort((a, b) => a[0] - b[0]));
-            if (tekst(nye) !== tekst(r.rolletilgang || new Map())) {
+            const kanalTekst = (liste) => JSON.stringify(liste.map((k) => [k.id, k.navn, k.tilgang]));
+            if (kanalTekst(nyeKanaler) !== kanalTekst([...r.kanaler.values()]) || tekst(nye) !== tekst(r.rolletilgang || new Map())) {
+                r.kanaler = new Map(nyeKanaler.map((k) => [k.id, k]));
                 r.rolletilgang = nye;
                 for (const c of klienter) if (r.klienter.has(c)) beregnTilgang(r, c);
                 endret = true;

@@ -252,6 +252,57 @@
     </div>
     <% } %>
 
+    <%# Intercomkanalene på møtet (v1.93): finnes bare for dette møtet, og er med i intercomen på møtedagen og øvelsesdagen
+        for dem som står på møtet (i kanalens roller, eller alle uten roller). De faste kanalene står under Innstillinger. %>
+    <% if (harModul(tenant, 'intercom')) { %>
+    <div class="kort" id="intercom">
+        <h2><%= t('motekanal.tittel') %></h2>
+        <p class="forklaring"><%= t('motekanal.forklaring') %></p>
+        <% if (motekanalFeil === 'tomt') { %><div class="melding feil" role="alert"><%= t('motekanal.feilTomt') %></div><% } %>
+        <% if (motekanalFeil === 'fullt') { %><div class="melding feil" role="alert"><%= t('motekanal.feilFullt', { maks: maksMotekanaler }) %></div><% } %>
+        <% if (motekanaler.length === 0) { %>
+            <p class="hjelpetekst"><%= t('motekanal.ingen') %></p>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% motekanaler.forEach(function (k) { %>
+                    <li class="mote-rad intercom-motekanal">
+                        <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/intercom/<%= k.id %>/lagre">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <label for="motekanal-<%= k.id %>"><%= t('motekanal.navn') %></label>
+                            <input type="text" id="motekanal-<%= k.id %>" name="navn" value="<%= k.navn %>" required maxlength="40">
+                            <% if (harModul(tenant, 'bemanning') && roller.length) { %>
+                            <fieldset class="visning-gruppe">
+                                <legend><%= t('motekanal.roller') %></legend>
+                                <p class="hjelpetekst"><%= t('motekanal.rollerHjelp') %></p>
+                                <% roller.forEach(function (r) { %>
+                                    <label class="visning-valg"><input type="checkbox" name="rolle" value="<%= r.id %>"<% if (k.roller.includes(r.id)) { %> checked<% } %>> <%= r.navn %></label>
+                                <% }); %>
+                            </fieldset>
+                            <% } %>
+                            <button type="submit" class="knapp liten"><%= t('felles.lagre') %></button>
+                        </form>
+                        <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/intercom/<%= k.id %>/slett" style="margin:0;"
+                              data-bekreft="<%= t('motekanal.bekreftSlett', { navn: k.navn }) %>">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <button type="submit" class="knapp liten faresone" aria-label="<%= t('felles.slett') %>: <%= k.navn %>"><%= t('felles.slett') %></button>
+                        </form>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+        <% if (motekanaler.length < maksMotekanaler) { %>
+        <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/intercom" class="verktoy-rad">
+            <input type="hidden" name="csrf" value="<%= csrf %>">
+            <label for="ny-motekanal"><%= t('motekanal.ny') %></label>
+            <div class="verktoy-linje">
+                <input type="text" id="ny-motekanal" name="navn" required maxlength="40" placeholder="<%= t('motekanal.nyHint') %>">
+                <button type="submit" class="knapp liten"><%= t('motekanal.leggTil') %></button>
+            </div>
+        </form>
+        <% } %>
+    </div>
+    <% } %>
+
     <%# Bildene skrives til disk, og er stengt i en demo (demoSperre stopper alle opplastinger). %>
     <% if (harModul(tenant, 'kjoreplan') && !tenant.demo) { %>
     <div class="kort" id="planbilder">

@@ -14,12 +14,32 @@ function rensNavn(navn) {
     return String(navn || '').replace(/\s+/g, ' ').trim().slice(0, MAKS_NAVN);
 }
 
-async function hentKanaler(tenantId) {
+const tilKanal = (r) => ({
+    id: r.id, navn: r.navn, rekkefolge: r.rekkefolge, tilgang: r.tilgang === 'medlemmer' ? 'medlemmer' : 'alle', moteId: r.meeting_id || null,
+});
+
+/**
+ * Kanalene i intercomen nå: de faste, og (v1.93) kanalene på et møte som er i dag eller har øvelsen i dag (norsk dato). Møtets
+ * kanaler står først: på en slik dag er det dem det gjelder. Alt som kobler folk til kanaler (sentralbordet, sidene,
+ * basestasjonen), bruker denne; Innstillinger → Intercom-kanaler viser bare de faste (`hentFasteKanaler`).
+ */
+async function hentKanaler(tenantId, idag = iDag()) {
     const [rader] = await pool.query(
-        'SELECT id, navn, rekkefolge, tilgang FROM intercom_kanaler WHERE tenant_id = ? ORDER BY rekkefolge, id',
+        `SELECT k.id, k.navn, k.rekkefolge, k.tilgang, k.meeting_id FROM intercom_kanaler k LEFT JOIN meetings m ON m.id = k.meeting_id
+          WHERE k.tenant_id = ? AND (k.meeting_id IS NULL OR m.dato = ? OR m.ovelse_dato = ?)
+          ORDER BY k.meeting_id IS NULL, k.meeting_id, k.rekkefolge, k.id`,
+        [tenantId, idag, idag]
+    );
+    return rader.map(tilKanal);
+}
+
+/** De faste kanalene (Innstillinger → Intercom-kanaler), uten møtenes. */
+async function hentFasteKanaler(tenantId) {
+    const [rader] = await pool.query(
+        'SELECT id, navn, rekkefolge, tilgang, meeting_id FROM intercom_kanaler WHERE tenant_id = ? AND meeting_id IS NULL ORDER BY rekkefolge, id',
         [tenantId]
     );
-    return rader.map((r) => ({ id: r.id, navn: r.navn, rekkefolge: r.rekkefolge, tilgang: r.tilgang === 'medlemmer' ? 'medlemmer' : 'alle' }));
+    return rader.map(tilKanal);
 }
 
 /**
@@ -68,15 +88,29 @@ async function hentRolletilgang(tenantId, idag = iDag()) {
            FROM intercom_kanal_roller kr
            JOIN intercom_kanaler k ON k.id = kr.kanal_id
            JOIN users u ON u.tenant_id = k.tenant_id
-          WHERE k.tenant_id = ? AND u.status = 'active' AND u.skjult = FALSE
+          WHERE k.tenant_id = ? AND k.meeting_id IS NULL AND u.status = 'active' AND u.skjult = FALSE
             AND (EXISTS (SELECT 1 FROM user_vanlige_roller v WHERE v.user_id = u.id AND v.role_id = kr.role_id)
               OR EXISTS (SELECT 1 FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id
                           WHERE t.user_id = u.id AND t.role_id = kr.role_id AND m.tenant_id = k.tenant_id
                             AND (m.dato = ? OR m.ovelse_dato = ?) AND t.svar <> 'avslatt'))`,
         [tenantId, idag, idag]
     );
+    // Kanalene på et møte (v1.93): de som står på møtet og ikke har takket nei, i en av kanalens roller, eller alle på møtet når
+    // kanalen ikke har roller. Bare møter som er i dag eller har øvelsen i dag (de andre er ikke i intercomen uansett).
+    const [paMote] = await pool.query(
+        `SELECT DISTINCT k.id AS kanal_id, t.user_id
+           FROM intercom_kanaler k
+           JOIN meetings m ON m.id = k.meeting_id
+           JOIN tildelinger t ON t.meeting_id = m.id
+           JOIN users u ON u.id = t.user_id
+          WHERE k.tenant_id = ? AND m.tenant_id = k.tenant_id AND (m.dato = ? OR m.ovelse_dato = ?) AND t.svar <> 'avslatt'
+            AND u.tenant_id = k.tenant_id AND u.status = 'active' AND u.skjult = FALSE
+            AND (NOT EXISTS (SELECT 1 FROM intercom_kanal_roller kr WHERE kr.kanal_id = k.id)
+                 OR EXISTS (SELECT 1 FROM intercom_kanal_roller kr WHERE kr.kanal_id = k.id AND kr.role_id = t.role_id))`,
+        [tenantId, idag, idag]
+    );
     const kart = new Map();
-    for (const r of rader) {
+    for (const r of [...rader, ...paMote]) {
         if (!kart.has(r.kanal_id)) kart.set(r.kanal_id, new Set());
         kart.get(r.kanal_id).add(r.user_id);
     }
@@ -112,7 +146,7 @@ async function kanalerFor(tenantId, userId, { admin = false, base = false } = {}
  * kanalens roller, bare organisasjonens egne (ikke et møtes). `undefined` = rør dem ikke (skjemaet viste dem ikke).
  */
 async function settTilgang(tenantId, kanalId, { tilgang, userIder, rolleIder }) {
-    const [[kanal]] = await pool.query('SELECT id FROM intercom_kanaler WHERE tenant_id = ? AND id = ?', [tenantId, kanalId]);
+    const [[kanal]] = await pool.query('SELECT id FROM intercom_kanaler WHERE tenant_id = ? AND id = ? AND meeting_id IS NULL', [tenantId, kanalId]);
     if (!kanal) return false;
     await pool.query('UPDATE intercom_kanaler SET tilgang = ? WHERE id = ?', [tilgang === 'medlemmer' ? 'medlemmer' : 'alle', kanal.id]);
     const onsket = [...new Set((userIder || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
@@ -157,7 +191,7 @@ async function opprettKanal(tenantId, navn) {
     const rent = rensNavn(navn);
     if (!rent) return null;
     const [[{ antall, storste }]] = await pool.query(
-        'SELECT COUNT(*) AS antall, COALESCE(MAX(rekkefolge), -1) AS storste FROM intercom_kanaler WHERE tenant_id = ?',
+        'SELECT COUNT(*) AS antall, COALESCE(MAX(rekkefolge), -1) AS storste FROM intercom_kanaler WHERE tenant_id = ? AND meeting_id IS NULL',
         [tenantId]
     );
     if (Number(antall) >= MAKS_KANALER) return 'fullt';
@@ -171,17 +205,69 @@ async function opprettKanal(tenantId, navn) {
 async function endreKanal(tenantId, id, navn) {
     const rent = rensNavn(navn);
     if (!rent) return false;
-    const [res] = await pool.query('UPDATE intercom_kanaler SET navn = ? WHERE tenant_id = ? AND id = ?', [rent, tenantId, id]);
+    const [res] = await pool.query('UPDATE intercom_kanaler SET navn = ? WHERE tenant_id = ? AND id = ? AND meeting_id IS NULL', [rent, tenantId, id]);
     return res.affectedRows > 0;
 }
 
 async function slettKanal(tenantId, id) {
-    const [res] = await pool.query('DELETE FROM intercom_kanaler WHERE tenant_id = ? AND id = ?', [tenantId, id]);
+    const [res] = await pool.query('DELETE FROM intercom_kanaler WHERE tenant_id = ? AND id = ? AND meeting_id IS NULL', [tenantId, id]);
+    return res.affectedRows > 0;
+}
+
+// ---------- Kanalene på et møte (v1.93) ----------
+
+const MAKS_MOTEKANALER = 8;
+
+/** Møtets kanaler med rollene de har: [{ id, navn, roller: [roleId] }]. */
+async function hentMoteKanaler(tenantId, moteId) {
+    const [rader] = await pool.query(
+        'SELECT id, navn FROM intercom_kanaler WHERE tenant_id = ? AND meeting_id = ? ORDER BY rekkefolge, id', [tenantId, moteId]);
+    if (!rader.length) return [];
+    const [roller] = await pool.query('SELECT kanal_id, role_id FROM intercom_kanal_roller WHERE kanal_id IN (?) ORDER BY role_id', [rader.map((r) => r.id)]);
+    return rader.map((r) => ({ id: r.id, navn: r.navn, roller: roller.filter((x) => x.kanal_id === r.id).map((x) => x.role_id) }));
+}
+
+/** Gir id-en, null ved tomt navn eller et møte som ikke er organisasjonens, eller 'fullt' (MAKS_MOTEKANALER). */
+async function opprettMoteKanal(tenantId, moteId, navn) {
+    const rent = rensNavn(navn);
+    if (!rent) return null;
+    const [[mote]] = await pool.query('SELECT id FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, moteId]);
+    if (!mote) return null;
+    const [[{ antall, storste }]] = await pool.query(
+        'SELECT COUNT(*) AS antall, COALESCE(MAX(rekkefolge), -1) AS storste FROM intercom_kanaler WHERE tenant_id = ? AND meeting_id = ?', [tenantId, mote.id]);
+    if (Number(antall) >= MAKS_MOTEKANALER) return 'fullt';
+    const [res] = await pool.query(
+        "INSERT INTO intercom_kanaler (tenant_id, navn, rekkefolge, tilgang, meeting_id) VALUES (?, ?, ?, 'medlemmer', ?)",
+        [tenantId, rent, Number(storste) + 1, mote.id]
+    );
+    return res.insertId;
+}
+
+/**
+ * Navnet og rollene på en av møtets kanaler. Rollene må gjelde møtet (organisasjonens, eller møtets egne). Ingen roller = alle
+ * som står på møtet. Gir false når kanalen ikke er møtets, eller navnet er tomt.
+ */
+async function lagreMoteKanal(tenantId, moteId, kanalId, { navn, rolleIder }) {
+    const rent = rensNavn(navn);
+    if (!rent) return false;
+    const [res] = await pool.query('UPDATE intercom_kanaler SET navn = ? WHERE tenant_id = ? AND meeting_id = ? AND id = ?', [rent, tenantId, moteId, kanalId]);
+    if (res.affectedRows === 0) return false;
+    const onsket = [...new Set((rolleIder || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    const [roller] = onsket.length
+        ? await pool.query('SELECT id FROM staffing_roles WHERE tenant_id = ? AND id IN (?) AND (meeting_id IS NULL OR meeting_id = ?)', [tenantId, onsket, moteId])
+        : [[]];
+    await pool.query('DELETE FROM intercom_kanal_roller WHERE kanal_id = ?', [Number(kanalId)]);
+    for (const r of roller) await pool.query('INSERT INTO intercom_kanal_roller (kanal_id, role_id) VALUES (?, ?)', [Number(kanalId), r.id]);
+    return true;
+}
+
+async function slettMoteKanal(tenantId, moteId, kanalId) {
+    const [res] = await pool.query('DELETE FROM intercom_kanaler WHERE tenant_id = ? AND meeting_id = ? AND id = ?', [tenantId, moteId, kanalId]);
     return res.affectedRows > 0;
 }
 
 async function flyttKanal(tenantId, id, retning) {
-    const alle = await hentKanaler(tenantId);
+    const alle = await hentFasteKanaler(tenantId);
     const i = alle.findIndex((k) => k.id === Number(id));
     const j = retning === 'opp' ? i - 1 : i + 1;
     if (i < 0 || j < 0 || j >= alle.length) return false;
@@ -297,5 +383,5 @@ async function slettBase(tenantId, id) {
     return res.affectedRows > 0;
 }
 
-module.exports = { MAKS_KANALER, MAKS_NAVN, rensNavn, hentKanaler, hentMedlemmer, hentKanalRoller, hentRolletilgang, harTilgang, kanalerFor, settTilgang, settVarsle, hentPersonerIOrg, opprettKanal, endreKanal, slettKanal, flyttKanal, hentPersoner, hentOrganisasjoner,
+module.exports = { MAKS_KANALER, MAKS_MOTEKANALER, MAKS_NAVN, rensNavn, hentKanaler, hentFasteKanaler, hentMoteKanaler, opprettMoteKanal, lagreMoteKanal, slettMoteKanal, hentMedlemmer, hentKanalRoller, hentRolletilgang, harTilgang, kanalerFor, settTilgang, settVarsle, hentPersonerIOrg, opprettKanal, endreKanal, slettKanal, flyttKanal, hentPersoner, hentOrganisasjoner,
     MAKS_BASER, MAKS_PORTER, rensPorter, hentBaser, lagreBase, slettBase };

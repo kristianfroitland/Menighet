@@ -2,6 +2,32 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.93.0 – 16. november 2026
+
+**Intercom: egne kanaler på hvert møte.**
+
+- **Kanaler på møtet.** Under «Rediger» på et møte er det et nytt kort, «Intercom på dette møtet». Der lager du kanaler som
+  bare gjelder det møtet (for eksempel «Kamera/TV» på en konsert), og krysser av hvilke roller på møtet som skal få hver
+  kanal. Også rollene som bare finnes på dette møtet kan velges. Ingen roller krysset av: alle som står på møtet.
+- Kanalene står i intercomen på møtedagen og øvelsesdagen, øverst i lista, for dem som står på møtet og ikke har takket nei
+  (og for admin og basestasjonen). Dagen etter er de borte av seg selv. Slettes møtet, slettes kanalene også.
+- De faste kanalene under Innstillinger → Intercom-kanaler virker som før, og en kanal på et møte vises ikke der.
+- Admin, ansatt og møteleder kan lage, endre og slette kanalene på møtet. Høyst 8 per møte. Endringer slår gjennom i
+  intercomen med én gang, også for dem som har den åpen.
+- Kanalene kopieres ikke når et møte kopieres eller lages fra en mal. Et møte i en serie med en egen kanal regnes som endret,
+  og blir ikke slettet om serien kortes ned.
+- Varsel ved aktivitet gjelder fortsatt bare dem som er lagt til en fast kanal.
+
+**Drift**
+
+- Migrering 089 (`intercom_kanaler.meeting_id`). Ingen nye miljøvariabler.
+
+**Tester**
+
+- Kanalene på et møte over sentralbordet (hvem som får dem, rollene, takket nei, møtet i morgen, øvelsen i dag, sletting av
+  møtet, grensen, andre møter og organisasjoner) i test-intercom, skjemaene i test-redigering, modulen i test-moduler, og
+  redigeringssiden med en kanal i test-crawl.
+
 ## 1.92.0 – 16. november 2026
 
 **Intercom: tilgang med roller, og ny tilgang virker med én gang.**

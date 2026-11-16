@@ -383,6 +383,10 @@ async function lagOrganisasjon() {
         { tittel: 'Blåbærsang på øvelse', type: 'sang', sangId: sang, erOvelse: true },
     ]);
     await staffingRepo.opprettForMote(T, kommende, 'Kamera');
+    // En intercomkanal på møtet med en rolle (v1.93): ellers tegnes aldri skjemaet for kanalen og rollene på redigeringssiden.
+    const icRepo = require('../src/repos/intercom');
+    const moteKanal = await icRepo.opprettMoteKanal(T, kommende, 'Kamera/TV');
+    await icRepo.lagreMoteKanal(T, kommende, moteKanal, { navn: 'Kamera/TV', rolleIder: [lyd] });
     await meetingsRepo.settPlanbilde(T, kommende, 'toppbilde', 'a.png');
     await tenantsRepo.settPlanbilde(T, 'logo', 'b.png');
     await meetingsRepo.settTildelinger(T, kommende, [

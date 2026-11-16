@@ -139,7 +139,8 @@ const kanalSide = (req) => `${req.tenant.basePath}/intercom/kanaler`;
 
 router.get('/kanaler', kreverAnsattEllerHoyere, async (req, res) => {
     const [kanaler, medlemmer, personer, kanalRoller, roller] = await Promise.all([
-        intercomRepo.hentKanaler(req.tenant.id),
+        // Bare de faste (v1.93): kanalene på et møte settes opp på møtet.
+        intercomRepo.hentFasteKanaler(req.tenant.id),
         intercomRepo.hentMedlemmer(req.tenant.id),
         intercomRepo.hentPersonerIOrg(req.tenant.id),
         intercomRepo.hentKanalRoller(req.tenant.id),

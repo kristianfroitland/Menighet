@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 16. november 2026, v1.92.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 16. november 2026, v1.93.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -262,6 +262,8 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 
 20c. ~~**Tilgang til kanaler med roller**~~ — **gjort i 1.92.0** (ønsket av brukeren 16. nov 2026): roller på en kanal gir tilgang til
     dem som har rollen som vanlig rolle eller står i den i dag. Samtidig rettet: ny tilgang synes med én gang, og en ny kanal lyttes på.
+20d. ~~**Egne intercomkanaler på et møte**~~ — **gjort i 1.93.0** (ønsket av brukeren 16. nov 2026): kanaler laget under «Rediger» på
+    møtet, med rollene på møtet, synlige for bemanningen på møtedagen og øvelsesdagen. De faste kanalene står som før.
 
 **E. Salg og demo** — **gjort i 1.85.0:**
 

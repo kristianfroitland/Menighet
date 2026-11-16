@@ -115,7 +115,9 @@ async function kjor(basis, o) {
         // Intercom (v1.81): sidene, tokenene og kanalene. WebSocket-en stenges av src/intercom.js (test-intercom).
         intercom: [['GET', '/intercom'], ['GET', '/intercom/token'], ['GET', '/intercom/base'], ['GET', '/intercom/base/token'],
             ['GET', '/intercom/kanaler'], ['GET', '/intercom/manifest.webmanifest'], ['POST', '/intercom/kanaler'],
-            ['POST', '/intercom/base/oppsett'], ['POST', '/intercom/base/oppsett/1/slett']],
+            ['POST', '/intercom/base/oppsett'], ['POST', '/intercom/base/oppsett/1/slett'],
+            // Kanalene på et møte (v1.93), på møtets redigeringsside.
+            ['POST', `/mote/${o.M}/intercom`]],
         // Integrasjoner (v1.91): siden, skjemaene og lese-API-et (uten nøkkel 401 når modulen er på, 404 når den er av).
         integrasjoner: [['GET', '/admin-integrasjoner'], ['POST', '/admin-integrasjoner/nokkel'], ['POST', '/admin-integrasjoner/webhook'],
             ['GET', '/api/v1/organisasjon'], ['GET', '/api/v1/moter']],

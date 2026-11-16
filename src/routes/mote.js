@@ -28,6 +28,8 @@ const vedlegg = require('../vedlegg');
 const { lagOversetter } = require('../i18n');
 const { visFeil } = require('../feilside');
 const aktivitet = require('../aktivitet');
+const intercomRepo = require('../repos/intercom');
+const intercom = require('../intercom');
 
 router.use(kreverMoteRedigering);
 
@@ -56,6 +58,8 @@ for (const [sti, modul] of [
     ['/:id/publiser', 'kjoreplan'],
     ['/:id/program', 'kjoreplan'],
     ['/:id/program.pdf', 'kjoreplan'],
+    // Kanalene på møtet (v1.93).
+    ['/:id/intercom', 'intercom'],
 ]) router.use(sti, kreverModul(modul));
 
 /**
@@ -145,6 +149,8 @@ router.get('/:id/rediger', async (req, res) => {
 
     // Del av en fast serie: si fra at endringer her bare gjelder dette møtet.
     const serie = mote.serieId ? await serierRepo.finn(req.tenant.id, mote.serieId) : null;
+    // Intercomkanalene på møtet (v1.93), bare med modulen.
+    const motekanaler = req.tenant.moduler.has('intercom') ? await intercomRepo.hentMoteKanaler(req.tenant.id, mote.id) : [];
     if (serie) serie.beskrivelse = beskrivMonster(serie, res.locals.t);
     const rolle = (res.locals.session.user || {}).rolle;
 
@@ -182,7 +188,46 @@ router.get('/:id/rediger', async (req, res) => {
         finnPerson,
         formaterDato,
         kjoreplanTypeNavn,
+        motekanaler,
+        maksMotekanaler: intercomRepo.MAKS_MOTEKANALER,
+        motekanalFeil: ['tomt', 'fullt'].includes(req.query.motekanalFeil) ? req.query.motekanalFeil : '',
     });
+});
+
+// ---------- Intercomkanalene på møtet (v1.93) ----------
+// Lages her og finnes bare for dette møtet: de er med i intercomen på møtedagen og øvelsesdagen, for dem som står på møtet
+// (i kanalens roller, eller alle uten roller). Regelen står i intercomRepo.hentRolletilgang. Etter hver endring får alle som er
+// koblet til, den nye lista med én gang (intercom.oppdaterKanaler).
+
+async function motekanalFerdig(req, res, feil) {
+    await intercom.oppdaterKanaler(req.tenant.id);
+    res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger${feil ? `?motekanalFeil=${feil}` : ''}#intercom`);
+}
+
+router.post('/:id/intercom', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger#intercom`);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const id = await intercomRepo.opprettMoteKanal(req.tenant.id, mote.id, req.body.navn);
+    await motekanalFerdig(req, res, id === null ? 'tomt' : id === 'fullt' ? 'fullt' : '');
+});
+
+router.post('/:id/intercom/:kanalId/lagre', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger#intercom`);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const ok = await intercomRepo.lagreMoteKanal(req.tenant.id, mote.id, req.params.kanalId, {
+        navn: req.body.navn, rolleIder: [].concat(req.body.rolle || []),
+    });
+    await motekanalFerdig(req, res, ok || intercomRepo.rensNavn(req.body.navn) ? '' : 'tomt');
+});
+
+router.post('/:id/intercom/:kanalId/slett', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger#intercom`);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    await intercomRepo.slettMoteKanal(req.tenant.id, mote.id, req.params.kanalId);
+    await motekanalFerdig(req, res, '');
 });
 
 router.post('/:id/oppdater-detaljer', async (req, res) => {
