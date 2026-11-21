@@ -45,7 +45,7 @@ router.get('/', (req, res) => visListe(req, res));
 router.post('/', async (req, res) => {
     const tekst = henvendelser.renTekst(req.body.tekst);
     if (!sjekkCsrf(req) || !tekst) return res.redirect(`${req.tenant.basePath}/feilmelding`);
-    if (!innenfor(`feilmelding:ny:${bruker(res).id}`, 10, TIME) || !innenfor(`feilmelding:org:${req.tenant.id}`, 60, TIME)) {
+    if (!await innenfor(`feilmelding:ny:${bruker(res).id}`, 10, TIME) || !await innenfor(`feilmelding:org:${req.tenant.id}`, 60, TIME)) {
         return visListe(req, res, { feil: true, status: 429, tekst });
     }
     const id = await repo.opprettFeil(req.tenant.id, bruker(res), {
@@ -85,7 +85,7 @@ router.post('/:id', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/feilmelding/${req.sak.id}`;
     const tekst = henvendelser.renTekst(req.body.tekst);
     if (!sjekkCsrf(req) || !tekst) return res.redirect(tilbake);
-    if (!innenfor(`feilmelding:svar:${bruker(res).id}`, 60, TIME)) return res.redirect(`${tilbake}?feil=mange`);
+    if (!await innenfor(`feilmelding:svar:${bruker(res).id}`, 60, TIME)) return res.redirect(`${tilbake}?feil=mange`);
     await repo.fraKunde(req.sak.id, tekst);
     res.redirect(`${tilbake}#svar`);
 });

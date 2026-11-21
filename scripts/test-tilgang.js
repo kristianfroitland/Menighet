@@ -1192,7 +1192,7 @@ async function kjor() {
         const pa = mailer.lagEpost('paaminnelse', tenant, p);
         sjekk('påminnelsen på mottakerens språk — også dato og klokkeslett',
             [pa.subject, pa.text.split('\n')[2]],
-            ['Reminder: you are scheduled for Sunday, 17 May 2026', 'You are scheduled as Lyd, Vert for the meeting, Sunday, 17 May 2026 at 11:00.']);
+            ['Reminder: you are scheduled for Sunday, 17 May 2026', 'You are scheduled as Lyd, Vert for the service, Sunday, 17 May 2026 at 11:00.']);
         sjekk('...uten «gyldig i 7 dager» (lenken til møtet utløper ikke)', /7 days|7 dager/.test(pa.html + pa.text), false);
         sjekk('uten språk: norsk', mailer.lagEpost('test', tenant, {}).subject, 'Test-e-post fra Kirke <b>&</b> Co');
     }
@@ -2349,7 +2349,7 @@ async function kjor() {
         sjekk('teksten lages på leserens språk, med datoen formatert der og da',
             [lagAktivitetTekst(rad('mote.slettet', { mote: { tittel: 'Gudstjeneste', dato: '2030-06-16' } }), nb),
                 lagAktivitetTekst(rad('mote.slettet', { mote: { tittel: 'Gudstjeneste', dato: '2030-06-16' } }), en)],
-            ['Slettet møtet Gudstjeneste (Søndag 16. juni 2030)', 'Deleted the meeting Gudstjeneste (Sunday, 16 June 2030)']);
+            ['Slettet møtet Gudstjeneste (Søndag 16. juni 2030)', 'Deleted the service Gudstjeneste (Sunday, 16 June 2030)']);
         sjekk('tilgangsnivå og eksporttype oversettes; hvem som ble lagt til og fjernet, kommer etter',
             [lagAktivitetTekst(rad('person.rolle', { navn: 'Kari', fra: 'member', til: 'admin' }), en),
                 lagAktivitetTekst(rad('eksport.lastetNed', { hva: 'personer' }), nb),

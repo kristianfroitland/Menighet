@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 21. november 2026, v1.94.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 21. november 2026, v1.95.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -134,7 +134,9 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    ugrammatiske «Treffen…»-sammensetninger, dansk «prøve» om øvelsen, polsk uten hankjønnsformer, ukrainsk apostrof,
    eksempeladresser på landets domene). **Gjenstår:** en gjennomlesing av en med språket som morsmål før dere selger i
    de markedene. Tysk «Treffen» om et møte kan være bedre som «Gottesdienst» eller «Veranstaltung», og kirkelige fagord
-   («forsanger», «kjøreplan») kan ha en mer naturlig form. Én fil per språk i `locales/`, ingen kodeendring.
+   («forsanger», «kjøreplan») kan ha en mer naturlig form. Én fil per språk i `locales/`, ingen kodeendring. **1.95.0:** engelsk gjennomgått tekst for tekst (ett ord for hvert begrep: «service», «run sheet», «assignment»), og
+   språkark (`scripts/sprakark.js`) for norsk og engelsk ligger klare til en med morsmålet. **Gjenstår:** at noen leser dem, og de seks
+   andre språkene.
 
 ---
 
@@ -311,8 +313,9 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
   oppstart, volum for uploads). **Ikke bygget:** Docker finnes ikke på utviklingsmaskinen.
 - ~~**Express 4 → 5**~~ — **gjort i 1.73.0** (5.3.0; `req.body` er et tomt objekt når ingen parser tok forespørselen, som før). (Nodemailer 9 → 10 er
   gjort i 1.56.0, på grunn av fem sårbarheter.)
-- **Appen antar én prosess** (live-visningens klientliste, takstgrensen,
-  notestativ-synk). Greit nå, men må løses før flere instanser.
+- ~~**Appen antar én prosess**~~ — **gjort i 1.95.0** (ønsket av brukeren 21. nov 2026): med Redis (`REDIS_URL`) kjører den i flere
+  prosesser på samme maskin, og Nodedash har fått valget «Prosesser» (nginx fordeler, ny versjon én prosess om gangen). **Gjenstår:**
+  prøve det i Nodedash med ekte trafikk, og flere maskiner (krever delt lagring av `uploads/`).
 - **SSO er aldri testet mot ekte Google/Microsoft** — krever at noen setter opp en
   ekte app-registrering.
 - ~~**Nettlesertestene:**~~ dra-og-slipp i kjøreplanen sjekkes også etter ny innlasting, og notestativet og innboksens

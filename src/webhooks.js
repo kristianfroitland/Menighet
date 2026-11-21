@@ -165,12 +165,20 @@ function planlegg() {
     }, 200).unref();
 }
 
-/** Fra server.js: køen hvert 15. sekund, og rydding av gamle leveringer hver time. */
+/**
+ * Fra server.js: køen hvert 15. sekund, og rydding av gamle leveringer hver time. Med flere prosesser (v1.95) gjør bare
+ * lederen dette (src/leder.js); en hendelse sendes likevel med én gang fra prosessen der den skjedde (`planlegg`), og
+ * `taTilSending` er betinget, så to som sender samtidig, aldri sender det samme.
+ */
 function startTimere() {
     automatisk = true;
-    setInterval(() => kjor().catch((feil) => console.error('Webhook-køen feilet:', feil)), Number(process.env.WEBHOOK_INTERVALL_MS) || 15000).unref();
-    setInterval(() => repo.ryddLeveringer(LAGRES_DAGER).catch((feil) => console.error('Rydding av webhook-leveringer feilet:', feil.message)),
-        60 * 60 * 1000).unref();
+    const leder = require('./leder');
+    setInterval(() => {
+        if (leder.erLeder()) kjor().catch((feil) => console.error('Webhook-køen feilet:', feil));
+    }, Number(process.env.WEBHOOK_INTERVALL_MS) || 15000).unref();
+    setInterval(() => {
+        if (leder.erLeder()) repo.ryddLeveringer(LAGRES_DAGER).catch((feil) => console.error('Rydding av webhook-leveringer feilet:', feil.message));
+    }, 60 * 60 * 1000).unref();
 }
 
 /**

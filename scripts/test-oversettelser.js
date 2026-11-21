@@ -469,6 +469,18 @@ async function sjekkPdfPaaAlleSprak() {
     }
 }
 
+// Språkarkene (v1.95, scripts/sprakark.js): det appens CSV skriver, leses tilbake uendret, også semikolon, anførselstegn,
+// linjeskift og Excel-vernet foran «+», og salgssidens nøstede tekster blir flate nøkler med samme verdi.
+{
+    const { lesCsv, flat } = require('./sprakark');
+    const { tilCsv } = require('../src/eksport');
+    const verdier = ['vanlig', 'med; semikolon', 'med "anførsel"', 'to\nlinjer', '+ Ny samtale', 'æøå {n}'];
+    const rader = verdier.map((v, i) => ({ Nøkkel: `k${i}`, Norsk: v, Rettelse: v }));
+    const tilbake = lesCsv(tilCsv(rader, ['Nøkkel', 'Norsk', 'Rettelse']));
+    sjekk('språkark: CSV-en leses tilbake med de samme tekstene', tilbake.map((r) => [r.Nøkkel, r.Norsk]), rader.map((r) => [r.Nøkkel, r.Norsk.startsWith('+') ? `'${r.Norsk}` : r.Norsk]));
+    sjekk('språkark: salgssidens tekster som flate nøkler', flat({ a: { b: 'x', c: ['y', { d: 'z' }] } }), { 'a.b': 'x', 'a.c[0]': 'y', 'a.c[1].d': 'z' });
+}
+
 sjekkPdfPaaAlleSprak().catch((e) => sjekk(`PDF-en kunne lages: ${e.message}`, false, true)).then(() => {
     console.log('');
     if (feil === 0) {

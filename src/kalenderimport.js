@@ -6,6 +6,7 @@ const tenantsRepo = require('./repos/tenants');
 const usersRepo = require('./repos/users');
 const varsling = require('./varsling');
 const { hentTrygt } = require('./tryggHenting');
+const delt = require('./delt');
 
 /**
  * Henter møter fra en ekstern ICS-kalender (Google Calendar, iCloud, Outlook)
@@ -158,6 +159,13 @@ async function synkroniserTenant(tenantId, { hentValg } = {}) {
     if (!feed || !feed.aktivert || !feed.url) return { hoppetOver: true };
     if (synkPagar.has(tenantId)) return { pagar: true };
     synkPagar.add(tenantId);
+    // Med flere prosesser (v1.95) også en delt lås: «Synkroniser nå» i én prosess og timesjobben i en annen skal ikke
+    // hente den samme kalenderen samtidig. Utløper av seg selv om prosessen dør midt i.
+    const slippDelt = delt.erDelt() ? await delt.taLaas(`kalendersynk:${tenantId}`, 5 * 60 * 1000) : async () => {};
+    if (!slippDelt) {
+        synkPagar.delete(tenantId);
+        return { pagar: true };
+    }
 
     try {
         const data = await hentFeed(feed.url, hentValg);
@@ -201,6 +209,7 @@ async function synkroniserTenant(tenantId, { hentValg } = {}) {
         return { feil: feil.message };
     } finally {
         synkPagar.delete(tenantId);
+        await slippDelt();
     }
 }
 

@@ -43,16 +43,16 @@ function krev(omfang, ...moduler) {
     return async (req, res, next) => {
         res.set('Cache-Control', 'no-store');
         if (!harModul(req.tenant, 'integrasjoner')) return feil(res, 404, 'modul');
-        if (!innenfor(`apidata:ip:${req.ip}`, MAKS_PER_MINUTT * 4, 60000)) return feil(res, 429, 'for-mange');
+        if (!await innenfor(`apidata:ip:${req.ip}`, MAKS_PER_MINUTT * 4, 60000)) return feil(res, 429, 'for-mange');
         const treff = (req.get('authorization') || '').match(/^Bearer\s+(\S+)$/i);
         const nokkel = treff ? await repo.finnVedNokkel(req.tenant.id, treff[1]) : null;
         if (!nokkel) {
-            if (!innenfor(`apidata:feil:${req.ip}`, MAKS_FEIL_PER_MINUTT, 60000)) return feil(res, 429, 'for-mange');
+            if (!await innenfor(`apidata:feil:${req.ip}`, MAKS_FEIL_PER_MINUTT, 60000)) return feil(res, 429, 'for-mange');
             return feil(res, 401, 'nokkel');
         }
         if (omfang && !nokkel.omfang.includes(omfang)) return feil(res, 403, 'omfang');
         if (moduler.length && !harModul(req.tenant, ...moduler)) return feil(res, 404, 'modul');
-        if (!innenfor(`apidata:nokkel:${nokkel.id}`, MAKS_PER_MINUTT, 60000)) return feil(res, 429, 'for-mange');
+        if (!await innenfor(`apidata:nokkel:${nokkel.id}`, MAKS_PER_MINUTT, 60000)) return feil(res, 429, 'for-mange');
         req.orgNokkel = nokkel;
         next();
     };

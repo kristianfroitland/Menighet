@@ -39,7 +39,7 @@ const MAKS_SIDER = 60;
  */
 const TEKSTER = {
     nb: { tittel: 'Ingen forbindelse', tekst: 'Møteplanen krever nett for å vise hvem som står oppført akkurat nå.', igjen: 'Prøv igjen', varsel: 'Du har et nytt varsel.' },
-    en: { tittel: 'No connection', tekst: 'The meeting plan needs a connection to show who is scheduled right now.', igjen: 'Try again', varsel: 'You have a new notification.' },
+    en: { tittel: 'No connection', tekst: 'The service plan needs a connection to show who is scheduled right now.', igjen: 'Try again', varsel: 'You have a new notification.' },
     da: { tittel: 'Ingen forbindelse', tekst: 'Mødeplanen kræver netforbindelse for at vise, hvem der står opført lige nu.', igjen: 'Prøv igen', varsel: 'Du har en ny notifikation.' },
     sv: { tittel: 'Ingen anslutning', tekst: 'Mötesplanen kräver nätverk för att visa vem som är uppsatt just nu.', igjen: 'Försök igen', varsel: 'Du har en ny avisering.' },
     de: { tittel: 'Keine Verbindung', tekst: 'Der Ablaufplan braucht eine Verbindung, um anzuzeigen, wer gerade eingeteilt ist.', igjen: 'Erneut versuchen', varsel: 'Du hast eine neue Benachrichtigung.' },

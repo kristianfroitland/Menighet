@@ -470,7 +470,7 @@ async function kjor(basis, org, annen, epostStub) {
     await okt.post(B + '/min-konto/sprak', { csrf: csrf3, sprak: 'en', tilbake: B + '/admin' });
     const engelsk = await okt.hent(B + '/mote/999999');
     sjekk('et møte som ikke finnes: 404 på brukerens språk (her engelsk), med <html lang>',
-        [engelsk.status, engelsk.tekst.includes('<html lang="en">'), engelsk.tekst.includes('We couldn’t find the meeting'), engelsk.tekst.includes('Fant ikke')],
+        [engelsk.status, engelsk.tekst.includes('<html lang="en">'), engelsk.tekst.includes('We couldn’t find the service'), engelsk.tekst.includes('Fant ikke')],
         [404, true, true, false]);
     await okt.post(B + '/min-konto/sprak', { csrf: csrf3, sprak: 'nb', tilbake: B + '/admin' });
     sjekk('også redigeringssiden sier fra at møtet ikke finnes (før: stum omdirigering til møtelista)',

@@ -46,7 +46,7 @@ router.get('/:token/meldinger', async (req, res) => {
 router.post('/:token', async (req, res) => {
     const tekst = henvendelser.renTekst(req.body.tekst);
     if (!tekst) return res.redirect(`/henvendelse/${req.sak.token}`);
-    if (!innenfor(`henvendelse:sak:${req.sak.id}`, 20, TIME) || !innenfor(`henvendelse:ip:${req.ip || 'ukjent'}`, 30, TIME)) {
+    if (!await innenfor(`henvendelse:sak:${req.sak.id}`, 20, TIME) || !await innenfor(`henvendelse:ip:${req.ip || 'ukjent'}`, 30, TIME)) {
         return vis(req, res, { feil: true, status: 429, tekst });
     }
     await repo.fraKunde(req.sak.id, tekst);

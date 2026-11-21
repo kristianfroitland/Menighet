@@ -63,7 +63,7 @@ At du står i en menighets Showflow, kan si noe om tro eller tilhørighet. Menig
 | Kontaktskjema og prøveperiode | Navn, e-post, menighet, telefon (valgfritt), størrelse, melding, språk | Svare deg og sette opp prøveperioden | Tiltak før avtale, på din forespørsel | To år etter siste melding i samtalen |
 | Feilmeldinger du sender | Navn, e-post, menighet, tilgangsnivå, siden du var på, nettleser, teksten din | Rette feilen og svare deg | Berettiget interesse i å rette feil | Så lenge menigheten er kunde |
 | Kundeforholdet | Kontaktpersoner, avtale og fakturaer | Levere og fakturere tjenesten | Avtale. Regnskapsmateriale: bokføringsloven | Så lenge avtalen varer. Regnskapsmateriale i fem år |
-| Drift og sikkerhet | Feillogg uten e-postadresser og nøkler. IP-adressen din brukes i øyeblikket for å stoppe misbruk | Holde tjenesten stabil og trygg | Berettiget interesse i sikker drift | Feillogg: 90 dager. IP-adressen lagres ikke i databasen. Serverloggene (IP-adresse, tidspunkt og adresse) beholdes i [AVKLARES: antall dager, vanlig oppsett er 14] |
+| Drift og sikkerhet | Feillogg uten e-postadresser og nøkler. IP-adressen din brukes for å stoppe misbruk (for eksempel for mange forsøk på et skjema) | Holde tjenesten stabil og trygg | Berettiget interesse i sikker drift | Feillogg: 90 dager. IP-adressen lagres ikke i databasen, bare i minnet på våre egne servere i høyst ett døgn. Serverloggene (IP-adresse, tidspunkt og adresse) beholdes i [AVKLARES: antall dager, vanlig oppsett er 14] |
 
 **Demoen** på showflow.church inneholder bare oppdiktede personer. Hver demo slettes etter 24 timer. Ikke legg inn ekte personopplysninger der.
 

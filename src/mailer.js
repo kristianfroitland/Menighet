@@ -196,7 +196,7 @@ function kanSende(tenant) {
  */
 async function sendFor(tenant, til, type, data) {
     if (!kanSende(tenant)) return { sendt: false, grunn: tenant && tenant.demo ? 'demo' : 'av' };
-    if (!innenfor(`epost:${tenant.id}`, config.epost.perTime, 60 * 60 * 1000)) {
+    if (!await innenfor(`epost:${tenant.id}`, config.epost.perTime, 60 * 60 * 1000)) {
         console.warn(`E-post stoppet: organisasjon ${tenant.id} har nådd grensen på ${config.epost.perTime} i timen`);
         return { sendt: false, grunn: 'grense' };
     }

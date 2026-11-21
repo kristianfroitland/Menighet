@@ -13,6 +13,7 @@ const { config } = require('../config');
 const proveregistreringer = require('../repos/proveregistreringer');
 
 const router = lagRouter();
+const delt = require('../delt');
 const sendinger = new Map();
 
 const grunnUrl = (req) => (config.baseUrlOverride || grunnUrlFraForesporsel(req)).replace(/\/$/, '');
@@ -76,11 +77,16 @@ router.post('/:id/melding/:meldingId/send-igjen', async (req, res) => {
     const meldingId = Number(req.params.meldingId);
     if (!sjekkCsrf(req) || !Number.isInteger(meldingId) || meldingId < 1) return res.redirect(tilbake);
 
-    // Appen kjører i én prosess. Samtidige trykk venter på samme sending og får oppdatert status.
+    // Samtidige trykk i samme prosess venter på samme sending og får oppdatert status. I en annen prosess (v1.95) tar den
+    // delte låsen det: den som ikke får den, sender ikke, og siden viser statusen når den andre er ferdig.
     const nokkel = `${req.sak.id}:${meldingId}`;
     let sending = sendinger.get(nokkel);
     if (!sending) {
-        sending = sendIgjen(req, meldingId);
+        sending = (async () => {
+            const slipp = await delt.taLaas(`innboks:send:${nokkel}`, 60000);
+            if (!slipp) return;
+            try { await sendIgjen(req, meldingId); } finally { await slipp(); }
+        })();
         sendinger.set(nokkel, sending);
     }
     try {

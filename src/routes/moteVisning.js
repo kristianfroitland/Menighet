@@ -629,7 +629,7 @@ router.post('/:id/punkt/:punktId/stand-side', async (req, res) => {
     // Romslig nok til jevn rulling gjennom en hel sang (klienten sender maks
     // ca. 5 ganger i sekundet), men lavt nok til at et skript ikke kan hamre
     // på kringkastingen til alle tilkoblede enheter.
-    if (!innenfor(`standside:${bruker.id}`, 400, 60000)) {
+    if (!await innenfor(`standside:${bruker.id}`, 400, 60000)) {
         return res.status(429).json({ ok: false, feil: 'for_mange_forsok' });
     }
 
@@ -682,7 +682,7 @@ router.post('/:id/punkt/:punktId/vedlegg/:vedleggId/merknad', async (req, res) =
     const bruker = res.locals.session.user;
     if (!bruker || !sjekkCsrf(req)) return res.status(403).json({ ok: false });
 
-    if (!innenfor(`merknad:${bruker.id}`, STAND_HANDLINGER_PER_MINUTT, 60000)) {
+    if (!await innenfor(`merknad:${bruker.id}`, STAND_HANDLINGER_PER_MINUTT, 60000)) {
         return res.status(429).json({ ok: false, feil: 'for_mange_forsok' });
     }
 

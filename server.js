@@ -384,9 +384,14 @@ masterAdminsRepo
     .sikreBootstrap(config.masterAdmin)
     .catch((feil) => console.error('Klarte ikke bootstrappe master-admin:', feil.message));
 
+// Tidsjobbene (v1.95, src/leder.js): med flere prosesser kjører bare én av dem jobbene. Med én prosess er den alltid lederen.
+const leder = require('./src/leder');
+const somLeder = (jobb) => () => { if (leder.erLeder()) jobb(); };
+
 // Én oppsummering om gangen, med antall per feil fra feilloggen.
 const feilvarsler = require('./src/feilvarsler');
 setInterval(() => {
+    if (!leder.erLeder()) return;
     feilvarsler.kjor().catch((feil) => {
         feillogg.utenOpptak(() => console.error('Feilvarseljobben feilet:', feil.message));
     });
@@ -398,10 +403,8 @@ setInterval(() => {
  * kunde stoppes inne i synkroniseringen og lagres på kundens egen feed-rad,
  * slik at én ødelagt kalenderlenke aldri stopper importen for de andre.
  *
- * Merk: dette forutsetter ÉN app-prosess (samme antakelse som live-visningen
- * gjør med sitt klient-register). Kjøres appen noen gang i cluster-modus, må
- * denne flyttes til en egen prosess for å unngå at alle instansene
- * synkroniserer samtidig.
+ * Med flere prosesser (v1.95) kjører bare lederen den (src/leder.js), og hver
+ * organisasjon har en delt lås, så «Synkroniser nå» ikke kolliderer med den.
  */
 const SYNK_INTERVALL_MS = 60 * 60 * 1000;
 const { synkroniserAlle } = require('./src/kalenderimport');
@@ -422,13 +425,13 @@ function kjorKalendersynk() {
         })
         .catch((feil) => console.error('Kalendersynk feilet:', feil.message));
 }
-setTimeout(kjorKalendersynk, 30 * 1000).unref();
-setInterval(kjorKalendersynk, SYNK_INTERVALL_MS).unref();
+setTimeout(somLeder(kjorKalendersynk), 30 * 1000).unref();
+setInterval(somLeder(kjorKalendersynk), SYNK_INTERVALL_MS).unref();
 
 // Påminnelser rir på samme time-rytme som kalendersynken. Forskjøvet et par
 // minutter, slik at de to jobbene ikke banker på databasen samtidig.
-setTimeout(kjorPaaminnelser, 2 * 60 * 1000).unref();
-setInterval(kjorPaaminnelser, SYNK_INTERVALL_MS).unref();
+setTimeout(somLeder(kjorPaaminnelser), 2 * 60 * 1000).unref();
+setInterval(somLeder(kjorPaaminnelser), SYNK_INTERVALL_MS).unref();
 
 // Faste møter: holder et halvår med møter lagt inn framover (se
 // src/repos/moteserier.js). Stort sett ingenting å gjøre — det skjer noe én
@@ -441,8 +444,8 @@ function kjorSerier() {
         })
         .catch((feil) => console.error('Serie-jobben feilet:', feil.message));
 }
-setTimeout(kjorSerier, 60 * 1000).unref();
-setInterval(kjorSerier, SYNK_INTERVALL_MS).unref();
+setTimeout(somLeder(kjorSerier), 60 * 1000).unref();
+setInterval(somLeder(kjorSerier), SYNK_INTERVALL_MS).unref();
 
 // Aktivitetsloggen har navn i seg og skal ikke vokse for alltid: rader eldre
 // enn ett år slettes (se src/repos/aktivitet.js).
@@ -454,8 +457,8 @@ function kjorAktivitetsrydding() {
         })
         .catch((feil) => console.error('Rydding av aktivitetsloggen feilet:', feil.message));
 }
-setTimeout(kjorAktivitetsrydding, 3 * 60 * 1000).unref();
-setInterval(kjorAktivitetsrydding, SYNK_INTERVALL_MS).unref();
+setTimeout(somLeder(kjorAktivitetsrydding), 3 * 60 * 1000).unref();
+setInterval(somLeder(kjorAktivitetsrydding), SYNK_INTERVALL_MS).unref();
 
 // Demoene fra /demo (v1.58) slettes når tiden er ute, med filene sine. Hvert kvarter:
 // en utløpt demo er allerede stengt (resolveTenant sender til /demo), dette rydder
@@ -468,8 +471,8 @@ function kjorDemorydding() {
         })
         .catch((feil) => console.error('Rydding av demoer feilet:', feil.message));
 }
-setTimeout(kjorDemorydding, 90 * 1000).unref();
-setInterval(kjorDemorydding, 15 * 60 * 1000).unref();
+setTimeout(somLeder(kjorDemorydding), 90 * 1000).unref();
+setInterval(somLeder(kjorDemorydding), 15 * 60 * 1000).unref();
 
 // Prøveperiodene fra salgssiden (v1.73, src/proveperiode.js): påminnelser 7 dager og 1 dag før, og sletting 60 dager
 // etter at de gikk ut. Stengingen selv skjer i proveSperre, i det øyeblikket tiden er ute.
@@ -481,8 +484,8 @@ function kjorProveperioder() {
         })
         .catch((feil) => console.error('Prøveperiodene feilet:', feil.message));
 }
-setTimeout(kjorProveperioder, 4 * 60 * 1000).unref();
-setInterval(kjorProveperioder, SYNK_INTERVALL_MS).unref();
+setTimeout(somLeder(kjorProveperioder), 4 * 60 * 1000).unref();
+setInterval(somLeder(kjorProveperioder), SYNK_INTERVALL_MS).unref();
 
 // Ressursbruk (v1.60, /master/ressursbruk): dagens høyeste samtidige bruk skrives hvert
 // minutt (src/samtidig.js), lagringen måles hver sjette time (src/lagring.js — bare
@@ -493,22 +496,22 @@ function skrivSamtidig() {
         .skrivTopper(ressursRepo.registrerTopp)
         .catch((feil) => console.error('Samtidig bruk ble ikke lagret:', feil.message));
 }
-setInterval(skrivSamtidig, 60 * 1000).unref();
+setInterval(skrivSamtidig, Number(process.env.SAMTIDIG_SKRIV_MS) || 60 * 1000).unref();
 
 function malLagring() {
     require('./src/lagring')
         .malAlle()
         .catch((feil) => console.error('Måling av lagring feilet:', feil.message));
 }
-setTimeout(malLagring, 4 * 60 * 1000).unref();
-setInterval(malLagring, 6 * 60 * 60 * 1000).unref();
+setTimeout(somLeder(malLagring), 4 * 60 * 1000).unref();
+setInterval(somLeder(malLagring), 6 * 60 * 60 * 1000).unref();
 
 function ryddRessursbruk() {
     require('./src/repos/ressursbruk')
         .rydd()
         .catch((feil) => console.error('Rydding av ressursbruk feilet:', feil.message));
 }
-setInterval(ryddRessursbruk, SYNK_INTERVALL_MS).unref();
+setInterval(somLeder(ryddRessursbruk), SYNK_INTERVALL_MS).unref();
 
 // Henvendelser fra kontaktskjemaet (v1.90): slettes to år etter siste melding, som personvernerklæringen sier.
 function ryddHenvendelser() {
@@ -519,8 +522,8 @@ function ryddHenvendelser() {
         })
         .catch((feil) => console.error('Rydding av henvendelser feilet:', feil.message));
 }
-setTimeout(ryddHenvendelser, 5 * 60 * 1000).unref();
-setInterval(ryddHenvendelser, SYNK_INTERVALL_MS).unref();
+setTimeout(somLeder(ryddHenvendelser), 5 * 60 * 1000).unref();
+setInterval(somLeder(ryddHenvendelser), SYNK_INTERVALL_MS).unref();
 
 // Webhooks (v1.91, src/webhooks.js): køen sendes hvert 15. sekund og med én gang etter en hendelse, og leveringer
 // eldre enn 30 dager ryddes hver time.
@@ -532,7 +535,7 @@ function ryddKontoer() {
         .ryddKontoer()
         .catch((feil) => console.error('Rydding av kontoer feilet:', feil.message));
 }
-setInterval(ryddKontoer, SYNK_INTERVALL_MS).unref();
+setInterval(somLeder(ryddKontoer), SYNK_INTERVALL_MS).unref();
 
 /**
  * Sier fra hvis skjemaet ikke er oppdatert.
@@ -570,7 +573,24 @@ async function sjekkMigreringer() {
     }
 }
 
-server.listen(config.port, () => {
-    console.log(`Showflow kjører på http://localhost:${config.port}`);
-    sjekkMigreringer();
-});
+// Flere prosesser (v1.95): Redis (src/delt.js), hvem som kjører tidsjobbene (src/leder.js) og intercomens kilder, før vi
+// tar imot noe. Uten REDIS_URL gjør de ingenting, og appen er én prosess som før.
+(async () => {
+    const delt = require('./src/delt');
+    await delt.start();
+    await leder.start();
+    if (delt.erDelt()) await require('./src/intercom').startDelt();
+    else delt.naarTilkoblet(() => require('./src/intercom').startDelt());
+    // Ved en ny versjon (PM2 sender SIGINT): tilkoblingene lukkes med 1012 og kobler til igjen i en annen prosess, og
+    // låsen for tidsjobbene slippes, før feilloggen tømmes og prosessen avslutter.
+    feillogg.vedAvslutning(async () => {
+        server.close();
+        require('./src/ws').avslutt();
+        await leder.stopp();
+        await delt.stopp();
+    });
+    server.listen(config.port, () => {
+        console.log(`Showflow kjører på http://localhost:${config.port}${delt.erDelt() ? ` (prosess ${delt.PROSESS}, delt med Redis)` : ''}`);
+        sjekkMigreringer();
+    });
+})();

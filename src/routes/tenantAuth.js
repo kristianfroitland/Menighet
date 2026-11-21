@@ -159,7 +159,7 @@ router.post('/glemt-passord', async (req, res) => {
     }
 
     const nokkel = `glemt:${req.tenant.id}:${epost.toLowerCase()}`;
-    if (!epost || !innenfor(nokkel, RESET_PER_TIME, 3600000)) {
+    if (!epost || !await innenfor(nokkel, RESET_PER_TIME, 3600000)) {
         return res.render('glemtPassord', { sendt: true, feil: '', smtpMangler: false, epostUtfylt: '' });
     }
 

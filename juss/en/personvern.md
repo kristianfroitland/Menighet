@@ -65,7 +65,7 @@ Being listed in a church's Showflow can say something about faith or affiliation
 | Contact form and trial | Name, email, church, phone (optional), size, message, language | Answer you and set up the trial | Steps before a contract, at your request | Two years after the last message in the conversation |
 | Error reports you send | Name, email, church, access level, the page you were on, browser, your text | Fix the error and answer you | Legitimate interest in fixing errors | As long as the church is a customer |
 | The customer relationship | Contact persons, agreement and invoices | Provide and invoice the service | Contract. Accounting records: the Norwegian Bookkeeping Act | As long as the agreement lasts. Accounting records for five years |
-| Operations and security | Error log without email addresses and keys. Your IP address is used in the moment to stop abuse | Keep the service stable and safe | Legitimate interest in secure operations | Error log: 90 days. The IP address is not stored in the database. The server logs (IP address, time and address) are kept for [TO BE DECIDED: number of days, a common setup is 14] |
+| Operations and security | Error log without email addresses and keys. Your IP address is used to stop abuse (for example too many attempts on a form) | Keep the service stable and safe | Legitimate interest in secure operations | Error log: 90 days. The IP address is not stored in the database, only in memory on our own servers for at most one day. The server logs (IP address, time and address) are kept for [TO BE DECIDED: number of days, a common setup is 14] |
 
 **The demo** at showflow.church only contains made-up people. Each demo is deleted after 24 hours. Do not enter real personal data there.
 

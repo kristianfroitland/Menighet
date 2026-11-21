@@ -144,6 +144,8 @@ async function startServer(env = {}) {
     return {
         basis,
         port,
+        // Selve prosessen, for en test som må drepe den hardt (test-prosesser).
+        prosess: server,
         async stopp() {
             if (server.exitCode !== null) return;
             const ferdig = new Promise((r) => {

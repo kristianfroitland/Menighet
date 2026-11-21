@@ -18,6 +18,7 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 const { pool } = require('../db');
 const usersRepo = require('../repos/users');
+const { innenfor } = require('../ratelimit');
 const meetingsRepo = require('../repos/meetings');
 const styringRepo = require('../repos/styring');
 const styringHandling = require('../styringHandling');
@@ -32,17 +33,9 @@ const TIDSJUSTERINGER = [-5, -1, 1, 5];
 const MAKS_PER_MINUTT = 600;
 const MAKS_FEIL_PER_MINUTT = 60;
 
-const teller = new Map();
-function forMange(nokkel, maks) {
-    const naa = Date.now();
-    const rad = teller.get(nokkel);
-    if (!rad || naa - rad.start > 60000) {
-        teller.set(nokkel, { start: naa, antall: 1 });
-        if (teller.size > 10000) for (const [k, v] of teller) if (naa - v.start > 60000) teller.delete(k);
-        return false;
-    }
-    rad.antall++;
-    return rad.antall > maks;
+// Høyst `maks` i minuttet, delt mellom prosessene (v1.95, src/ratelimit.js).
+async function forMange(nokkel, maks) {
+    return !(await innenfor(`streamdeck:${nokkel}`, maks, 60000));
 }
 
 const feil = (res, status, kode, mer = {}) => res.status(status).json({ ok: false, feil: kode, ...mer });
@@ -51,14 +44,14 @@ router.use(async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const fraHode = (req.get('authorization') || '').match(/^Bearer\s+(\S+)$/i);
     const nokkel = fraHode ? fraHode[1] : typeof req.query.nokkel === 'string' ? req.query.nokkel : '';
-    if (forMange(`ip:${req.ip}`, MAKS_FEIL_PER_MINUTT * 20)) return feil(res, 429, 'for-mange');
+    if (await forMange(`ip:${req.ip}`, MAKS_FEIL_PER_MINUTT * 20)) return feil(res, 429, 'for-mange');
     const bruker = await usersRepo.finnVedApiNokkel(req.tenant.id, nokkel);
     if (!bruker) {
-        if (forMange(`feil:${req.ip}`, MAKS_FEIL_PER_MINUTT)) return feil(res, 429, 'for-mange');
+        if (await forMange(`feil:${req.ip}`, MAKS_FEIL_PER_MINUTT)) return feil(res, 429, 'for-mange');
         return feil(res, 401, 'nokkel');
     }
     if (!ROLLER.includes(bruker.rolle)) return feil(res, 403, 'tilgang');
-    if (forMange(`bruker:${bruker.id}`, MAKS_PER_MINUTT)) return feil(res, 429, 'for-mange');
+    if (await forMange(`bruker:${bruker.id}`, MAKS_PER_MINUTT)) return feil(res, 429, 'for-mange');
     req.apiBruker = bruker;
     req.apiNokkel = nokkel;
     next();

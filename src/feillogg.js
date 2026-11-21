@@ -181,9 +181,16 @@ function installer() {
         process.once(signal, () => {
             const avslutt = () => process.exit(0);
             setTimeout(avslutt, 2000).unref();
-            tomNaa().then(avslutt, avslutt);
+            // Det andre som skal gjøres før avslutning (v1.95, server.js), samtidig med tømmingen.
+            Promise.allSettled([tomNaa(), ...forAvslutning.map((fn) => Promise.resolve().then(fn))]).then(avslutt, avslutt);
         });
     }
+}
+
+const forAvslutning = [];
+/** Noe som skal gjøres før prosessen avslutter (høyst 2 s til sammen). */
+function vedAvslutning(fn) {
+    forAvslutning.push(fn);
 }
 
 /**
@@ -212,4 +219,4 @@ function mellomvare(req, res, next) {
     kontekst.run({ req }, next);
 }
 
-module.exports = { installer, mellomvare, feilbehandler, registrer, utenOpptak, tomNaa, vask, renSti, fingeravtrykk, _ventende: () => ventende };
+module.exports = { vedAvslutning, installer, mellomvare, feilbehandler, registrer, utenOpptak, tomNaa, vask, renSti, fingeravtrykk, _ventende: () => ventende };

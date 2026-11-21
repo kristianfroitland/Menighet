@@ -12,6 +12,7 @@ const samtidig = require('./samtidig');
 const intercom = require('./intercom');
 const intercomRepo = require('./repos/intercom');
 const planUtkast = require('./planUtkast');
+const delt = require('./delt');
 
 // Hvilke websocket-klienter som følger med på hvilket møte
 const klienterPerMote = new Map(); // moteId -> Set<ws>
@@ -255,6 +256,11 @@ async function sendStatusTil(ws, moteMedTenant) {
  * ikke startet» og tømt skjermen midt i en sang.
  */
 function kringkastStandSide(moteId) {
+    // De andre prosessene (v1.95, src/delt.js) sender til sine.
+    delt.publiser('standSide', { moteId: String(moteId) });
+    standSideHer(moteId);
+}
+function standSideHer(moteId) {
     const settet = klienterPerMote.get(String(moteId));
     if (!settet || settet.size === 0) return;
     const melding = JSON.stringify({ type: 'standSide', standSide: standSync.hent(moteId) });
@@ -267,6 +273,10 @@ function kringkastStandSide(moteId) {
 
 /** Kalles fra kontrollsiden når aktivt punkt endres — pusher til alle som ser på dette møtet. */
 async function kringkastOppdatering(moteId) {
+    delt.publiser('live', { moteId: String(moteId) });
+    await oppdateringHer(moteId);
+}
+async function oppdateringHer(moteId) {
     const settet = klienterPerMote.get(String(moteId));
     if (!settet || settet.size === 0) return;
     const moteMedTenant = await meetingsRepo.hentForWs(moteId);
@@ -379,6 +389,10 @@ async function byggStatus(mote, userId, sprak, rolle) {
  * en liste som ikke kommer derfra.
  */
 function tilBrukere(brukerIder, melding) {
+    delt.publiser('chat', { brukerIder, melding });
+    chatHer(brukerIder, melding);
+}
+function chatHer(brukerIder, melding) {
     const tekst = JSON.stringify(melding);
     for (const userId of brukerIder) {
         const settet = chatKlienter.get(Number(userId));
@@ -402,4 +416,17 @@ async function kringkastSamtale(samtaleId, melding, utenomUserId) {
     }
 }
 
-module.exports = { settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale, byggStatus, sjekkTilkoblede };
+// Fra de andre prosessene (v1.95): det samme til egne tilkoblinger.
+delt.lytt('live', (d) => oppdateringHer(d.moteId));
+delt.lytt('standSide', (d) => standSideHer(d.moteId));
+delt.lytt('chat', (d) => { if (Array.isArray(d.brukerIder)) chatHer(d.brukerIder, d.melding); });
+
+/** Ved avslutning (en ny versjon): alle lukkes med 1012, så sidene kobler til igjen i en annen prosess. */
+function avslutt() {
+    intercom.avslutt();
+    for (const settet of [...klienterPerMote.values(), ...chatKlienter.values()]) {
+        for (const ws of settet) try { ws.close(1012); } catch { /* lukket */ }
+    }
+}
+
+module.exports = { avslutt, settOpp, kringkastOppdatering, kringkastStandSide, tilBrukere, kringkastSamtale, byggStatus, sjekkTilkoblede };

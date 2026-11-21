@@ -16,6 +16,54 @@ Nodedash tar backup av databasen hver natt. Kommer det en stor skjemaendring, ta
 
 Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`, `kill`, `chown`) gjør du ikke lenger.
 
+## Flere prosesser med Redis (nytt i 1.95.0)
+
+Uten `REDIS_URL` er alt som før: appen kjører i én prosess, og det trengs ingenting. Vil du kjøre den i flere prosesser
+(plass til flere samtidig, og en ny versjon uten at appen er nede noen sekunder), trengs Redis og Nodedash med valget
+«Prosesser».
+
+1. **Redis på den samme maskinen som appen.** teknikker står på arbeidsserveren arbeider-2 (siden 26. okt 2026), så Redis
+   skal stå der, bare på maskinen selv. Som root på arbeider-2:
+
+   ```bash
+   apt install redis-server
+   ```
+
+   I `/etc/redis/redis.conf`: la `bind 127.0.0.1 -::1` og `protected-mode yes` stå, skriv `save ""` (og fjern de andre
+   `save`-linjene), la `appendonly no` stå, og sett `requirepass` til et langt, tilfeldig passord (`openssl rand -hex 24`).
+   Så `systemctl restart redis-server`, og `redis-cli -a '<passordet>' ping` skal svare `PONG`.
+
+   Står appen på hovedserveren i stedet: Docker → ny stack fra malen **Redis**, med kommandoen endret til
+   `["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD}"]` og porten
+   `"127.0.0.1:6379:6379"`.
+
+   Alt Showflow har i Redis, er kortlivet (hvem som er inne i intercomen, takstgrenser med IP-adresser i høyst ett døgn,
+   låser). Lagres det på disk, havner det i de nattlige sikkerhetskopiene, og personvernerklæringen lover høyst ett døgn.
+2. **Miljø på appen** (Apper → teknikker → Miljø): `REDIS_URL=redis://:<passordet>@127.0.0.1:6379`. Valgfritt:
+   `REDIS_PREFIKS` (standard `showflow`) hvis flere apper deler den samme Redis.
+3. **Lagre og start på nytt.** Loggen skal si «Showflow kjører på … (prosess …, delt med Redis)». Svarer ikke Redis, starter
+   appen likevel og prøver igjen hvert 15. sekund (det står i feilloggen).
+4. **Antall prosesser:** Apper → teknikker → Innstillinger → **Prosesser** (krever Nodedash 1.34 eller nyere, som også
+   kan gjøre det på en arbeidsserver). Start med 2. Hver prosess får sin egen port, nginx fordeler trafikken på dem og prøver
+   den neste hvis én ikke svarer, og en ny versjon startes én prosess om gangen. Minnegrensen gjelder hver prosess, så sjekk at
+   arbeider-2 har minne nok til to ganger grensen. Appens side viser prosessene under «Prosesser».
+
+   Ta trinnene i denne rekkefølgen. Skrus «Prosesser» på før `REDIS_URL` er satt, kjører tidsjobbene likevel bare i én
+   prosess (Nodedash sier fra med `NODEDASH_INSTANCES`), men live, chatten, notestativet og intercomen virker ikke på tvers av
+   prosessene, og feilloggen (og e-posten om feil) sier «Appen kjører i 2 prosesser uten REDIS_URL».
+
+Det som skjer i appen (se også CLAUDE.md, «Flere prosesser»):
+
+- Live, chatten, notestativet og intercomen går mellom prosessene gjennom Redis. Den som er koblet til en prosess som
+  startes på nytt, får beskjed (kode 1012) og kobler seg til igjen, i en annen prosess.
+- Tidsjobbene (påminnelser, kalendersynk, faste møter, rydding, webhookkøen) kjører i bare én av prosessene: den som holder en
+  lås i MariaDB. Stopper den, tar en annen over innen ti sekunder.
+- Takstgrensene og samtidig bruk gjelder alle prosessene sammen.
+- Prosessene må være på samme maskin: de deler `uploads/`.
+
+Faller Redis ut mens appen kjører, fortsetter hver prosess for seg: siden virker, men en endring i én prosess når ikke dem som
+er koblet til en annen, før Redis er tilbake. Tidsjobbene kjører fortsatt i bare én prosess (låsen er i MariaDB).
+
 ## Stoppet utrullingen på migrering 061? (rettet i 1.64.3)
 
 Første utrulling av 1.64 stoppet på 061 med «Illegal mix of collations». Da kjører den gamle versjonen videre, og
@@ -537,11 +585,10 @@ Loggen sier «La inn N møte(r) fra faste serier» når den gjør noe.
 
   Lagre, og sjekk at forsiden på egendomenet viser `https://` i «Din
   personlige lenke».
-- **Appen antar én prosess.** Leder/følger-tilstanden i Notestativet
-  (`src/standSync.js`) og WebSocket-klientlisten ligger i minnet. Kjøres
-  appen i cluster-modus med flere prosesser, vil ikke sanntidsdelene virke
-  på tvers av dem. aaPanels standardoppsett kjører én prosess, så dette er
-  ikke et problem i dag — men det er verdt å vite før noen skrur på cluster.
+- **Flere prosesser krever Redis** (fra 1.95). Uten `REDIS_URL` holder hver
+  prosess live, chat, notestativet og intercomen i sitt eget minne, og
+  tidsjobbene kjører i alle. Skru aldri på flere prosesser (eller PM2 cluster)
+  uten `REDIS_URL`; se «Flere prosesser med Redis» øverst.
 - **`Dockerfile`/`docker-compose.yml` er utdaterte.** De reflekterer fortsatt
   enkelt-kunde-arkitekturen fra før MySQL. Ikke bruk dem uten å oppdatere
   dem først.

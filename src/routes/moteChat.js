@@ -58,7 +58,7 @@ router.post('/send', async (req, res) => {
     const bruker = egenBruker(res);
     if (!bruker) return res.status(403).json({ ok: false });
 
-    if (!innenfor(`chat:${bruker.id}`, MELDINGER_PER_MINUTT, 60000)) {
+    if (!await innenfor(`chat:${bruker.id}`, MELDINGER_PER_MINUTT, 60000)) {
         return res.status(429).json({ ok: false, feil: 'for_mange_forsok' });
     }
 

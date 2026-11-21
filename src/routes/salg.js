@@ -173,10 +173,10 @@ router.post('/demo', async (req, res, next) => {
         return visDemo(req, res, sprak, 'opptatt', 503);
     }
     const ip = req.ip || 'ukjent';
-    if (!innenfor(`demo:time:${ip}`, 3, 60 * 60 * 1000) || !innenfor(`demo:dogn:${ip}`, 10, 24 * 60 * 60 * 1000)) {
+    if (!await innenfor(`demo:time:${ip}`, 3, 60 * 60 * 1000) || !await innenfor(`demo:dogn:${ip}`, 10, 24 * 60 * 60 * 1000)) {
         return visDemo(req, res, sprak, 'forMange', 429);
     }
-    if (!innenfor('demo:alle', config.demo.maksPerTime, 60 * 60 * 1000)) {
+    if (!await innenfor('demo:alle', config.demo.maksPerTime, 60 * 60 * 1000)) {
         console.warn('Demo: fullt (maks nye i timen)');
         return visDemo(req, res, sprak, 'opptatt', 503);
     }
@@ -217,8 +217,8 @@ router.post('/api/contact', async (req, res, next) => {
     // en avsender kan fylle inn selv så lenge appen stoler på alle proxyer
     // (trust proxy). Den samlede grensen holder innboksen fri også da.
     const ip = req.ip || 'ukjent';
-    if (!innenfor(`kontakt:time:${ip}`, 3, 60 * 60 * 1000) || !innenfor(`kontakt:dogn:${ip}`, 10, 24 * 60 * 60 * 1000)
-        || !innenfor('kontakt:alle', 30, 60 * 60 * 1000)) {
+    if (!await innenfor(`kontakt:time:${ip}`, 3, 60 * 60 * 1000) || !await innenfor(`kontakt:dogn:${ip}`, 10, 24 * 60 * 60 * 1000)
+        || !await innenfor('kontakt:alle', 30, 60 * 60 * 1000)) {
         console.log('Demoskjema: avvist (takstgrense)');
         return res.status(429).json({ ok: false, kode: 'takstgrense' });
     }

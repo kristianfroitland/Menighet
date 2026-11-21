@@ -30,11 +30,11 @@ function kontrollerSkjema(req, res, next) {
     next();
 }
 
-router.post('/', kontrollerSkjema, kreverInnlogget, (req, res) => {
+router.post('/', kontrollerSkjema, kreverInnlogget, async (req, res) => {
     const bruker = res.locals.session.user;
     const tenantId = req.tenant.id;
-    if (!bruker || !innenfor(`nettleserfeil:bruker:${bruker.id}`, 8, 60000)
-        || !innenfor(`nettleserfeil:organisasjon:${tenantId}`, 30, 60000)) return res.sendStatus(429);
+    if (!bruker || !await innenfor(`nettleserfeil:bruker:${bruker.id}`, 8, 60000)
+        || !await innenfor(`nettleserfeil:organisasjon:${tenantId}`, 30, 60000)) return res.sendStatus(429);
     const { side, hendelse, type, fil, linje, kolonne } = req.body;
     const sted = fil || `${side} (HTML)`;
     feillogg.registrer({

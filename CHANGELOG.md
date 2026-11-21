@@ -2,6 +2,47 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.95.0 – 21. november 2026
+
+**Showflow kan kjøre i flere prosesser, så det er plass til flere samtidig, og en ny versjon kan legges ut uten at appen er nede.**
+
+Uten noe nytt oppsett er alt som før. Med Redis (`REDIS_URL`) og Nodedash' nye valg «Prosesser» fordeles trafikken på flere
+prosesser, og en ny versjon startes én prosess om gangen. Fremgangsmåten står i DEPLOY.md.
+
+- Live-visningen, chatten, notestativets «bla for alle» og intercomen virker på tvers av prosessene: de som er koblet til
+  forskjellige prosesser, ser og hører hverandre som før.
+- Den som er koblet til en prosess som startes på nytt, kobler seg til igjen av seg selv.
+- Tidsjobbene (påminnelser, kalendersynk, faste møter, rydding og webhooks) kjører i bare én prosess om gangen, og en annen tar
+  over hvis den stopper.
+- Takstgrensene (for mange forsøk på et skjema, i API-et og i chatten) og målingen av samtidig bruk gjelder alle prosessene
+  sammen.
+- Skrus flere prosesser på i Nodedash før Redis er satt opp, kjører tidsjobbene likevel bare i én av dem, og feilloggen sier fra.
+
+**Språk**
+
+- Engelsk: «møte» heter nå «service» overalt (før både «meeting» og «service»), kjøreplanen «run sheet», og vakt «assignment».
+  Rundt 250 tekster er rettet eller gjort like (britisk stavemåte, «Ending approx.» begge steder, «custom domain», «audio
+  interface», «music stand» med liten forbokstav midt i en setning, og flere).
+- Norsk: noen få rettelser («ennå», «enkeltadresser», norske anførselstegn).
+- Nytt verktøy for språkvask: `node scripts/sprakark.js lag <språk>` lager et regneark med alle tekstene (også salgssiden) som en
+  med språket som morsmål kan rette i, og `les` leser rettelsene inn igjen. Arkene for norsk og engelsk ligger klare.
+
+**Personvern**
+
+- Personvernerklæringen (utkast) sier nå at IP-adressen kan ligge i minnet på våre egne servere i høyst ett døgn for å stoppe
+  misbruk, ikke bare i øyeblikket.
+
+**Drift**
+
+- Ny avhengighet: `ioredis`. Ingen migreringer. Nye miljøvariabler, alle valgfrie: `REDIS_URL` og `REDIS_PREFIKS`
+  (`NODEDASH_INSTANCES` settes av Nodedash). Redis skal stå på samme maskin som appen (arbeider-2), se DEPLOY.md.
+
+**Tester**
+
+- Ny pakke `test-prosesser`: en egen Redis og to servere mot samme database (lederen og overtakelse, takstgrensen, samtidig bruk,
+  live, notestativet, chat, intercomen med lyd, kall, reserven, nye kanaler og grensen per person, en prosess som stopper eller
+  dør, og en som starter mens Redis er nede). Hoppes over på en maskin uten `redis-server`. Hele pakken uten Redis er uendret.
+
 ## 1.94.0 – 21. november 2026
 
 **Redigeringen av et møte er kortere: kjøreplanen og øvelsen har hver sin side.**
