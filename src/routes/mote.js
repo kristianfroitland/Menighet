@@ -40,6 +40,7 @@ router.use(kreverMoteRedigering);
 for (const [sti, modul] of [
     ['/:id/oppdater-bemanning', 'bemanning'],
     ['/:id/foresla-bemanning', 'bemanning'],
+    ['/:id/kjoreplan', 'kjoreplan'],
     ['/:id/legg-til-punkt', 'kjoreplan'],
     ['/:id/importer-mal', 'kjoreplan'],
     ['/:id/kopier-fra-mote', 'kjoreplan'],
@@ -124,6 +125,20 @@ async function hentMoteEllerSendTilAdmin(req, res) {
     return mote;
 }
 
+/**
+ * Siden kjøreplanen eller øvelsen redigeres på (v1.94). Redigeringen viser bare en boks for hver, og skjemaene for punktene
+ * sender tilbake hit.
+ */
+function planside(req, erOvelse) {
+    return `${req.tenant.basePath}/mote/${req.params.id}/${erOvelse ? 'ovelse' : 'kjoreplan'}`;
+}
+
+/** Som `planside`, etter hvor punktet står. Finnes ikke punktet (feil id, eller slettet), avgjør `del` i skjemaet. */
+function plansideFor(req, mote, punktId) {
+    const punkt = mote ? meetingsRepo.allePunkter(mote).find((p) => p.id === Number(punktId)) : null;
+    return planside(req, punkt ? punkt.erOvelse : req.body.del === 'ovelse');
+}
+
 function finnPerson(personer, id) {
     return personer.find((p) => p.id === Number(id)) || null;
 }
@@ -133,19 +148,13 @@ function finnPerson(personer, id) {
 router.get('/:id/rediger', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
-    const [roller, fjernedeRoller, personer, vanligeRoller, utilgjengeligeUserIder, maler, andreMoter, vedleggPerPunkt] = await Promise.all([
+    const [roller, fjernedeRoller, personer, vanligeRoller, utilgjengeligeUserIder] = await Promise.all([
         staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
         staffingRolesRepo.hentFjernetFraMote(req.tenant.id, mote.id),
         usersRepo.hentAlle(req.tenant.id),
         usersRepo.hentVanligeRoller(req.tenant.id),
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
-        malerRepo.hentAlle(req.tenant.id),
-        // Bare møter det faktisk er noe å kopiere FRA, og aldri dette møtet selv.
-        // Nyeste først — det man vil gjenbruke er som regel forrige gudstjeneste.
-        meetingsRepo.hentKopierbare(req.tenant.id, mote.id),
-        vedleggRepo.hentForPunkter(req.tenant.id, meetingsRepo.allePunkter(mote).map((p) => p.id)),
     ]);
-    const arrPerSang = await arrRepo.hentForSanger(req.tenant.id, meetingsRepo.allePunkter(mote).map((p) => p.sangId));
 
     // Del av en fast serie: si fra at endringer her bare gjelder dette møtet.
     const serie = mote.serieId ? await serierRepo.finn(req.tenant.id, mote.serieId) : null;
@@ -161,27 +170,16 @@ router.get('/:id/rediger', async (req, res) => {
         vanligeRoller,
         fjernedeRoller,
         utilgjengeligeUserIder,
-        maler,
-        andreMoter,
-        vedleggPerPunkt,
-        arrPerSang,
         serie,
         kanStyreSerier: ['admin', 'ansatt'].includes(rolle) || !!res.locals.session.masterAdmin,
         tider: punktTider(mote.tid, mote.kjoreplan),
         ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
-        ovelseOverlapp: ovelseOverlapp(mote),
-        ovelseFeil: req.query.ovelseFeil === '1',
         typeFeil: req.query.typeFeil === '1',
         bildeFeil: vedlegg.feilkode(req.query.bildeFeil),
         planbilder,
         visteBilder: planbilder.adresser(`${req.tenant.basePath}/mote/${mote.id}/bilde`, planbilder.hvilke(req.tenant, mote)),
         skjulValg: planbilder.valgteSkjul(req.tenant, mote),
-        vedleggFeil: vedlegg.feilkode(req.query.vedleggFeil),
-        tillatteEndelser: vedlegg.TILLATT.annet.ext.join(', '),
-        maksMb: vedlegg.MAKS_MB,
         detaljFeil: ['dato', 'tid'].includes(req.query.detaljFeil) ? req.query.detaljFeil : '',
-        lagtTil: Number(req.query.lagtTil) || 0,
-        malLagret: req.query.malLagret === '1',
         varselOversett: req.query.varselOversett || '',
         varselDobbel: req.query.varselDobbel || '',
         csrf: sikreCsrf(req),
@@ -193,6 +191,51 @@ router.get('/:id/rediger', async (req, res) => {
         motekanalFeil: ['tomt', 'fullt'].includes(req.query.motekanalFeil) ? req.query.motekanalFeil : '',
     });
 });
+
+// ---------- Kjøreplanen og øvelsen på hver sin side (v1.94) ----------
+// Redigeringen ble lang å bla i, så den viser bare en boks for hver (partials/planBokser). Rutene for punktene er de samme som
+// før; de sender tilbake til siden punktet står på (`planside`/`plansideFor`).
+
+async function visPlanside(req, res, del) {
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const punkter = del === 'ovelse' ? (mote.ovelse ? mote.ovelse.punkter : []) : mote.kjoreplan;
+    const [roller, personer, maler, andreMoter, vedleggPerPunkt, arrPerSang] = await Promise.all([
+        staffingRolesRepo.hentForMote(req.tenant.id, mote.id),
+        usersRepo.hentAlle(req.tenant.id),
+        del === 'mote' ? malerRepo.hentAlle(req.tenant.id) : [],
+        // Bare møter det faktisk er noe å kopiere FRA, og aldri dette møtet selv.
+        // Nyeste først — det man vil gjenbruke er som regel forrige gudstjeneste.
+        del === 'mote' ? meetingsRepo.hentKopierbare(req.tenant.id, mote.id) : [],
+        vedleggRepo.hentForPunkter(req.tenant.id, punkter.map((p) => p.id)),
+        arrRepo.hentForSanger(req.tenant.id, punkter.map((p) => p.sangId)),
+    ]);
+    res.render('moteKjoreplan', {
+        del,
+        mote,
+        roller,
+        personer,
+        maler,
+        andreMoter,
+        vedleggPerPunkt,
+        arrPerSang,
+        tider: punktTider(mote.tid, mote.kjoreplan),
+        ovelseTider: mote.ovelse ? punktTider(mote.ovelse.tid, mote.ovelse.punkter) : null,
+        ovelseOverlapp: ovelseOverlapp(mote),
+        ovelseFeil: req.query.ovelseFeil === '1',
+        vedleggFeil: vedlegg.feilkode(req.query.vedleggFeil),
+        tillatteEndelser: vedlegg.TILLATT.annet.ext.join(', '),
+        maksMb: vedlegg.MAKS_MB,
+        lagtTil: Number(req.query.lagtTil) || 0,
+        malLagret: req.query.malLagret === '1',
+        csrf: sikreCsrf(req),
+        formaterDato,
+        kjoreplanTypeNavn,
+    });
+}
+
+router.get('/:id/kjoreplan', (req, res) => visPlanside(req, res, 'mote'));
+router.get('/:id/ovelse', (req, res) => visPlanside(req, res, 'ovelse'));
 
 // ---------- Intercomkanalene på møtet (v1.93) ----------
 // Lages her og finnes bare for dette møtet: de er med i intercomen på møtedagen og øvelsesdagen, for dem som står på møtet
@@ -381,7 +424,7 @@ router.post('/:id/foresla-bemanning', async (req, res) => {
 });
 
 router.post('/:id/legg-til-punkt', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    const tilbake = planside(req, req.body.del === 'ovelse');
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
@@ -413,27 +456,26 @@ router.post('/:id/legg-til-punkt', async (req, res) => {
             hvor: { punkt: tittel },
         });
     }
-    res.redirect(erOvelse ? `${tilbake}#ovelse` : tilbake);
+    res.redirect(tilbake);
 });
 
 // ---------- Øvelse før møtet ----------
 
 router.post('/:id/ovelse', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    const tilbake = planside(req, true);
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
 
     const dato = (req.body.ovelseDato || '').trim();
     const tid = (req.body.ovelseTid || '').trim();
-    if (!gyldigDato(dato) || !gyldigTid(tid)) return res.redirect(`${tilbake}?ovelseFeil=1#ovelse`);
+    if (!gyldigDato(dato) || !gyldigTid(tid)) return res.redirect(`${tilbake}?ovelseFeil=1`);
     await meetingsRepo.settOvelse(req.tenant.id, mote.id, { dato, tid });
-    res.redirect(`${tilbake}#ovelse`);
+    res.redirect(tilbake);
 });
 
 router.post('/:id/ovelse/fjern', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    if (!sjekkCsrf(req)) return res.redirect(planside(req, true));
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
 
@@ -444,7 +486,8 @@ router.post('/:id/ovelse/fjern', async (req, res) => {
     }
     await meetingsRepo.fjernOvelse(req.tenant.id, mote.id);
     if (mote.ovelse) await aktivitet.logg(req, res, 'plan.ovelseFjernet', { mote: aktivitet.moteVerdi(mote) });
-    res.redirect(tilbake);
+    // Øvelsen er borte, så tilbake til redigeringen, der boksen nå sier «Legg til».
+    res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger#plan`);
 });
 
 // ---------- Toppbilde og logo for dette møtet ----------
@@ -484,7 +527,8 @@ router.post('/:id/planbilde/:type/fjern', async (req, res) => {
 // Kjøreplanen som utkast (v1.82, src/planUtkast.js): publiser, eller gjør til utkast igjen. Publiseringen varsler alle i
 // bemanningen (ikke den som publiserte), og live-visningen oppdateres med én gang. Fra møtesiden eller redigeringen.
 router.post('/:id/publiser', async (req, res) => {
-    const tilbake = (req.body.tilbake === 'mote' ? `${req.tenant.basePath}/mote/${req.params.id}` : `${req.tenant.basePath}/mote/${req.params.id}/rediger`);
+    const tilbake = req.body.tilbake === 'mote' ? `${req.tenant.basePath}/mote/${req.params.id}`
+        : req.body.tilbake === 'kjoreplan' ? planside(req, false) : `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
@@ -503,7 +547,7 @@ router.post('/:id/publiser', async (req, res) => {
 // Teksten på siste linje under punktene (v1.71), for møtet eller øvelsen. Tomt felt = «Ferdig ca.».
 const MAKS_SLUTT_TEKST = 80;
 router.post('/:id/slutt-tekst', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    const tilbake = planside(req, req.body.del === 'ovelse');
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
@@ -527,7 +571,7 @@ router.post('/:id/planbilde-visning', async (req, res) => {
 
 /** Setter inn punktene fra en mal bakerst i kjøreplanen. */
 router.post('/:id/importer-mal', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    const tilbake = planside(req, false);
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
@@ -550,7 +594,7 @@ router.post('/:id/importer-mal', async (req, res) => {
 
 /** Kopierer hele kjøreplanen fra et annet møte i samme organisasjon. */
 router.post('/:id/kopier-fra-mote', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    const tilbake = planside(req, false);
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
@@ -587,7 +631,7 @@ router.post('/:id/kopier-fra-mote', async (req, res) => {
 
 /** Lagrer dagens kjøreplan som en gjenbrukbar mal. */
 router.post('/:id/lagre-som-mal', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
+    const tilbake = planside(req, false);
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
@@ -630,10 +674,10 @@ router.post('/:id/sorter-punkter', async (req, res) => {
  * på nytt.
  */
 router.post('/:id/oppdater-punkt', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    if (!sjekkCsrf(req)) return res.redirect(planside(req, req.body.del === 'ovelse'));
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
+    const tilbake = plansideFor(req, mote, req.body.punktId);
 
     const tittel = (req.body.tittel || '').trim();
     if (!tittel) return res.redirect(tilbake);
@@ -690,13 +734,16 @@ router.post('/:id/oppdater-punkt', async (req, res) => {
 router.post('/:id/punkt/:punktId/vedlegg', (req, res, next) => {
     vedlegg.upload(req, res, (feil) => {
         if (!feil) return next();
-        res.redirect(`${req.tenant.basePath}/mote/${req.params.id}/rediger?vedleggFeil=${vedlegg.opplastingsfeil(feil)}`);
+        // Tilbake til siden punktet står på, med beskjeden.
+        meetingsRepo.finn(req.tenant.id, req.params.id)
+            .then((mote) => res.redirect(`${plansideFor(req, mote, req.params.punktId)}?vedleggFeil=${vedlegg.opplastingsfeil(feil)}`))
+            .catch(next);
     });
 }, async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    if (!sjekkCsrf(req)) return res.redirect(planside(req, req.body.del === 'ovelse'));
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
+    const tilbake = plansideFor(req, mote, req.params.punktId);
 
     // Punktet må tilhøre DETTE møtet — samme resonnement som i oppdaterPunkt:
     // uten sjekken kunne en id fra et annet møte (også en annen kundes)
@@ -726,10 +773,10 @@ router.post('/:id/punkt/:punktId/vedlegg', (req, res, next) => {
 });
 
 router.post('/:id/punkt/:punktId/vedlegg/:vedleggId/slett', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    if (!sjekkCsrf(req)) return res.redirect(planside(req, req.body.del === 'ovelse'));
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
+    const tilbake = plansideFor(req, mote, req.params.punktId);
 
     const punktId = Number(req.params.punktId);
     if (!meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) return res.redirect(tilbake);
@@ -764,10 +811,10 @@ router.post('/:id/punkt/:punktId/vedlegg/sorter', async (req, res) => {
 });
 
 router.post('/:id/slett-punkt', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    if (!sjekkCsrf(req)) return res.redirect(planside(req, req.body.del === 'ovelse'));
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
+    const tilbake = plansideFor(req, mote, req.body.punktId);
 
     // Vedleggsradene i databasen ryddes automatisk opp av FK-cascaden når
     // punktet slettes, men filene på disk gjør IKKE det — uten dette laget
@@ -790,10 +837,10 @@ router.post('/:id/slett-punkt', async (req, res) => {
 });
 
 router.post('/:id/flytt-punkt', async (req, res) => {
-    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}/rediger`;
-    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    if (!sjekkCsrf(req)) return res.redirect(planside(req, req.body.del === 'ovelse'));
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
+    const tilbake = plansideFor(req, mote, req.body.punktId);
 
     const punkt = await meetingsRepo.flyttPunkt(req.tenant.id, mote.id, req.body.punktId || '', req.body.retning || '');
     if (punkt) await aktivitet.logg(req, res, 'plan.punktFlyttet', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });

@@ -474,7 +474,8 @@ async function kjor(basis, org, annen, epostStub) {
         [404, true, true, false]);
     await okt.post(B + '/min-konto/sprak', { csrf: csrf3, sprak: 'nb', tilbake: B + '/admin' });
     sjekk('også redigeringssiden sier fra at møtet ikke finnes (før: stum omdirigering til møtelista)',
-        [(await okt.hent(B + '/mote/999999/rediger')).status, (await okt.hent(B + '/mote/999999/stand')).status], [404, 404]);
+        [(await okt.hent(B + '/mote/999999/rediger')).status, (await okt.hent(B + '/mote/999999/stand')).status,
+            (await okt.hent(B + '/mote/999999/kjoreplan')).status, (await okt.hent(B + '/mote/999999/ovelse')).status], [404, 404, 404, 404]);
 
     // ---------------------------------------------------------------
     overskrift('Nyere endepunkter: rolle og tenant');

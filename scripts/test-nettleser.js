@@ -209,7 +209,12 @@ async function kjor(chromium, o) {
         for (const tittel of ['Åpning', 'Sang', 'Avslutning']) {
             await meetingsRepo.leggTilPunkt(o.tenantId, draMote, { tittel, type: 'annet', varighetMin: 5 });
         }
+        // Kjøreplanen har sin egen side fra 1.94: redigeringen har en boks som fører dit.
         await side.goto(`${basis}${o.B}/mote/${draMote}/rediger`);
+        await bilde(side, 'rediger-bokser');
+        await Promise.all([side.waitForNavigation(), side.click(`a.plan-boks[href$="/mote/${draMote}/kjoreplan"]`)]);
+        sjekk('trykk på kjøreplanens boks på redigeringen: kjøreplanens side', new URL(side.url()).pathname, `${o.B}/mote/${draMote}/kjoreplan`);
+        await bilde(side, 'kjoreplan-side');
         const draRader = side.locator('.kjoreplan-sorterbar .kjoreplan-rad');
         const radTitler = () => draRader.locator('.mote-dato').allTextContents();
         sjekk('kjøreplanen har utgangsrekkefølgen', await radTitler(), ['Åpning', 'Sang', 'Avslutning']);
@@ -259,7 +264,7 @@ async function kjor(chromium, o) {
         try {
             const mobil = await mobilKontekst.newPage();
             await loggInn(mobil, basis, o, 'admin');
-            await mobil.goto(`${basis}${o.B}/mote/${draMote}/rediger`);
+            await mobil.goto(`${basis}${o.B}/mote/${draMote}/kjoreplan`);
             const noterDetaljer = mobil.locator('details.punkt-rediger').filter({ has: mobil.locator('.vedlegg-sider') });
             await noterDetaljer.locator('summary').tap();
             const flyttOpp = noterader(mobil).nth(1).getByRole('button', { name: nb['intercom.flyttOpp'] });

@@ -815,6 +815,22 @@ h1 {
     border-left: 3px solid var(--info-tekst); background: var(--info-bg); color: var(--info-tekst);
 }
 .plan-utkast p { margin: 0; flex: 1 1 18rem; }
+
+/* Kjøreplanen og øvelsen som bokser på redigeringen (v1.94, partials/planBokser): hele boksen er lenken til siden for den. */
+.plan-bokser { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9rem; margin: 0 0 1.5rem; }
+.plan-boks {
+    display: flex; align-items: center; gap: 0.9rem; min-width: 0;
+    padding: 1.1rem 1.25rem; border: 1px solid var(--stein); border-radius: 14px;
+    background: var(--flate); color: inherit; text-decoration: none;
+}
+.plan-boks:hover, .plan-boks:focus-visible { border-color: var(--lenke); }
+.plan-boks-tekst { flex: 1; min-width: 0; }
+.plan-boks-tittel { display: block; font-family: var(--skrift-display); font-size: 1.1rem; color: var(--overskrift); }
+.plan-boks-tittel .tag { font-family: inherit; vertical-align: middle; }
+.plan-boks-info { display: block; margin-top: 0.2rem; font-size: 0.92rem; color: var(--tekst-lys); }
+.plan-boks-punkter { display: block; margin-top: 0.35rem; font-size: 0.85rem; color: var(--tekst-lys); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-boks-pil { font-size: 1.35rem; color: var(--lenke); flex: none; }
+.plan-side-mote { margin: 0 0 1rem; color: var(--tekst-lys); }
 .plan-utkast form { margin: 0; }
 .plan-utkast.publisert { background: var(--flate); border: 1px solid var(--stein); color: var(--tekst-lys); }
 .plan-utkast-merke { background: var(--lampe); color: #2b1c04; font-weight: 700; }

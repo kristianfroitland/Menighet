@@ -1,5 +1,5 @@
 <%# Kjøreplanen som utkast (v1.82, src/planUtkast.js), for møteredigerere: hva som gjelder nå, og knappen som endrer det.
-    `tilbake`: 'mote' (møtesiden) eller 'rediger'. Trenger `mote` og `csrf`. %>
+    `tilbake`: 'mote' (møtesiden), 'rediger' eller 'kjoreplan' (v1.94). Trenger `mote` og `csrf`. %>
 <% if (mote.planPublisert === false) { %>
 <div class="plan-utkast" role="status">
     <p><span class="tag plan-utkast-merke"><%= t('utkast.merke') %></span> <%= t('utkast.forklaring') %></p>
@@ -10,13 +10,13 @@
         <button type="submit" class="knapp"><%= t('utkast.publiser') %></button>
     </form>
 </div>
-<% } else if (tilbake === 'rediger') { %>
+<% } else if (tilbake !== 'mote') { %>
 <div class="plan-utkast publisert">
     <p><%= t('utkast.erPublisert') %></p>
     <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/publiser" data-bekreft="<%= t('utkast.bekreftUtkast') %>">
         <input type="hidden" name="csrf" value="<%= csrf %>">
         <input type="hidden" name="publisert" value="0">
-        <input type="hidden" name="tilbake" value="rediger">
+        <input type="hidden" name="tilbake" value="<%= tilbake %>">
         <button type="submit" class="knapp liten sekundaer"><%= t('utkast.tilUtkast') %></button>
     </form>
 </div>

@@ -96,7 +96,7 @@ async function kjor(basis, o) {
         kjoreplan: [['GET', `/live/${o.M}/scene`], ['GET', `/live/${o.M}/scene/token`], ['GET', `/mote/${o.M}/styring`],
             ['GET', '/kontrollrom'], ['GET', `/kontrollrom/${o.M}`], ['GET', `/kontrollrom/${o.M}/scene`], ['GET', '/kontrollrom/manifest.webmanifest'],
             ['GET', `/mote/${o.M}/styring/data`], ['POST', `/mote/${o.M}/styring/synk`], ['GET', `/mote/${o.M}/program`], ['GET', `/mote/${o.M}/program.pdf`],
-            ['GET', `/live/${o.M}`], ['GET', '/admin-maler'], ['POST', `/mote/${o.M}/legg-til-punkt`], ['POST', `/mote/${o.M}/notat`],
+            ['GET', `/live/${o.M}`], ['GET', '/admin-maler'], ['POST', `/mote/${o.M}/legg-til-punkt`], ['GET', `/mote/${o.M}/kjoreplan`], ['GET', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/notat`],
             ['POST', `/mote/${o.M}/styring/puls`], ['POST', `/mote/${o.M}/styring/svar`], ['POST', `/mote/${o.M}/styring/slipp`],
             ['POST', `/mote/${o.M}/styring/punkt`], ['POST', `/mote/${o.M}/styring/nytt-punkt`], ['POST', `/mote/${o.M}/ovelse`], ['POST', `/mote/${o.M}/ovelse/fjern`],
             ['POST', `/mote/${o.M}/planbilde/logo`], ['POST', `/mote/${o.M}/planbilde/logo/fjern`], ['POST', `/mote/${o.M}/planbilde-visning`], ['POST', `/mote/${o.M}/slutt-tekst`], ['POST', '/admin-merkevare/bilde-visning'],
@@ -176,7 +176,7 @@ async function kjor(basis, o) {
     sjekk('bare Bemanning: møtesiden har bemanningen, ikke kjøreplan, chat eller design',
         [side.includes(`<h2>${nb['mote.bemanning']}</h2>`), side.includes(`<h2>${nb['mote.kjoreplan']}</h2>`), side.includes('id="chat"'), side.includes('Modulplakat')],
         [true, false, false, false]);
-    sjekk('...redigeringen har bemanningsskjemaet, ikke kjøreplanen', [rediger.includes('/oppdater-bemanning'), rediger.includes('/legg-til-punkt')], [true, false]);
+    sjekk('...redigeringen har bemanningsskjemaet, ikke kjøreplanen', [rediger.includes('/oppdater-bemanning'), rediger.includes(`/mote/${o.M}/kjoreplan"`), rediger.includes(`/mote/${o.M}/ovelse"`)], [true, false, false]);
     sjekk('...og menyen lenker ikke til chat, sanger, notestativ eller design',
         lenkerTil(side, '/chat', '/admin-sanger', '/notestativ', '/design'), []);
     await sett(['bemanning']);

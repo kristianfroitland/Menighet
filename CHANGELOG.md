@@ -2,6 +2,24 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.94.0 – 21. november 2026
+
+**Redigeringen av et møte er kortere: kjøreplanen og øvelsen har hver sin side.**
+
+- Under «Rediger» står kjøreplanen og øvelsen nå som to små bokser i stedet for lange lister. Boksen viser hvor mange
+  punkter det er, når planen er ferdig og de første punktene (øvelsen også dag og klokkeslett, eller «Ingen øvelse»).
+  Trykk på boksen for å komme til siden der du legger til, endrer, flytter og sletter punkter.
+- Kjøreplanens side har alt som sto på redigeringen før: punktene, «Hent fra mal eller et annet møte», nytt punkt,
+  «Lagre som mal», teksten på siste linje og publiseringen. Øvelsens side har klokkeslettet, punktene og «Fjern øvelsen».
+- Etter at du har lagret noe, kommer du tilbake til den samme siden, ikke til redigeringen. Hver side har en boks for
+  den andre delen, og «← Til redigeringen» øverst.
+- Detaljene, bemanningen, intercomkanalene og toppbildet står på redigeringen som før.
+
+**Tester**
+
+- De to sidene, boksene og hvor hvert skjema sender deg, i test-redigering; trykket på boksen, dra-og-slipp og notearkene
+  på kjøreplanens side i test-nettleser; sidene i test-moduler og test-sikkerhet. test-crawl går gjennom begge sidene.
+
 ## 1.93.0 – 16. november 2026
 
 **Intercom: egne kanaler på hvert møte.**

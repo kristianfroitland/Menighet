@@ -369,11 +369,11 @@ async function kjor(basis, A, Bo) {
     r = await admin.post(M(A.m2) + '/lagre-som-mal', { csrf: csrf.admin, malNavn: 'Søndag', malNotat: '' });
     const nyMal = (await maler()).at(-1);
     const [malPunkter] = await pool.query('SELECT tittel, sang_id, toneart FROM kjoreplan_mal_items WHERE mal_id = ? ORDER BY rekkefolge', [nyMal.id]);
-    sjekk('kjøreplanen lagres som mal, og sangen arver fortsatt tonearten', [r.sted.endsWith('malLagret=1'), nyMal.navn, malPunkter],
+    sjekk('kjøreplanen lagres som mal, og sangen arver fortsatt tonearten', [r.sted === M(A.m2) + '/kjoreplan?malLagret=1', nyMal.navn, malPunkter],
         [true, 'Søndag', [{ tittel: 'Velkommen', sang_id: null, toneart: null }, { tittel: 'Amazing Grace', sang_id: A.s1, toneart: null }, { tittel: 'Preken', sang_id: null, toneart: null }]]);
     let antall = (await punkterI(A.m1)).length;
     r = await admin.post(M(A.m1) + '/importer-mal', { csrf: csrf.admin, malId: nyMal.id });
-    sjekk('malen settes inn bakerst', [r.sted.endsWith('lagtTil=3'), (await punkterI(A.m1)).slice(-3).map((p) => p.tittel)],
+    sjekk('malen settes inn bakerst', [r.sted === M(A.m1) + '/kjoreplan?lagtTil=3', (await punkterI(A.m1)).slice(-3).map((p) => p.tittel)],
         [true, ['Velkommen', 'Amazing Grace', 'Preken']]);
     antall += 3;
     await admin.post(M(A.m1) + '/importer-mal', { csrf: csrf.admin, malId: Bo.malId });
@@ -381,7 +381,7 @@ async function kjor(basis, A, Bo) {
     r = await admin.post(M(A.m1) + '/kopier-fra-mote', { csrf: csrf.admin, kildeMoteId: A.m2 });
     const kopiert = (await punkterI(A.m1)).slice(-3);
     sjekk('kjøreplanen kopieres fra et annet møte, og en arvet toneart forblir arvet',
-        [r.sted.endsWith('lagtTil=3'), kopiert.map((p) => [p.tittel, p.sang_id, p.toneart])],
+        [r.sted === M(A.m1) + '/kjoreplan?lagtTil=3', kopiert.map((p) => [p.tittel, p.sang_id, p.toneart])],
         [true, [['Velkommen', null, null], ['Amazing Grace', A.s1, null], ['Preken', null, null]]]);
     antall += 3;
     await admin.post(M(A.m1) + '/kopier-fra-mote', { csrf: csrf.admin, kildeMoteId: Bo.m1 });
@@ -440,12 +440,12 @@ async function kjor(basis, A, Bo) {
     sjekk('feil filtype, forkledd fil og for stor fil avvises — med en kode i adressen, ikke en setning', avvisninger, {
         filtype: { kode: 'filtype', antall: 1 }, signatur: { kode: 'signatur', antall: 1 }, stor: { kode: 'stor', antall: 1 },
     });
-    const feilside = (await admin.hent(M(A.m1) + '/rediger?vedleggFeil=filtype')).tekst;
+    const feilside = (await admin.hent(M(A.m1) + '/kjoreplan?vedleggFeil=filtype')).tekst;
     const nb = require('../locales/nb.json');
     sjekkSant('koden vises som oversatt tekst', feilside.includes((nb['vedlegg.feil.filtype'] || '¤ mangler ¤').split('{')[0].trim()));
-    const lurt = (await admin.hent(M(A.m1) + '/rediger?vedleggFeil=' + encodeURIComponent('Kontoen din er sperret. Ring 900 00 000'))).tekst;
+    const lurt = (await admin.hent(M(A.m1) + '/kjoreplan?vedleggFeil=' + encodeURIComponent('Kontoen din er sperret. Ring 900 00 000'))).tekst;
     const feilbokser = (html) => (html.match(/class="melding feil"/g) || []).length;
-    const ren = (await admin.hent(M(A.m1) + '/rediger')).tekst;
+    const ren = (await admin.hent(M(A.m1) + '/kjoreplan')).tekst;
     sjekk('en vilkårlig tekst i adressen vises aldri på siden — heller ikke som en tom feilboks',
         [lurt.includes('Kontoen din er sperret'), feilbokser(lurt) - feilbokser(ren)], [false, 0]);
     r = await lastOpp(A.m2Punkter[1], 'fremmed.pdf', PDF);
@@ -571,21 +571,21 @@ async function kjor(basis, A, Bo) {
     };
     // Siste linje er en <p> på møtesiden og et skjema i redigeringen (v1.71), med klokkeslettet først i begge.
     const sluttTid = (html, fraAnker) => (html.slice(html.indexOf(fraAnker)).match(/class="kjoreplan-slutt[^"]*"[^>]*>[\s\S]*?<span class="punkt-klokke">([^<]*)</) || [])[1] || null;
-    let vist = (await admin.hent(M(blandet) + '/rediger')).tekst;
-    sjekk('redigeringen viser klokkeslett og varighet på hvert punkt', planRader(vist, 'kjoreplan-liste'),
+    let vist = (await admin.hent(M(blandet) + '/kjoreplan')).tekst;
+    sjekk('kjøreplanens side viser klokkeslett og varighet på hvert punkt', planRader(vist, 'kjoreplan-liste'),
         [['11:00', '5 min', 'Velkommen æøå'], ['11:05', null, 'Bønn uten varighet'], ['11:05', '30 min', 'Talen'], ['11:35', '10 min', 'Avslutning']]);
     sjekk('...med «Ferdig ca.» under, og merknaden om punkter uten varighet',
         [sluttTid(vist, 'id="kjoreplan-liste"'), vist.includes(nbTekst['prog.nullVarighet']), vist.includes(nbTekst['red.ingenVarighet'])], ['11:45', true, false]);
-    vist = (await admin.hent(M(utenTid) + '/rediger')).tekst;
+    vist = (await admin.hent(M(utenTid) + '/kjoreplan')).tekst;
     sjekk('uten varigheter: ingen klokkeslett, men beskjed om hva som gir dem',
         [planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), vist.includes(nbTekst['red.ingenVarighet']), /class="kjoreplan-slutt[ "]/.test(vist)], [[null, null], true, false]);
-    vist = (await admin.hent(M(tomtMote) + '/rediger')).tekst;
+    vist = (await admin.hent(M(tomtMote) + '/kjoreplan')).tekst;
     sjekk('uten punkter: ingen beskjed', vist.includes(nbTekst['red.ingenVarighet']), false);
 
     const blandetIder = (await meetingsRepo.finn(A.tenantId, blandet)).kjoreplan.map((p) => p.id);
     const sortert = await admin.post(M(blandet) + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: [...blandetIder].reverse().join(',') });
     sjekk('dras et punkt, svarer serveren med de nye klokkeslettene', JSON.parse(sortert.tekst).tider, { starter: ['11:00', '11:10', '11:40', '11:40'], slutt: '11:45' });
-    vist = (await admin.hent(M(blandet) + '/rediger')).tekst;
+    vist = (await admin.hent(M(blandet) + '/kjoreplan')).tekst;
     sjekk('...og siden viser dem', planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), ['11:00', '11:10', '11:40', '11:40']);
     await admin.post(M(blandet) + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: blandetIder.join(',') });
 
@@ -606,7 +606,7 @@ async function kjor(basis, A, Bo) {
         const svar = await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: dato, ovelseTid: tid });
         if (!(svar.sted || '').includes('ovelseFeil=1') || (await fest()).ovelse) feil(`ugyldig øvelsestid godtatt: ${dato} ${tid}`);
     }
-    vist = (await admin.hent(OM + '/rediger?ovelseFeil=1')).tekst;
+    vist = (await admin.hent(OM + '/ovelse?ovelseFeil=1')).tekst;
     sjekk('ugyldig dato eller klokkeslett: ingen øvelse, og beskjed om hvorfor', [(await fest()).ovelse, vist.includes(nbTekst['ovelse.feil'])], [null, true]);
     await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-07', ovelseTid: '09:30' });
     sjekk('øvelsen får dato og klokkeslett', await fest().then((m) => m.ovelse), { dato: '2099-06-07', tid: '09:30', punkter: [] });
@@ -614,17 +614,19 @@ async function kjor(basis, A, Bo) {
         await admin.post(OM + '/legg-til-punkt', { csrf: csrf.admin, del: 'ovelse', tittel, type, varighetMin });
     }
     await admin.post(OM + '/legg-til-punkt', { csrf: csrf.admin, tittel: 'Velsignelse', type: 'annet', varighetMin: 2 });
-    vist = (await admin.hent(OM + '/rediger')).tekst;
+    vist = (await admin.hent(OM + '/ovelse')).tekst;
+    const vistK = (await admin.hent(OM + '/kjoreplan')).tekst;
     const skjemaFor = (html, fra) => { const i = html.indexOf('legg-til-punkt', html.indexOf(fra)); return html.slice(i, html.indexOf('</form>', i)); };
     sjekk('skjemaet i øvelsen legger punktet i øvelsen, det i møteplanen legger det i møtet',
         [skjemaFor(vist, 'id="ovelse"').includes('name="del" value="ovelse"'), skjemaFor(vist, 'id="ovelse-liste"').includes('name="del" value="ovelse"'),
-            skjemaFor(vist, 'id="kjoreplan-liste"').includes('name="del"')], [true, true, false]);
+            skjemaFor(vistK, 'id="kjoreplan-liste"').includes('name="del"')], [true, true, false]);
     let moteNa = await fest();
     sjekk('punktene havner i riktig del, hver med sin rekkefølge',
         [moteNa.ovelse.punkter.map((p) => p.tittel), moteNa.kjoreplan.map((p) => p.tittel)], [['Lydsjekk', 'Gjennomgang', 'Kaffe'], ['Salme', 'Preken', 'Velsignelse']]);
-    vist = (await admin.hent(OM + '/rediger')).tekst;
-    sjekk('redigeringen viser begge, hver med sine tider',
-        [planRader(vist, 'ovelse-liste'), sluttTid(vist, 'id="ovelse-liste"'), planRader(vist, 'kjoreplan-liste').map((rad) => rad[0]), sluttTid(vist, 'id="kjoreplan-liste"')],
+    vist = (await admin.hent(OM + '/ovelse')).tekst;
+    const vistK2 = (await admin.hent(OM + '/kjoreplan')).tekst;
+    sjekk('sidene viser hver sin liste, med sine tider',
+        [planRader(vist, 'ovelse-liste'), sluttTid(vist, 'id="ovelse-liste"'), planRader(vistK2, 'kjoreplan-liste').map((rad) => rad[0]), sluttTid(vistK2, 'id="kjoreplan-liste"')],
         [[['09:30', '20 min', 'Lydsjekk'], ['09:50', '30 min', 'Gjennomgang'], ['10:20', null, 'Kaffe']], '10:20', ['11:00', '11:10', '11:30'], '11:32']);
 
     const ov = moteNa.ovelse.punkter.map((p) => p.id);
@@ -801,10 +803,10 @@ async function kjor(basis, A, Bo) {
     sjekk('møtelista og forsiden merker møtet med øvelsen', [(await admin.hent(A.B + '/admin')).tekst.includes(merket), (await friOkt.hent(A.B + '/')).tekst.includes(merket)], [true, true]);
 
     // Tid og overlapp
-    vist = (await admin.hent(OM + '/rediger')).tekst;
+    vist = (await admin.hent(OM + '/ovelse')).tekst;
     sjekk('øvelsen er ferdig før møtet: ingen advarsel', [ovelseOverlapp(await fest()), vist.includes('melding feil">' + nbTekst['ovelse.overlapp'].split('{n}')[0])], [0, false]);
     await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-07', ovelseTid: '10:45' });
-    vist = (await admin.hent(OM + '/rediger')).tekst;
+    vist = (await admin.hent(OM + '/ovelse')).tekst;
     sjekk('...går den inn i møtet, sier siden fra', [ovelseOverlapp(await fest()), vist.includes(nbTekst['ovelse.overlapp'].replace('{n}', 35))], [35, true]);
     await admin.post(OM + '/ovelse', { csrf: csrf.admin, ovelseDato: '2099-06-06', ovelseTid: '18:00' });
     vist = (await admin.hent(OM + '/program')).tekst;
@@ -1364,6 +1366,77 @@ async function kjor(basis, A, Bo) {
     sjekk('et slettet møte tar merket med seg, og rollen består', [(await pool.query('SELECT COUNT(*) AS n FROM mote_roller_av WHERE meeting_id = ?', [utenLys]))[0][0].n, (await staffingRepo.hentAlle(A.tenantId)).some((r) => r.id === A.lyd)], [0, true]);
 
     // ---------------------------------------------------------------
+    overskrift('Kjøreplanen og øvelsen på hver sin side (v1.94)');
+    // ---------------------------------------------------------------
+    {
+        const psId = await lagTidsmote('Plansider', [['Velkommen', 5], ['Lovsang', 20], ['Tale', 25], ['Bønn', 5], ['Avslutning', 5]]);
+        const PS = M(psId);
+        const boks = (html, del) => { const i = html.indexOf(`href="${PS}/${del}"`); return i === -1 ? '' : html.slice(i, html.indexOf('</a>', i)); };
+        let red = (await admin.hent(`${PS}/rediger`)).tekst;
+        sjekk('redigeringen har en boks for hver, uten listene og skjemaene for punktene',
+            [!!boks(red, 'kjoreplan'), !!boks(red, 'ovelse'), red.includes('id="kjoreplan-liste"'), red.includes('/legg-til-punkt"'), red.includes('/importer-mal"'), red.includes('id="ovelse-liste"'), red.includes(`action="${PS}/ovelse"`)],
+            [true, true, false, false, false, false, false]);
+        sjekk('...kjøreplanens boks: antall punkter, når den er ferdig, og de fire første',
+            [boks(red, 'kjoreplan').includes(nbTekst['planBoks.punkter'].replace('{n}', 5)), boks(red, 'kjoreplan').includes(nbTekst['planBoks.ferdig'].replace('{tid}', '12:00')),
+                boks(red, 'kjoreplan').includes('Velkommen · Lovsang · Tale · Bønn …')], [true, true, true]);
+        sjekk('...øvelsens boks: ingen øvelse ennå', boks(red, 'ovelse').includes(nbTekst['planBoks.ingenOvelse']), true);
+
+        let side = (await admin.hent(`${PS}/ovelse`)).tekst;
+        sjekk('øvelsens side uten øvelse: skjemaet for tiden, og kjøreplanens boks',
+            [side.includes(`action="${PS}/ovelse"`), side.includes(nbTekst['ovelse.leggTil']), side.includes('id="ovelse-liste"'), !!boks(side, 'kjoreplan'), !!boks(side, 'ovelse')], [true, true, false, true, false]);
+        r = await admin.post(`${PS}/ovelse`, { csrf: csrf.admin, ovelseDato: '2099-06-06', ovelseTid: '18:00' });
+        const r2 = await admin.post(`${PS}/ovelse`, { csrf: csrf.admin, ovelseDato: '2099-02-30', ovelseTid: '18:00' });
+        sjekk('øvelsen lagres på sin egen side, og en ugyldig dato sender tilbake dit med beskjeden', [r.sted, r2.sted], [`${PS}/ovelse`, `${PS}/ovelse?ovelseFeil=1`]);
+        r = await admin.post(`${PS}/legg-til-punkt`, { csrf: csrf.admin, del: 'ovelse', tittel: 'Lydsjekk', type: 'annet', varighetMin: 30 });
+        let r3 = await admin.post(`${PS}/legg-til-punkt`, { csrf: csrf.admin, tittel: 'Kunngjøringer', type: 'annet' });
+        sjekk('et nytt punkt: tilbake til siden det ble lagt til fra', [r.sted, r3.sted], [`${PS}/ovelse`, `${PS}/kjoreplan`]);
+
+        side = (await admin.hent(`${PS}/ovelse`)).tekst;
+        sjekk('øvelsens side: lista, skjemaet for et nytt punkt i øvelsen, «Fjern øvelsen» og kjøreplanens boks',
+            [side.includes('id="ovelse-liste"'), /action="[^"]*\/legg-til-punkt"[\s\S]*?name="del" value="ovelse"/.test(side), side.includes(`action="${PS}/ovelse/fjern"`), !!boks(side, 'kjoreplan'), side.includes('id="kjoreplan-liste"')],
+            [true, true, true, true, false]);
+        side = (await admin.hent(`${PS}/kjoreplan`)).tekst;
+        const nyttSkjema = (side.match(/action="[^"]*\/legg-til-punkt"[\s\S]*?<\/form>/) || [''])[0];
+        sjekk('kjøreplanens side: lista, et nytt punkt i møtet, mal og kopiering, lagre som mal, publiseringen og øvelsens boks',
+            [side.includes('id="kjoreplan-liste"'), !!nyttSkjema && !nyttSkjema.includes('name="del"'), side.includes(`action="${PS}/importer-mal"`), side.includes(`action="${PS}/lagre-som-mal"`),
+                side.includes('name="tilbake" value="kjoreplan"'), !!boks(side, 'ovelse'), side.includes('id="ovelse-liste"')], [true, true, true, true, true, true, false]);
+        sjekk('...med Rediger merket i møtemenyen og en lenke tilbake til redigeringen',
+            [/class="mote-nav-lenke aktiv"\s*aria-current="page">[^<]*<\/a>/.exec(side)[0].includes(nbTekst['motenav.rediger']), side.includes(`href="${PS}/rediger">${nbTekst['planside.tilRedigering']}`)], [true, true]);
+        red = (await admin.hent(`${PS}/rediger`)).tekst;
+        sjekk('redigeringens øvelsesboks viser dagen, tiden og punktet', [boks(red, 'ovelse').includes('18:00'), boks(red, 'ovelse').includes(nbTekst['planBoks.punkterEn'].replace('{n}', 1)), boks(red, 'ovelse').includes('Lydsjekk')], [true, true, true]);
+
+        const ps = await meetingsRepo.finn(A.tenantId, psId);
+        const ovP = ps.ovelse.punkter[0];
+        const moP = ps.kjoreplan.find((p) => p.tittel === 'Kunngjøringer');
+        const steder = async (sti, felter) => [(await admin.post(`${PS}${sti}`, { csrf: csrf.admin, ...felter(ovP) })).sted, (await admin.post(`${PS}${sti}`, { csrf: csrf.admin, ...felter(moP) })).sted];
+        sjekk('endre og flytte: tilbake etter hvor punktet står', [
+            await steder('/oppdater-punkt', (p) => ({ punktId: p.id, tittel: p.tittel, type: 'annet' })),
+            await steder('/flytt-punkt', (p) => ({ punktId: p.id, retning: 'opp' })),
+        ], [[`${PS}/ovelse`, `${PS}/kjoreplan`], [`${PS}/ovelse`, `${PS}/kjoreplan`]]);
+        sjekk('...også siste linje, med ankeret til lista', await steder('/slutt-tekst', (p) => ({ del: p.erOvelse ? 'ovelse' : 'mote', tekst: '' })),
+            [`${PS}/ovelse#ovelse-liste`, `${PS}/kjoreplan#kjoreplan-liste`]);
+        const filtype = await lastOpp(ovP.id, 'program.exe', Buffer.from('MZ'), 'annet', 'application/octet-stream', psId);
+        const forStor = await lastOpp(ovP.id, 'stor.pdf', Buffer.concat([PDF, Buffer.alloc(1100 * 1024)]), 'node', 'application/pdf', psId);
+        const iMotet = await lastOpp(moP.id, 'program.exe', Buffer.from('MZ'), 'annet', 'application/octet-stream', psId);
+        sjekk('en avvist fil: tilbake til siden punktet står på, med beskjeden (også når opplastingen stoppes underveis)',
+            [filtype.sted, forStor.sted, iMotet.sted], [`${PS}/ovelse?vedleggFeil=filtype`, `${PS}/ovelse?vedleggFeil=stor`, `${PS}/kjoreplan?vedleggFeil=filtype`]);
+        side = (await admin.hent(`${PS}/ovelse?vedleggFeil=filtype`)).tekst;
+        sjekk('...og øvelsens side viser den', side.includes((nbTekst['vedlegg.feil.filtype'] || '¤').split('{')[0].trim()), true);
+        sjekk('publisering fra kjøreplanens side: tilbake dit', (await admin.post(`${PS}/publiser`, { csrf: csrf.admin, publisert: '1', tilbake: 'kjoreplan' })).sted, `${PS}/kjoreplan`);
+        r = await admin.post(`${PS}/kopier-fra-mote`, { csrf: csrf.admin, kildeMoteId: blandet });
+        sjekk('kopier fra et annet møte: til kjøreplanens side med antallet', r.sted, `${PS}/kjoreplan?lagtTil=4`);
+        sjekk('slett: tilbake etter hvor punktet sto', [(await admin.post(`${PS}/slett-punkt`, { csrf: csrf.admin, punktId: ovP.id })).sted, (await admin.post(`${PS}/slett-punkt`, { csrf: csrf.admin, punktId: moP.id })).sted],
+            [`${PS}/ovelse`, `${PS}/kjoreplan`]);
+        sjekk('«Fjern øvelsen»: tilbake til redigeringen, der boksen sier at det ikke er noen', [(await admin.post(`${PS}/ovelse/fjern`, { csrf: csrf.admin })).sted,
+            boks((await admin.hent(`${PS}/rediger`)).tekst, 'ovelse').includes(nbTekst['planBoks.ingenOvelse'])], [`${PS}/rediger#plan`, true]);
+        sjekk('et medlem får ikke sidene, og et møte i en annen organisasjon finnes ikke',
+            [(await okter.medlem.hent(`${PS}/kjoreplan`)).status, (await okter.medlem.hent(`${PS}/ovelse`)).status, (await admin.hent(`${M(Bo.m1)}/kjoreplan`)).status, (await admin.hent(`${M(Bo.m1)}/ovelse`)).status],
+            [403, 403, 404, 404]);
+        const tomt = await lagTidsmote('Uten punkter', []);
+        sjekk('et møte uten punkter: boksen sier det', boks((await admin.hent(`${M(tomt)}/rediger`)).tekst.replaceAll(`${M(tomt)}/`, `${PS}/`), 'kjoreplan').includes(nbTekst['planBoks.ingenPunkter']), true);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Rekkefølgen på møtesidene');
     // ---------------------------------------------------------------
     // Testdataene må få fram alle delene: ellers er en del bare borte, og sjekken kan ikke feile på den.
@@ -1379,8 +1452,8 @@ async function kjor(basis, A, Bo) {
     sjekk('møtesiden: øvelse, kjøreplan, bemanning, chat, notater, design, besøkende, mat', [visningMerker, stigende(visningMerker)].slice(1), [true]);
     sjekk('...med din egen vakt øverst, siden den er noe du må svare på', visningRekke.indexOf(`<h2>${nbTekst['svar.dinOppgave']}`) < visningMerker[0] && visningRekke.indexOf(`<h2>${nbTekst['svar.dinOppgave']}`) > 0, true);
     const redigerRekke = (await admin.hent(`${M(rekkeMote)}/rediger`)).tekst;
-    const redigerMerker = plasser(redigerRekke, ['id="ovelse"', `<h2>${nbTekst['mote.kjoreplan']}`, `<h2>${nbTekst['mote.bemanning']}`, 'id="planbilder"']);
-    sjekk('redigeringen: øvelse, kjøreplan, bemanning, toppbilde og logo', stigende(redigerMerker), true);
+    const redigerMerker = plasser(redigerRekke, [`/mote/${rekkeMote}/kjoreplan"`, `/mote/${rekkeMote}/ovelse"`, `<h2>${nbTekst['mote.bemanning']}`, 'id="planbilder"']);
+    sjekk('redigeringen: boksene for kjøreplanen og øvelsen, bemanning, toppbilde og logo', stigende(redigerMerker), true);
     await usersRepo.settDesignTilgang(A.tenantId, A.admin, { kanBestille: false, erDesigner: false });
     const programRekke = (await admin.hent(`${M(rekkeMote)}/program`)).tekst;
     // Medvirkende står nederst, i PDF-en og på siden. Testdataene har både øvelse og bemanning.
@@ -1499,8 +1572,8 @@ async function kjor(basis, A, Bo) {
     let [sVisning, sProgram] = await sSider();
     sjekk('standard: «Ferdig ca.» på begge listene, på møtesiden, programsiden og i PDF-en',
         [(sVisning.match(new RegExp(`</span> ${FERDIG}</p>`, 'g')) || []).length, (sProgram.match(new RegExp(`<div>${FERDIG}</div>`, 'g')) || []).length, (await sLinjer()).filter((l) => l === FERDIG).length], [2, 2, 2]);
-    const sRediger = (await admin.hent(`${SM}/rediger`)).tekst;
-    sjekk('redigeringen har et felt for hver liste, tomt med «Ferdig ca.» som plassholder',
+    const sRediger = (await admin.hent(`${SM}/kjoreplan`)).tekst + (await admin.hent(`${SM}/ovelse`)).tekst;
+    sjekk('kjøreplanens og øvelsens side har et felt hver, tomt med «Ferdig ca.» som plassholder',
         [(sRediger.match(/action="[^"]*\/slutt-tekst"/g) || []).length, sRediger.includes('name="del" value="ovelse"'), sRediger.includes(`name="tekst" value="" placeholder="${FERDIG}"`)], [2, true, true]);
 
     await sett({ del: 'mote', tekst: '  Kirke<b>kaffe</b>   i   salen  ' });
@@ -1509,7 +1582,7 @@ async function kjor(basis, A, Bo) {
     sjekk('egen tekst på møtet: på møtesiden, programsiden og i PDF-en, som ren tekst og uten ekstra mellomrom',
         [sVisning.includes('</span> Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen</p>'), sProgram.includes('<div>Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen</div>'), sPdf.includes('Kirke<b>kaffe</b> i salen'), sVisning.includes('Kirke<b>')], [true, true, true, false]);
     sjekk('...øvelsen har fortsatt «Ferdig ca.»', [sPdf.filter((l) => l === FERDIG).length, (sVisning.match(new RegExp(`</span> ${FERDIG}</p>`, 'g')) || []).length], [1, 1]);
-    sjekk('...og redigeringen viser teksten i feltet', (await admin.hent(`${SM}/rediger`)).tekst.includes('name="tekst" value="Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen"'), true);
+    sjekk('...og kjøreplanens side viser teksten i feltet', (await admin.hent(`${SM}/kjoreplan`)).tekst.includes('name="tekst" value="Kirke&lt;b&gt;kaffe&lt;/b&gt; i salen"'), true);
     const sLive = (await admin.hent(`/t/${A.slug}/live/${sMote}`)).tekst;
     sjekk('...live-visningen viser fortsatt «Ferdig ca.», som en status', [sLive.includes(FERDIG), sLive.includes('Kirke&lt;b&gt;kaffe')], [true, false]);
 
@@ -1552,9 +1625,10 @@ async function kjor(basis, A, Bo) {
     // Fase 6 C (v1.85): overskriften er organisasjonens navn (ikke «Admin»), og «Slett» på et punkt ligger under «Endre» og spør først.
     const [[innst]] = await pool.query('SELECT site_navn FROM tenant_settings WHERE tenant_id = ?', [A.tenantId]);
     sjekk('redigeringssiden har organisasjonens navn som overskrift, ikke «Admin»', (/<h1>([^<]*)<\/h1>/.exec(redigerMeny) || [])[1], innst.site_navn);
-    const radKnapper = [...redigerMeny.matchAll(/<div class="rad-knapper">([\s\S]*?)<\/div>\s*<\/li>/g)].map((m) => m[1]);
-    const slettSkjema = [...redigerMeny.matchAll(/<form method="post" action="[^"]*\/slett-punkt" class="punkt-slett"\s*data-bekreft="([^"]*)">/g)].map((m) => m[1]);
-    const iEndre = [...redigerMeny.matchAll(/<details class="punkt-rediger">([\s\S]*?)<\/details>/g)].every((m) => m[1].includes('/slett-punkt"'));
+    const kjoreplanSide = (await admin.hent(`${M(A.m1)}/kjoreplan`)).tekst;
+    const radKnapper = [...kjoreplanSide.matchAll(/<div class="rad-knapper">([\s\S]*?)<\/div>\s*<\/li>/g)].map((m) => m[1]);
+    const slettSkjema = [...kjoreplanSide.matchAll(/<form method="post" action="[^"]*\/slett-punkt" class="punkt-slett"\s*data-bekreft="([^"]*)">/g)].map((m) => m[1]);
+    const iEndre = [...kjoreplanSide.matchAll(/<details class="punkt-rediger">([\s\S]*?)<\/details>/g)].every((m) => m[1].includes('/slett-punkt"'));
     sjekk('«Slett» står under «Endre» på hvert punkt, spør først, og ikke lenger ved pilene',
         [radKnapper.length > 0, radKnapper.some((k) => k.includes('slett-punkt')), slettSkjema.length === radKnapper.length, slettSkjema.every((b) => b.startsWith('Slette «')), iEndre],
         [true, false, true, true, true]);
@@ -1790,7 +1864,7 @@ async function kjor(basis, A, Bo) {
         const svar = await lastOppBilde(admin, `${BM}/planbilde/logo`, innhold, navn);
         if (!(svar.sted || '').includes(`bildeFeil=${kode}`) || (await bm()).planLogo) feil(`${navn}: fikk ${svar.sted}, forventet ${kode}`);
     }
-    vist = (await admin.hent(`${BM}/rediger?bildeFeil=bilde&vedleggFeil=<script>`)).tekst;
+    vist = (await admin.hent(`${BM}/rediger?bildeFeil=bilde&vedleggFeil=<script>`)).tekst + (await admin.hent(`${BM}/kjoreplan?vedleggFeil=<script>`)).tekst;
     sjekk('avviste bilder: ingenting lagres, og siden forklarer hvorfor', [(await bm()).planLogo, vist.includes(nbTekst['vedlegg.feil.bilde']), vist.includes('<script>&')], [null, true, false]);
     const forPdf = (await admin.hent(`${BM}/program.pdf`, { binaer: true })).data.toString('latin1');
     sjekk('uten bilder har PDF-en ingen bilder', (forPdf.match(/\/Subtype \/Image/g) || []).length, 0);
