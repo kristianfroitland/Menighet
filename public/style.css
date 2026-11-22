@@ -781,11 +781,33 @@ h1 {
     background: var(--papir-mork); font-size: 0.9rem; overflow-wrap: anywhere;
 }
 .delt-notat-navn { font-weight: 600; color: var(--overskrift); }
+/* Notatet er et tekstfelt med flere linjer fra 1.96.1: linjeskiftene vises også hos dem det er delt med. */
+.delt-notat-tekst { white-space: pre-wrap; }
 .delt-notat-navn::after { content: ':'; }
 .delt-merke { margin-left: 0.35rem; font-size: 0.72rem; }
 .punkt-notat-skjema { margin-top: 0.4rem; }
-.punkt-notat-rad { display: flex; gap: 0.4rem; }
-.punkt-notat-rad input[type="text"] { flex: 1; min-width: 0; margin: 0; padding: 0.35rem 0.6rem; font-size: 0.9rem; }
+.punkt-notat-skjema textarea { width: 100%; margin: 0; padding: 0.4rem 0.6rem; font-size: 0.92rem; resize: vertical; }
+/* Lagret notat (v1.96.1): teksten står i punktet, hele og med linjeskift, og skjemaet ligger bak «Endre notatet». */
+.mitt-notat {
+    margin-top: 0.45rem; padding: 0.4rem 0.65rem; border-radius: 8px; border-left: 3px solid var(--lenke);
+    background: var(--papir-mork);
+}
+.mitt-notat-hode { font-size: 0.8rem; font-weight: 600; color: var(--overskrift); }
+.mitt-notat-tekst { margin: 0.15rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.45; }
+.mitt-notat .del-status { margin-top: 0.2rem; }
+/* «Del notatet» (v1.96.1): rollene vises bare når bryteren er krysset av. Uten kryss er notatet privat, og ruten ser
+   bort fra rollene som står krysset av under (delSkjema=2). */
+.del-omrade { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin-top: 0.55rem; }
+.del-omrade > .del-bryter { margin: 0; accent-color: var(--lampe); }
+.del-omrade > label { display: inline; margin: 0; font-size: 0.9rem; font-weight: 500; cursor: pointer; }
+.del-omrade > .del-med { flex-basis: 100%; margin-top: 0.15rem; }
+.del-bryter:not(:checked) ~ .del-med, .del-bryter:checked ~ .del-hint { display: none; }
+.del-omrade > .del-hint { flex-basis: 100%; margin: 0; }
+.punkt-notat-knapper { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin-top: 0.55rem; }
+.punkt-notat-slett {
+    background: none; border: 0; padding: 0.4rem 0.1rem; font: inherit; font-size: 0.85rem;
+    color: var(--varsel-tekst); text-decoration: underline; cursor: pointer;
+}
 .del-med { border: 0; margin: 0.55rem 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.4rem; min-width: 0; }
 .del-med legend { float: left; padding: 0; margin-right: 0.3rem; font-size: 0.82rem; color: var(--tekst-lys); }
 /* Hver rolle er en brikke: avkrysningsboksen ligger usynlig over hele brikka (så den virker med tastatur og
@@ -1254,6 +1276,7 @@ h1 {
 .live-delt-notat {
     padding: 0.5rem 0.8rem; border-radius: 8px; border-left: 3px solid var(--live-aksent);
     background: var(--live-flate-svak); color: var(--live-tekst-85); font-size: 1rem; overflow-wrap: anywhere;
+    white-space: pre-wrap;
 }
 .live-delt-navn { font-weight: 700; color: var(--live-tekst); }
 .live-liste-delt { margin-top: 0.2rem; font-size: 0.82rem; color: var(--live-tekst-85); overflow-wrap: anywhere; }

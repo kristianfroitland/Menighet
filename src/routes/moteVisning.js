@@ -798,13 +798,20 @@ router.post('/:id/notat', async (req, res) => {
 
     // Delingen leses bare når skjemaet viste valget (markøren delSkjema). Live-visningen har det ikke, og skal ikke
     // gjøre et delt notat privat ved å lagre teksten. Bare rollene som gjelder DETTE møtet, kan velges.
+    // '2' (v1.96.1) er skjemaet med bryteren «Del notatet»: uten kryss der er notatet privat, også når rollene under
+    // den står krysset av (de er bare skjult). '1' er skjemaet fra 1.88, uten bryter.
     let deling;
-    if (req.body.delSkjema === '1') {
+    const markor = req.body.delSkjema;
+    if (markor === '2' && req.body.del !== '1') {
+        deling = { alle: false, rolleIder: [] };
+    } else if (markor === '1' || markor === '2') {
         const gyldige = new Set((await staffingRolesRepo.hentForMote(req.tenant.id, mote.id)).map((r) => r.id));
         const valgte = [].concat(req.body.delRolle || []).map(Number).filter((id) => gyldige.has(id));
         deling = { alle: req.body.delAlle === '1', rolleIder: [...new Set(valgte)] };
     }
-    const utfall = await punktNotaterRepo.settNotat(req.tenant.id, bruker.id, punktId, req.body.notat || '', { meetingId: mote.id, deling });
+    // «Slett notatet» (v1.96.1) er det samme som å lagre det tomt: raden og delingen forsvinner.
+    const tekst = req.body.slett === '1' ? '' : req.body.notat || '';
+    const utfall = await punktNotaterRepo.settNotat(req.tenant.id, bruker.id, punktId, tekst, { meetingId: mote.id, deling });
     // De som følger møtet live, ser delte notater med én gang. Et privat notat angår ingen andre.
     if (utfall.delt || utfall.varDelt) await kringkastOppdatering(mote.id).catch(() => {});
     res.redirect(`${tilbake}#punkt-${punktId}`);

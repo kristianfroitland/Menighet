@@ -2,6 +2,23 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.96.1 – 22. november 2026
+
+**Ditt notat på et punkt i kjøreplanen.**
+
+- Etter «Lagre» står notatet som tekst i punktet, hele teksten og med linjeskift, og skjemaet er borte. «Endre notatet»
+  åpner det igjen, og der kan notatet også slettes.
+- Notatet skrives i et felt med flere linjer, ikke på én smal linje.
+- «Del notatet» er en avkrysningsboks. Først når den er krysset av, kan du velge hvem som skal se notatet (rollene på
+  møtet eller alle). Uten kryss er notatet bare ditt.
+- Linjeskift i et delt notat vises også hos dem det er delt med, på møtesiden og i live-visningen.
+
+**Varsler som ikke gikk bort.**
+
+- Et trykk på et push-varsel merker nå varselet som lest. Før åpnet det saken, men varselet ble stående ulest i bjella.
+- Tallet på app-ikonet følger antallet uleste varsler, og forsvinner når alt er lest. Før ble det stående. Når alt er
+  lest, ryddes også varslene fra Showflow bort fra låseskjermen.
+
 ## 1.96.0 – 22. november 2026
 
 **API-et for Stream Deck, Companion og OBS er dokumentert.**

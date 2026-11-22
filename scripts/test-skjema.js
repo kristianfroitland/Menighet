@@ -532,7 +532,9 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
         await meetingsRepo.settTildelinger(A.tenantId, nm, bemanning);
         await meetingsRepo.settTildelinger(A.tenantId, nm2, [{ roleId: A.vert, userId: A.bestiller }]);
         const N = `${A.B}/mote/${nm}`;
-        const lagre = (hvem, felter) => okter[hvem].post(`${N}/notat`, { csrf: csrf[hvem], delSkjema: '1', ...felter });
+        // Som skjemaet fra 1.96.1: delSkjema 2, og bryteren «Del notatet» (del=1) krysset av når noe skal deles.
+        const lagre = (hvem, felter) => okter[hvem].post(`${N}/notat`, {
+            csrf: csrf[hvem], delSkjema: '2', ...(felter.delRolle || felter.delAlle ? { del: '1' } : {}), ...felter });
         const rad = async (bruker, punkt) => {
             const [[n]] = await pool.query('SELECT id, notat, delt_alle AS alle FROM punkt_notater WHERE user_id = ? AND kjoreplan_item_id = ?', [bruker, punkt]);
             if (!n) return null;
@@ -558,6 +560,20 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
             [302, true, { notat: 'Husk dørene', alle: 0, roller: [] }, [], true]);
         sjekk('...og den som ikke har skrevet noe, får forklaringen, uten noe krysset av',
             [(await punktHtml('fri', p1)).includes(nb['notat.delHint']), krysset(await punktHtml('fri', p1)), /name="delAlle" value="1" checked/.test(await punktHtml('fri', p1))], [true, [], false]);
+        let vist = await punktHtml('medlem', p1);
+        sjekk('lagret (v1.96.1): notatet står som tekst i punktet, og skjemaet ligger lukket bak «Endre notatet», med en sletteknapp',
+            [vist.includes(`<p class="mitt-notat-tekst">Husk dørene</p>`), vist.includes('<details class="punkt-notat punkt-notat-endre">'),
+                vist.includes(`<summary>${nb['notat.endre']}</summary>`), /name="slett" value="1"/.test(vist), /<details class="punkt-notat[^"]*" open/.test(vist)],
+            [true, true, true, true, false]);
+        const tomt = await punktHtml('fri', p1);
+        sjekk('...uten notat: bare «Mitt notat», lukket, uten tekst, uten sletteknapp, og «Del notatet» uten kryss',
+            [tomt.includes('<details class="punkt-notat">'), tomt.includes('mitt-notat-tekst'), /name="slett"/.test(tomt), /class="del-bryter" id="del-notat-\d+" name="del" value="1">/.test(tomt)],
+            [true, false, false, true]);
+        await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, delSkjema: '2', punktId: String(p1), notat: 'Linje én\nLinje to', delRolle: [String(A.vert)] });
+        sjekk('«Del notatet» uten kryss: privat, også når en rolle under står krysset av, og hele teksten står med linjeskift',
+            [await rad(A.medlem, p1), (await punktHtml('medlem', p1)).includes('<p class="mitt-notat-tekst">Linje én\nLinje to</p>')],
+            [{ notat: 'Linje én\nLinje to', alle: 0, roller: [] }, true]);
+        await lagre('medlem', { punktId: String(p1), notat: 'Husk dørene' });
 
         await lagre('medlem', { punktId: String(p1), notat: 'Husk dørene', delRolle: [String(A.vert)] });
         sjekk('delt med en rolle: de som står i rollen på møtet, ser det under punktet med navnet',
@@ -565,14 +581,15 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
         sjekk('...og ingen andre: en annen rolle på møtet, admin uten rolle, og en som står i rollen på et ANNET møte',
             [await delte('kokk'), await delte('admin'), await delte('bestiller')], [[], [], []]);
         let html = await punktHtml('medlem', p1);
-        sjekk('...den som skrev det, har det ikke blant de delte, men får merket «Delt», hvem det deles med, og rollen krysset av',
-            [await delte('medlem'), html.includes(`<span class="tag delt-merke">${nb['notat.delt']}</span>`), html.includes(delesMed('Vert')), krysset(html)], [[], true, true, [A.vert]]);
+        sjekk('...den som skrev det, har det ikke blant de delte, men får merket «Delt», hvem det deles med, og rollen og «Del notatet» krysset av',
+            [await delte('medlem'), html.includes(`<span class="tag delt-merke">${nb['notat.delt']}</span>`), html.includes(delesMed('Vert')), krysset(html),
+                /class="del-bryter" id="del-notat-\d+" name="del" value="1" checked>/.test(html)], [[], true, true, [A.vert], true]);
         sjekk('...rollene det går an å dele med, er de som er bemannet på møtet, med ens egne først',
             [...html.matchAll(/name="delRolle" value="(\d+)"/g)].map((m) => Number(m[1])), [A.vert, A.lyd]);
 
         html = await punktHtml('medlem', p2);
-        sjekk('valget huskes: et punkt uten notat har samme rolle krysset av og sier hvem det vil deles med, og bare for den som valgte',
-            [krysset(html), html.includes(delesMed('Vert')), krysset(await punktHtml('fri', p2))], [[A.vert], true, []]);
+        sjekk('valget huskes: et punkt uten notat har «Del notatet» og samme rolle krysset av, og bare for den som valgte',
+            [krysset(html), /class="del-bryter" id="del-notat-\d+" name="del" value="1" checked>/.test(html), krysset(await punktHtml('fri', p2))], [[A.vert], true, []]);
         await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, punktId: String(p2), notat: 'Fra live' });
         sjekk('lagret uten valget (live-visningen har det ikke): et nytt notat får det huskede valget', await rad(A.medlem, p2), { notat: 'Fra live', alle: 0, roller: [A.vert] });
         await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, punktId: String(p1), notat: 'Endret fra live' });
@@ -657,6 +674,13 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
             liveKokk.ws.close();
         }
 
+        await lagre('medlem', { punktId: String(p3), notat: 'Skal slettes', delAlle: '1' });
+        await lagre('medlem', { punktId: String(p3), notat: 'Skal slettes', delAlle: '1', slett: '1' });
+        sjekk('«Slett notatet» (v1.96.1): notatet og delingen er borte, og punktet viser skjemaet igjen',
+            [await rad(A.medlem, p3), (await punktHtml('medlem', p3)).includes('mitt-notat-tekst'), (await delte('kokk')).some((d) => d[1] === 'Skal slettes')], [null, false, false]);
+        await okter.medlem.post(`${N}/notat`, { csrf: csrf.medlem, delSkjema: '1', punktId: String(p3), notat: 'Gammelt skjema', delRolle: [String(A.vert)] });
+        sjekk('...og skjemaet fra før 1.96.1 (uten bryteren) deler fortsatt med rollene det sender', await rad(A.medlem, p3), { notat: 'Gammelt skjema', alle: 0, roller: [A.vert] });
+        await lagre('medlem', { punktId: String(p3), notat: '' });
         await lagre('medlem', { punktId: String(p1), notat: '   ', delRolle: [String(A.vert)] });
         sjekk('tom tekst sletter notatet, og delingen med det',
             [await rad(A.medlem, p1), (await pool.query('SELECT COUNT(*) AS n FROM punkt_notat_roller pr LEFT JOIN punkt_notater pn ON pn.id = pr.notat_id WHERE pn.id IS NULL'))[0][0].n, await delte('fri')], [null, 0, []]);
@@ -889,7 +913,7 @@ async function kjor(basis, A, Bo) {
         { sti: `/bytte/${bytteId}/trekk`, felter: {}, avvist: ['fri', 'kokk'], far: 'medlem' },
         { sti: `/bytte/${bytteId}/ta-over`, felter: {}, avvist: ['kokk', 'moteleder'], far: 'fri' },
         { sti: `/punkt/${A.velkommen}/vedlegg/${A.fil}/merknad`, felter: { data: '{"streker":[]}' }, avvist: [], far: 'medlem' },
-        { sti: '/notat', felter: { punktId: String(A.velkommen), notat: 'Husk mikrofon' }, avvist: [], far: 'medlem' },
+        { sti: '/notat', felter: { punktId: String(A.velkommen), notat: 'Husk mikrofon', delSkjema: '2', del: '1', delRolle: String(A.lyd), delAlle: '1' }, avvist: [], far: 'medlem' },
         { sti: '/mote-notat', felter: { notat: 'Kom tidlig' }, avvist: [], far: 'medlem' },
         { sti: '/svar', felter: { roleId: String(A.lyd), svar: 'bekreftet' }, avvist: ['fri', 'kokk'], far: 'medlem' },
     ];
@@ -1088,7 +1112,9 @@ async function kjor(basis, A, Bo) {
         sjekk('bemanningen på møtesiden: «Ikke svart» står som ord ved navnet', mote.includes(`<span class="svar-merke svar-ord"> · ${nb['svar.tagVenter']}</span>`), true);
         sjekk('notatet per punkt står bak «Mitt notat», lukket når det er tomt', [mote.includes('<details class="punkt-notat">'), mote.includes(`<summary>${nb['mote.mittNotat']}</summary>`)], [true, true]);
         await okter.medlem.post(`${FM}/notat`, { csrf: csrf.medlem, punktId: fmVelkommen, notat: 'Husk kabel' });
-        sjekk('...og åpent når det står noe der', (await okter.medlem.hent(FM)).tekst.includes('<details class="punkt-notat" open>'), true);
+        const medNotat = (await okter.medlem.hent(FM)).tekst;
+        sjekk('...og når det står noe der, står teksten i punktet og skjemaet bak «Endre notatet» (v1.96.1)',
+            [medNotat.includes('<p class="mitt-notat-tekst">Husk kabel</p>'), medNotat.includes('<details class="punkt-notat punkt-notat-endre">')], [true, true]);
 
         // Kalenderkortet: øverst til kalenderen har hentet vaktene.
         side = (await okter.fri.hent(`${A.B}/`)).tekst;

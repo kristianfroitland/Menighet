@@ -24,7 +24,7 @@ async function opprett(tenantId, { userId, fraUserId, type, nokkel, verdier, tek
     if (!userId) return;
     if (fraUserId && Number(fraUserId) === Number(userId)) return;
     const norskTekst = nokkel ? lagVarselTekst({ nokkel, verdier }, norsk) : String(tekst || '');
-    await pool.query(
+    const [ny] = await pool.query(
         'INSERT INTO varsler (tenant_id, user_id, fra_user_id, type, nokkel, verdier, tekst, lenke) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [tenantId, userId, fraUserId || null, type, nokkel || null, verdier ? JSON.stringify(verdier) : null,
             norskTekst.slice(0, 500), lenke ? lenke.slice(0, 500) : null]
@@ -36,7 +36,18 @@ async function opprett(tenantId, { userId, fraUserId, type, nokkel, verdier, tek
     //
     // Med vilje uten await: at en telefon ikke kunne nås skal aldri velte
     // handlingen som utløste varselet. Feil logges inne i push.send().
-    sendPush(tenantId, userId, { nokkel, verdier, tekst: norskTekst }, lenke);
+    sendPush(tenantId, userId, { nokkel, verdier, tekst: norskTekst }, lenke, ny.insertId);
+}
+
+/**
+ * Det et trykk på push-varselet åpner (v1.96.1): `<organisasjonen>/varsler/<id>`, som merker varselet lest og sender
+ * videre til saken. Før åpnet trykket saken direkte, og varselet ble stående ulest i bjella. Organisasjonens del av
+ * adressen står først i lenka (`/t/<navn>`, eller ingenting på et eget domene). Uten lenke: som før.
+ */
+function pushLenke(lenke, id) {
+    if (!lenke || !id) return lenke || '/';
+    const organisasjon = (String(lenke).match(/^\/t\/[^/?#]+/) || [''])[0];
+    return `${organisasjon}/varsler/${id}`;
 }
 
 /**
@@ -67,7 +78,7 @@ async function pushTekst(tenantId, userId, varsel) {
     return lagVarselTekst(varsel, lagOversetter(rader[0] ? rader[0].sprak : null));
 }
 
-function sendPush(tenantId, userId, varsel, lenke) {
+function sendPush(tenantId, userId, varsel, lenke, id) {
     // Krevd her, ikke øverst: push.js krever config, og config krever ikke
     // dette repoet — men en sirkulær import er lett å innføre ved et uhell
     // senere, og et lokalt require koster ingenting.
@@ -77,7 +88,9 @@ function sendPush(tenantId, userId, varsel, lenke) {
         .then(([navn, uleste, tekst]) => push.send(tenantId, [userId], {
             tittel: navn,
             tekst,
-            lenke: lenke || '/',
+            lenke: pushLenke(lenke, id),
+            // Saken selv: telefonen samler varsler om samme sak i ett (tag i sw.js).
+            sak: lenke || '/',
             merke: uleste,
         }))
         .catch((feil) => console.error('Klarte ikke sende push:', feil.message));
@@ -169,6 +182,7 @@ async function finnesUlestAvType(tenantId, userId, type, lenke) {
 }
 
 module.exports = {
+    pushLenke,
     pushTekst,
     finnesUlestAvType,
     opprett,

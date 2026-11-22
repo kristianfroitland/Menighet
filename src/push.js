@@ -110,7 +110,7 @@ async function avsluttNative(token) {
     await pool.query('DELETE FROM push_abonnementer WHERE token = ?', [token]);
 }
 
-async function send(tenantId, userIder, { tittel, tekst, lenke, merke }) {
+async function send(tenantId, userIder, { tittel, tekst, lenke, sak, merke }) {
     if (!erPaa()) return { sendt: 0, fjernet: 0 };
     const unike = [...new Set((userIder || []).map(Number).filter(Boolean))];
     if (unike.length === 0) return { sendt: 0, fjernet: 0 };
@@ -127,6 +127,7 @@ async function send(tenantId, userIder, { tittel, tekst, lenke, merke }) {
         tittel: String(tittel || '').slice(0, 120),
         tekst: String(tekst || '').slice(0, 300),
         lenke: lenke || '/',
+        sak: sak || lenke || '/',
         merke: merke || 0,
     };
     const nyttelast = JSON.stringify(innhold);

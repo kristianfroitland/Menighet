@@ -1642,7 +1642,7 @@ async function kjor(basis, org, annen, epostStub) {
         const medlem = await logginn(org.medlemEpost);
         const [forside, liste] = [(await medlem.hent(B + '/')).tekst, (await medlem.hent(B + '/varsler')).tekst];
         // Varselsiden har bjella øverst også — den tas bort, så det er selve lista som sjekkes.
-        const utenBjelle = liste.replace(/<details class="varsel-meny">[\s\S]*?<\/details>/, '');
+        const utenBjelle = liste.replace(/<details class="varsel-meny"[^>]*>[\s\S]*?<\/details>/, '');
         sjekk('et medlem med engelsk ser varselet på engelsk — i bjella og i lista på varselsiden',
             [/cannot do Lyd for Varselmøte \(Sunday, 2 March 2031\)/.test(forside), /cannot do Lyd for Varselmøte/.test(utenBjelle), /kan ikke ta Lyd/.test(liste)],
             [true, true, false]);

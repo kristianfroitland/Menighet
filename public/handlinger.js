@@ -9,6 +9,7 @@
  *   data-skriv-ut            på en knapp: skriver ut siden
  *   data-kopier="felt-id"    på en knapp: kopierer feltets verdi, med data-kopiert som kvittering
  *   data-reserve="id"        på et bilde: skjules når det ikke kan vises, og elementet med id-en vises
+ *   data-uleste="n"          på bjella: tallet på app-ikonet (v1.96.1), se oppdaterAppMerke
  *
  * Og filer på iPhone og iPad som app på hjemskjermen (`navigator.standalone`): der åpner iOS en fil på appens egen
  * adresse inni app-vinduet, også med target="_blank", og det er ingen vei tilbake. Der åpnes i stedet et lite ark i
@@ -159,6 +160,29 @@
             visFilArk(url, lenke.textContent.replace(/\s+/g, ' ').trim());
         });
     }
+
+    // Tallet på app-ikonet (v1.96.1): push setter det (sw.js), men bare appen vet når varslene er lest. Hver side med
+    // bjella setter det til antallet uleste, og når alt er lest, fjernes tallet og varslene på låseskjermen. Før ble
+    // tallet stående for alltid. Skriptet lastes i <head>, så bjella finnes først når dokumentet er lest inn.
+    function oppdaterAppMerke() {
+        var bjelle = document.querySelector('.varsel-meny[data-uleste]');
+        if (!bjelle) return;
+        var antall = Number(bjelle.getAttribute('data-uleste')) || 0;
+        try {
+            if (antall > 0 && navigator.setAppBadge) navigator.setAppBadge(antall).catch(function () {});
+            else if (antall === 0 && navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+        } catch (feil) { /* nettleseren har ikke tall på ikonet */ }
+        if (antall === 0 && navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+            navigator.serviceWorker.getRegistration().then(function (reg) {
+                if (!reg || !reg.getNotifications) return;
+                return reg.getNotifications().then(function (liste) {
+                    liste.forEach(function (n) { n.close(); });
+                });
+            }).catch(function () {});
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', oppdaterAppMerke);
+    else oppdaterAppMerke();
 
     // Bildefeil bobler ikke opp, så lytteren må fange dem på vei ned.
     document.addEventListener('error', function (e) {

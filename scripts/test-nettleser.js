@@ -1297,8 +1297,15 @@ async function kjor(chromium, o) {
             skriver.on('pageerror', (f) => konsollfeil.push(f.message));
             await skriver.goto(`${basis}${o.B}/mote/${dn}`);
             await skriver.click(`#punkt-${dp1} .punkt-notat > summary`);
-            await skriver.fill(`#punkt-${dp1} input[name="notat"]`, 'Nærbilde på taleren');
+            await skriver.fill(`#punkt-${dp1} textarea[name="notat"]`, 'Nærbilde på taleren\nKamera 2');
             const brikke = `#punkt-${dp1} .del-valg:has(input[name="delRolle"][value="${kamera}"])`;
+            // «Del notatet» (v1.96.1): rollene er skjult til bryteren er krysset av.
+            const synlig = (sel) => skriver.$eval(sel, (el) => el.checkVisibility());
+            const forBryter = [await synlig(`#punkt-${dp1} .del-med`), await synlig(`#punkt-${dp1} .del-hint`)];
+            await skriver.click(`#punkt-${dp1} label[for="del-notat-${dp1}"]`);
+            sjekk('«Del notatet»: rollene er skjult og forklaringen vises til bryteren krysses av, og omvendt når den er det',
+                [forBryter, await skriver.$eval(`#del-notat-${dp1}`, (el) => el.checked), await synlig(`#punkt-${dp1} .del-med`), await synlig(`#punkt-${dp1} .del-hint`)],
+                [[false, true], true, true, false]);
             const brikkeFor = await skriver.$eval(`${brikke} span`, (el) => getComputedStyle(el).backgroundColor);
             await skriver.click(brikke);
             const valgt = await skriver.$eval(brikke, (el) => ({
@@ -1309,15 +1316,28 @@ async function kjor(chromium, o) {
             sjekk('brikka for rollen: et trykk krysser av, og den skifter farge og får en hake',
                 [valgt.krysset, valgt.farge !== brikkeFor, /✓/.test(valgt.hake)], [true, true, true]);
             await Promise.all([skriver.waitForNavigation(), skriver.click(`#punkt-${dp1} .punkt-notat-skjema button[type="submit"]`)]);
-            const etter = await skriver.evaluate(([a, b]) => ({
-                anker: location.hash,
-                status: document.querySelector(`#punkt-${a} .del-status`).textContent.trim(),
-                merke: !!document.querySelector(`#punkt-${a} .delt-merke`),
-                apen: document.querySelector(`#punkt-${a} .punkt-notat`).open,
-                nesteKrysset: [...document.querySelectorAll(`#punkt-${b} input[name="delRolle"]:checked`)].length,
-            }), [dp1, dp2]);
-            sjekk('etter lagring: tilbake på punktet, «Delt» og hvem det deles med, og valget er husket på neste punkt',
-                etter, { anker: `#punkt-${dp1}`, status: nb['notat.delesMed'].replace('{hvem}', 'Kamera'), merke: true, apen: true, nesteKrysset: 1 });
+            const etter = await skriver.evaluate(([a, b]) => {
+                const tekst = document.querySelector(`#punkt-${a} .mitt-notat-tekst`);
+                const felt = document.querySelector(`#punkt-${a} textarea[name="notat"]`);
+                return {
+                    anker: location.hash,
+                    status: document.querySelector(`#punkt-${a} .mitt-notat .del-status`).textContent.trim(),
+                    merke: !!document.querySelector(`#punkt-${a} .delt-merke`),
+                    tekst: tekst && tekst.innerText,
+                    linjer: tekst ? Math.round(tekst.getBoundingClientRect().height / parseFloat(getComputedStyle(tekst).lineHeight)) : 0,
+                    // checkVisibility: et felt i en lukket <details> har en boks i Chrome, men vises ikke.
+                    skjemaSynlig: felt.checkVisibility(),
+                    endreApen: document.querySelector(`#punkt-${a} .punkt-notat-endre`).open,
+                    nesteKrysset: [...document.querySelectorAll(`#punkt-${b} input[name="delRolle"]:checked`)].length,
+                    nesteBryter: document.querySelector(`#del-notat-${b}`).checked,
+                };
+            }, [dp1, dp2]);
+            sjekk('etter lagring (v1.96.1): tilbake på punktet, hele teksten står i punktet over to linjer, skjemaet er borte bak «Endre notatet», «Delt» og hvem det deles med, og valget er husket på neste punkt',
+                etter, { anker: `#punkt-${dp1}`, status: nb['notat.delesMed'].replace('{hvem}', 'Kamera'), merke: true, tekst: 'Nærbilde på taleren\nKamera 2', linjer: 2,
+                    skjemaSynlig: false, endreApen: false, nesteKrysset: 1, nesteBryter: true });
+            await skriver.click(`#punkt-${dp1} .punkt-notat-endre > summary`);
+            sjekk('...«Endre notatet» åpner skjemaet med teksten i', await skriver.$eval(`#punkt-${dp1} textarea[name="notat"]`, (el) => el.checkVisibility() && el.value), 'Nærbilde på taleren\nKamera 2');
+            await bilde(skriver, 'mitt-notat-lagret');
 
             const kom = await leser.waitForFunction(() => {
                 const el = document.querySelector('#live-delte .live-delt-notat');
@@ -1329,7 +1349,7 @@ async function kjor(chromium, o) {
                 iLista: [...document.querySelectorAll('.live-liste-delt')].map((el) => el.textContent),
             }));
             sjekk('live: notatet kommer under punktet uten ny innlasting, med navnet, og står i lista',
-                [kom, hosLeser.iLista], ['Admin: Nærbilde på taleren', ['Admin: Nærbilde på taleren']]);
+                [kom, hosLeser.iLista], ['Admin: Nærbilde på taleren\nKamera 2', ['Admin: Nærbilde på taleren\nKamera 2']]);
             sjekk('...og det leseren selv holdt på å skrive, står urørt med markøren i feltet', [hosLeser.felt, hosLeser.fokus], ['Min egen huskelapp', 'live-notat-felt']);
             sjekk('...under leserens eget notatfelt står det at bare hen ser det', egenDeling, nb['notat.bareDu']);
 
@@ -1338,7 +1358,7 @@ async function kjor(chromium, o) {
             await skriver.waitForSelector('#live-notat-felt', { timeout: 10000 });
             sjekk('live for den som delte: notatet står i feltet, og under står hvem det deles med',
                 [await skriver.$eval('#live-notat-felt', (el) => el.value), await skriver.$eval('#live-notat-deling', (el) => el.textContent), await skriver.$$eval('#live-delte .live-delt-notat', (l) => l.length)],
-                ['Nærbilde på taleren', nb['notat.delesMed'].replace('{hvem}', 'Kamera'), 0]);
+                ['Nærbilde på taleren\nKamera 2', nb['notat.delesMed'].replace('{hvem}', 'Kamera'), 0]);
             await bilde(leser, 'delte-notater-live');
             await skriver.close();
             await leserKontekst.close();
@@ -1638,6 +1658,26 @@ async function kjor(chromium, o) {
         const etterKlikk = await synligKort();
         await side.goto(`${basis}${o.B}/`);
         sjekk('«Ikke nå» skjuler kalenderkortet, og det holder seg borte når siden lastes på nytt', [forKlikk, etterKlikk, await synligKort()], [true, false, false]);
+
+        // Tallet på app-ikonet (v1.96.1): push setter det, og hver side med bjella setter det til antallet uleste. Når
+        // alt er lest, fjernes det. Før ble det stående for alltid. Nettleserens merke-API byttes ut med et opptak.
+        {
+            const varslerRepo = require('../src/repos/varsler');
+            for (const tekst of ['Første', 'Andre']) await varslerRepo.opprett(o.tenantId, { userId: o.admin, type: 'test', tekst, lenke: `${o.B}/` });
+            const uleste = Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND lest = FALSE', [o.tenantId, o.admin]))[0][0].n);
+            await side.addInitScript(() => {
+                window.__merke = [];
+                navigator.setAppBadge = (n) => { window.__merke.push(['satt', n]); return Promise.resolve(); };
+                navigator.clearAppBadge = () => { window.__merke.push(['fjernet']); return Promise.resolve(); };
+            });
+            await side.goto(`${basis}${o.B}/`);
+            const medUleste = await side.evaluate(() => window.__merke);
+            await side.click('.varsel-meny > summary');
+            await Promise.all([side.waitForNavigation(), side.click('.varsel-nedtrekk form[action$="/varsler/les-alle"] button')]);
+            const etterLest = await side.evaluate(() => window.__merke);
+            sjekk('app-ikonet: tallet settes til antallet uleste, og fjernes når «Merk alle som lest» er trykket',
+                [uleste >= 2, medUleste, etterLest], [true, [['satt', uleste]], [['fjernet']]]);
+        }
 
         // ---------------------------------------------------------------
         overskrift('Filer på iPhone som app på hjemskjermen');

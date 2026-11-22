@@ -1177,6 +1177,34 @@ async function kjor() {
         const [[{ n: gammelNy }]] = await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND type = 'kalender-forslag'", [V.brukere.b]);
         sjekk('...også mot et varsel fra FØR oppgraderingen (samme norske tekst)', Number(gammelNy), 1);
 
+        // Et trykk på push-varselet (v1.96.1) åpner /varsler/<id>, som merker det lest og sender videre til saken. Før
+        // åpnet det saken direkte, og varselet ble stående ulest i bjella.
+        sjekk('push-lenka går gjennom varselet, med organisasjonens del av adressen, også på et eget domene og uten lenke',
+            [varslerRepo.pushLenke('/t/kirken/mote/4#chat', 12), varslerRepo.pushLenke('/mote/4', 12), varslerRepo.pushLenke(null, 12), varslerRepo.pushLenke('/t/kirken/mote/4', undefined)],
+            ['/t/kirken/varsler/12', '/varsler/12', '/', '/t/kirken/mote/4']);
+        {
+            // Push er ikke satt opp i testene: erPaa og send byttes ut her og settes tilbake.
+            const push = require('../src/push');
+            const [ekteErPaa, ekteSend] = [push.erPaa, push.send];
+            const sendt = [];
+            push.erPaa = () => true;
+            push.send = async (tenantId, ider, innhold) => {
+                sendt.push({ tenantId, ider, ...innhold });
+                return { sendt: 1, fjernet: 0 };
+            };
+            try {
+                await varslerRepo.opprett(V.tenantId, { userId: V.brukere.admin, type: 'test', tekst: 'Prøve', lenke: '/t/x/mote/5#chat' });
+                for (let i = 0; i < 100 && sendt.length === 0; i++) await new Promise((ok) => setTimeout(ok, 20));
+                const [[ny]] = await pool.query('SELECT id FROM varsler WHERE tenant_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1', [V.tenantId, V.brukere.admin]);
+                const p = sendt[0] || {};
+                sjekk('push-varselet åpner /varsler/<id> for akkurat dette varselet, og saken følger med (telefonen samler på den)',
+                    [p.lenke, p.sak, p.ider, p.merke >= 1], [`/t/x/varsler/${ny.id}`, '/t/x/mote/5#chat', [V.brukere.admin], true]);
+            } finally {
+                push.erPaa = ekteErPaa;
+                push.send = ekteSend;
+            }
+        }
+
         // E-post
         const tenant = { settings: { siteNavn: 'Kirke <b>&</b> Co' } };
         const inv = mailer.lagEpost('invitasjon', tenant, { mottakerNavn: 'Kari', lenke: 'https://k.no/i/1', t: en });

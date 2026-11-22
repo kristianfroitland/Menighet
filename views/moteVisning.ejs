@@ -233,35 +233,50 @@
                                 <% }); %>
                             </ul>
                         <% } %>
-                        <%# Ditt eget notat (v1.84): bak en liten knapp, så siden ikke blir lang på telefon. Åpent når det står noe.
-                            Delingen (v1.88): rollene på møtet og «alle». Et punkt uten notat har valget fra notatet du endret sist. %>
+                        <%# Ditt eget notat (v1.84): bak en liten knapp, så siden ikke blir lang på telefon.
+                            Lagret (v1.96.1, ønsket av brukeren): notatet står som tekst i punktet, hele teksten, og skjemaet ligger bak
+                            «Endre notatet». Delingen (v1.88) er bak bryteren «Del notatet»: rollene på møtet og «alle» vises bare når den
+                            er krysset av (ren CSS, `.del-bryter:checked ~ .del-med`). Et punkt uten notat har valget fra notatet du endret sist. %>
                         <% if (session.user && session.user.id) { %>
                             <% var egetNotat = egneNotater.perPunkt[punkt.id] || null; %>
                             <% var delValg = egetNotat || egneNotater.husket; %>
-                            <% var erDelt = !!egetNotat && (egetNotat.alle || egetNotat.rolleIder.length > 0); %>
-                            <details class="punkt-notat"<% if (egetNotat) { %> open<% } %>>
-                                <summary><%= t('mote.mittNotat') %><% if (erDelt) { %> <span class="tag delt-merke"><%= t('notat.delt') %></span><% } %></summary>
-                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" class="punkt-notat-skjema">
-                                    <input type="hidden" name="csrf" value="<%= csrf %>">
-                                    <input type="hidden" name="punktId" value="<%= punkt.id %>">
-                                    <input type="hidden" name="delSkjema" value="1">
-                                    <div class="punkt-notat-rad">
-                                        <input type="text" name="notat" maxlength="5000" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>" value="<%= egetNotat ? egetNotat.notat : '' %>">
-                                        <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
-                                    </div>
-                                    <fieldset class="del-med">
-                                        <legend><%= t('notat.delMed') %></legend>
-                                        <% delRoller.forEach(function (rolle) { %>
-                                            <label class="del-valg"><input type="checkbox" name="delRolle" value="<%= rolle.id %>"<% if (delValg.rolleIder.includes(rolle.id)) { %> checked<% } %>><span><%= rolle.navn %></span></label>
-                                        <% }); %>
-                                        <label class="del-valg"><input type="checkbox" name="delAlle" value="1"<% if (delValg.alle) { %> checked<% } %>><span><%= t('notat.delAlle') %></span></label>
-                                    </fieldset>
+                            <% var vilDele = delValg.alle || delValg.rolleIder.length > 0; %>
+                            <% var erDelt = !!egetNotat && vilDele; %>
+                            <% if (egetNotat) { %>
+                                <div class="mitt-notat">
+                                    <div class="mitt-notat-hode"><span class="mitt-notat-tittel"><%= t('mote.mittNotat') %></span><% if (erDelt) { %> <span class="tag delt-merke"><%= t('notat.delt') %></span><% } %></div>
+                                    <p class="mitt-notat-tekst"><%= egetNotat.notat %></p>
                                     <p class="hjelpetekst del-status">
                                         <% if (delValg.alle) { %><%= t('notat.delesMedAlle') %>
                                         <% } else if (delValg.rolleNavn.length > 0) { %><%= t('notat.delesMed', { hvem: delValg.rolleNavn.join(', ') }) %>
-                                        <% } else if (egetNotat) { %><%= t('notat.bareDu') %>
-                                        <% } else { %><%= t('notat.delHint') %><% } %>
+                                        <% } else { %><%= t('notat.bareDu') %><% } %>
                                     </p>
+                                </div>
+                            <% } %>
+                            <details class="punkt-notat<% if (egetNotat) { %> punkt-notat-endre<% } %>">
+                                <summary><%= egetNotat ? t('notat.endre') : t('mote.mittNotat') %></summary>
+                                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/notat" class="punkt-notat-skjema">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="punktId" value="<%= punkt.id %>">
+                                    <input type="hidden" name="delSkjema" value="2">
+                                    <textarea name="notat" rows="3" maxlength="5000" placeholder="<%= t('mote.mittNotatPunkt') %>" aria-label="<%= t('mote.mittNotatPunkt') %> <%= punkt.tittel %>"><%= egetNotat ? egetNotat.notat : '' %></textarea>
+                                    <div class="del-omrade">
+                                        <input type="checkbox" class="del-bryter" id="del-notat-<%= punkt.id %>" name="del" value="1"<% if (vilDele) { %> checked<% } %>>
+                                        <label for="del-notat-<%= punkt.id %>"><%= t('notat.delNotatet') %></label>
+                                        <fieldset class="del-med">
+                                            <legend><%= t('notat.delMed') %></legend>
+                                            <% delRoller.forEach(function (rolle) { %>
+                                                <label class="del-valg"><input type="checkbox" name="delRolle" value="<%= rolle.id %>"<% if (delValg.rolleIder.includes(rolle.id)) { %> checked<% } %>><span><%= rolle.navn %></span></label>
+                                            <% }); %>
+                                            <label class="del-valg"><input type="checkbox" name="delAlle" value="1"<% if (delValg.alle) { %> checked<% } %>><span><%= t('notat.delAlle') %></span></label>
+                                        </fieldset>
+                                        <%# Bare så lenge «Del notatet» ikke er krysset av (CSS): med kryss viser brikkene selv hvem det deles med. %>
+                                        <p class="hjelpetekst del-hint"><%= t('notat.delHint') %></p>
+                                    </div>
+                                    <div class="punkt-notat-knapper">
+                                        <button type="submit" class="knapp liten"><%= t('mote.lagre') %></button>
+                                        <% if (egetNotat) { %><button type="submit" class="punkt-notat-slett" name="slett" value="1" data-bekreft="<%= t('notat.slettBekreft') %>"><%= t('notat.slett') %></button><% } %>
+                                    </div>
                                 </form>
                             </details>
                         <% } %>

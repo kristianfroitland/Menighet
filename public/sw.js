@@ -172,8 +172,9 @@ self.addEventListener('push', (e) => {
         body: data.tekst || TEKSTER[sprakKode()].varsel,
         icon: '/ikon-192.png',
         badge: '/ikon-192.png',
-        // Samler varsler om samme sak i én, i stedet for en stabel med tjue.
-        tag: data.lenke || 'varsel',
+        // Samler varsler om samme sak i én, i stedet for en stabel med tjue. `sak` fra 1.96.1, der `lenke` er varselet
+        // selv (/varsler/<id>, som merker det lest), og ville gitt hvert varsel sin egen tag.
+        tag: data.sak || data.lenke || 'varsel',
         renotify: true,
         data: { lenke: data.lenke || '/' },
     };
