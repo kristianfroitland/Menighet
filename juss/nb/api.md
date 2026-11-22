@@ -1,7 +1,7 @@
 ---
 tittel: API og webhooks for Showflow
-versjon: 1.0
-gjelder-fra: 2026-11-15
+versjon: 1.1
+gjelder-fra: 2026-11-22
 status: publisert
 ---
 
@@ -13,6 +13,7 @@ Med API-et kan et annet system lese møter, bemanning, personer og sanger fra en
 - Hver nøkkel hører til én menighet og har et omfang: det den får lese.
 - En webhook er en adresse dere velger. Showflow sender en signert melding dit når noe av det dere har valgt, skjer.
 - Feltnavnene er på norsk, som i resten av Showflow.
+- Til Stream Deck, Companion og OBS finnes et eget API med personens egen nøkkel. Det kan også styre møtet. Se «Stream Deck, Companion og OBS» nederst.
 
 ## Nøkler og omfang
 
@@ -170,3 +171,105 @@ function ekte(innhold, signatur, nokkel) {
 - En melding kan en sjelden gang komme to ganger. Bruk `id` til å kjenne den igjen. Rekkefølgen er ikke garantert når en melding må prøves på nytt.
 - Under Integrasjoner kan administratoren sende en test (`ping`), se de siste leveringene og sende en melding på nytt.
 - Leveringene, med innholdet, slettes etter 30 dager.
+
+## Stream Deck, Companion og OBS
+
+Til knapper og skjermer under møtet finnes et eget API. Det viser punktet som går, tiden igjen og neste punkt, og kan trykke Neste, Forrige og Stopp, som i kontrollrommet. Det bruker personens egen nøkkel, ikke menighetens.
+
+### Nøkkelen
+
+- Personen lager nøkkelen selv under Min konto → Stream Deck og Companion. Den vises bare én gang, og en ny nøkkel gjør den gamle ugyldig med én gang.
+- Bare administratorer, ansatte og møteledere har en slik nøkkel. Den gir det samme som personen kan i kontrollrommet.
+- Rolle og status sjekkes ved hver forespørsel. En person som er deaktivert eller ikke lenger har rollen, avvises med én gang.
+- Send nøkkelen i overskriften `Authorization: Bearer <nøkkel>`. Til OBS, som ikke kan sette overskrifter, virker også `?nokkel=<nøkkel>` i adressen.
+- API-et krever at menigheten bruker kjøreplaner, og er stengt i demoene.
+
+### Adressene
+
+Adressen er den samme som for API-et over: menighetens adresse i Showflow med `/api/v1` til slutt.
+
+| Adresse | Gjør |
+|---|---|
+| `GET /live` | Gir statusen: møtet, punktet som går, tiden igjen og neste punkt. Endrer ingenting |
+| `POST /live/neste` | Starter neste punkt, eller det første når ingenting går. Etter det siste punktet i øvelsen starter møtet |
+| `POST /live/forrige` | Går tilbake til forrige punkt |
+| `POST /live/stopp` | Stopper |
+| `POST /live/tid?endring=1` | Gir punktet som går, mer eller mindre tid: `-5`, `-1`, `1` eller `5` minutter |
+| `GET /obs` | En side til en nettleserkilde i OBS, se under |
+
+Alle tar `?mote=<id>` for å velge møtet. Uten velges et møte der noe går (i dag eller i går), ellers det siste av dagens møter som begynner innen tre timer, ellers dagens første. Knappene svarer med den nye statusen.
+
+```
+curl -X POST https://showflow.church/t/menigheten/api/v1/live/neste \
+  -H "Authorization: Bearer 3f9a..."
+```
+
+### Statusen
+
+| Felt | Er |
+|---|---|
+| `ok` | `true` |
+| `mote` | Møtet: `id`, `tittel`, `dato` og `tid` |
+| `del` | Lista som kjøres: `mote` eller `ovelse` |
+| `punkt` | Punktet som går. Tom når ingenting går |
+| `nr` | Punktets nummer i lista, `0` når ingenting går |
+| `antall` | Antall punkter i lista |
+| `neste` | Neste punkt, og det første når ingenting går |
+| `igjen` | Tiden igjen av punktet, som `4:32`, eller `−0:15` når det har gått over tiden. Tom uten varighet |
+| `igjen_sek` | Det samme i sekunder, under null over tiden, `null` uten varighet |
+| `over_tid` | `true` når punktet har gått over tiden |
+| `brukt` | Hvor lenge punktet har gått, som `1:23`. Tom når ingenting går |
+| `brukt_sek` | Det samme i sekunder, `null` når ingenting går |
+| `ferdig_ca` | Når møtet er ferdig, regnet fra varighetene, som `12:15`. Tom når ingen punkter har varighet |
+| `klokke` | Klokka i Norge, som `11:42:07` |
+| `startet` | Når punktet startet (ISO 8601, UTC), `null` når ingenting går |
+| `styrer` | Navnet på den som styrer møtet, når det er en annen. Ellers `null` |
+| `kan_styre` | `true` når knappene dine virker nå |
+
+### Én styrer
+
+- Bare én person styrer et møte om gangen, som i kontrollrommet. Et trykk på Stream Deck er et trykk fra den som eier nøkkelen.
+- Styrer ingen, eller har den som styrer vært borte i 90 sekunder, blir du styrer når du trykker.
+- Styrer en annen, avvises trykket med `409`, og navnet står i `styrer`. Be den som styrer, om å gi fra seg styringen i kontrollrommet.
+- `GET /live` holder ikke på styringen. Ber noen om den fra kontrollrommet, får de den etter 60 sekunder, for du kan ikke svare fra Stream Deck.
+
+### Feil
+
+En feil har `"ok": false` og en kode i `feil`:
+
+| Kode | Status | Betyr |
+|---|---|---|
+| `nokkel` | 401 | Nøkkelen mangler, er feil, er byttet ut eller slettet, eller personen er deaktivert |
+| `tilgang` | 403 | Personen er ikke administrator, ansatt eller møteleder |
+| `modul` | 404 | Menigheten bruker ikke kjøreplaner |
+| `ingen-mote` | 404 | Ikke noe møte i dag, eller møtet i `?mote=` finnes ikke i menigheten |
+| `finnes-ikke` | 404 | Adressen finnes ikke |
+| `handling` | 400 | En knapp eller en tidsendring API-et ikke kjenner |
+| `annen-styrer` | 409 | En annen styrer møtet. Navnet står i `styrer` |
+| `for-mange` | 429 | For mange forespørsler. Vent et minutt |
+| `intern` | 500 | Noe gikk galt hos oss. Prøv igjen senere |
+
+### Grenser for Stream Deck og OBS
+
+- 600 forespørsler i minuttet per person. Det holder godt til å spørre hvert sekund.
+- 1200 forespørsler i minuttet fra samme adresse, til sammen.
+- 60 forsøk med feil nøkkel i minuttet fra samme adresse.
+
+### Companion
+
+I Bitfocus Companion virker modulen «Generic HTTP»:
+
+1. Base URL: menighetens adresse med `/api/v1`, som `https://showflow.church/t/menigheten/api/v1`.
+2. Legg til overskriften `Authorization: Bearer <nøkkel>` på hver forespørsel.
+3. Knappene sender `POST` til `live/neste`, `live/forrige`, `live/stopp` og `live/tid?endring=1`.
+4. Teksten på knappene hentes med `GET live`, for eksempel `punkt`, `igjen`, `neste` og `ferdig_ca`.
+
+### OBS
+
+`GET /obs?nokkel=<nøkkel>` gir en side med gjennomsiktig bakgrunn til en nettleserkilde i OBS (1920 × 1080). Den viser punktet og tiden igjen nederst mens noe går.
+
+- `?vis=` velger hva som vises: `punkt`, `tid`, `neste` og `klokke`, skilt med komma. Standard er `punkt,tid`.
+- `?plass=oppe` flytter feltet opp.
+- `?mote=<id>` velger møtet.
+
+Nøkkelen står i adressen, så behandle adressen som et passord.

@@ -2,6 +2,19 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.96.0 – 22. november 2026
+
+**API-et for Stream Deck, Companion og OBS er dokumentert.**
+
+- API-dokumentasjonen har en ny del, «Stream Deck, Companion og OBS»: nøkkelen, adressene, alle feltene i statusen,
+  feilkodene, grensene og hvordan styringen gis videre. Under Min konto er det en lenke dit.
+- Statusen har to nye felt, `brukt` og `brukt_sek`: hvor lenge punktet har gått. For et punkt uten varighet, som en tale
+  uten fast lengde, er det det eneste tallet.
+- API-et svarer alltid med JSON, også når menigheten ikke bruker kjøreplaner (`modul`) og når noe går galt hos oss
+  (`intern`). Før fikk Companion en nettside.
+- `?mote=` godtas bare som et tall. To `mote=` i samme adresse ga en feil på serveren; nå er svaret `ingen-mote`.
+- Engelsk: hendelsen `bemanning.svar` forklares med «assignment», ikke «shift».
+
 ## 1.95.1 – 22. november 2026
 
 **Engelsk: kjøreplanen heter «run sheet» overalt.**

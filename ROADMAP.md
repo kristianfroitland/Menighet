@@ -156,7 +156,10 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 3. **ProPresenter / OBS / Bitfocus Companion** (M) — ~~Stream Deck via Companion~~ **gjort i 1.77.0** (personlig nøkkel
    under Min konto, `/t/<navn>/api/v1/live`: status og Neste/Forrige/Stopp/±tid). ~~OBS-kilde~~ **gjort i 1.80.0**
    (`/api/v1/obs?nokkel=…`, gjennomsiktig felt med punktet og tiden). **Gjenstår:** ProPresenter (via Companion, som har en egen modul
-   for det). Ikke prøvd i ekte Companion eller OBS.
+   for det). Ikke prøvd i ekte Companion eller OBS. **1.96.0:** live-API-et er dokumentert (`/api-docs`), og en egen
+   Showflow-modul til Companion ligger klar i `../companion-module-wlgmedia-showflow/` (knapper, variabler, farger, ferdige
+   knapper; testet mot en ekte lokal Showflow). ⚑ **Gjenstår:** prøve den i ekte Companion, og om den skal publiseres hos
+   Bitfocus (eget GitHub-repo og deres gjennomgang) eller deles som fil.
 4. ~~**API og webhooks**~~ — **gjort i 1.91.0** (organisasjonens nøkler med omfang, lese-API for møter, bemanning, personer og
    sanger, og signerte webhooks med nye forsøk; dokumentasjon på `/api-docs`). **Gjenstår:** skriving gjennom API-et (lage
    møter, sette bemanning), og hendelser for kjøreplanendringer og personer. Ikke prøvd mot en ekte mottaker på nett.

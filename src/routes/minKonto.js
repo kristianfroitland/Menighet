@@ -14,10 +14,19 @@ const { kreverInnlogget } = require('../middleware/tenant');
 const { erGyldig } = require('../i18n');
 const { trygLokalSti, grunnUrlFraForesporsel, formaterDato } = require('../helpers');
 const { visFeil } = require('../feilside');
+const juss = require('../juss');
 
 // Nøkkel for Stream Deck / Companion (v1.77): de som kan styre et møte, når organisasjonen har kjøreplan, og aldri i en demo.
 const API_ROLLER = ['admin', 'ansatt', 'moteleder'];
 const kanHaApiNokkel = (req, bruker) => !!bruker && API_ROLLER.includes(bruker.rolle) && harModul(req.tenant, 'kjoreplan') && !req.tenant.demo;
+
+/** Lenken til Stream Deck-delen av API-dokumentasjonen (v1.96), på språket som finnes. Null til dokumentet er publisert. */
+function companionDokumentasjon(sprak) {
+    const dok = juss.lenke('api', sprak);
+    if (!dok) return null;
+    const del = ((juss.les('api', dok.sprak) || {}).overskrifter || []).find((o) => o.tekst.startsWith('Stream Deck'));
+    return del ? `${dok.href}#${del.id}` : dok.href;
+}
 
 router.use(kreverInnlogget);
 
@@ -49,6 +58,7 @@ async function visSide(req, res, brukerId, { nyApiNokkel = null } = {}) {
         apiNokkel: kanApi ? await usersRepo.apiNokkelInfo(req.tenant.id, brukerId) : null,
         nyApiNokkel,
         apiAdresse: `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/api/v1`,
+        companionDokumentasjon: kanApi ? companionDokumentasjon(res.locals.t.sprak) : null,
         formaterDato,
         bruker,
         harTofaktor: tofaktor.harTofaktor(bruker),

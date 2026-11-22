@@ -3469,6 +3469,7 @@ async function kjor() {
         ], [true, true, true, true, true, true, true, true]);
         const W = require('../src/webhooks');
         const I = require('../src/repos/integrasjoner');
+        const styringRepoForDok = require('../src/repos/styring');
         const G = require('../src/routes/apiData').GRENSER;
         const [apiNb, apiEn] = [ren('api', 'nb'), ren('api', 'en')];
         sjekk('API-dokumentasjonen sier det koden gjør: forsøkene, stopp, rydding, grensene og hendelsene (v1.91)', [
@@ -3483,14 +3484,37 @@ async function kjor() {
             W.HENDELSER.every((x) => apiNb.includes(x) && apiEn.includes(x)) && I.OMFANG.every((x) => apiNb.includes(x) && apiEn.includes(x)),
         ], [true, true, true, true, true, true, true, true]);
         // Tabellene skal være NØYAKTIG det koden har: et navn som står et annet sted i teksten, er ikke nok.
-        const tabell = (sprak, re) => [...ekte('api', sprak).html.matchAll(re)].map((x) => x.slice(1).join(':'));
+        // Dokumentet har to API-er (v1.96): lese-API-et og, under den siste overskriften «Stream Deck …», live-API-et.
+        // Hver tabell sjekkes bare mot sin egen del, ellers ville en kode i den ene tabellen dekket over at den manglet i den andre.
+        const deler = (sprak) => {
+            const biter = ekte('api', sprak).html.split(/(?=<h2 )/);
+            const live = biter.filter((b) => /^<h2 id="del-\d+">Stream Deck/.test(b));
+            return { live: live.join(''), resten: biter.filter((b) => !live.includes(b)).join(''), antallLive: live.length };
+        };
+        const tabell = (sprak, re, del = 'resten') => [...deler(sprak)[del].matchAll(re)].map((x) => x.slice(1).join(':'));
         const HENDELSE_RAD = /<tr><td><code>([a-z]+\.[a-z]+)<\/code><\/td>/g;
         const FEIL_RAD = /<tr><td><code>([a-z-]+)<\/code><\/td><td>(\d{3})<\/td>/g;
-        const apiKilde = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'apiData.js'), 'utf8');
-        const koderIKoden = [...new Set([...apiKilde.matchAll(/feil\(res, (\d{3}), '([a-z-]+)'\)/g)].map((x) => `${x[2]}:${x[1]}`))].sort();
+        const koderI = (fil) => {
+            const kilde = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', fil), 'utf8');
+            return [...new Set([...kilde.matchAll(/feil\(res, (\d{3}), '([a-z-]+)'/g)].map((x) => `${x[2]}:${x[1]}`))].sort();
+        };
+        const koderIKoden = koderI('apiData.js');
         sjekk('API-dokumentasjonen: hendelsestabellen er hendelsene koden har, og feiltabellen feilkodene med status, på begge språk', [
             tabell('nb', HENDELSE_RAD), tabell('en', HENDELSE_RAD), tabell('nb', FEIL_RAD).sort(), tabell('en', FEIL_RAD).sort(), koderIKoden.length >= 7,
         ], [W.HENDELSER, W.HENDELSER, koderIKoden, koderIKoden, true]);
+        const liveKoder = koderI('api.js');
+        sjekk('...og Stream Deck-delen (v1.96): én del på hvert språk, og feiltabellen er nøyaktig kodene i src/routes/api.js med status', [
+            deler('nb').antallLive, deler('en').antallLive, tabell('nb', FEIL_RAD, 'live').sort(), tabell('en', FEIL_RAD, 'live').sort(), liveKoder.length >= 9,
+        ], [1, 1, liveKoder, liveKoder, true]);
+        const LG = require('../src/routes/api').GRENSER;
+        const [liveNb, liveEn] = ['nb', 'en'].map((sprak) => deler(sprak).live.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+        sjekk('...grensene der er kodens egne, og 90 og 60 sekunder er styringens', [
+            liveNb.includes(`${LG.MAKS_PER_MINUTT} forespørsler i minuttet per person`) && liveEn.includes(`${LG.MAKS_PER_MINUTT} requests per minute per person`),
+            liveNb.includes(`${LG.MAKS_PER_IP} forespørsler i minuttet fra samme adresse`) && liveEn.includes(`${LG.MAKS_PER_IP} requests per minute from the same address`),
+            liveNb.includes(`${LG.MAKS_FEIL_PER_MINUTT} forsøk med feil nøkkel i minuttet`) && liveEn.includes(`${LG.MAKS_FEIL_PER_MINUTT} attempts with a wrong key per minute`),
+            liveNb.includes(`vært borte i ${styringRepoForDok.BORTE_SEK} sekunder`) && liveEn.includes(`away for ${styringRepoForDok.BORTE_SEK} seconds`),
+            liveNb.includes(`får de den etter ${styringRepoForDok.TIDSFRIST_SEK} sekunder`) && liveEn.includes(`they get it after ${styringRepoForDok.TIDSFRIST_SEK} seconds`),
+        ], [true, true, true, true, true]);
     }
 
     // ---------------------------------------------------------------

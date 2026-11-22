@@ -17,6 +17,7 @@ const meetingsRepo = require('../src/repos/meetings');
 const styringRepo = require('../src/repos/styring');
 const { iDag } = require('../src/helpers');
 const nb = require('../locales/nb.json');
+const juss = require('../src/juss');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
 
 const PREFIKS = 'zz-api-';
@@ -94,8 +95,8 @@ async function main() {
         const admin = await loggInn(basis, A, 'admin');
         let side = await admin.hent(A.B + '/min-konto');
         const csrf = csrfFra(side.tekst);
-        sjekk('admin ser Stream Deck og Companion, med adressen til API-et',
-            [side.tekst.includes('id="companion"'), side.tekst.includes(`${A.B}/api/v1</code>`)], [true, true]);
+        sjekk('admin ser Stream Deck og Companion, med adressen til API-et og en lenke til Stream Deck-delen av dokumentasjonen',
+            [side.tekst.includes('id="companion"'), side.tekst.includes(`${A.B}/api/v1</code>`), /href="\/api-dokumentasjon#del-\d+" target="_blank"/.test(side.tekst)], [true, true, true]);
         const medlem = await loggInn(basis, A, 'medlem');
         sjekk('et medlem ser det ikke', (await medlem.hent(A.B + '/min-konto')).tekst.includes('id="companion"'), false);
         const medlemCsrf = csrfFra((await medlem.hent(A.B + '/min-konto')).tekst);
@@ -127,10 +128,25 @@ async function main() {
         sjekk('dagens møte velges, og ingenting går ennå', [r.json.mote.id, r.json.mote.tittel, r.json.del, r.json.punkt, r.json.antall, r.json.neste, r.json.igjen, r.json.kan_styre],
             [mote, 'Julecountry', 'mote', '', 3, 'Velkommen', '', true]);
         sjekk('«Ferdig ca.» er planen (00:01 + 15 min), og klokka er norsk tid', [r.json.ferdig_ca, /^\d\d:\d\d:\d\d$/.test(r.json.klokke)], ['00:16', true]);
+        // Felttabellen i API-dokumentasjonen (v1.96) er nøyaktig feltene i svaret, på begge språk: et nytt felt må dokumenteres.
+        const felterIDok = (sprak) => {
+            const live = juss.les('api', sprak).html.split(/(?=<h2 )/).filter((b) => /^<h2 id="del-\d+">Stream Deck/.test(b)).join('');
+            const tabell = (live.match(/<th scope="col">(?:Felt|Field)<\/th>[\s\S]*?<\/table>/) || [''])[0];
+            return [...tabell.matchAll(/<tr><td><code>([a-z_]+)<\/code><\/td>/g)].map((x) => x[1]).sort();
+        };
+        const feltene = Object.keys(r.json).sort();
+        sjekk('API-dokumentasjonens felttabell for Stream Deck er nøyaktig feltene i svaret, på begge språk',
+            [felterIDok('nb'), felterIDok('en'), feltene.length >= 17, Object.keys(r.json.mote).sort()], [feltene, feltene, true, ['dato', 'id', 'tid', 'tittel']]);
+        sjekk('ingenting går: «brukt» er tom', [r.json.brukt, r.json.brukt_sek, r.json.startet], ['', null, null]);
         r = await api(A, 'live/neste', { nokkel, metode: 'POST' });
         sjekk('«neste» starter det første punktet, og svaret er den nye statusen',
             [r.status, r.json.punkt, r.json.nr, r.json.neste, r.json.igjen_sek > 290 && r.json.igjen_sek <= 300, /^[45]:\d\d$/.test(r.json.igjen), (await tilstand()).punkt],
             [200, 'Velkommen', 1, 'Sang', true, true, p1]);
+        sjekk('...og «brukt» er hvor lenge punktet har gått', [r.json.brukt_sek >= 0 && r.json.brukt_sek <= 5, /^0:0\d$/.test(r.json.brukt), typeof r.json.startet], [true, true, 'string']);
+        await pool.query('UPDATE meetings SET aktivt_punkt_startet_at = aktivt_punkt_startet_at - INTERVAL 125 SECOND WHERE id = ?', [mote]);
+        r = await api(A, 'live', { nokkel });
+        sjekk('...også etter to minutter, og «igjen» går ned like mye', [r.json.brukt_sek >= 125 && r.json.brukt_sek <= 130, /^2:0\d$/.test(r.json.brukt), Math.abs(r.json.igjen_sek + r.json.brukt_sek - 300) <= 1], [true, true, true]);
+        await pool.query('UPDATE meetings SET aktivt_punkt_startet_at = aktivt_punkt_startet_at + INTERVAL 125 SECOND WHERE id = ?', [mote]);
         r = await api(A, 'live/tid?endring=1', { nokkel, metode: 'POST' });
         sjekk('«+1» gir punktet som går ett minutt mer', [r.status, (await meetingsRepo.finn(A.tenantId, mote)).kjoreplan[0].varighetMin, r.json.igjen_sek > 350], [200, 6, true]);
         sjekk('...andre tall avvises', [(await api(A, 'live/tid?endring=3', { nokkel, metode: 'POST' })).status, (await meetingsRepo.finn(A.tenantId, mote)).kjoreplan[0].varighetMin], [400, 6]);
@@ -179,6 +195,12 @@ async function main() {
         overskrift('Valg av møte');
         r = await api(A, `live?mote=${imorgen}`, { nokkel });
         sjekk('?mote= velger et annet møte i organisasjonen', [r.status, r.json.mote.tittel], [200, 'I morgen']);
+        const rare = [];
+        for (const q of [`mote=${imorgen}&mote=${mote}`, 'mote=abc', 'mote=0', `mote=${imorgen}.5`, 'mote=']) rare.push(await api(A, `live?${q}`, { nokkel }));
+        sjekk('...bare som et tall: en liste, tekst, null og desimaltall gir «ingen-mote», ikke 500 (v1.96)',
+            rare.map((x) => `${x.status} ${x.json && x.json.feil}`), rare.map(() => '404 ingen-mote'));
+        const rarKnapp = await api(A, `live/neste?mote=${imorgen}&mote=${mote}`, { nokkel, metode: 'POST' });
+        sjekk('...også på knappene, og ingenting endres', [rarKnapp.status, rarKnapp.json && rarKnapp.json.feil, (await tilstand()).punkt], [404, 'ingen-mote', null]);
         await meetingsRepo.settAktivtPunkt(A.tenantId, imorgen, (await meetingsRepo.finn(A.tenantId, imorgen)).kjoreplan[0].id);
         sjekk('et møte i morgen der noe går, velges ikke uten ?mote=', (await api(A, 'live', { nokkel })).json.mote.id, mote);
         await meetingsRepo.settAktivtPunkt(A.tenantId, imorgen, null);
@@ -207,7 +229,10 @@ async function main() {
 
         overskrift('Modul og demo');
         await pool.query("INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, 'kjoreplan', 'master')", [A.tenantId]);
-        sjekk('uten modulen Kjøreplan: 404', (await api(A, 'live', { nokkel })).status, 404);
+        r = await api(A, 'live', { nokkel });
+        const utenNokkel = await api(A, 'live/neste', { metode: 'POST' });
+        sjekk('uten modulen Kjøreplan: 404 som JSON med koden «modul», også uten nøkkel (v1.96)',
+            [r.status, r.json && r.json.feil, utenNokkel.status, utenNokkel.json && utenNokkel.json.feil, r.cache], [404, 'modul', 404, 'modul', 'no-store']);
         sjekk('...og Min konto viser det ikke', (await admin.hent(A.B + '/min-konto')).tekst.includes('id="companion"'), false);
         await pool.query('DELETE FROM tenant_moduler_av WHERE tenant_id = ?', [A.tenantId]);
         const bAdmin = await loggInn(basis, Bo, 'admin');
@@ -217,6 +242,40 @@ async function main() {
         await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 1 DAY WHERE id = ?', [Bo.tenantId]);
         sjekk('i en demo er API-et og nøkkelen stengt', [(await api(Bo, 'live', { nokkel: bNokkel })).status, (await bAdmin.post(Bo.B + '/min-konto/api-nokkel', { csrf: bCsrf })).status], [403, 403]);
         await pool.query('UPDATE tenants SET demo_utloper = NULL WHERE id = ?', [Bo.tenantId]);
+
+        overskrift('En feil i API-et blir JSON (v1.96)');
+        {
+            // I denne prosessen, med den ekte ruteren og et datalag som kaster: serveren over kan ikke fås til å feile.
+            const express = require('express');
+            const ruter = require('../src/routes/api');
+            const app = express();
+            app.use((req, res, next) => { req.tenant = { id: A.tenantId, basePath: A.B, moduler: new Set(['kjoreplan', 'moter']) }; next(); });
+            app.use('/api/v1', ruter);
+            app.use((err, req, res, next) => { res.status(500).type('html').send('<html>feilside</html>'); }); // eslint-disable-line no-unused-vars
+            const lytter = await new Promise((ok) => { const l = app.listen(0, '127.0.0.1', () => ok(l)); });
+            const egen = `http://127.0.0.1:${lytter.address().port}/api/v1`;
+            const ekteFinn = usersRepo.finnVedApiNokkel;
+            const ekteFeil = console.error;
+            const logget = [];
+            try {
+                console.error = (...a) => logget.push(a.map(String).join(' '));
+                usersRepo.finnVedApiNokkel = async () => { throw new Error('databasen svarer ikke'); };
+                const svar = await fetch(`${egen}/live`, { headers: { Authorization: `Bearer ${'b'.repeat(64)}` } });
+                const json = await svar.json().catch(() => null);
+                sjekk('kaster nøkkelsjekken: 500 som JSON med koden «intern», uten feilteksten, og feilen logges',
+                    [svar.status, json && json.feil, JSON.stringify(json).includes('databasen'), logget.some((l) => l.includes('databasen svarer ikke'))], [500, 'intern', false, true]);
+                usersRepo.finnVedApiNokkel = ekteFinn;
+                const ekteFinnMote = meetingsRepo.finn;
+                meetingsRepo.finn = async () => { throw new Error('møtet kunne ikke leses'); };
+                const knapp = await fetch(`${egen}/live/neste?mote=1`, { method: 'POST', headers: { Authorization: `Bearer ${nokkel}` } });
+                meetingsRepo.finn = ekteFinnMote;
+                sjekk('...og det samme i en knapp', [knapp.status, ((await knapp.json().catch(() => null)) || {}).feil], [500, 'intern']);
+            } finally {
+                usersRepo.finnVedApiNokkel = ekteFinn;
+                console.error = ekteFeil;
+                await new Promise((ok) => lytter.close(ok));
+            }
+        }
 
         overskrift('Ny nøkkel og sletting');
         side = await admin.post(A.B + '/min-konto/api-nokkel', { csrf });

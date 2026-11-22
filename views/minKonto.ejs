@@ -161,6 +161,7 @@
             <li><%= t('companion.steg4') %> <code>POST live/neste</code> · <code>live/forrige</code> · <code>live/stopp</code> · <code>live/tid?endring=1</code></li>
             <li><%= t('companion.steg5') %> <code>GET live</code> → <code>punkt</code>, <code>igjen</code>, <code>neste</code>, <code>ferdig_ca</code>, <code>klokke</code></li>
         </ol>
+        <% if (companionDokumentasjon) { %><p class="hjelpetekst"><a href="<%= companionDokumentasjon %>" target="_blank" rel="noopener"><%= t('intg.dokumentasjon') %></a></p><% } %>
         <h3><%= t('companion.obsTittel') %></h3>
         <p class="hjelpetekst"><%= t('companion.obsForklaring') %> <code><%= apiAdresse %>/obs?nokkel=&lt;<%= t('companion.nokkel') %>&gt;</code></p>
         <p class="hjelpetekst"><%= t('companion.obsValg') %></p>

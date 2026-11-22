@@ -1,7 +1,7 @@
 ---
 tittel: API and webhooks for Showflow
-versjon: 1.0
-gjelder-fra: 2026-11-15
+versjon: 1.1
+gjelder-fra: 2026-11-22
 status: publisert
 ---
 
@@ -13,6 +13,7 @@ With the API, another system can read services, scheduling, people and songs fro
 - Each key belongs to one church and has a scope: what it may read.
 - A webhook is an address you choose. Showflow sends a signed message there when something you have chosen happens.
 - The field names are Norwegian, as in the rest of Showflow.
+- For Stream Deck, Companion and OBS there is a separate API with the person's own key. It can also control the service. See “Stream Deck, Companion and OBS” at the bottom.
 
 ## Keys and scopes
 
@@ -110,7 +111,7 @@ A webhook is an https address and a list of events. When one of them happens, Sh
 | `mote.endret` | Date, time, title or information changed, or the service is gone from the calendar it came from (`avlyst`) |
 | `mote.slettet` | A service was deleted |
 | `bemanning.endret` | Someone was added to or removed from a service |
-| `bemanning.svar` | Someone answered yes or no to a shift |
+| `bemanning.svar` | Someone answered yes or no to an assignment |
 | `plan.publisert` | A run sheet that was a draft has been published |
 
 ## The message
@@ -170,3 +171,105 @@ function genuine(body, signature, secret) {
 - A message can on rare occasions arrive twice. Use `id` to recognise it. The order is not guaranteed when a message has to be retried.
 - Under Integrations the administrator can send a test (`ping`), see the latest deliveries and send a message again.
 - The deliveries, with their content, are deleted after 30 days.
+
+## Stream Deck, Companion and OBS
+
+For buttons and screens during the service there is a separate API. It shows the item that is running, the time left and the next item, and can press Next, Previous and Stop, as in the control room. It uses the person's own key, not the church's.
+
+### The key
+
+- Each person creates their own key under My account → Stream Deck and Companion. It is shown only once, and a new key makes the old one invalid at once.
+- Only administrators, staff and service leaders have such a key. It gives the same access the person has in the control room.
+- Role and status are checked on every request. A person who is deactivated or no longer has the role is turned away at once.
+- Send the key in the header `Authorization: Bearer <key>`. For OBS, which cannot set headers, `?nokkel=<key>` in the address also works.
+- The API requires the church to use run sheets, and is closed in the demos.
+
+### The addresses
+
+The address is the same as for the API above: the church's address in Showflow with `/api/v1` at the end.
+
+| Address | Does |
+|---|---|
+| `GET /live` | Gives the status: the service, the item that is running, the time left and the next item. Changes nothing |
+| `POST /live/neste` | Starts the next item, or the first when nothing is running. After the last item of the rehearsal, the service starts |
+| `POST /live/forrige` | Goes back to the previous item |
+| `POST /live/stopp` | Stops |
+| `POST /live/tid?endring=1` | Gives the running item more or less time: `-5`, `-1`, `1` or `5` minutes |
+| `GET /obs` | A page for a browser source in OBS, see below |
+
+All of them take `?mote=<id>` to choose the service. Without it, a service where something is running (today or yesterday) is chosen, otherwise the last of today's services that starts within three hours, otherwise today's first. The buttons answer with the new status.
+
+```
+curl -X POST https://showflow.church/t/your-church/api/v1/live/neste \
+  -H "Authorization: Bearer 3f9a..."
+```
+
+### The status
+
+| Field | Is |
+|---|---|
+| `ok` | `true` |
+| `mote` | The service: `id`, `tittel`, `dato` and `tid` |
+| `del` | The list that is running: `mote` (the service) or `ovelse` (the rehearsal) |
+| `punkt` | The item that is running. Empty when nothing is running |
+| `nr` | The item's number in the list, `0` when nothing is running |
+| `antall` | The number of items in the list |
+| `neste` | The next item, and the first when nothing is running |
+| `igjen` | The time left of the item, such as `4:32`, or `−0:15` when it has run over time. Empty without a duration |
+| `igjen_sek` | The same in seconds, below zero when over time, `null` without a duration |
+| `over_tid` | `true` when the item has run over time |
+| `brukt` | How long the item has been running, such as `1:23`. Empty when nothing is running |
+| `brukt_sek` | The same in seconds, `null` when nothing is running |
+| `ferdig_ca` | When the service will finish, worked out from the durations, such as `12:15`. Empty when no items have a duration |
+| `klokke` | The time in Norway, such as `11:42:07` |
+| `startet` | When the item started (ISO 8601, UTC), `null` when nothing is running |
+| `styrer` | The name of the person controlling the service, when it is someone else. Otherwise `null` |
+| `kan_styre` | `true` when your buttons work right now |
+
+### One controller
+
+- Only one person controls a service at a time, as in the control room. A press on the Stream Deck is a press from the person who owns the key.
+- If nobody is in control, or the person in control has been away for 90 seconds, you take control when you press.
+- If someone else is in control, the press is turned away with `409`, and their name is in `styrer`. Ask them to hand over control in the control room.
+- `GET /live` does not keep control. If someone asks for it from the control room, they get it after 60 seconds, as you cannot answer from the Stream Deck.
+
+### Errors
+
+An error has `"ok": false` and a code in `feil`:
+
+| Code | Status | Means |
+|---|---|---|
+| `nokkel` | 401 | The key is missing, wrong, replaced or deleted, or the person is deactivated |
+| `tilgang` | 403 | The person is not an administrator, staff or a service leader |
+| `modul` | 404 | The church does not use run sheets |
+| `ingen-mote` | 404 | No service today, or the service in `?mote=` does not exist in the church |
+| `finnes-ikke` | 404 | The address does not exist |
+| `handling` | 400 | A button or a time change the API does not know |
+| `annen-styrer` | 409 | Someone else is controlling the service. Their name is in `styrer` |
+| `for-mange` | 429 | Too many requests. Wait a minute |
+| `intern` | 500 | Something went wrong on our side. Try again later |
+
+### Limits for Stream Deck and OBS
+
+- 600 requests per minute per person. That is plenty for asking every second.
+- 1200 requests per minute from the same address, in total.
+- 60 attempts with a wrong key per minute from the same address.
+
+### Companion
+
+In Bitfocus Companion, the “Generic HTTP” module works:
+
+1. Base URL: the church's address with `/api/v1`, such as `https://showflow.church/t/your-church/api/v1`.
+2. Add the header `Authorization: Bearer <key>` to every request.
+3. The buttons send `POST` to `live/neste`, `live/forrige`, `live/stopp` and `live/tid?endring=1`.
+4. The button text is fetched with `GET live`, for example `punkt`, `igjen`, `neste` and `ferdig_ca`.
+
+### OBS
+
+`GET /obs?nokkel=<key>` gives a page with a transparent background for a browser source in OBS (1920 × 1080). It shows the item and the time left at the bottom while something is running.
+
+- `?vis=` chooses what is shown: `punkt`, `tid`, `neste` and `klokke`, separated by commas. The default is `punkt,tid`.
+- `?plass=oppe` moves the bar to the top.
+- `?mote=<id>` chooses the service.
+
+The key is in the address, so treat the address like a password.
