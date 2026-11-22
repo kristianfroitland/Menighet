@@ -2,6 +2,13 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.95.1 – 22. november 2026
+
+**Engelsk: kjøreplanen heter «run sheet» overalt.**
+
+- Salgssiden sa «run of show», mens appen sa «run sheet». Nå er det «run sheet» begge steder (ti tekster).
+- Demoens beskrivelse for admin sier nå at én av kjøreplanene står som utkast («One of the run sheets is a draft …»).
+
 ## 1.95.0 – 21. november 2026
 
 **Showflow kan kjøre i flere prosesser, så det er plass til flere samtidig, og en ny versjon kan legges ut uten at appen er nede.**

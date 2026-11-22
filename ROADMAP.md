@@ -135,8 +135,8 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    eksempeladresser på landets domene). **Gjenstår:** en gjennomlesing av en med språket som morsmål før dere selger i
    de markedene. Tysk «Treffen» om et møte kan være bedre som «Gottesdienst» eller «Veranstaltung», og kirkelige fagord
    («forsanger», «kjøreplan») kan ha en mer naturlig form. Én fil per språk i `locales/`, ingen kodeendring. **1.95.0:** engelsk gjennomgått tekst for tekst (ett ord for hvert begrep: «service», «run sheet», «assignment»), og
-   språkark (`scripts/sprakark.js`) for norsk og engelsk ligger klare til en med morsmålet. **Gjenstår:** at noen leser dem, og de seks
-   andre språkene.
+   språkark (`scripts/sprakark.js`) for norsk og engelsk ligger klare til en med morsmålet. Kristian leste begge 21. nov uten rettelser,
+   og fra 1.95.1 er det «run sheet» også på salgssiden. **Gjenstår:** en med engelsk som morsmål, og de seks andre språkene.
 
 ---
 

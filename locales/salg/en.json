@@ -3,10 +3,10 @@
     "lang": "en",
     "ogLocale": "en_GB",
     "tittel": "Showflow — service planning for churches",
-    "beskrivelse": "Service planning for churches. Showflow keeps staffing, the run of show, the music and the conversation in one place — with no price per person.",
+    "beskrivelse": "Service planning for churches. Showflow keeps staffing, the run sheet, the music and the conversation in one place — with no price per person.",
     "ogBeskrivelse": "Everyone knows what they're doing — and how far along we are.",
     "ogBildeAlt": "Showflow — everyone knows what they're doing, and how far along we are.",
-    "appBeskrivelse": "Service planning for churches. Staffing, the run of show, chord charts for the musicians and a live view the whole team follows, in one place."
+    "appBeskrivelse": "Service planning for churches. Staffing, the run sheet, chord charts for the musicians and a live view the whole team follows, in one place."
   },
   "hopp": "Skip to content",
   "nav": {
@@ -28,7 +28,7 @@
     "eyebrow": "Service planning for churches",
     "tittel": "Everyone knows what they're doing —",
     "tittelEm": "and how far along we are.",
-    "lede": "Showflow keeps staffing, the run of show, the music and the conversation in one place. During the service, the whole team follows the same screen.",
+    "lede": "Showflow keeps staffing, the run sheet, the music and the conversation in one place. During the service, the whole team follows the same screen.",
     "bestill": "Book a demo",
     "provDemo": "Try the demo",
     "notat": "No price per person. Nothing for volunteers to install."
@@ -81,7 +81,7 @@
     "menyDatoer": "My dates",
     "menyPlanlegg": "Plan a service",
     "menyInnstillinger": "Settings ⌄",
-    "kjoreplan": "Run of show",
+    "kjoreplan": "Run sheet",
     "kjoreplanRader": [
       {
         "type": "Announcements",
@@ -195,7 +195,7 @@
     "tittel": "Sunday morning, five places at once",
     "punkter": [
       "The spreadsheet says who is on sound. <strong>Someone updated it Thursday.</strong>",
-      "The run of show is a PDF <strong>in an email thread from last week.</strong>",
+      "The run sheet is a PDF <strong>in an email thread from last week.</strong>",
       "Messages live in a Messenger thread <strong>that starts over every service.</strong>",
       "The musicians keep their chord charts in a separate app, <strong>in the wrong key.</strong>",
       "And when the talk runs long, <strong>nobody knows whether that matters.</strong>"
@@ -207,7 +207,7 @@
     "punkter": [
       {
         "tittel": "Set up the service",
-        "tekst": "Pick the date, assign roles, build the run of show. Reuse a template from last Sunday — or set up “every Sunday at 11” once and let the services fill themselves in."
+        "tekst": "Pick the date, assign roles, build the run sheet. Reuse a template from last Sunday — or set up “every Sunday at 11” once and let the services fill themselves in."
       },
       {
         "tittel": "Share it with the team",
@@ -225,7 +225,7 @@
     "kort": [
       {
         "ikon": "kjoreplan",
-        "tittel": "Run of show",
+        "tittel": "Run sheet",
         "tekst": "Build the order with a duration on every item. Drag to reorder. Save it as a template you can drop into any future service."
       },
       {
@@ -345,7 +345,7 @@
   "motesiden": {
     "label": "The service page",
     "tittel": "Everything about Sunday, on one page",
-    "lede": "Run of show, staffing and the conversation — in one scroll, for everyone who is on. No hunting through old threads."
+    "lede": "Run sheet, staffing and the conversation — in one scroll, for everyone who is on. No hunting through old threads."
   },
   "notestativ": {
     "label": "The Music Stand",
@@ -511,7 +511,7 @@
   },
   "kontakt": {
     "tittel": "Give your team one place to look.",
-    "tekst": "Fifteen minutes, your own run of show on the screen, and every question you have.",
+    "tekst": "Fifteen minutes, your own run sheet on the screen, and every question you have.",
     "punkter": [
       "We answer within a working day.",
       "No price per person — bring the whole team.",
@@ -589,7 +589,7 @@
       "admin": {
         "hvem": "Admin or pastor",
         "tittel": "Plan the whole half-year",
-        "tekst": "Set up services, fill the gaps in the staffing matrix, build the run of show and look after the song library. One run of show is a draft until you publish it.",
+        "tekst": "Set up services, fill the gaps in the staffing matrix, build the run sheet and look after the song library. One of the run sheets is a draft until you publish it.",
         "knapp": "Try as admin"
       },
       "moteleder": {
