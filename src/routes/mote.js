@@ -30,6 +30,9 @@ const { visFeil } = require('../feilside');
 const aktivitet = require('../aktivitet');
 const intercomRepo = require('../repos/intercom');
 const intercom = require('../intercom');
+const liveTiderRepo = require('../repos/liveTider');
+const tidsbruk = require('../tidsbruk');
+const sceneBeskjed = require('../sceneBeskjed');
 
 router.use(kreverMoteRedigering);
 
@@ -52,6 +55,7 @@ for (const [sti, modul] of [
     ['/:id/flytt-punkt', 'kjoreplan'],
     ['/:id/bemanningstype', 'bemanning'],
     ['/:id/styring', 'kjoreplan'],
+    ['/:id/tidsbruk', 'kjoreplan'],
     ['/:id/ovelse', 'kjoreplan'],
     ['/:id/planbilde', 'kjoreplan'],
     ['/:id/planbilde-visning', 'kjoreplan'],
@@ -856,8 +860,9 @@ router.get('/:id/styring', (req, res) => {
 
 // Hva siden viser. Endrer det seg, tegnes siden på nytt hos dem som ikke selv trykket.
 function styringSignatur(mote) {
+    // Med beskjeden på sceneklokka (v1.97): sendt fra et annet kontrollrom, henter dette den på nytt.
     return crypto.createHash('sha1').update(JSON.stringify([mote.aktivtPunktId, mote.aktivtPunktStartetAt, mote.liveOvelse,
-        meetingsRepo.livePunkter(mote).map((p) => [p.id, p.tittel, p.varighetMin, p.notat])])).digest('hex');
+        meetingsRepo.livePunkter(mote).map((p) => [p.id, p.tittel, p.varighetMin, p.notat]), mote.sceneBeskjed ? mote.sceneBeskjed.id : null])).digest('hex');
 }
 
 // Hvert andre sekund eller så fra siden: «jeg er her», og hvem som styrer. Se src/repos/styring.js.
@@ -917,11 +922,39 @@ function styringData(req, res, mote) {
         } : null,
         aktivtPunktId: mote.aktivtPunktId,
         startet: mote.aktivtPunktId === null ? null : mote.aktivtPunktStartetAt,
+        // Beskjeden som står på sceneklokka nå (v1.97).
+        sceneBeskjed: mote.sceneBeskjed || null,
         serverNaa: Date.now(),
         signatur: styringSignatur(mote),
         csrf: sikreCsrf(req),
     };
 }
+
+/**
+ * Beskjed til sceneklokka (v1.97, src/sceneBeskjed.js): fra kontrollrommet, for alle som kan åpne det, også når en annen
+ * styrer møtet (valgt av brukeren: en produsent kan sende beskjeder mens en annen trykker Neste). Derfor ikke
+ * `hentMoteForStyrer`. En tom tekst fjerner beskjeden. Svarer JSON som resten av kontrollrommet.
+ */
+router.post('/:id/styring/beskjed', async (req, res) => {
+    if (!sjekkCsrf(req)) return res.status(403).json({ ok: false });
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) return res.status(404).json({ ok: false });
+    const beskjed = sceneBeskjed.les(req.body);
+    await meetingsRepo.settSceneBeskjed(req.tenant.id, mote.id, beskjed);
+    await kringkastOppdatering(mote.id);
+    res.json({ ok: true, sceneBeskjed: beskjed });
+});
+
+/**
+ * Tidsbruken etter møtet (v1.97, src/tidsbruk.js): når hvert punkt startet og hvor lenge det varte, mot planen slik den
+ * var da punktet startet. Tidene lagres der det aktive punktet settes (src/repos/liveTider.js).
+ */
+router.get('/:id/tidsbruk', async (req, res) => {
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const rapport = tidsbruk.lagRapport(await liveTiderRepo.hentForMote(req.tenant.id, mote.id), mote);
+    res.render('moteTidsbruk', { mote, rapport, formaterDato, varighet: tidsbruk.varighet, avvik: tidsbruk.avvik });
+});
 
 // Bare lesing, som når styringssiden tegnes: å åpne kontrollrommet endrer ingenting.
 router.get('/:id/styring/data', async (req, res) => {

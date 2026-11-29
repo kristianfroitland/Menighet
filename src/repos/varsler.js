@@ -112,12 +112,12 @@ async function antallUleste(tenantId, userId) {
     return rader[0].antall;
 }
 
-async function hentSiste(tenantId, userId, grense = ANTALL_I_NEDTREKK) {
+async function hentSiste(tenantId, userId, grense = ANTALL_I_NEDTREKK, { bareUleste = false } = {}) {
     if (!userId) return [];
     const [rader] = await pool.query(
         `SELECT v.*, u.navn AS fra_navn FROM varsler v
          LEFT JOIN users u ON u.id = v.fra_user_id
-         WHERE v.tenant_id = ? AND v.user_id = ?
+         WHERE v.tenant_id = ? AND v.user_id = ?${bareUleste ? ' AND v.lest = FALSE' : ''}
          ORDER BY v.opprettet DESC, v.id DESC LIMIT ?`,
         [tenantId, userId, Number(grense)]
     );

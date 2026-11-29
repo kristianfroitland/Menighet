@@ -35,6 +35,9 @@ const DATASETT = [
         s.mote_varighet_min, s.kalender_domene, s.logo_url, s.logo_url_negativ, s.plan_toppbilde, s.plan_logo, s.plan_skjul, s.farge_primaer, s.farge_aksent,
         s.paaminnelse_dager, s.krev_svar, s.nye_planer_utkast, s.ss_etikett_eldre, s.ss_etikett_yngre, s.ss_etikett_mat, s.ss_etikett_notat
         FROM tenants t JOIN tenant_settings s ON s.tenant_id = t.id WHERE t.id = ?`],
+    // Tidene fra møter som er kjørt live (v1.97, src/repos/liveTider.js). Ingen personopplysninger.
+    ['live_tider', `SELECT id, meeting_id, kjoreplan_item_id, er_ovelse, tittel, planlagt_min, startet_at, sluttet_at
+        FROM live_tider WHERE tenant_id = ? ORDER BY meeting_id, startet_at, id`],
     // skjult = master-admins systembruker i organisasjonen, ikke en person hos kunden.
     ['personer', `SELECT id, navn, epost, telefon, notat, rolle, ekstra_tilganger, status, sprak, kan_bestille_design, er_designer, intercom_base, opprettet
         FROM users WHERE tenant_id = ? AND skjult = FALSE ORDER BY id`],

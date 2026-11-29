@@ -363,6 +363,57 @@ async function kjor(chromium, o) {
         sjekk('...og meldingen sier det', sendtMelding, true);
 
         // ---------------------------------------------------------------
+        overskrift('Beskjed til sceneklokka (v1.97): med og uten nett');
+        // ---------------------------------------------------------------
+        {
+            const beskjedPaScenen = (tekst) => scene.waitForFunction((t) => {
+                const el = document.getElementById('scene-beskjed');
+                return el && !el.hidden && el.textContent === t;
+            }, tekst, { timeout: 8000 }).then(() => true, () => false);
+            const sendBeskjed = async (tekst, stil) => {
+                await side.evaluate(() => { document.getElementById('kr-beskjed').open = true; });
+                // Panelet fyller inn den huskede stilen når det åpnes; valgene gjøres etterpå, som en person ville gjort.
+                await vent(200);
+                await side.fill('#kr-beskjed-tekst', tekst);
+                for (const [navn, verdi] of Object.entries(stil)) await side.check(`#kr-beskjed-skjema input[name="${navn}"][value="${verdi}"]`);
+                await side.click('#kr-beskjed-skjema button[type="submit"]');
+            };
+            const lagretBeskjed = async () => {
+                const [[r]] = await pool.query('SELECT scene_beskjed AS b FROM meetings WHERE id = ?', [o.mote]);
+                return r.b ? JSON.parse(r.b) : null;
+            };
+            await sendBeskjed('Kutt 2 min', { storrelse: 'storst', farge: 'rod', plassering: 'oppe' });
+            const vist = await beskjedPaScenen('Kutt 2 min');
+            // Sceneklokka på maskinen får den over kanalen med én gang; serveren litt etter. Derfor ventes det på lagringen.
+            sjekk('med nett: beskjeden kommer på sceneklokka i den andre fanen med stilen som ble valgt, og er lagret på møtet',
+                [vist, await scene.$eval('#scene-beskjed', (el) => el.className.replace(' ny', '')), await ventPa(async () => ((await lagretBeskjed()) || {}).farge === 'rod')],
+                [true, 'scene-beskjed storrelse-storst farge-rod plassering-oppe', true]);
+            // En sceneklokke i en annen økt (en annen maskin): den kan bare få beskjeden fra serveren, i live-statusen.
+            const annenK = await nettleser.newContext();
+            const annen = await annenK.newPage();
+            annen.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(annen, basis, o, 'admin');
+            await annen.goto(`${basis}${o.B}/live/${o.mote}/scene`);
+            const fraServeren = await annen.waitForFunction(() => {
+                const el = document.getElementById('scene-beskjed');
+                return el && !el.hidden && el.textContent === 'Kutt 2 min';
+            }, null, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('...og en sceneklokke på en annen maskin får den fra serveren, i live-statusen', fraServeren, true);
+            await annenK.close();
+            await kontekst.setOffline(true);
+            await side.waitForFunction((t) => { const el = document.getElementById('kr-nett'); return !el.hidden && el.textContent.startsWith(t); }, nb['kontrollrom.utenNett'], { timeout: 10000 });
+            await sendBeskjed('Gå til scenen', { storrelse: 'middels', farge: 'gronn', plassering: 'midt' });
+            const lokalt = await beskjedPaScenen('Gå til scenen');
+            sjekk('uten nett: sceneklokka på maskinen får den over kanalen, kontrollrommet sier fra, og serveren har den gamle',
+                [lokalt, await side.textContent('#kr-beskjed-status'), (await lagretBeskjed() || {}).tekst], [true, nb['beskjed.lokal'], 'Kutt 2 min']);
+            await kontekst.setOffline(false);
+            sjekk('nettet tilbake: beskjeden sendes av seg selv', await ventPa(async () => ((await lagretBeskjed()) || {}).tekst === 'Gå til scenen', 15000), true);
+            await side.click('#kr-beskjed-fjern');
+            const borte = await scene.waitForFunction(() => document.getElementById('scene-beskjed').hidden, null, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('«Fjern beskjeden»: borte fra sceneklokka og fra møtet', [borte, await ventPa(async () => (await lagretBeskjed()) === null)], [true, true]);
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Kontrollrommet: møtet eller øvelsen');
         // ---------------------------------------------------------------
         const ovTilstand = async () => (await pool.query('SELECT live_ovelse AS ovelse, aktivt_punkt_id AS punkt FROM meetings WHERE id = ?', [o.ovMote]))[0][0];
@@ -886,6 +937,41 @@ async function kjor(chromium, o) {
         sjekk('...gir heller ikke den noe: beskjed under knappen, som står også etter at knappen er sluppet',
             [meldingKom, await stille.s.textContent('#ic-ptt-hjelp'), await stille.s.getAttribute('#ic-ptt', 'aria-pressed')], [true, nb['intercom.mikrofonStille'], 'false']);
         await stille.k.close();
+
+        // Mikrofonen døde mens siden sto åpen (v1.97.0): telefonen sov, eller en annen app tok mikrofonen. Sporet var
+        // avsluttet, men opptaket fantes ennå, så snakkeknappen sendte ingenting før siden ble lastet på nytt.
+        {
+            const k = await nettleser.newContext();
+            await k.addInitScript(([nokkel, valg]) => {
+                try { localStorage.setItem(nokkel, valg); } catch (e) { /* ingen lagring */ }
+            }, [`showflow-intercom-${o.tenantId}`, JSON.stringify({ lytt: [prod, lyd], snakk: [lyd], volum: {}, mik: '', utgang: '' })]);
+            await k.addInitScript(() => {
+                window.__strommer = [];
+                const ekte = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async (c) => {
+                    const strom = await ekte(c);
+                    window.__strommer.push(strom);
+                    return strom;
+                };
+            });
+            const s = await k.newPage();
+            s.on('pageerror', (f) => konsollfeil.push(f.message));
+            await loggInn(s, basis, o, 'admin');
+            const koblet = await kobleTil(s);
+            await holdInne(s);
+            const forst = await hoyesteNiva(icB, 2500);
+            await s.mouse.up();
+            await vent(400);
+            // Som når telefonen har sovet: sporet er avsluttet, uten at siden er lastet på nytt.
+            await s.evaluate(() => window.__strommer.forEach((strom) => strom.getTracks().forEach((spor) => spor.stop())));
+            await holdInne(s);
+            const etter = await hoyesteNiva(icB, 2500);
+            await s.mouse.up();
+            const apnet = await s.evaluate(() => window.__strommer.length);
+            sjekk('en mikrofon som døde mens siden sto åpen, åpnes på nytt neste gang noen snakker, og den andre hører det (v1.97.0)',
+                [koblet, forst > 0.02, apnet, etter > 0.02], [true, true, 2, true]);
+            await k.close();
+        }
 
         // Skjermen på telefon (v1.86): lyden stopper når skjermen låses, så siden holder skjermen på der den får lov,
         // og sier hva som gjelder. Etter at siden har vært skjult og lydmotoren sto stille, sier den at lyden var av.
@@ -1663,18 +1749,42 @@ async function kjor(chromium, o) {
         // alt er lest, fjernes det. Før ble det stående for alltid. Nettleserens merke-API byttes ut med et opptak.
         {
             const varslerRepo = require('../src/repos/varsler');
-            for (const tekst of ['Første', 'Andre']) await varslerRepo.opprett(o.tenantId, { userId: o.admin, type: 'test', tekst, lenke: `${o.B}/` });
+            for (const tekst of ['Lest fra før', 'Første', 'Andre']) await varslerRepo.opprett(o.tenantId, { userId: o.admin, type: 'test', tekst, lenke: `${o.B}/` });
+            await pool.query("UPDATE varsler SET lest = TRUE WHERE tenant_id = ? AND user_id = ? AND tekst = 'Lest fra før'", [o.tenantId, o.admin]);
             const uleste = Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND lest = FALSE', [o.tenantId, o.admin]))[0][0].n);
             await side.addInitScript(() => {
                 window.__merke = [];
                 navigator.setAppBadge = (n) => { window.__merke.push(['satt', n]); return Promise.resolve(); };
                 navigator.clearAppBadge = () => { window.__merke.push(['fjernet']); return Promise.resolve(); };
             });
+            // På telefonbredde: der er bjella et panel med fast plass, og knappen må være innenfor skjermen.
+            const vindu = side.viewportSize();
+            await side.setViewportSize({ width: 375, height: 667 });
             await side.goto(`${basis}${o.B}/`);
             const medUleste = await side.evaluate(() => window.__merke);
             await side.click('.varsel-meny > summary');
+            // Bjella (v1.96.1): bare de uleste, og «Merk alle som lest» som en knapp nederst, synlig på skjermen.
+            const iBjella = await side.evaluate(() => ({
+                tekster: [...document.querySelectorAll('.varsel-nedtrekk .varsel-tekst')].map((e) => e.textContent),
+                knapp: (() => {
+                    const b = document.querySelector('.varsel-nedtrekk-bunn form[action$="/varsler/les-alle"] button.knapp');
+                    if (!b || !b.checkVisibility()) return false;
+                    const r = b.getBoundingClientRect();
+                    return r.top >= 0 && r.bottom <= window.innerHeight;
+                })(),
+            }));
+            sjekk('bjella viser bare de uleste (et lest varsel er borte derfra), med «Merk alle som lest» som en synlig knapp nederst',
+                [iBjella.tekster.includes('Lest fra før'), iBjella.tekster.includes('Første') && iBjella.tekster.includes('Andre'), iBjella.knapp], [false, true, true]);
             await Promise.all([side.waitForNavigation(), side.click('.varsel-nedtrekk form[action$="/varsler/les-alle"] button')]);
             const etterLest = await side.evaluate(() => window.__merke);
+            const tomBjelle = await side.evaluate(() => ({
+                tom: (document.querySelector('.varsel-nedtrekk .varsel-tom') || {}).textContent,
+                knapp: !!document.querySelector('.varsel-nedtrekk form[action$="/varsler/les-alle"]'),
+                alle: [...document.querySelectorAll('main .varsel-tekst')].map((e) => e.textContent).filter((x) => ['Lest fra før', 'Første', 'Andre'].includes(x)).sort(),
+            }));
+            sjekk('...etter «Merk alle som lest»: «Ingen nye varsler» og ingen knapp i bjella, og alle står fortsatt under «Se alle varsler»',
+                [tomBjelle.tom, tomBjelle.knapp, tomBjelle.alle], [nb['varsel.ingenNye'], false, ['Andre', 'Første', 'Lest fra før']]);
+            if (vindu) await side.setViewportSize(vindu);
             sjekk('app-ikonet: tallet settes til antallet uleste, og fjernes når «Merk alle som lest» er trykket',
                 [uleste >= 2, medUleste, etterLest], [true, [['satt', uleste]], [['fjernet']]]);
         }

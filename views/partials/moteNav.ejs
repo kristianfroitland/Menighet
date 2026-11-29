@@ -30,6 +30,8 @@ const _underMotet = [
     { key: 'styring', url: `${tenant.basePath}/kontrollrom/${mote.id}`, tekst: t('motenav.styring'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
     { key: 'scene', url: `${tenant.basePath}/live/${mote.id}/scene`, tekst: t('motenav.scene'), vis: harModul(tenant, 'kjoreplan') },
     { key: 'stand', url: `${tenant.basePath}/mote/${mote.id}/stand`, tekst: t('motenav.notestativ'), vis: harModul(tenant, 'sanger') },
+    // Tidsbruken etter møtet (v1.97): for dem som planlegger, som kontrollrommet.
+    { key: 'tidsbruk', url: `${tenant.basePath}/mote/${mote.id}/tidsbruk`, tekst: t('motenav.tidsbruk'), vis: _kanRedigere && harModul(tenant, 'kjoreplan') },
 ].filter(function (p) { return p.vis; });
 const _knapper = _underMotet.length > 1 ? _hoved : _hoved.concat(_underMotet);
 const _meny = _underMotet.length > 1 ? _underMotet : [];

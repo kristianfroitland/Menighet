@@ -14,6 +14,15 @@
     const PULS_MS = 2000;
     const LOKAL_STATUS_MS = 300;
     const SNAKKER_MS = 600;
+    // Tidsfrister (v1.97.0). Uten dem ble intercomen stående til siden ble lastet på nytt: en henting av tokenet eller en
+    // tilkobling som henger etter at telefonen har sovet, gir aldri svar, og da ble det aldri prøvd igjen.
+    const TOKEN_FRIST_MS = 8000;
+    const APNE_FRIST_MS = 10000;
+    // «For mange tilkoblinger» (4009) går over av seg selv: en tilkobling fra før telefonen sov, står hos serveren til
+    // hjerteslaget fanger den (høyst et minutt). Da prøves det igjen etter en stund, i stedet for å gi opp.
+    const FULLT_PAUSE_MS = 15000;
+    // Har serveren vært stille så lenge når siden blir synlig igjen, er tilkoblingen død uten at nettleseren vet det.
+    const STILLE_MS = 8000;
 
     function tilfeldigNokkel() {
         const b = new Uint8Array(16);
@@ -50,6 +59,11 @@
 
         start() {
             this.stoppet = false;
+            // Nettet er tilbake: koble opp med én gang, ikke når den neste pausen er over (v1.97.0).
+            if (!this.lytterPaNett) {
+                this.lytterPaNett = true;
+                window.addEventListener('online', () => this.kobleNa());
+            }
             if (!this.lokal && window.IntercomLokal && window.IntercomLokal.stottet()) {
                 this.lokal = new window.IntercomLokal({
                     signal: (til, data) => this.sendRaa({ type: 'rtc', til, data }),
@@ -201,10 +215,21 @@
             return !!this.ws && this.ws.readyState === 1;
         }
 
-        /** Kobler til med én gang hvis den ikke er koblet til eller på vei (når siden blir synlig igjen). */
+        /**
+         * Kobler til med én gang hvis den ikke er koblet til eller på vei (når siden blir synlig igjen, eller nettet er
+         * tilbake). En tilkobling som står åpen, men der serveren har vært stille lenge (telefonen sov), er død: den
+         * lukkes og kobles opp på nytt med én gang.
+         */
         kobleNa() {
-            if (this.stoppet || this.henter || (this.ws && this.ws.readyState <= 1)) return;
+            if (this.stoppet || this.henter) return;
+            if (this.ws && this.ws.readyState === 1 && this.sistMottatt && Date.now() - this.sistMottatt > STILLE_MS) {
+                this.forsok = 0;
+                this.mistet(this.ws);
+                return;
+            }
+            if (this.ws && this.ws.readyState <= 1) return;
             clearTimeout(this.timer);
+            this.forsok = 0;
             this.koble();
         }
 
@@ -215,7 +240,10 @@
             let wsUrl;
             this.henter = true;
             try {
-                const svar = await fetch(this.tokenUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                const svar = await fetch(this.tokenUrl, {
+                    credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store',
+                    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(TOKEN_FRIST_MS) : undefined,
+                });
                 if (svar.status === 403 || svar.status === 404 || svar.redirected) {
                     this.stoppet = true;
                     this.stoppLokal();
@@ -235,7 +263,10 @@
             ws.binaryType = 'arraybuffer';
             this.ws = ws;
             this.bekreftet = false;
+            // En tilkobling som aldri blir åpen, sperret for et nytt forsøk (kobleNa venter på den).
+            const frist = setTimeout(() => { if (this.ws === ws && ws.readyState === 0) this.mistet(ws); }, APNE_FRIST_MS);
             ws.onopen = () => {
+                clearTimeout(frist);
                 this.forsok = 0;
                 this.sistMottatt = Date.now();
                 this.startPuls(ws);
@@ -286,15 +317,23 @@
                 this.lever({ kilde: v.getUint16(1), kanaler, ramme: b.slice(start), seq: v.getUint16(3) });
             };
             ws.onclose = (e) => {
+                clearTimeout(frist);
                 if (this.ws !== ws) return;
                 this.ws = null;
                 clearInterval(this.pulsTimer);
                 if (this.stoppet) return;
-                if (e.code === 4001 || e.code === 4003 || e.code === 4009) {
+                if (e.code === 4009) {
+                    // For mange tilkoblinger: går over når serveren har ryddet en gammel (se FULLT_PAUSE_MS).
+                    this.vedTilstand('fullt');
+                    clearTimeout(this.timer);
+                    this.timer = setTimeout(() => this.koble(), FULLT_PAUSE_MS);
+                    return;
+                }
+                if (e.code === 4001 || e.code === 4003) {
                     // Serveren har sagt nei: da skal heller ikke de direkte forbindelsene stå.
                     this.stoppet = true;
                     this.stoppLokal();
-                    this.vedTilstand(e.code === 4001 ? 'tilgang' : e.code === 4003 ? 'stengt' : 'fullt');
+                    this.vedTilstand(e.code === 4001 ? 'tilgang' : 'stengt');
                     return;
                 }
                 this.igjen();

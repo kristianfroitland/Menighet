@@ -24,19 +24,14 @@
                     <span class="varsel-teller"><%= antallUleste > 99 ? '99+' : antallUleste %></span>
                 <% } %>
             </summary>
+            <%# Bare de uleste (v1.96.1): et lest varsel går bort fra bjella og står under «Se alle varsler». «Merk alle som lest»
+                er en ordentlig knapp nederst, ved «Se alle»: som liten grå tekst øverst i hjørnet ble den ikke funnet på iPhone. %>
             <div class="varsel-nedtrekk">
                 <div class="varsel-nedtrekk-topp">
                     <strong><%= t('varsel.tittel') %></strong>
-                    <% if (antallUleste > 0) { %>
-                        <form method="post" action="<%= tenant.basePath %>/varsler/les-alle" style="margin:0;">
-                            <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
-                            <input type="hidden" name="tilbake" value="<%= tenant.basePath %>/varsler">
-                            <button type="submit" class="varsel-lenkeknapp"><%= t('varsel.merkAlle') %></button>
-                        </form>
-                    <% } %>
                 </div>
                 <% if (listeAvVarsler.length === 0) { %>
-                    <p class="varsel-tom"><%= t('varsel.ingen') %></p>
+                    <p class="varsel-tom"><%= t('varsel.ingenNye') %></p>
                 <% } else { %>
                     <ul class="varsel-liste">
                         <% listeAvVarsler.forEach(function(v) { %>
@@ -49,7 +44,16 @@
                         <% }); %>
                     </ul>
                 <% } %>
-                <a class="varsel-alle" href="<%= tenant.basePath %>/varsler"><%= t('varsel.seAlle') %></a>
+                <div class="varsel-nedtrekk-bunn">
+                    <% if (antallUleste > 0) { %>
+                        <form method="post" action="<%= tenant.basePath %>/varsler/les-alle">
+                            <input type="hidden" name="csrf" value="<%= bjelleCsrf %>">
+                            <input type="hidden" name="tilbake" value="<%= tenant.basePath %>/varsler">
+                            <button type="submit" class="knapp liten"><%= t('varsel.merkAlle') %></button>
+                        </form>
+                    <% } %>
+                    <a class="varsel-alle" href="<%= tenant.basePath %>/varsler"><%= t('varsel.seAlle') %></a>
+                </div>
             </div>
         </details>
     <% } %>

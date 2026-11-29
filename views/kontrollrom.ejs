@@ -102,6 +102,37 @@
         </div>
     </fieldset>
 
+    <%# Beskjed til sceneklokka (v1.97, src/sceneBeskjed.js). Utenfor fieldset-et over, som er låst for den som ikke styrer:
+        alle i kontrollrommet kan sende en beskjed (valgt av brukeren). Valgene er de samme navnene som i sceneBeskjed.js. %>
+    <details class="kontrollrom-beskjed" id="kr-beskjed">
+        <summary><%= t('beskjed.tittel') %><span class="tag kontrollrom-beskjed-aktiv" id="kr-beskjed-aktiv" hidden><%= t('beskjed.vises') %></span></summary>
+        <form id="kr-beskjed-skjema">
+            <label for="kr-beskjed-tekst"><%= t('beskjed.tekst') %></label>
+            <textarea id="kr-beskjed-tekst" rows="2" maxlength="200"></textarea>
+            <%
+                // Faste nøkler (test-oversettelser leter etter hver t('…')).
+                const beskjedValg = [
+                    ['storrelse', t('beskjed.storrelse'), [['liten', t('beskjed.liten')], ['middels', t('beskjed.middels')], ['stor', t('beskjed.stor')], ['storst', t('beskjed.storst')]]],
+                    ['farge', t('beskjed.farge'), [['gul', t('beskjed.gul')], ['rod', t('beskjed.rod')], ['gronn', t('beskjed.gronn')], ['bla', t('beskjed.bla')], ['hvit', t('beskjed.hvit')]]],
+                    ['plassering', t('beskjed.plassering'), [['oppe', t('beskjed.oppe')], ['midt', t('beskjed.midt')], ['nede', t('beskjed.nede')]]],
+                ];
+            %>
+            <% beskjedValg.forEach(function (gruppe) { %>
+                <fieldset class="kontrollrom-beskjed-valg">
+                    <legend><%= gruppe[1] %></legend>
+                    <% gruppe[2].forEach(function (v) { %>
+                        <label class="kontrollrom-beskjed-brikke"><input type="radio" name="<%= gruppe[0] %>" value="<%= v[0] %>"><span<% if (gruppe[0] === 'farge') { %> class="beskjed-farge-<%= v[0] %>"<% } %>><%= v[1] %></span></label>
+                    <% }); %>
+                </fieldset>
+            <% }); %>
+            <div class="kontrollrom-endre-knapper">
+                <button type="submit" class="knapp liten"><%= t('beskjed.vis') %></button>
+                <button type="button" class="knapp liten sekundar" id="kr-beskjed-fjern"><%= t('beskjed.fjern') %></button>
+            </div>
+            <p class="styring-hjelp" id="kr-beskjed-status" role="status"></p>
+        </form>
+    </details>
+
     <dialog class="kontrollrom-endre" id="kr-endre" aria-labelledby="kr-endre-tittel">
         <form id="kr-endre-skjema">
             <h2 id="kr-endre-tittel"><%= t('felles.endre') %></h2>
@@ -169,6 +200,11 @@ const TEKST = {
     nesteMotet: <%- jsonForScript(t('styring.nesteMotet')) %>,
     startMote: <%- jsonForScript(t('styring.startMote')) %>,
     startMoteUten: <%- jsonForScript(t('styring.startMoteUten')) %>,
+    beskjedSendt: <%- jsonForScript(t('beskjed.sendt')) %>,
+    beskjedFjernet: <%- jsonForScript(t('beskjed.fjernet')) %>,
+    beskjedLokal: <%- jsonForScript(t('beskjed.lokal')) %>,
+    beskjedFeil: <%- jsonForScript(t('beskjed.feil')) %>,
+    beskjedIngen: <%- jsonForScript(t('beskjed.ingen')) %>,
 };
 </script>
 <script src="<%= eiendel('/kontrollrom.js') %>"></script>

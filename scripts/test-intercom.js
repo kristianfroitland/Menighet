@@ -289,6 +289,148 @@ async function main() {
         sjekk('stopp: alle forbindelsene legges ned', [L.lenker.size, L.kjent.size], [0, 0]);
     }
 
+    // ---------- Tilkoblingen kommer seg av seg selv (v1.97.0) ----------
+    overskrift('Tilkoblingen kommer seg av seg selv (v1.97.0, public/intercom/klient.js): ingen side som må lastes på nytt');
+    {
+        // Brukeren: «en må av og til refreshe siden om en skal bruke intercomen». Klienten lastes med et liksom-nett og en
+        // liksom-klokke, så det som skjer etter at telefonen har sovet, kan prøves uten å vente: tidtakerne kjøres for hånd.
+        const vm = require('vm');
+        const tidtakere = new Map();
+        let nesteId = 1;
+        const settTid = (fn, ms) => { const id = nesteId++; tidtakere.set(id, { fn, ms }); return id; };
+        const fjernTid = (id) => tidtakere.delete(id);
+        // Kjør den (første) ventende tidtakeren med denne pausen, som om tiden hadde gått.
+        const kjorTid = (ms) => {
+            const funnet = [...tidtakere].find(([, t]) => t.ms === ms);
+            if (!funnet) return false;
+            tidtakere.delete(funnet[0]);
+            funnet[1].fn();
+            return true;
+        };
+        const venter = (ms) => [...tidtakere.values()].some((t) => t.ms === ms);
+        const vent = () => new Promise((ok) => setImmediate(ok));
+        const fristSignaler = [];
+        const LiksomAbortSignal = {
+            timeout(ms) {
+                const sig = { ms, aborted: false, lyttere: [], addEventListener(type, fn) { sig.lyttere.push(fn); }, removeEventListener() {} };
+                fristSignaler.push(sig);
+                return sig;
+            },
+        };
+        let hentinger = 0;
+        let henting = 'ok';
+        const liksomFetch = (url, init) => {
+            hentinger++;
+            if (henting === 'heng') {
+                // Som en henting etter at telefonen har sovet: ingen svar, før fristen eventuelt slår til.
+                return new Promise((ok, nei) => {
+                    if (init && init.signal) init.signal.addEventListener('abort', () => nei(new Error('AbortError')));
+                });
+            }
+            return Promise.resolve({ status: 200, redirected: false, json: async () => ({ wsUrl: '/ws/intercom?t=x' }) });
+        };
+        const tilkoblinger = [];
+        class LiksomWs {
+            constructor(url) { this.url = url; this.readyState = 0; this.lukket = null; tilkoblinger.push(this); }
+            send() {}
+            close(kode) { this.readyState = 3; this.lukket = kode || 1000; }
+        }
+        const nettLyttere = {};
+        const vindu = { addEventListener(type, fn) { (nettLyttere[type] = nettLyttere[type] || []).push(fn); }, crypto: require('crypto').webcrypto };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'intercom', 'klient.js'), 'utf8'), {
+            window: vindu, fetch: liksomFetch, WebSocket: LiksomWs, AbortSignal: LiksomAbortSignal, location: { protocol: 'https:', host: 'x.test' },
+            document: { currentScript: { src: 'https://x.test/intercom/klient.js', dataset: {} } }, URL,
+            setTimeout: settTid, clearTimeout: fjernTid, setInterval: settTid, clearInterval: fjernTid,
+            Date, JSON, Map, Set, Uint8Array, DataView, Number, String, Array, Math, Promise, Error, console,
+        });
+        const tilstander = [];
+        const ny = () => new vindu.IntercomForbindelse({
+            tokenUrl: '/intercom/token', vedApen() {}, vedMelding() {}, vedLyd() {}, vedTilstand: (t) => tilstander.push(t), vedLokal() {},
+        });
+        const apne = (ws) => { ws.readyState = 1; ws.onopen(); ws.onmessage({ data: '{"type":"status","personer":[]}' }); };
+        const siste = () => tilkoblinger[tilkoblinger.length - 1];
+
+        // 1. Tokenet: hentingen har en frist, og etter den prøves det igjen (før hang den for alltid).
+        henting = 'heng';
+        let f = ny();
+        f.start();
+        await vent();
+        const frist = fristSignaler[fristSignaler.length - 1];
+        sjekk('tokenet hentes med en frist på 8 sekunder', [hentinger, frist ? frist.ms : null], [1, 8000]);
+        // Fristen slår til (uten frist skjer ingenting, og sjekken under feiler i stedet for å krasje).
+        if (frist) {
+            frist.aborted = true;
+            frist.lyttere.forEach((fn) => fn());
+        }
+        await vent();
+        henting = 'ok';
+        const prover = kjorTid(1000);
+        await vent();
+        sjekk('...en henting som henger, gir opp ved fristen og prøves igjen etter et sekund, og da kobles det til',
+            [prover, hentinger, tilkoblinger.length, f.henter], [true, 2, 1, false]);
+        f.stopp();
+
+        // 2. En tilkobling som aldri blir åpen, lukkes etter ti sekunder, og det prøves igjen.
+        tilkoblinger.length = 0;
+        tidtakere.clear();
+        f = ny();
+        f.start();
+        await vent();
+        const forste = siste();
+        sjekk('en tilkobling som står og «kobler», har en frist på 10 sekunder', [forste.readyState, venter(10000)], [0, true]);
+        kjorTid(10000);
+        kjorTid(1000);
+        await vent();
+        sjekk('...etter fristen lukkes den, og en ny prøves', [forste.lukket !== null, tilkoblinger.length, siste() !== forste], [true, 2, true]);
+        apne(siste());
+        sjekk('...en tilkobling som ble åpen i tide, har ingen frist igjen', venter(10000), false);
+
+        // 3. «For mange tilkoblinger» (4009): prøves igjen etter 15 sekunder i stedet for å gi opp.
+        const a = siste();
+        tilstander.length = 0;
+        a.onclose({ code: 4009 });
+        sjekk('4009: «fullt» vises, men intercomen stopper ikke, og prøver igjen om 15 sekunder', [tilstander.includes('fullt'), f.stoppet, venter(15000)], [true, false, true]);
+        const for4009 = hentinger;
+        kjorTid(15000);
+        await vent();
+        sjekk('...og etter pausen kobles det til igjen', hentinger, for4009 + 1);
+
+        // 4. Et nei fra serveren (4001: ikke tilgang lenger) stopper fortsatt for godt.
+        apne(siste());
+        siste().onclose({ code: 4001 });
+        sjekk('4001: stopper, og prøver ikke igjen', [f.stoppet, venter(1000) || venter(15000)], [true, false]);
+
+        // 5. Siden blir synlig igjen etter at telefonen har sovet: en tilkobling serveren har vært stille på, er død.
+        tilkoblinger.length = 0;
+        tidtakere.clear();
+        f = ny();
+        f.start();
+        await vent();
+        const d = siste();
+        apne(d);
+        f.sistMottatt = Date.now() - 20000;
+        f.kobleNa();
+        sjekk('synlig igjen, men serveren har vært stille i 20 s: den gamle lukkes, og det kobles opp på nytt om et sekund',
+            [d.lukket !== null, venter(1000)], [true, true]);
+        kjorTid(1000);
+        await vent();
+        apne(siste());
+        const levende = siste();
+        f.sistMottatt = Date.now();
+        f.kobleNa();
+        sjekk('...en tilkobling som lever, røres ikke', [levende.lukket, tilkoblinger.length], [null, 2]);
+
+        // 6. Nettet er tilbake: koble opp med én gang, ikke når pausen er over.
+        levende.readyState = 3;
+        levende.onclose({ code: 1006 });
+        for (let i = 0; i < 4; i++) f.forsok++;
+        const forNett = hentinger;
+        (nettLyttere.online || []).forEach((fn) => fn());
+        await vent();
+        sjekk('«online» fra nettleseren: kobler opp med én gang', [(nettLyttere.online || []).length > 0, hentinger], [true, forNett + 1]);
+        f.stopp();
+    }
+
     overskrift('Tokenet');
     {
         const tok = lagIntercomToken(7, 3, 'base');

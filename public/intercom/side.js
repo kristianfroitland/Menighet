@@ -386,7 +386,19 @@
      * «opptak og avspilling»). Kommer det ingen rammer, startes motoren igjen, og så prøves opptak uten lydtråd
      * (ScriptProcessor) før vi gir opp: AudioWorklet har hatt feil på iPhone.
      */
+    /**
+     * Lever mikrofonen ennå (v1.97.0)? Etter at telefonen har sovet eller en annen app har tatt mikrofonen, kan sporet
+     * være avsluttet eller motoren lukket, mens `opptak` fortsatt finnes. Da sendte snakkeknappen ingenting til siden ble
+     * lastet på nytt. Nå lukkes en død mikrofon, så den åpnes på nytt neste gang noen snakker.
+     */
+    function mikrofonenLever() {
+        if (!opptak || !mikStrom) return false;
+        const spor = mikStrom.getAudioTracks();
+        return spor.length > 0 && spor.every((s) => s.readyState === 'live') && !!mikCtx && mikCtx.state !== 'closed';
+    }
+
     async function apneMikrofon() {
+        if (opptak && !mikrofonenLever()) lukkMikrofon();
         if (opptak) return 'ok';
         if (!mikStarter) {
             mikStarter = (async () => {
@@ -712,6 +724,8 @@
             if (borte > BORTE_MS && spilt < borte / 2) visBorte();
         }
         skjultVed = null;
+        // En mikrofon som døde mens siden var skjult, åpnes på nytt neste gang noen snakker (v1.97.0).
+        if (opptak && !mikrofonenLever() && !snakkerNa) lukkMikrofon();
         // Telefonen kan ha satt lyden på pause, og skjermlåsen slippes når siden skjules.
         vekkLyden();
         await holdSkjermen();

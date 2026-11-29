@@ -3546,6 +3546,93 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Tidsbruk og beskjed til sceneklokka (v1.97): reglene');
+    // ---------------------------------------------------------------
+    {
+        const tidsbruk = require('../src/tidsbruk');
+        const sceneBeskjed = require('../src/sceneBeskjed');
+        const liveTider = require('../src/repos/liveTider');
+        const utc = liveTider.utc;
+        // Et møte kl. 11:00 norsk tid 1. juni (sommertid: 09:00 UTC), med fire punkter.
+        const T0 = Date.UTC(2099, 5, 1, 9, 0, 0);
+        const min = (m) => T0 + m * 60000;
+        const mote = {
+            dato: '2099-06-01', tid: '11:00', aktivtPunktId: null, aktivtPunktStartetAt: null,
+            // Lovsang har 18 minutter i planen NÅ, men hadde 15 da den startet: det er 15 den måles mot.
+            kjoreplan: [{ id: 1, tittel: 'Velkommen', varighetMin: 5 }, { id: 2, tittel: 'Lovsang', varighetMin: 18 }, { id: 3, tittel: 'Tale', varighetMin: 20 }, { id: 4, tittel: 'Bønn', varighetMin: null }],
+            ovelse: null,
+        };
+        const rad = (punktId, tittel, planlagtMin, fra, til, erOvelse = false) => ({ id: Math.random(), punktId, tittel, planlagtMin, startetAt: utc(min(fra)), sluttetAt: til === null ? null : utc(min(til)), erOvelse });
+        let r = tidsbruk.lagRapport([
+            rad(1, 'Velkommen', 5, 3, 10), rad(2, 'Lovsang', 15, 10, 11), rad(1, 'Velkommen', 5, 11, 12), rad(2, 'Lovsang', 12, 12, 23),
+            rad(9, 'Slettet', 4, 23, 26), rad(4, 'Bønn', null, 26, 30),
+        ], mote, min(60));
+        const p = Object.fromEntries(r.deler[0].punkter.map((x) => [x.tittel, x]));
+        sjekk('hvert punkt måles mot planen da det startet FØRSTE gang, og flere ganger legges sammen',
+            [p.Velkommen.faktiskSek, p.Velkommen.avvikSek, p.Velkommen.ganger, p.Lovsang.planMin, p.Lovsang.faktiskSek, p.Lovsang.avvikSek],
+            [480, 180, 2, 15, 720, -180]);
+        sjekk('et punkt som ikke er kjørt, et som er slettet etterpå, og et uten varighet',
+            [p.Tale.status, p.Tale.planMin, p.Slettet.slettet, p.Slettet.avvikSek, p['Bønn'].avvikSek, p['Bønn'].faktiskSek], ['ikkeKjort', 20, true, -60, null, 240]);
+        sjekk('start og slutt mot planen (norsk tid, sommertid), og hva som sprakk og tok mest inn',
+            [r.deler[0].start.plan, r.deler[0].start.faktisk, r.deler[0].start.avvikSek, r.deler[0].slutt.plan, r.deler[0].slutt.faktisk, r.deler[0].storst.tittel, r.deler[0].mestInn.tittel],
+            // Planlagt slutt: 5 + 15 + 20 + 4 (det slettede punktet var i planen da møtet gikk) = 44 minutter.
+            ['11:00', '11:03', 180, '11:44', '11:30', 'Velkommen', 'Lovsang']);
+        // Det som går nå: bare når det er punktet og starttiden på møtet. En gammel åpen rad slutter når den neste startet.
+        r = tidsbruk.lagRapport([rad(1, 'Velkommen', 5, 0, null), rad(2, 'Lovsang', 15, 6, null)], { ...mote, aktivtPunktId: 2, aktivtPunktStartetAt: utc(min(6)) }, min(10));
+        const q = r.deler[0].punkter;
+        sjekk('en åpen rad slutter når den neste startet, og den siste går ennå når den er punktet som går nå',
+            [q[0].faktiskSek, q[1].status, q[1].faktiskSek, r.deler[0].pagar, r.deler[0].slutt.faktisk], [360, 'pagar', 240, true, null]);
+        r = tidsbruk.lagRapport([rad(1, 'Velkommen', 5, 0, null)], mote, min(10));
+        sjekk('...ellers vet vi ikke når den sluttet, og den telles ikke', [r.deler[0].punkter[0].status, r.deler[0].punkter[0].faktiskSek, r.deler[0].pagar], ['ukjent', null, false]);
+        r = tidsbruk.lagRapport([rad(7, 'Lydsjekk', 10, -60, -45, true), rad(1, 'Velkommen', 5, 0, 5)], { ...mote, ovelse: { dato: '2099-06-01', tid: '10:00', punkter: [{ id: 7, tittel: 'Lydsjekk', varighetMin: 10 }] } }, min(60));
+        sjekk('øvelsen er en egen del, først, med sin egen starttid', [r.deler.map((d) => d.del), r.deler[0].start.plan, r.deler[0].punkter[0].avvikSek], [['ovelse', 'mote'], '10:00', 300]);
+        sjekk('uten tider: ingenting å vise', tidsbruk.lagRapport([], mote).harTider, false);
+        sjekk('tidene skrives som i appen', [tidsbruk.varighet(65), tidsbruk.varighet(3723), tidsbruk.avvik(-30), tidsbruk.avvik(125), tidsbruk.avvik(0)], ['1:05', '1:02:03', '−0:30', '+2:05', '0:00']);
+
+        // Beskjeden: bare navnene i lista, og aldri noe som ikke er renset.
+        sjekk('beskjeden: navnene i lista, ellers standarden; tom tekst er ingen beskjed',
+            [sceneBeskjed.les({ tekst: 'Hei', farge: 'rod', storrelse: 'liten', plassering: 'oppe' }).farge, sceneBeskjed.les({ tekst: 'Hei', farge: '</style>' }).farge,
+                sceneBeskjed.les({ tekst: 'Hei', storrelse: 'x' }).storrelse, sceneBeskjed.les({ tekst: '  ' }), sceneBeskjed.les(null)],
+            ['rod', 'gul', 'stor', null, null]);
+        sjekk('...lest fra databasen: ødelagt JSON er ingen beskjed, og en endret farge blir standarden',
+            [sceneBeskjed.fraDb('{ikke json'), sceneBeskjed.fraDb(JSON.stringify({ tekst: 'X', farge: 'url(x)', id: 'a1' })).farge, sceneBeskjed.fraDb(null)], [null, 'gul', null]);
+
+        // Registreringen i databasen: der det aktive punktet settes.
+        const O = await lagOrganisasjon('tider');
+        const A2 = await lagOrganisasjon('tider-annen');
+        for (const [t, v] of [['En', 5], ['To', 10], ['Tre', 15]]) await meetingsRepo.leggTilPunkt(O.tenantId, O.moteId, { tittel: t, type: 'annet', varighetMin: v });
+        const [e1, e2, e3] = (await meetingsRepo.finn(O.tenantId, O.moteId)).kjoreplan.map((x) => x.id);
+        const rader = async () => (await pool.query('SELECT kjoreplan_item_id AS p, tittel, planlagt_min AS plan, sluttet_at AS e FROM live_tider WHERE meeting_id = ? ORDER BY id', [O.moteId]))[0];
+        const nu = Date.now();
+        await meetingsRepo.settAktivtPunkt(O.tenantId, O.moteId, e1, nu - 600000);
+        await meetingsRepo.settAktivtPunkt(O.tenantId, O.moteId, e1, nu - 600000);
+        await meetingsRepo.oppdaterPunkt(O.tenantId, O.moteId, e2, { tittel: 'To', type: 'annet', varighetMin: 12 }).catch(() => {});
+        await meetingsRepo.settAktivtPunkt(O.tenantId, O.moteId, e2, nu - 300000);
+        // Minutter lagt til mens punktet går, endrer ikke planen det måles mot (valgt av brukeren).
+        await meetingsRepo.oppdaterPunkt(O.tenantId, O.moteId, e2, { tittel: 'To', type: 'annet', varighetMin: 20 }).catch(() => {});
+        let rr = await rader();
+        sjekk('samme punkt og starttid to ganger er én rad; det neste lukker det forrige; planen er den da punktet startet',
+            [rr.length, rr[0].e !== null, rr[1].e, rr[1].plan], [2, true, null, 12]);
+        // To trykk samtidig: aldri to åpne rader (låsen på møteraden kommer først).
+        await Promise.all([meetingsRepo.settAktivtPunkt(O.tenantId, O.moteId, e3, nu - 60000), meetingsRepo.settAktivtPunkt(O.tenantId, O.moteId, e1, nu - 50000)]);
+        rr = await rader();
+        sjekk('to trykk samtidig: én åpen rad, ikke to', rr.filter((x) => x.e === null).length, 1);
+        await meetingsRepo.settLiveDel(O.tenantId, O.moteId, false);
+        rr = await rader();
+        sjekk('bytte mellom møtet og øvelsen lukker det som gikk', rr.filter((x) => x.e === null).length, 0);
+        await meetingsRepo.settAktivtPunkt(O.tenantId, O.moteId, e3, nu - 10000);
+        await pool.query('DELETE FROM kjoreplan_items WHERE id = ?', [e3]);
+        rr = await rader();
+        sjekk('et punkt som slettes, står igjen i tidene med tittelen', [rr[rr.length - 1].p, rr[rr.length - 1].tittel], [null, 'Tre']);
+        sjekk('en annen organisasjon får ingenting, og et punkt fra et annet møte gir ingen rad',
+            [(await liveTider.hentForMote(A2.tenantId, O.moteId)).length, await (async () => {
+                const for0 = (await rader()).length;
+                await meetingsRepo.settAktivtPunkt(A2.tenantId, O.moteId, e1, nu);
+                return (await rader()).length - for0;
+            })()], [0, 0]);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Prøvegjenoppretting: bare kopien røres, bare vår database leses inn');
     // ---------------------------------------------------------------
     {

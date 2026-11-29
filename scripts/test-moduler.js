@@ -103,6 +103,8 @@ async function kjor(basis, o) {
             ['POST', '/admin-merkevare/bilde/logo'], ['POST', '/admin-merkevare/bilde/logo/fjern'],
             // Kjøreplanen som utkast (v1.82).
             ['POST', `/mote/${o.M}/publiser`], ['POST', '/admin-oppsett/plan-utkast'],
+            // Beskjed til sceneklokka og tidsbruken (v1.97).
+            ['POST', `/mote/${o.M}/styring/beskjed`], ['GET', `/mote/${o.M}/tidsbruk`],
             // API-et for Stream Deck/Companion (v1.77): uten nøkkel 401 når modulen er på, 404 når den er av.
             ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste']],
         sanger: [['GET', '/admin-sanger'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],

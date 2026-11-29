@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('tidsbruk.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<%# Tidsbruken etter møtet (v1.97, src/tidsbruk.js): hvor møtet sprakk og hvor det tok inn tid. Bare for dem som kan
+    redigere møtet (mote.js er bak kreverMoteRedigering). Over = mer tid enn planen, under = mindre. %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+
+    <%- include('partials/nav', { aktivFane: 'admin-moter' }) %>
+
+    <main id="innhold">
+
+    <%- include('partials/moteNav', { mote: mote, aktiv: 'tidsbruk' }) %>
+
+    <p class="plan-side-mote"><% if (mote.tittel) { %><strong><%= mote.tittel %></strong> · <% } %><%= formaterDato(mote.dato, t) %> <%= mote.tid %></p>
+
+    <div class="kort">
+        <h2><%= t('tidsbruk.tittel') %></h2>
+        <p class="forklaring"><%= t('tidsbruk.forklaring') %></p>
+        <% if (!rapport.harTider) { %>
+            <div class="tom-tilstand"><%= t('tidsbruk.ingen') %></div>
+        <% } %>
+    </div>
+
+    <% rapport.deler.forEach(function (d) { %>
+        <%
+            const klasse = function (sek) { return sek === null ? '' : Math.round(sek) > 0 ? 'over' : Math.round(sek) < 0 ? 'under' : ''; };
+        %>
+        <section class="kort tidsbruk-del" aria-labelledby="tidsbruk-<%= d.del %>">
+            <h2 id="tidsbruk-<%= d.del %>"><%= d.del === 'ovelse' ? t('styring.delOvelse') : t('styring.delMote') %></h2>
+            <% if (d.pagar) { %><div class="melding info"><%= t('tidsbruk.pagar') %></div><% } %>
+
+            <div class="tidsbruk-tall">
+                <div class="tidsbruk-boks">
+                    <span class="tidsbruk-etikett"><%= t('tidsbruk.startet') %></span>
+                    <span class="tidsbruk-verdi"><%= d.start.faktisk || '–' %></span>
+                    <% if (d.start.avvikSek !== null) { %><span class="tidsbruk-avvik <%= klasse(d.start.avvikSek) %>"><%= avvik(d.start.avvikSek) %></span><% } %>
+                    <% if (d.start.plan) { %><span class="tidsbruk-plan"><%= t('tidsbruk.plan', { tid: d.start.plan }) %></span><% } %>
+                </div>
+                <div class="tidsbruk-boks">
+                    <span class="tidsbruk-etikett"><%= t('tidsbruk.ferdig') %></span>
+                    <span class="tidsbruk-verdi"><%= d.slutt.faktisk || '–' %></span>
+                    <% if (d.slutt.avvikSek !== null) { %><span class="tidsbruk-avvik <%= klasse(d.slutt.avvikSek) %>"><%= avvik(d.slutt.avvikSek) %></span><% } %>
+                    <% if (d.slutt.plan) { %><span class="tidsbruk-plan"><%= t('tidsbruk.plan', { tid: d.slutt.plan }) %></span><% } %>
+                </div>
+                <div class="tidsbruk-boks">
+                    <span class="tidsbruk-etikett"><%= t('tidsbruk.sumPunkter') %></span>
+                    <span class="tidsbruk-verdi <% if (d.sumAvvikSek !== null) { %>tidsbruk-avvik <%= klasse(d.sumAvvikSek) %><% } %>"><%= d.sumAvvikSek === null ? '–' : avvik(d.sumAvvikSek) %></span>
+                </div>
+            </div>
+
+            <% if (d.storst || d.mestInn) { %>
+                <ul class="tidsbruk-funn">
+                    <% if (d.storst) { %><li><%= t('tidsbruk.storst') %> <strong><%= d.storst.tittel %></strong> <span class="tidsbruk-avvik over"><%= avvik(d.storst.avvikSek) %></span></li><% } %>
+                    <% if (d.mestInn) { %><li><%= t('tidsbruk.mestInn') %> <strong><%= d.mestInn.tittel %></strong> <span class="tidsbruk-avvik under"><%= avvik(d.mestInn.avvikSek) %></span></li><% } %>
+                </ul>
+            <% } %>
+
+            <table class="tidsbruk-tabell">
+                <thead>
+                    <tr>
+                        <th scope="col"><%= t('tidsbruk.punkt') %></th>
+                        <th scope="col"><%= t('tidsbruk.start') %></th>
+                        <th scope="col"><%= t('tidsbruk.planlagt') %></th>
+                        <th scope="col"><%= t('tidsbruk.faktisk') %></th>
+                        <th scope="col"><%= t('tidsbruk.avvik') %></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% d.punkter.forEach(function (p) { %>
+                        <tr class="tidsbruk-rad <%= p.status %>">
+                            <th scope="row">
+                                <%= p.tittel %>
+                                <% if (p.slettet) { %> <span class="tag"><%= t('tidsbruk.slettet') %></span><% } %>
+                                <% if (p.ganger > 1) { %> <span class="tag"><%= t('tidsbruk.ganger', { n: p.ganger }) %></span><% } %>
+                            </th>
+                            <td data-etikett="<%= t('tidsbruk.start') %>"><%= p.start || '–' %></td>
+                            <td data-etikett="<%= t('tidsbruk.planlagt') %>"><%= p.planMin ? varighet(p.planMin * 60) : '–' %></td>
+                            <td data-etikett="<%= t('tidsbruk.faktisk') %>">
+                                <% if (p.status === 'ikkeKjort') { %><%= t('tidsbruk.ikkeKjort') %>
+                                <% } else if (p.status === 'pagar') { %><%= t('tidsbruk.gar') %>
+                                <% } else if (p.faktiskSek === null) { %><%= t('tidsbruk.ukjent') %>
+                                <% } else { %><%= varighet(p.faktiskSek) %><% } %>
+                            </td>
+                            <td data-etikett="<%= t('tidsbruk.avvik') %>"<% if (p.avvikSek !== null) { %> class="tidsbruk-avvik <%= klasse(p.avvikSek) %>"<% } %>><%= p.avvikSek === null ? '–' : avvik(p.avvikSek) %></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </section>
+    <% }); %>
+
+    </main>
+</div>
+<%- include('partials/footer') %>
+</body>
+</html>

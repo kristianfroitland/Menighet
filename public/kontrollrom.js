@@ -379,6 +379,7 @@
         if (!ventende) lokal = fraServer(d);
         lagre();
         tegn();
+        tegnBeskjed();
         kringkast();
     }
 
@@ -448,6 +449,7 @@
             forstePuls = false;
             settNett(true);
             visStyring(r.json);
+            if (beskjedVentende) sendBeskjed();
             if (ventende) {
                 if (r.json.min) send();
                 else forkast(r.json);
@@ -587,6 +589,92 @@
         }
     });
 
+    // ---------- Beskjed til sceneklokka (v1.97) ----------
+    // Alle i kontrollrommet kan sende, også når en annen styrer (ruta sjekker ikke hvem som styrer). Sceneklokka på DENNE
+    // maskinen får beskjeden med én gang over kanalen, også uten nett; de andre når serveren har den. Uten nett sendes den
+    // når pulsen kommer gjennom igjen. Stilen (størrelse, farge, plassering) huskes på maskinen.
+    const b = {
+        panel: $('kr-beskjed'), skjema: $('kr-beskjed-skjema'), tekst: $('kr-beskjed-tekst'), fjern: $('kr-beskjed-fjern'),
+        status: $('kr-beskjed-status'), aktiv: $('kr-beskjed-aktiv'),
+    };
+    // Ikke med PREFIKS: ryddLager sletter alt med det som ikke er et møte.
+    const STIL_NOKKEL = 'showflow-beskjedstil';
+    const STIL_STANDARD = { storrelse: 'stor', farge: 'gul', plassering: 'nede' };
+    let beskjedVentende = null;   // { beskjed } som ikke er hos serveren ennå (beskjed null = fjern den)
+    let beskjedSender = false;
+
+    const gjeldendeBeskjed = () => (beskjedVentende ? beskjedVentende.beskjed : (data && data.sceneBeskjed) || null);
+    const valgt = (navn) => {
+        const r = b.skjema.querySelector('input[name="' + navn + '"]:checked');
+        return r ? r.value : STIL_STANDARD[navn];
+    };
+    function settValg(stil) {
+        Object.keys(STIL_STANDARD).forEach((navn) => {
+            const r = b.skjema.querySelector('input[name="' + navn + '"][value="' + (stil && stil[navn]) + '"]')
+                || b.skjema.querySelector('input[name="' + navn + '"][value="' + STIL_STANDARD[navn] + '"]');
+            if (r) r.checked = true;
+        });
+    }
+    function tegnBeskjed(melding) {
+        b.aktiv.hidden = !gjeldendeBeskjed();
+        if (melding !== undefined) b.status.textContent = melding;
+    }
+
+    async function sendBeskjed() {
+        if (!beskjedVentende || beskjedSender || !nett || utlogget) return;
+        beskjedSender = true;
+        const onsket = beskjedVentende;
+        const bj = onsket.beskjed;
+        try {
+            const r = await post('beskjed', bj ? { tekst: bj.tekst, storrelse: bj.storrelse, farge: bj.farge, plassering: bj.plassering, id: bj.id } : { tekst: '' });
+            if (beskjedVentende === onsket) beskjedVentende = null;
+            if (r.ok) {
+                if (data) {
+                    data.sceneBeskjed = r.json.sceneBeskjed || null;
+                    lagre();
+                }
+                tegnBeskjed(bj ? TEKST.beskjedSendt : TEKST.beskjedFjernet);
+            } else {
+                tegnBeskjed(TEKST.beskjedFeil);
+            }
+        } catch (feil) {
+            if (!(feil instanceof Utlogget)) settNett(false);
+            tegnBeskjed(TEKST.beskjedLokal);
+        } finally {
+            beskjedSender = false;
+            kringkast();
+        }
+    }
+
+    function nyBeskjed(beskjed) {
+        beskjedVentende = { beskjed };
+        kringkast();
+        if (nett) sendBeskjed();
+        else tegnBeskjed(TEKST.beskjedLokal);
+    }
+
+    b.skjema.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const tekst = b.tekst.value.trim().slice(0, 200);
+        if (!tekst) {
+            b.tekst.focus();
+            return;
+        }
+        const stil = { storrelse: valgt('storrelse'), farge: valgt('farge'), plassering: valgt('plassering') };
+        skrivLager(STIL_NOKKEL, stil);
+        nyBeskjed(Object.assign({ tekst, id: 'k' + Date.now().toString(36) }, stil));
+    });
+    b.fjern.addEventListener('click', () => nyBeskjed(null));
+    // Åpnes panelet, står beskjeden som vises nå i feltet, ellers stilen som ble brukt sist på maskinen.
+    b.panel.addEventListener('toggle', () => {
+        if (!b.panel.open) return;
+        const g = gjeldendeBeskjed();
+        if (g) b.tekst.value = g.tekst;
+        settValg(g || lesLager(STIL_NOKKEL) || STIL_STANDARD);
+        tegnBeskjed(g ? undefined : TEKST.beskjedIngen);
+    });
+    settValg(lesLager(STIL_NOKKEL) || STIL_STANDARD);
+
     // ---------- Sceneklokka ----------
 
     const kanal = 'BroadcastChannel' in window ? new BroadcastChannel('showflow-mote-' + KR.moteId) : null;
@@ -599,9 +687,10 @@
         // Etter det siste punktet i øvelsen kommer møtet (v1.75).
         const neste = i === -1 ? (p[0] || null) : (p[i + 1] || (data.videre && data.videre.punkter[0]) || null);
         // `lokal`: noe herfra er ikke hos serveren, så sceneklokka skal bruke dette og ikke det den får over nettet.
+        // `beskjedLokal` (v1.97): beskjeden herfra er ikke hos serveren ennå, så sceneklokka skal vise denne.
         kanal.postMessage({
             type: 'kontrollrom', lokal: ventende || !nett, avvik, aktivt, neste: neste ? { tittel: neste.tittel } : null,
-            del: data.del || 'mote', start: data.start || null,
+            del: data.del || 'mote', start: data.start || null, beskjed: gjeldendeBeskjed(), beskjedLokal: !!beskjedVentende,
         });
     }
     if (kanal) kanal.addEventListener('message', (e) => { if (e.data && e.data.type === 'scene-klar') kringkast(); });

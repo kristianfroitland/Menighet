@@ -2,6 +2,8 @@ const { pool } = require('../db');
 const punktRoller = require('./punktRoller');
 const { startsvarFor } = require('./tenants');
 const webhooks = require('../webhooks');
+const liveTider = require('./liveTider');
+const sceneBeskjed = require('../sceneBeskjed');
 
 // Kolonnen er en ENUM: en annen verdi ga «Data truncated» og en 500 (v1.62). Ukjent → «annet».
 const PUNKTTYPER = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet'];
@@ -69,6 +71,8 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         notat: m.notat || '',
         aktivtPunktId: m.aktivt_punkt_id,
         aktivtPunktStartetAt: m.aktivt_punkt_startet_at,
+        // Beskjeden på sceneklokka (v1.97, src/sceneBeskjed.js), renset også når den leses.
+        sceneBeskjed: sceneBeskjed.fraDb(m.scene_beskjed),
         // Kjøreplanen som utkast (v1.82, src/planUtkast.js). Mangler kolonnen i en spørring, regnes planen som publisert.
         planPublisert: m.plan_publisert === undefined ? true : !!m.plan_publisert,
         kalenderAvlyst: !!m.kalender_avlyst,
@@ -117,11 +121,13 @@ function liveStart(mote) {
 
 /** Bytter mellom møtet og øvelsen live. Det aktive punktet hører til den andre lista, så det nullstilles. */
 async function settLiveDel(tenantId, id, ovelse) {
-    await pool.query(
+    const [res] = await pool.query(
         `UPDATE meetings SET live_ovelse = ?, aktivt_punkt_id = NULL, aktivt_punkt_startet_at = NULL
           WHERE tenant_id = ? AND id = ? AND (? = FALSE OR ovelse_tid IS NOT NULL)`,
         [!!ovelse, tenantId, id, !!ovelse]
     );
+    // Det som gikk, sluttet nå (v1.97, src/repos/liveTider.js).
+    if (res.affectedRows > 0) await liveTider.lukk(null, id, liveTider.utc(Date.now()));
 }
 
 async function hentPunkterOgTildelinger(moteIder) {
@@ -327,6 +333,9 @@ async function fjernOvelse(tenantId, id) {
                     aktivt_punkt_id = IF(live_ovelse, NULL, aktivt_punkt_id),
                     aktivt_punkt_startet_at = IF(live_ovelse, NULL, aktivt_punkt_startet_at), live_ovelse = FALSE
               WHERE id = ?`, [mote.id]);
+        // Et punkt i øvelsen som gikk, sluttet nå (v1.97). Tidene står, med tittelen, selv om punktene er borte.
+        await tilkobling.query('UPDATE live_tider SET sluttet_at = GREATEST(startet_at, ?) WHERE meeting_id = ? AND er_ovelse = TRUE AND sluttet_at IS NULL',
+            [liveTider.utc(Date.now()), mote.id]);
         await tilkobling.commit();
     } catch (feil) {
         await tilkobling.rollback();
@@ -722,24 +731,53 @@ async function flyttPunkt(tenantId, meetingId, punktId, retning) {
 
 /** Setter aktivt punkt OG tidsstempler når det ble aktivt (grunnlag for nedtelling i live-visningen). */
 async function settAktivtPunkt(tenantId, meetingId, punktId, startet = null) {
-    const mote = await finn(tenantId, meetingId);
-    if (!mote) return;
     // Lagres som en eksplisitt UTC-streng (ikke et JS Date-objekt) slik at
     // vi ikke er avhengige av hvilken tidssone MySQL-tilkoblingen/serveren
     // tilfeldigvis bruker — klienten tolker denne strengen som UTC (se
     // moteLive.ejs), uansett tidssoneoppsett på serveren. `startet` (ms, UTC) er når punktet startet hvis
     // det ikke var nå: kontrollrommet sender tiden et trykk faktisk ble gjort uten nett (v1.72).
-    const startetAtUtc = punktId ? new Date(startet === null ? Date.now() : startet).toISOString().slice(0, 19).replace('T', ' ') : null;
-    await pool.query(
-        'UPDATE meetings SET aktivt_punkt_id = ?, aktivt_punkt_startet_at = ? WHERE id = ?',
-        [punktId, startetAtUtc, meetingId]
-    );
+    const naa = Date.now();
+    const startetAtUtc = punktId ? liveTider.utc(startet === null ? naa : startet) : null;
+    // Tidene (v1.97) skrives i samme transaksjon. Låsen på møteraden er det FØRSTE (se mote_styring i CLAUDE.md): to
+    // trykk samtidig skal gi to rader etter hverandre, ikke to åpne.
+    const tilkobling = await pool.getConnection();
+    try {
+        await tilkobling.beginTransaction();
+        const [[rad]] = await tilkobling.query(
+            'SELECT aktivt_punkt_id, aktivt_punkt_startet_at FROM meetings WHERE tenant_id = ? AND id = ? FOR UPDATE',
+            [tenantId, meetingId]
+        );
+        if (!rad) {
+            await tilkobling.rollback();
+            return;
+        }
+        await liveTider.registrer(tilkobling, tenantId, meetingId, {
+            for: { punktId: rad.aktivt_punkt_id, startetAt: rad.aktivt_punkt_startet_at },
+            til: { punktId: punktId || null, startetAt: startetAtUtc },
+            naaAt: liveTider.utc(naa),
+        });
+        await tilkobling.query(
+            'UPDATE meetings SET aktivt_punkt_id = ?, aktivt_punkt_startet_at = ? WHERE id = ?',
+            [punktId || null, startetAtUtc, meetingId]
+        );
+        await tilkobling.commit();
+    } catch (feil) {
+        await tilkobling.rollback();
+        throw feil;
+    } finally {
+        tilkobling.release();
+    }
+}
+
+/** Beskjeden på sceneklokka (v1.97). null fjerner den. Renses i src/sceneBeskjed.js også her. */
+async function settSceneBeskjed(tenantId, meetingId, beskjed) {
+    await pool.query('UPDATE meetings SET scene_beskjed = ? WHERE tenant_id = ? AND id = ?', [sceneBeskjed.tilDb(beskjed), tenantId, meetingId]);
 }
 
 /** Brukt av ws.js — trenger tenant sin live_nokkel uten å kjenne tenantId på forhånd. */
 async function hentForWs(meetingId) {
     const [rader] = await pool.query(
-        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel, m.plan_publisert,
+        `SELECT m.id, m.aktivt_punkt_id, m.aktivt_punkt_startet_at, m.tenant_id, ts.live_nokkel, m.plan_publisert, m.scene_beskjed,
                 m.dato, m.tid, m.ovelse_dato, m.ovelse_tid, (m.live_ovelse AND m.ovelse_tid IS NOT NULL) AS kjorer_ovelse
          FROM meetings m
          JOIN tenant_settings ts ON ts.tenant_id = m.tenant_id
@@ -782,6 +820,7 @@ async function hentForWs(meetingId) {
         tenantId: rad.tenant_id,
         liveNokkel: rad.live_nokkel,
         planPublisert: !!rad.plan_publisert,
+        sceneBeskjed: sceneBeskjed.fraDb(rad.scene_beskjed),
         // Hva som kjøres, og når det begynner (for «Ferdig ca.» i live-visningen).
         del: ovelse ? 'ovelse' : 'mote',
         forsteIMotet: forsteIMotet || null,
@@ -797,6 +836,7 @@ async function hentForWs(meetingId) {
 }
 
 module.exports = {
+    settSceneBeskjed,
     settPlanPublisert,
     erPlanPublisert,
     hentAlle,

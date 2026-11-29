@@ -200,6 +200,8 @@ async function kjor(basis, A, Bo) {
         ['/styring/punkt', { punktId: p1, tittel: 'Endret i styringen' }],
         ['/styring/nytt-punkt', { tittel: 'Nytt i styringen' }],
         ['/styring/synk', { punktId: p2, startet: '', varigheter: JSON.stringify({ [p1]: 77 }) }],
+        // Beskjed til sceneklokka (v1.97): lagres på møtet, så øyeblikksbildet ser den.
+        ['/styring/beskjed', { tekst: 'Kutt 2 min', farge: 'rod' }],
         ['/bemanningstype', { navn: 'Kamera' }],
         ['/ovelse', { ovelseDato: '2099-02-28', ovelseTid: '18:00' }],
         ['/ovelse/fjern', {}],
@@ -487,6 +489,63 @@ async function kjor(basis, A, Bo) {
     const satt = await aktiv();
     await synkTil(null);
     sjekk('sett aktiv og stopp', [satt, await aktiv()], [plan[3], null]);
+
+    // ---------------------------------------------------------------
+    overskrift('Tidsbruken etter møtet (v1.97): tidene fra styringen, og siden');
+    // ---------------------------------------------------------------
+    {
+        // Tidene skrives der det aktive punktet settes. Her over HTTP, med starttider bakover i tid (som kontrollrommet sender
+        // for trykk gjort uten nett), så et helt møte kan kjøres på et øyeblikk.
+        const tider = async () => (await pool.query('SELECT kjoreplan_item_id AS p, planlagt_min AS plan, startet_at AS s, sluttet_at AS e FROM live_tider WHERE meeting_id = ? ORDER BY id', [A.m1]))[0];
+        await pool.query('DELETE FROM live_tider WHERE meeting_id = ?', [A.m1]);
+        const naa = Date.now();
+        const synkVed = (punktId, minFor) => admin.post(M(A.m1) + '/styring/synk', { csrf: csrf.admin, punktId: punktId === null ? '' : punktId, startet: punktId === null ? '' : String(naa - minFor * 60000) });
+        const forPlan = (await meetingsRepo.finn(A.tenantId, A.m1)).kjoreplan;
+        await synkVed(forPlan[0].id, 30);
+        await synkVed(forPlan[0].id, 30);
+        await synkVed(forPlan[1].id, 20);
+        await synkVed(null);
+        const rader = await tider();
+        sjekk('hvert punkt får en rad med planen da det startet, og det som sendes to ganger, gir ingen ny rad',
+            [rader.length, rader.map((r) => r.p), rader.map((r) => r.plan), rader.every((r) => r.e !== null)],
+            [2, [forPlan[0].id, forPlan[1].id], [forPlan[0].varighetMin || null, forPlan[1].varighetMin || null], true]);
+        sjekk('...det første sluttet da det neste startet', String(rader[0].e), String(rader[1].s));
+        const side = await admin.hent(M(A.m1) + '/tidsbruk');
+        sjekk('siden: tabellen med punktene, også de som ikke er kjørt', [side.status, side.tekst.includes('class="tidsbruk-tabell"'), side.tekst.includes(nbTekst['tidsbruk.ikkeKjort'])], [200, true, true]);
+        sjekk('...for den som kan redigere møtet, ikke for et medlem, og ikke for en annen organisasjons møte',
+            [(await okter.moteleder.hent(M(A.m1) + '/tidsbruk')).status, (await okter.medlem.hent(M(A.m1) + '/tidsbruk')).status !== 200, (await admin.hent(M(Bo.m1) + '/tidsbruk')).status],
+            [200, true, 404]);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Beskjed til sceneklokka (v1.97)');
+    // ---------------------------------------------------------------
+    {
+        const lagret = async () => (await pool.query('SELECT scene_beskjed AS b FROM meetings WHERE id = ?', [A.m1]))[0][0].b;
+        const send = (okt, csrfVerdi, felter) => okt.post(M(A.m1) + '/styring/beskjed', { csrf: csrfVerdi, ...felter });
+        // Admin styrer møtet (fra delen over); møtelederen er i kontrollrommet uten å styre, og kan likevel sende (valgt av brukeren).
+        await admin.post(M(A.m1) + '/styring/puls', { csrf: csrf.admin, be: 'ja' });
+        let r = await send(okter.moteleder, csrf.moteleder, { tekst: '  Kutt 2 min\r\nTalen  ', storrelse: 'storst', farge: 'bla', plassering: 'midt', id: 'kabc123' });
+        let b = JSON.parse(await lagret());
+        sjekk('en som ikke styrer, kan sende: lagret med stilen, teksten trimmet, linjeskiftet beholdt, og id-en fra kontrollrommet',
+            [r.status, b.tekst, b.storrelse, b.farge, b.plassering, b.id], [200, 'Kutt 2 min\nTalen', 'storst', 'bla', 'midt', 'kabc123']);
+        r = await send(admin, csrf.admin, { tekst: 'x'.repeat(500), storrelse: 'enorm', farge: 'red; background:url(x)', plassering: 'venstre', id: 'IKKE GYLDIG' });
+        b = JSON.parse(await lagret());
+        sjekk('bare navnene i lista: alt annet blir standarden, teksten kortes til 200 tegn, og en ugyldig id byttes ut',
+            [b.tekst.length, b.storrelse, b.farge, b.plassering, /^[a-z0-9]+$/.test(b.id) && b.id !== 'IKKE GYLDIG'], [200, 'stor', 'gul', 'nede', true]);
+        const data = JSON.parse((await admin.hent(M(A.m1) + '/styring/data')).tekst);
+        sjekk('kontrollrommet får beskjeden med dataene', data.sceneBeskjed && data.sceneBeskjed.farge, 'gul');
+        const ws = await meetingsRepo.hentForWs(A.m1);
+        sjekk('...og den går ut i live-statusen', ws.sceneBeskjed && ws.sceneBeskjed.tekst.length, 200);
+        r = await send(admin, csrf.admin, { tekst: '   ' });
+        sjekk('tom tekst fjerner beskjeden', [r.status, await lagret()], [200, null]);
+        r = await send(okter.medlem, csrf.medlem, { tekst: 'Fra et medlem' });
+        const utenCsrf = await admin.post(M(A.m1) + '/styring/beskjed', { tekst: 'Uten CSRF' });
+        const annen = await admin.post(M(Bo.m1) + '/styring/beskjed', { csrf: csrf.admin, tekst: 'Annen organisasjon' });
+        sjekk('et medlem, uten CSRF og en annen organisasjons møte: ingenting lagres',
+            [r.status !== 200, utenCsrf.status, annen.status !== 200, await lagret(), (await pool.query('SELECT scene_beskjed AS b FROM meetings WHERE id = ?', [Bo.m1]))[0][0].b],
+            [true, 403, true, null, null]);
+    }
     sjekk('den gamle styringssiden sender til kontrollrommet', [(await admin.hent(M(A.m1) + '/styring')).sted], [`${A.B}/kontrollrom/${A.m1}`]);
 
     // ---------------------------------------------------------------
@@ -1614,10 +1673,10 @@ async function kjor(basis, A, Bo) {
     const n = (k) => nbTekst[`motenav.${k}`];
     const adminMeny = menyen((await admin.hent(M(A.m1))).tekst);
     // Styringen ER kontrollrommet fra 1.79: én oppføring.
-    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, sceneklokke og notestativ under «Under møtet»',
-        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('scene'), n('notestativ')]]);
+    sjekk('admin: Oversikt, Rediger og Program som knapper, og live, styring, sceneklokke, notestativ og tidsbruk (v1.97) under «Under møtet»',
+        [adminMeny.knapper, adminMeny.meny], [[n('oversikt'), n('rediger'), n('program')], [n('live'), n('styring'), n('scene'), n('notestativ'), n('tidsbruk')]]);
     const medlemMeny = menyen((await okter.medlem.hent(M(A.m1))).tekst);
-    sjekk('medlem: bare Oversikt som knapp, og uten Styring og Kontrollrom i menyen', [medlemMeny.knapper, medlemMeny.meny], [[n('oversikt')], [n('live'), n('scene'), n('notestativ')]]);
+    sjekk('medlem: bare Oversikt som knapp, og uten Styring, Kontrollrom og Tidsbruk i menyen', [medlemMeny.knapper, medlemMeny.meny], [[n('oversikt')], [n('live'), n('scene'), n('notestativ')]]);
     const redigerMeny = (await admin.hent(`${M(A.m1)}/rediger`)).tekst;
     sjekk('på redigeringen er Rediger merket, og menyen har navnet sitt', [/class="mote-nav-lenke aktiv"\s*aria-current="page">[^<]*<\/a>/.exec(redigerMeny)[0].includes(n('rediger')), redigerMeny.includes(`${n('underMotet')} <span aria-hidden="true">▾</span>`)], [true, true]);
     sjekk('...og menyen lukkes av det samme skriptet som de andre menyene', redigerMeny.includes("'.varsel-meny, .nav-nedtrekk, .profil-meny, .mote-nav-meny'"), true);

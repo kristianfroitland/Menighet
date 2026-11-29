@@ -2,6 +2,46 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.97.0 – 29. november 2026
+
+**Beskjed til scenen.**
+
+- I kontrollrommet er det et nytt panel, «Beskjed til scenen». Skriv en beskjed, velg størrelse, farge og plassering
+  (øverst, midten eller nederst), og trykk «Vis på scenen». Den står over alt annet på sceneklokka til du fjerner den.
+- Alle som kan åpne kontrollrommet, kan sende en beskjed, også når en annen styrer møtet.
+- Uten nett vises beskjeden på sceneklokka på samme maskin med én gang, og sendes til de andre når nettet er tilbake.
+- Stilen du brukte sist, huskes på maskinen.
+
+**Tidsbruk etter møtet.**
+
+- Når hvert punkt starter og slutter, lagres det når møtet kjøres fra kontrollrommet, med Stream Deck eller fra API-et.
+- Den nye siden «Tidsbruk» (under «Under møtet») viser når møtet startet og ble ferdig mot planen, hvilket punkt som
+  sprakk mest og hvilket som tok mest inn, og hvert punkt med plan, faktisk tid og avvik.
+- Hvert punkt måles mot varigheten det hadde da det startet, så minutter som ble lagt til underveis, ikke skjuler at
+  det sprakk. Et punkt som ble kjørt flere ganger, har summen.
+- For admin, ansatt og møteleder. Tidene er med i dataene en menighet får ut ved oppsigelse.
+
+**Intercom: ingen side som må lastes på nytt.**
+
+- Etter at telefonen har sovet eller nettet har vært borte, kobler intercomen seg opp igjen av seg selv. Før kunne den
+  bli stående og «koble til» til siden ble lastet på nytt: hentingen av tilgangen og selve tilkoblingen hadde ingen
+  tidsfrist, og «for mange tilkoblinger» fikk den til å gi opp.
+- En tilkobling som ble død mens skjermen var låst, oppdages når siden kommer fram igjen, og byttes ut med én gang.
+  Når nettet er tilbake, kobles det opp med én gang.
+- En mikrofon som sluttet å virke mens telefonen sov, åpnes på nytt neste gang du snakker.
+- Knappen «Kall» heter nå «Varsle medlemmer» på kanalene og «Varsle» for én person.
+
+## 1.96.2 – 22. november 2026
+
+**Bjella viser bare nye varsler.**
+
+- Et varsel du har lest, går bort fra bjella. Alle varsler, også de leste, står fortsatt under «Se alle varsler».
+- «Merk alle som lest» er en tydelig knapp nederst i bjella, ved «Se alle varsler». Før var den en liten grå tekst øverst i
+  hjørnet, og på iPhone ble den ikke funnet.
+- På telefon har bjella fast plass under toppen av skjermen og er aldri høyere enn det som er synlig, så toppen og knappen
+  nederst alltid står på skjermen. Lange lister ruller inni bjella.
+- Når alt er lest, står det «Ingen nye varsler».
+
 ## 1.96.1 – 22. november 2026
 
 **Ditt notat på et punkt i kjøreplanen.**

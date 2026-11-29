@@ -298,6 +298,8 @@ async function byggStatus(mote, userId, sprak, rolle) {
         return {
             planSkjult: true, aktivtPunktId: null, del: mote.del || 'mote', start: mote.start || null, mineRolleIder: [],
             kjoreplan: [], aktivt: null, neste: null, standSide: null,
+            // Beskjeden på sceneklokka (v1.97) gjelder også mens kjøreplanen er et utkast.
+            sceneBeskjed: mote.sceneBeskjed || null,
         };
     }
     const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
@@ -337,6 +339,8 @@ async function byggStatus(mote, userId, sprak, rolle) {
 
     return {
         aktivtPunktId: mote.aktivtPunktId,
+        // Beskjeden på sceneklokka (v1.97, src/sceneBeskjed.js). Sceneklokka viser den; live-visningen bruker den ikke.
+        sceneBeskjed: mote.sceneBeskjed || null,
         // Møtet eller øvelsen før det (v1.75), og når det begynner. Lista under er den som kjøres.
         del: mote.del || 'mote',
         start: mote.start || null,

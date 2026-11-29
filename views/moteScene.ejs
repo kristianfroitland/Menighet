@@ -26,6 +26,10 @@
 
     <p class="scene-neste" id="scene-neste"></p>
 
+    <%# Beskjed fra kontrollrommet (v1.97, src/sceneBeskjed.js): over alt annet, også videoen. Klassene kommer fra en fast
+        liste i skriptet under, aldri rett fra det som kom over nettet. %>
+    <div class="scene-beskjed" id="scene-beskjed" role="status" aria-live="polite" hidden></div>
+
     <div class="scene-verktoy" id="scene-verktoy">
         <select id="scene-videokilde" aria-label="<%= t('scene.video') %>" hidden>
             <option value=""><%= t('scene.videoAv') %></option>
@@ -64,6 +68,31 @@ const elTid = document.getElementById('scene-tid');
 const elPunkt = document.getElementById('scene-punkt');
 const elNeste = document.getElementById('scene-neste');
 const elKontakt = document.getElementById('scene-kontakt');
+const elBeskjed = document.getElementById('scene-beskjed');
+
+// Beskjeden (v1.97): bare navnene i lista blir klasser. Ny beskjed (ny id) blinker kort, så den blir lagt merke til.
+const BESKJED_LOV = {
+    storrelse: ['liten', 'middels', 'stor', 'storst'],
+    farge: ['gul', 'rod', 'gronn', 'bla', 'hvit'],
+    plassering: ['oppe', 'midt', 'nede'],
+};
+let beskjedId = null;
+function visBeskjed(b) {
+    if (!b || typeof b.tekst !== 'string' || !b.tekst) {
+        elBeskjed.hidden = true;
+        beskjedId = null;
+        return;
+    }
+    const velg = (navn, standard) => (BESKJED_LOV[navn].includes(b[navn]) ? b[navn] : standard);
+    elBeskjed.textContent = b.tekst;
+    elBeskjed.className = 'scene-beskjed storrelse-' + velg('storrelse', 'stor') + ' farge-' + velg('farge', 'gul') + ' plassering-' + velg('plassering', 'nede');
+    if (b.id !== beskjedId) {
+        beskjedId = b.id || null;
+        elBeskjed.classList.add('ny');
+        setTimeout(() => elBeskjed.classList.remove('ny'), 1600);
+    }
+    elBeskjed.hidden = false;
+}
 
 let aktivt = null;
 let fikkStatus = false;
@@ -131,6 +160,7 @@ function visStatus(data) {
     // Kjøreplanen er utkast (v1.82): ingen punkter, bare beskjeden.
     elPunkt.textContent = aktivt ? aktivt.tittel : data.planSkjult ? TEKST.ikkePublisert : '';
     elNeste.textContent = data.neste ? TEKST.neste.replace('{tittel}', data.neste.tittel) : '';
+    if ('sceneBeskjed' in data) visBeskjed(data.sceneBeskjed);
     tegn();
 }
 
@@ -185,6 +215,8 @@ if ('BroadcastChannel' in window) {
         const d = event.data || {};
         if (d.type !== 'kontrollrom') return;
         lokalSist = Date.now();
+        // Beskjeden (v1.97): kontrollrommets egen når den ikke er hos serveren ennå, eller når vi ikke har serveren.
+        if ('beskjed' in d && (d.beskjedLokal || !wsApen)) visBeskjed(d.beskjed);
         if (wsApen && !d.lokal) return;
         if (typeof d.avvik === 'number' && isFinite(d.avvik)) SCENE.avvik = d.avvik;
         visStatus({ aktivt: d.aktivt || null, neste: d.neste || null, del: d.del, start: d.start || null });

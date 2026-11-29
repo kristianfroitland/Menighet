@@ -224,7 +224,8 @@ async function lastVarsler(req, res) {
     try {
         const [antall, siste, chatUleste, skjulte] = await Promise.all([
             varslerRepo.antallUleste(req.tenant.id, bruker.id),
-            varslerRepo.hentSiste(req.tenant.id, bruker.id),
+            // Bjella viser bare de uleste (v1.96.1, valgt av brukeren): et lest varsel går bort derfra, og står under «Se alle».
+            varslerRepo.hentSiste(req.tenant.id, bruker.id, undefined, { bareUleste: true }),
             // Tallet på chat-ikonet i menyen. Hentes her sammen med bjella
             // fordi menyen står på hver eneste innloggede side uansett.
             samtalerRepo.antallUleste(req.tenant.id, bruker.id),
