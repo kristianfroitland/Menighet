@@ -112,20 +112,49 @@ function lagKlient(adresse) {
     return k;
 }
 
-/** En egen Redis på en ledig port (eller den oppgitte), uten lagring på disk. */
+/**
+ * En egen Redis på en ledig port (eller den oppgitte), uten lagring på disk.
+ *
+ * `ledigPort` slipper porten før Redis tar den, og i en full testkjøring kan en annen tilkobling få den samme porten
+ * i mellomtiden (push av 1.98.0: «redis-server startet ikke» én gang, og ingen Redis-prosess igjen etterpå, altså
+ * stoppet den ved oppstart). Derfor tre forsøk med en ny port, og det Redis selv skrev, står i feilen hvis alle feiler.
+ */
 async function startRedis(fastPort = null) {
-    const port = fastPort || await ledigPort();
-    const mappe = fs.mkdtempSync(path.join(os.tmpdir(), 'zz-prs-redis-'));
-    const prosess = spawn('redis-server', ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no', '--dir', mappe], { stdio: 'ignore' });
-    const Redis = require('ioredis');
-    const proeve = new Redis({ port, host: '127.0.0.1', protocol: 2, lazyConnect: true, retryStrategy: () => null });
-    proeve.on('error', () => { /* serveren har ikke startet ennå: prøver igjen under */ });
-    let klar = false;
-    for (let i = 0; i < 50 && !klar; i++) {
-        try { await proeve.connect(); klar = (await proeve.ping()) === 'PONG'; } catch { await vent(100); }
+    let grunn = '';
+    for (let forsok = 1; forsok <= 3; forsok++) {
+        const port = fastPort || await ledigPort();
+        const mappe = fs.mkdtempSync(path.join(os.tmpdir(), 'zz-prs-redis-'));
+        const prosess = spawn('redis-server', ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no', '--dir', mappe],
+            { stdio: ['ignore', 'pipe', 'pipe'] });
+        let utskrift = '';
+        const samle = (data) => { utskrift = (utskrift + data).slice(-4000); };
+        prosess.stdout.on('data', samle);
+        prosess.stderr.on('data', samle);
+        let avsluttet = null;
+        prosess.on('exit', (kode, signal) => { avsluttet = kode === null ? signal : kode; });
+        const Redis = require('ioredis');
+        // Tidsfrister: lytter noe annet enn Redis på porten, svarer det aldri på PING, og uten dem ventet testen for alltid.
+        const proeve = new Redis({ port, host: '127.0.0.1', protocol: 2, lazyConnect: true, retryStrategy: () => null, connectTimeout: 500, commandTimeout: 500 });
+        proeve.on('error', () => { /* serveren har ikke startet ennå: prøver igjen under */ });
+        let klar = false;
+        for (let i = 0; i < 50 && !klar && avsluttet === null; i++) {
+            try { await proeve.connect(); klar = (await proeve.ping()) === 'PONG'; } catch { await vent(100); }
+        }
+        try { proeve.disconnect(); } catch { /* lukket */ }
+        if (klar) return redisPa(port, prosess, mappe);
+        // Til grunnen under: Redis skriver feilen på oppstart rett før den avslutter.
+        await vent(200);
+        prosess.kill();
+        fs.rmSync(mappe, { recursive: true, force: true });
+        const sist = utskrift.trim().split('\n').slice(-3).map((l) => l.trim()).join(' | ');
+        grunn = `port ${port}, ${avsluttet === null ? 'svarte ikke på 5 s' : `avsluttet (${avsluttet})`}: ${sist || 'ingen utskrift'}`;
+        console.log(`(redis-server startet ikke, forsøk ${forsok}: ${grunn})`);
+        if (fastPort) await vent(500);
     }
-    try { proeve.disconnect(); } catch { /* lukket */ }
-    if (!klar) throw new Error('redis-server startet ikke');
+    throw new Error(`redis-server startet ikke (${grunn})`);
+}
+
+function redisPa(port, prosess, mappe) {
     return {
         url: `redis://127.0.0.1:${port}`,
         async stopp() {
