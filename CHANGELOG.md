@@ -2,6 +2,11 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.100.1 – 30. november 2026
+
+- Når du logger ut i Lys, kobles maskinen fra i Showflow også, og den forsvinner fra Min konto.
+- Menighetens navn i API-et er navnet folk kjenner den ved, ikke standardnavnet «Showflow».
+
 ## 1.100.0 – 30. november 2026
 
 **Last ned Lys fra Showflow.**

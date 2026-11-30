@@ -296,6 +296,14 @@ async function main() {
         await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 1 DAY WHERE id = ?', [A.tenantId]);
         sjekk('i en demo er app-API-et stengt', (await app(A, 'meg', moteleder)).status, 403);
         await pool.query('UPDATE tenants SET demo_utloper = NULL WHERE id = ?', [A.tenantId]);
+        // Utloggingen i Lys (v1.100.1) og navnet i /organisasjon.
+        const orgSvar = ((await app(A, 'organisasjon', moteleder)).json || {}).organisasjon || {};
+        sjekk('/organisasjon gir navnet folk kjenner, ikke standardnavnet', [orgSvar.navn, orgSvar.slug], ['Zz Lys a', A.slug]);
+        r = await app(A, 'logg-ut', moteleder, { metode: 'POST' });
+        sjekk('Lys logger ut: maskinen er koblet fra, nøkkelen virker ikke, og det står i aktivitetsloggen med personen', [
+            r.json, (await app(A, 'meg', moteleder)).status, (await pool.query('SELECT COUNT(*) AS n FROM app_enheter WHERE tenant_id = ? AND user_id = ?', [A.tenantId, A.moteleder]))[0][0].n,
+            (await logget(A, 'lys.frakoblet')).bruker_navn,
+        ], [{ ok: true }, 401, 0, 'Moteleder']);
         // Ryddingen: bare testens egne rader, og en «kanari» utenfor `bare` som må stå.
         await pool.query("UPDATE app_innlogginger SET utloper = NOW() - INTERVAL 2 DAY WHERE navn LIKE 'zz-lys%'");
         const [egne] = await pool.query("SELECT id FROM app_innlogginger WHERE navn LIKE 'zz-lys%' ORDER BY id");

@@ -4,6 +4,7 @@
  *
  *   GET /meg                 personen, organisasjonen, maskinen og hva den kan
  *   GET /bibliotek?siden=…   sangbiblioteket MED tekst, det som er endret siden `merke` fra forrige svar, og alle id-ene
+ *   POST /logg-ut            Lys logger ut: maskinen kobles fra, som «Koble fra» under Min konto (v1.100.1)
  *   … og alle adressene i lese- og skrive-API-et (apiData.js, apiSkriv.js) og live-adressene (api.js: følge og styre
  *   møtet som personen selv), montert etter `autentiser` i server.js
  *
@@ -31,6 +32,7 @@ const { config } = require('../config');
 const { grunnUrlFraForesporsel } = require('../helpers');
 const { chordProTilTekst } = require('../sangtekst');
 const { LYS_ROLLER } = require('./appInnlogging');
+const aktivitet = require('../aktivitet');
 
 const MAKS_PER_MINUTT = 600;
 const MAKS_FEIL_PER_MINUTT = 60;
@@ -119,6 +121,15 @@ router.get('/bibliotek', json(async (req, res) => {
         })),
         ider: ider.map((r) => r.id),
     });
+}));
+
+// Utloggingen i Lys (v1.100.1): nøkkelen virker ikke lenger, og maskinen er borte fra Min konto. Bare personens egen maskin
+// (den nøkkelen hører til); Lys glemmer nøkkelen uansett hva svaret er, også uten nett.
+router.post('/logg-ut', json(async (req, res) => {
+    const a = req.appTilgang;
+    const navn = await repo.slett(req.tenant.id, a.brukerId, a.enhetId);
+    if (navn !== null) await aktivitet.loggFor(req.tenant.id, { id: a.brukerId, navn: a.navn }, 'lys.frakoblet', { navn });
+    res.json({ ok: true });
 }));
 
 module.exports = router;

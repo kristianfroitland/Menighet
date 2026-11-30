@@ -23,6 +23,7 @@
 const { lagRouter } = require('../ruter');
 const { pool } = require('../db');
 const repo = require('../repos/integrasjoner');
+const tenantsRepo = require('../repos/tenants');
 const meetingsRepo = require('../repos/meetings');
 const staffingRolesRepo = require('../repos/staffingRoles');
 const { harModul } = require('../moduler');
@@ -117,7 +118,8 @@ function punkter(liste, starttid) {
 router.get('/organisasjon', krev(null), json(async (req, res) => {
     res.json({
         ok: true,
-        organisasjon: { navn: req.tenant.settings.siteNavn || req.tenant.navn, slug: req.tenant.slug, moduler: [...req.tenant.moduler].sort() },
+        // Navnet folk kjenner menigheten ved, ikke standardnavnet «Showflow» (v1.100.1, samme regel som Lys får ved innloggingen).
+        organisasjon: { navn: tenantsRepo.organisasjonsnavn(req.tenant.settings.siteNavn, req.tenant.navn), slug: req.tenant.slug, moduler: [...req.tenant.moduler].sort() },
         nokkel: { navn: req.orgNokkel.navn, omfang: req.orgNokkel.omfang },
     });
 }));
