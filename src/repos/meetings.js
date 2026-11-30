@@ -270,7 +270,8 @@ async function finn(tenantId, id) {
     return tilMoteObjekt(moter[0], punkter, tildelinger);
 }
 
-async function opprett(tenantId, { dato, tid, tittel, notat }) {
+/** `kilde` går til webhookene: 'app', eller 'api' når møtet kom gjennom skrive-API-et (v1.98). */
+async function opprett(tenantId, { dato, tid, tittel, notat }, kilde = 'app') {
     // Menighetens valg (Oppsett, v1.82): en ny kjøreplan er utkast til den publiseres. Gjelder alle veier inn (nytt møte,
     // kalenderen, faste møter), siden alle går hit.
     const [resultat] = await pool.query(
@@ -278,7 +279,7 @@ async function opprett(tenantId, { dato, tid, tittel, notat }) {
          VALUES (?, ?, ?, ?, ?, NOT COALESCE((SELECT nye_planer_utkast FROM tenant_settings WHERE tenant_id = ?), FALSE))`,
         [tenantId, dato, tid, tittel || null, notat || null, tenantId]
     );
-    await webhooks.moter(tenantId, 'mote.opprettet', [resultat.insertId], 'app');
+    await webhooks.moter(tenantId, 'mote.opprettet', [resultat.insertId], kilde);
     return resultat.insertId;
 }
 
@@ -307,12 +308,12 @@ async function erPlanPublisert(tenantId, id) {
  */
 const FLYTT_OVELSEN = 'ovelse_dato = DATE_ADD(ovelse_dato, INTERVAL DATEDIFF(?, dato) DAY)';
 
-async function oppdaterDetaljer(tenantId, id, { dato, tid, tittel, notat }) {
+async function oppdaterDetaljer(tenantId, id, { dato, tid, tittel, notat }, kilde = 'app') {
     await pool.query(
         `UPDATE meetings SET ${FLYTT_OVELSEN}, dato = ?, tid = ?, tittel = ?, notat = ? WHERE tenant_id = ? AND id = ?`,
         [dato, dato, tid, tittel || null, notat || null, tenantId, id]
     );
-    await webhooks.moter(tenantId, 'mote.endret', [id], 'app');
+    await webhooks.moter(tenantId, 'mote.endret', [id], kilde);
 }
 
 async function settOvelse(tenantId, id, { dato, tid }) {
@@ -836,6 +837,7 @@ async function hentForWs(meetingId) {
 }
 
 module.exports = {
+    PUNKTTYPER,
     settSceneBeskjed,
     settPlanPublisert,
     erPlanPublisert,

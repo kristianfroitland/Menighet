@@ -210,7 +210,7 @@ async function moteRader(tenantId, ider) {
 
 /**
  * Møter som er laget, endret eller slettet: én hendelse per møte. `moterEllerIder` er rader (id, dato, tid, tittel,
- * kalender_avlyst), tatt vare på FØR en sletting, eller id-er som slås opp nå. `kilde`: app, serie eller kalender.
+ * kalender_avlyst), tatt vare på FØR en sletting, eller id-er som slås opp nå. `kilde`: app, serie, kalender eller api (v1.98).
  */
 function moter(tenantId, type, moterEllerIder, kilde) {
     if (!moterEllerIder || moterEllerIder.length === 0) return Promise.resolve(0);

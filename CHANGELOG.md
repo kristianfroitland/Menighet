@@ -2,6 +2,23 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.98.0 – 30. november 2026
+
+**Skrive gjennom API-et.**
+
+- API-nøklene under Innstillinger → Integrasjoner har to nye valg: «Endre: lage og endre møter, bemanning og kjøreplaner»
+  og «Endre: legge inn og endre sanger, også teksten». En nøkkel som skal både lese og endre, krysser av for begge.
+- Et annet system kan nå lage og endre møter, sette hvem som står i en rolle, legge til, endre, flytte og slette punkter i
+  kjøreplanen (også sanger fra sangbiblioteket), og legge inn og oppdatere sanger med tekst.
+- Mange sanger kan sendes på én gang. Sanger som finnes fra før, kjennes igjen på CCLI-nummeret eller tittelen, så de
+  oppdateres i stedet for å legges inn to ganger.
+- Det som endres gjennom API-et, følger reglene i appen: den som settes på en vakt, får varsel og svarer ja eller nei som
+  vanlig, og alt står i aktivitetsloggen med navnet på nøkkelen.
+- Møter og sanger kan ikke slettes gjennom API-et.
+- Dette er grunnlaget for å sende sanger og kjøreplanen fra presentasjonsprogrammet Lys til Showflow. Knappen i Lys kommer
+  i en egen utgave av Lys.
+- Dokumentasjonen står under «Skrive» på `/api-dokumentasjon` (`/api-docs` på engelsk).
+
 ## 1.97.0 – 29. november 2026
 
 **Beskjed til scenen.**

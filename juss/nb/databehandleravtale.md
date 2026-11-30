@@ -122,7 +122,7 @@ Avtalen er inngått elektronisk da Kunden godtok vilkårene for Showflow. Levera
 - Tofaktor er tilgjengelig for alle som logger inn med passord. Gjentatte feil passord gir en sperre.
 - Et passordbytte logger ut alle andre økter. En deaktivert bruker mister tilgangen med én gang.
 - Hos Leverandøren har bare de som trenger det for drift og støtte, tilgang til servere og database.
-- API-nøkler lagres bare som en enveis kode, og hver nøkkel får bare lese det administratoren har valgt. Webhooks sendes bare til offentlige https-adresser, og hver melding er signert.
+- API-nøkler lagres bare som en enveis kode, og hver nøkkel får bare lese og endre det administratoren har valgt. Webhooks sendes bare til offentlige https-adresser, og hver melding er signert.
 
 **Vern mot angrep**
 

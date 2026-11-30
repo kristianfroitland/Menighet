@@ -84,7 +84,7 @@ Serverne, databasen og sikkerhetskopiene eier og driver vi selv, i Norge. I till
 | SMTP2GO (Sand Dune Mail Ltd) | Sender e-post fra Showflow: invitasjoner, påminnelser og varsler | New Zealand. Opplysninger om brukere i EØS lagres i EØS |
 | Apple, Google eller Mozilla | Leverer push-varsler til enheten din når du har slått dem på. Innholdet er kryptert, så de kan ikke lese det | Avhenger av enheten din, også USA |
 
-Hvis menigheten har slått på innlogging med Google eller Microsoft, er det menighetens eget oppsett hos den leverandøren som brukes. Har menigheten koblet Showflow til et annet system med API-et eller webhooks, hentes eller sendes opplysninger dit fordi menigheten har bedt om det. Det systemet er menighetens ansvar.
+Hvis menigheten har slått på innlogging med Google eller Microsoft, er det menighetens eget oppsett hos den leverandøren som brukes. Har menigheten koblet Showflow til et annet system med API-et eller webhooks, hentes, sendes eller endres opplysninger av det systemet fordi menigheten har bedt om det. Det systemet er menighetens ansvar.
 
 ## 6. Overføring ut av EØS
 

@@ -100,13 +100,51 @@ async function opprett(tenantId, data, opprettetAv) {
     return res.insertId;
 }
 
+/** Gir true når noe faktisk ble endret (skrive-API-et svarer «uendret» ellers). */
 async function oppdater(tenantId, id, data) {
-    await pool.query(
+    const [res] = await pool.query(
         `UPDATE sanger SET tittel = ?, artist = ?, ccli_nummer = ?, standard_toneart = ?,
                            standard_tempo_bpm = ?, standard_taktart = ?, chordpro_tekst = ?, notat = ?
          WHERE tenant_id = ? AND id = ?`,
         [...tilFelter(data), tenantId, id]
     );
+    return res.changedRows > 0;
+}
+
+/** En rad fra databasen som data til `oppdater`, så en endring av ett felt beholder resten (skrive-API-et, v1.98). */
+function somData(rad) {
+    return {
+        tittel: rad.tittel, artist: rad.artist, ccliNummer: rad.ccli_nummer, standardToneart: rad.standard_toneart,
+        standardTempoBpm: rad.standard_tempo_bpm, standardTaktart: rad.standard_taktart, chordproTekst: rad.chordpro_tekst, notat: rad.notat,
+    };
+}
+
+/** Hele biblioteket uten tekstene, til å finne igjen sanger i skrive-API-ets synkronisering (v1.98). */
+async function hentForSynk(tenantId) {
+    const [rader] = await pool.query(
+        'SELECT id, tittel, ccli_nummer, arkivert FROM sanger WHERE tenant_id = ? ORDER BY id', [tenantId]);
+    return rader;
+}
+
+/**
+ * Kjører `fn` med en lås på organisasjonens sangbibliotek (MariaDB GET_LOCK, så den gjelder alle prosessene). Uten den
+ * kunne to synkroniseringer samtidig begge ha laget den samme sangen. Låsen hører til tilkoblingen og slippes før den går
+ * tilbake til poolen. Gir null når låsen ikke kom innen 10 sekunder.
+ */
+async function medSynkLaas(tenantId, fn) {
+    const tilkobling = await pool.getConnection();
+    const navn = `showflow:sangsynk:${Number(tenantId)}`;
+    try {
+        const [[{ fikk }]] = await tilkobling.query('SELECT GET_LOCK(?, 10) AS fikk', [navn]);
+        if (fikk !== 1) return null;
+        try {
+            return await fn();
+        } finally {
+            await tilkobling.query('SELECT RELEASE_LOCK(?)', [navn]);
+        }
+    } finally {
+        tilkobling.release();
+    }
 }
 
 async function settArkivert(tenantId, id, arkivert) {
@@ -187,4 +225,4 @@ async function hentBruksrapport(tenantId, fraDato, tilDato) {
     return { linjer, ukoblede: Number(ukoblede) || 0 };
 }
 
-module.exports = { hentAlle, finn, hentForIder, opprett, oppdater, settArkivert, slett, hentHistorikk, hentBruksrapport };
+module.exports = { hentAlle, finn, hentForIder, opprett, oppdater, somData, hentForSynk, medSynkLaas, settArkivert, slett, hentHistorikk, hentBruksrapport };

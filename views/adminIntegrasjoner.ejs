@@ -10,7 +10,10 @@
     En ny nøkkel og en ny signeringsnøkkel vises bare i svaret på skjemaet som laget dem.
 %>
 <%
-    const omfangTekst = { moter: t('intg.omfangMoter'), personer: t('intg.omfangPersoner'), sanger: t('intg.omfangSanger') };
+    const omfangTekst = {
+        moter: t('intg.omfangMoter'), personer: t('intg.omfangPersoner'), sanger: t('intg.omfangSanger'),
+        'moter-skriv': t('intg.omfangMoterSkriv'), 'sanger-skriv': t('intg.omfangSangerSkriv'),
+    };
     const hendelseTekst = {
         'mote.opprettet': t('intg.hMoteOpprettet'), 'mote.endret': t('intg.hMoteEndret'), 'mote.slettet': t('intg.hMoteSlettet'),
         'bemanning.endret': t('intg.hBemanningEndret'), 'bemanning.svar': t('intg.hBemanningSvar'), 'plan.publisert': t('intg.hPlanPublisert'),

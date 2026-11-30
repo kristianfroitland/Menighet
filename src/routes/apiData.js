@@ -17,7 +17,8 @@
  *     designbestillinger, svarenes merknader, adminens merknad om en person, eller sangtekster (opphavsrett).
  *  3. Modulene gjelder: uten Integrasjoner finnes ikke API-et, og en del organisasjonen ikke har, er `null` eller 404.
  *  4. Feil er koder (`nokkel`, `omfang`, `modul`, `periode`, `finnes-ikke`, `for-mange`, `intern`), som i Stream Deck-API-et.
- *  5. Ruterne her har ingen «alt annet»: en adresse som ikke står her, går videre til Stream Deck-API-et (api.js).
+ *  5. Ruterne her har ingen «alt annet»: en adresse som ikke står her, går videre til skrive-API-et (apiSkriv.js, v1.98)
+ *     og så til Stream Deck-API-et (api.js).
  */
 const { lagRouter } = require('../ruter');
 const { pool } = require('../db');
@@ -36,7 +37,8 @@ const MAKS_FEIL_PER_MINUTT = 60;
 const MAKS_DAGER = 366;
 const MAKS_MOTER = 1000;
 
-const feil = (res, status, kode) => res.status(status).json({ ok: false, feil: kode });
+/** `ekstra`: mer om feilen, som `felt` (skrive-API-et, v1.98). */
+const feil = (res, status, kode, ekstra) => res.status(status).json({ ok: false, feil: kode, ...ekstra });
 
 /** Nøkkel, omfang og moduler. `moduler`: minst én av dem (som kreverModul). */
 function krev(omfang, ...moduler) {
@@ -129,6 +131,11 @@ router.get('/moter', krev('moter', 'moter'), json(async (req, res) => {
 router.get('/moter/:id', krev('moter', 'moter'), json(async (req, res) => {
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     if (!mote) return feil(res, 404, 'finnes-ikke');
+    res.json({ ok: true, mote: await moteSvar(req, mote) });
+}));
+
+/** Ett møte som i `GET /moter/:id`. Skrive-API-et (apiSkriv.js) svarer med det samme etter en endring. */
+async function moteSvar(req, mote) {
     const kjoreplan = harModul(req.tenant, 'kjoreplan');
     let bemanning = null;
     if (harModul(req.tenant, 'bemanning')) {
@@ -141,24 +148,21 @@ router.get('/moter/:id', krev('moter', 'moter'), json(async (req, res) => {
             personer: mote.tildelinger.filter((t) => t.roleId === r.id).map((t) => ({ id: t.userId, navn: navn.get(t.userId) || '', svar: t.svar })),
         }));
     }
-    res.json({
-        ok: true,
-        mote: {
-            id: mote.id,
-            dato: dato(mote.dato),
-            tid: mote.tid || null,
-            tittel: mote.tittel,
-            informasjon: mote.notat,
-            avlyst: mote.kalenderAvlyst,
-            serieId: mote.serieId,
-            planPublisert: mote.planPublisert,
-            url: moteUrl(req, mote.id),
-            kjoreplan: kjoreplan ? punkter(mote.kjoreplan, mote.tid) : null,
-            ovelse: mote.ovelse ? { dato: dato(mote.ovelse.dato), tid: mote.ovelse.tid, punkter: kjoreplan ? punkter(mote.ovelse.punkter, mote.ovelse.tid) : null } : null,
-            bemanning,
-        },
-    });
-}));
+    return {
+        id: mote.id,
+        dato: dato(mote.dato),
+        tid: mote.tid || null,
+        tittel: mote.tittel,
+        informasjon: mote.notat,
+        avlyst: mote.kalenderAvlyst,
+        serieId: mote.serieId,
+        planPublisert: mote.planPublisert,
+        url: moteUrl(req, mote.id),
+        kjoreplan: kjoreplan ? punkter(mote.kjoreplan, mote.tid) : null,
+        ovelse: mote.ovelse ? { dato: dato(mote.ovelse.dato), tid: mote.ovelse.tid, punkter: kjoreplan ? punkter(mote.ovelse.punkter, mote.ovelse.tid) : null } : null,
+        bemanning,
+    };
+}
 
 router.get('/roller', krev('moter', 'bemanning', 'sondagsskole', 'mat'), json(async (req, res) => {
     const roller = await staffingRolesRepo.hentAlle(req.tenant.id);
@@ -205,3 +209,5 @@ router.get('/sanger', krev('sanger', 'sanger'), json(async (req, res) => {
 module.exports = router;
 /** Grensene, til testene (API-dokumentasjonen skal si det samme). */
 module.exports.GRENSER = { MAKS_PER_MINUTT, MAKS_FEIL_PER_MINUTT, MAKS_DAGER, MAKS_MOTER };
+/** Til skrive-API-et (apiSkriv.js): samme nøkkelsjekk, samme feil og samme svar. */
+module.exports.felles = { krev, feil, json, moteSvar, punkter };

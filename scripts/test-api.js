@@ -82,9 +82,13 @@ async function main() {
     const server = await startServer({ SMTP2GO_API_KEY: '' });
     const { basis } = server;
     console.log(`(starter egen server på ${basis})`);
-    const api = async (org, sti, { nokkel, metode = 'GET', iAdressen = false } = {}) => {
+    // `kropp` sendes som JSON, `ra` som den er (med `type`): skrive-API-et (v1.98).
+    const api = async (org, sti, { nokkel, metode = 'GET', iAdressen = false, kropp, ra, type = 'application/json' } = {}) => {
         const adresse = `${basis}${org.B}/api/v1/${sti}${iAdressen && nokkel ? (sti.includes('?') ? '&' : '?') + 'nokkel=' + nokkel : ''}`;
-        const svar = await fetch(adresse, { method: metode, headers: nokkel && !iAdressen ? { Authorization: `Bearer ${nokkel}` } : {}, redirect: 'manual' });
+        const headers = nokkel && !iAdressen ? { Authorization: `Bearer ${nokkel}` } : {};
+        const body = kropp !== undefined ? JSON.stringify(kropp) : ra;
+        if (body !== undefined) headers['Content-Type'] = type;
+        const svar = await fetch(adresse, { method: metode, headers, body, redirect: 'manual' });
         const tekst = await svar.text();
         let json = null;
         try { json = JSON.parse(tekst); } catch (e) { /* ikke JSON */ }
@@ -491,6 +495,277 @@ async function main() {
         sjekk('en slettet nøkkel virker ikke lenger', (await api(A, 'organisasjon', { nokkel: orgNokkel })).status, 401);
         sjekk('API-dokumentasjonen er en side for alle, på norsk og engelsk',
             [(await fetch(basis + '/api-dokumentasjon')).status, (await fetch(basis + '/api-docs')).status], [200, 200]);
+
+        // ---------------------------------------------------------------
+        overskrift('Skrive-API-et (v1.98): nøklene, omfangene og møtene');
+        // ---------------------------------------------------------------
+        const SG = require('../src/routes/apiSkriv').GRENSER;
+        const lagNokkel = async (navn, omfang) => {
+            const svar = await admin.post(INTG + '/nokkel', { csrf, navn, omfang });
+            return (svar.tekst.match(/id="ny-nokkel" value="(sfk_[A-Za-z0-9_-]{43})"/) || [])[1];
+        };
+        const lys = await lagNokkel('Lys', ['moter', 'moter-skriv', 'sanger-skriv']);
+        const bareLes = await lagNokkel('Bare lese', ['moter', 'sanger']);
+        const bareSkriv = await lagNokkel('Bare skrive', ['moter-skriv', 'sanger-skriv']);
+        side = await admin.hent(INTG);
+        sjekk('skriveomfangene kan velges, lagres og står på siden på brukerens språk', [
+            !!lys && !!bareLes && !!bareSkriv, (await pool.query("SELECT omfang FROM api_nokler WHERE tenant_id = ? AND navn = 'Lys'", [A.tenantId]))[0][0].omfang,
+            side.tekst.includes('value="moter-skriv"') && side.tekst.includes('value="sanger-skriv"'),
+            side.tekst.includes(nb['intg.omfangMoterSkriv']) && side.tekst.includes(nb['intg.omfangSangerSkriv']),
+        ], [true, 'moter,moter-skriv,sanger-skriv', true, true]);
+
+        const nyttFraLys = { dato: leggTilDager(idag, 7), tid: '11:00', tittel: 'Fra Lys', informasjon: 'Husk @Medlem' };
+        const antallMoter = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE tenant_id = ?', [A.tenantId]))[0][0].n);
+        const moterFor = await antallMoter();
+        sjekk('uten skriveomfanget: 403, og et skriveomfang gir ikke lesing', [
+            (await api(A, 'moter', { nokkel: bareLes, metode: 'POST', kropp: nyttFraLys })).json.feil,
+            (await api(A, 'sanger', { nokkel: bareLes, metode: 'POST', kropp: { tittel: 'X' } })).json.feil,
+            (await api(A, 'moter', { nokkel: bareSkriv })).json.feil, (await api(A, 'sanger', { nokkel: bareSkriv })).json.feil,
+        ], ['omfang', 'omfang', 'omfang', 'omfang']);
+        sjekk('uten nøkkel, med nøkkelen i adressen, med økten eller i en annen organisasjon: 401, og ingen nye møter', [
+            (await api(A, 'moter', { metode: 'POST', kropp: nyttFraLys })).status, (await api(A, 'moter', { nokkel: lys, iAdressen: true, metode: 'POST', kropp: nyttFraLys })).status,
+            (await admin.post(A.B + '/api/v1/moter', { csrf, ...nyttFraLys })).status, (await api(Bo, 'moter', { nokkel: lys, metode: 'POST', kropp: nyttFraLys })).status,
+            await antallMoter(),
+        ], [401, 401, 401, 401, moterFor]);
+
+        const Ix = require('../src/repos/integrasjoner');
+        const matRepo = require('../src/repos/mat');
+        const skrivHook = await Ix.lagWebhook(A.tenantId, { navn: 'Lys', url: 'https://hooks.zz-api.invalid/lys', vert: 'hooks.zz-api.invalid', hendelser: ['mote.opprettet', 'mote.endret'] });
+        const hooks = async () => (await pool.query('SELECT innhold FROM webhook_leveringer WHERE webhook_id = ? ORDER BY id', [skrivHook.id]))[0].map((x) => JSON.parse(x.innhold));
+        const sistLogget = async (handling) => (await pool.query(
+            'SELECT bruker_navn, verdier FROM aktivitetslogg WHERE tenant_id = ? AND handling = ? ORDER BY id DESC LIMIT 1', [A.tenantId, handling]))[0][0] || {};
+        const omtaler = async () => Number((await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE tenant_id = ? AND user_id = ? AND type = 'omtale' AND verdier LIKE '%Lys (API)%'", [A.tenantId, A.medlem]))[0][0].n);
+        await matRepo.leggTilMal(A.tenantId, 'Kaffe til 40');
+        r = await api(A, 'moter', { nokkel: lys, metode: 'POST', kropp: nyttFraLys });
+        const lysMote = (r.json && r.json.mote) || {};
+        const lysId = lysMote.id || 0;
+        sjekk('nytt møte: 201 med møtet i samme form som lese-API-et',
+            [r.status, lysMote.dato, lysMote.tid, lysMote.tittel, lysMote.informasjon, lysMote.kjoreplan, Array.isArray(lysMote.bemanning), lysMote.planPublisert],
+            [201, nyttFraLys.dato, '11:00', 'Fra Lys', 'Husk @Medlem', [], true, true]);
+        sjekk('...som i appen: aktivitetsloggen med nøkkelens navn, webhook med kilden «api», matlagets oppgaver og varsel om @omtalen', [
+            (await sistLogget('mote.opprettet')).bruker_navn, (await hooks()).map((h) => [h.type, h.data.mote.id, h.data.kilde]),
+            (await matRepo.hentOppgaver(A.tenantId, lysId)).map((o) => o.tekst), await omtaler(),
+        ], ['Lys (API)', [['mote.opprettet', lysId, 'api']], ['Kaffe til 40'], 1]);
+
+        const avvisteMoter = [];
+        for (const [kropp, felt] of [[{ tid: '11:00' }, 'dato'], [{ dato: '2026-02-30', tid: '11:00' }, 'dato'], [{ dato: idag, tid: '25:00' }, 'tid'],
+            [{ dato: idag, tid: '11:00', tittel: 'x'.repeat(256) }, 'tittel'], [{ dato: idag, tid: '11:00', tittel: 42 }, 'tittel'],
+            [{ dato: idag, tid: '11:00', informasjon: 'x'.repeat(SG.MAKS_INFORMASJON + 1) }, 'informasjon']]) {
+            const svar = await api(A, 'moter', { nokkel: lys, metode: 'POST', kropp });
+            if (svar.status !== 400 || !svar.json || svar.json.feil !== 'felt' || svar.json.felt !== felt) avvisteMoter.push(`${JSON.stringify(kropp).slice(0, 50)}: ${svar.status} ${JSON.stringify(svar.json)}`);
+        }
+        sjekk('et felt med feil: 400 `felt` med feltets navn', avvisteMoter, []);
+        sjekk('ugyldig JSON, en liste eller et vanlig skjema: 400 `json`, og ingen nye møter', [
+            (await api(A, 'moter', { nokkel: lys, metode: 'POST', ra: '{"dato":' })).json, (await api(A, 'moter', { nokkel: lys, metode: 'POST', kropp: [nyttFraLys] })).json.feil,
+            (await api(A, 'moter', { nokkel: lys, metode: 'POST', ra: `dato=${idag}&tid=11:00`, type: 'application/x-www-form-urlencoded' })).json.feil,
+            await antallMoter(),
+        ], [{ ok: false, feil: 'json' }, 'json', 'json', moterFor + 1]);
+
+        await pool.query('DELETE FROM webhook_leveringer WHERE webhook_id = ?', [skrivHook.id]);
+        r = await api(A, `moter/${lysId}`, { nokkel: lys, metode: 'PATCH', kropp: { tittel: 'Fra Lys (endret)' } });
+        sjekk('endre ett felt: resten står, med webhook og logg', [r.status, r.json.mote && [r.json.mote.tittel, r.json.mote.dato, r.json.mote.tid, r.json.mote.informasjon],
+            (await hooks()).map((h) => [h.type, h.data.kilde]), (await sistLogget('mote.endret')).bruker_navn],
+        [200, ['Fra Lys (endret)', nyttFraLys.dato, '11:00', 'Husk @Medlem'], [['mote.endret', 'api']], 'Lys (API)']);
+        r = await api(A, `moter/${lysId}`, { nokkel: lys, metode: 'PATCH', kropp: { tittel: 'Fra Lys (endret)', informasjon: 'Husk @Medlem' } });
+        sjekk('...det samme en gang til endrer ingenting: ingen ny webhook', [r.status, (await hooks()).length], [200, 1]);
+        const nyDato = leggTilDager(idag, 8);
+        r = await api(A, `moter/${lysId}`, { nokkel: lys, metode: 'PATCH', kropp: { dato: nyDato, informasjon: null } });
+        sjekk('flytte møtet og tømme informasjonen med null', [r.json.mote && r.json.mote.dato, r.json.mote && r.json.mote.informasjon, (await sistLogget('mote.flyttet')).bruker_navn],
+            [nyDato, '', 'Lys (API)']);
+        sjekk('en annen organisasjons møte, et som ikke finnes, og en dato som er null: avvist, og møtet er urørt', [
+            (await api(A, `moter/${moteB}`, { nokkel: lys, metode: 'PATCH', kropp: { tittel: 'Kapret' } })).json.feil,
+            (await api(A, 'moter/999999999', { nokkel: lys, metode: 'PATCH', kropp: { tittel: 'X' } })).status,
+            (await api(A, `moter/${lysId}`, { nokkel: lys, metode: 'PATCH', kropp: { dato: null } })).json.felt,
+            (await pool.query('SELECT tittel FROM meetings WHERE id = ?', [moteB]))[0][0].tittel,
+        ], ['finnes-ikke', 404, 'dato', 'Annen menighet']);
+
+        // ---------------------------------------------------------------
+        overskrift('Skrive-API-et: bemanningen');
+        // ---------------------------------------------------------------
+        await pool.query('INSERT INTO staffing_roles (tenant_id, navn, rekkefolge) VALUES (?, ?, 2)', [A.tenantId, 'Vert']);
+        const vert = (await pool.query("SELECT id FROM staffing_roles WHERE tenant_id = ? AND navn = 'Vert'", [A.tenantId]))[0][0].id;
+        const rolleB = (await pool.query('INSERT INTO staffing_roles (tenant_id, navn, rekkefolge) VALUES (?, ?, 1)', [Bo.tenantId, 'B-rolle']))[0].insertId;
+        await pool.query("UPDATE users SET status = 'active' WHERE id IN (?)", [[A.medlem, A.ansatt, A.moteleder]]);
+        await pool.query("DELETE FROM varsler WHERE tenant_id = ? AND type LIKE 'bemanning%'", [A.tenantId]);
+        await meetingsRepo.settTildelinger(A.tenantId, lysId, [{ roleId: vert, userId: A.moteleder }]);
+        const bemanningI = async (id = lysId) => (await pool.query('SELECT role_id AS r, user_id AS u, svar FROM tildelinger WHERE meeting_id = ? ORDER BY role_id, user_id', [id]))[0]
+            .map((x) => ({ ...x }));
+        const varsletOm = async (type) => (await pool.query('SELECT user_id FROM varsler WHERE tenant_id = ? AND type = ? ORDER BY user_id', [A.tenantId, type]))[0].map((x) => x.user_id);
+        const settBemanning = (kropp, id = lysId) => api(A, `moter/${id}/bemanning`, { nokkel: lys, metode: 'PUT', kropp });
+        r = await settBemanning({ roller: [{ rolle: lyd, personer: [A.medlem, A.ansatt] }] });
+        sjekk('sette én rolle: bare den endres, de nye venter på svar, og svaret har bemanningen', [
+            r.status, await bemanningI(), r.json.bemanning && r.json.bemanning.find((b) => b.rolle.id === lyd).personer.map((p) => p.id).sort((a, b) => a - b),
+        ], [200, [{ r: lyd, u: A.ansatt, svar: 'venter' }, { r: lyd, u: A.medlem, svar: 'venter' }, { r: vert, u: A.moteleder, svar: 'venter' }], [A.ansatt, A.medlem].sort((a, b) => a - b)]);
+        sjekk('...som i appen: varsel til de to og en linje i aktivitetsloggen', [await varsletOm('bemanning'), (await sistLogget('mote.bemanning')).bruker_navn],
+            [[A.ansatt, A.medlem].sort((a, b) => a - b), 'Lys (API)']);
+        await meetingsRepo.settSvar(A.tenantId, lysId, A.medlem, lyd, 'bekreftet', '');
+        r = await settBemanning({ roller: [{ rolle: lyd, personer: [A.medlem] }] });
+        sjekk('...den som har svart ja, beholder svaret, og den som tas av, får beskjed', [await bemanningI(), await varsletOm('bemanning-fjernet')],
+            [[{ r: lyd, u: A.medlem, svar: 'bekreftet' }, { r: vert, u: A.moteleder, svar: 'venter' }], [A.ansatt]]);
+        await pool.query('INSERT INTO utilgjengelighet (tenant_id, user_id, dato_fra, dato_til) VALUES (?, ?, ?, ?)', [A.tenantId, A.ansatt, nyDato, nyDato]);
+        r = await settBemanning({ roller: [{ rolle: vert, personer: [A.moteleder, A.medlem, A.ansatt] }] });
+        sjekk('fravær den dagen: settes ikke på og står i `oversett`; to roller på én person står i `dobbeltbooket`', [r.status, r.json.oversett, r.json.dobbeltbooket, await bemanningI()],
+            [200, [{ rolle: vert, person: A.ansatt }], [A.medlem], [{ r: lyd, u: A.medlem, svar: 'bekreftet' }, { r: vert, u: A.moteleder, svar: 'venter' }, { r: vert, u: A.medlem, svar: 'venter' }]]);
+        r = await settBemanning({ roller: [{ rolle: vert, personer: [] }] });
+        sjekk('en tom liste tømmer rollen', await bemanningI(), [{ r: lyd, u: A.medlem, svar: 'bekreftet' }]);
+        await pool.query("UPDATE users SET status = 'disabled' WHERE id = ?", [A.moteleder]);
+        sjekk('en rolle eller person fra en annen organisasjon, en deaktivert person, feil form og et annet møte: avvist, og ingenting endres', [
+            (await settBemanning({ roller: [{ rolle: rolleB, personer: [A.medlem] }] })).json, (await settBemanning({ roller: [{ rolle: lyd, personer: [Bo.admin] }] })).json,
+            (await settBemanning({ roller: [{ rolle: lyd, personer: [A.moteleder] }] })).json.feil, (await settBemanning({ roller: [] })).json.felt,
+            (await settBemanning({ roller: [{ rolle: lyd, personer: 'alle' }] })).json.felt, (await settBemanning({ roller: [{ rolle: lyd, personer: [] }, { rolle: lyd, personer: [] }] })).json.felt,
+            (await settBemanning({ roller: [{ rolle: lyd, personer: [A.medlem] }] }, moteB)).json.feil, await bemanningI(), await bemanningI(moteB),
+        ], [{ ok: false, feil: 'rolle', rolle: rolleB }, { ok: false, feil: 'person', person: Bo.admin }, 'person', 'roller', 'personer', 'roller', 'finnes-ikke',
+            [{ r: lyd, u: A.medlem, svar: 'bekreftet' }], []]);
+        await pool.query("UPDATE users SET status = 'active' WHERE id = ?", [A.moteleder]);
+        await pool.query("INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, 'bemanning', 'master')", [A.tenantId]);
+        sjekk('uten modulen Bemanning: 404', (await settBemanning({ roller: [{ rolle: lyd, personer: [] }] })).json.feil, 'modul');
+        await pool.query('DELETE FROM tenant_moduler_av WHERE tenant_id = ?', [A.tenantId]);
+
+        // ---------------------------------------------------------------
+        overskrift('Skrive-API-et: sangbiblioteket');
+        // ---------------------------------------------------------------
+        const sangRad = async (id) => (await pool.query('SELECT tittel, artist, ccli_nummer AS ccli, standard_toneart AS toneart, chordpro_tekst AS tekst FROM sanger WHERE id = ?', [id]))[0][0] || {};
+        const sangerMed = async (tittel) => (await pool.query('SELECT id FROM sanger WHERE tenant_id = ? AND tittel = ? ORDER BY id', [A.tenantId, tittel]))[0].map((x) => x.id);
+        r = await api(A, 'sanger', { nokkel: lys, metode: 'POST', kropp: {
+            tittel: 'Store Gud fra Lys', artist: 'Carl Boberg', ccli: '14181', toneart: 'Bb', tekst: '[Vers 1]\nStore Gud, når jeg [x2] ser\n\n[Refreng]\nDa bryter sjelen ut',
+        } });
+        const lysSangId = (r.json && r.json.sang && r.json.sang.id) || 0;
+        sjekk('ny sang: 201, aldri teksten i svaret, og teksten lagret som ChordPro med delene som overskrifter', [
+            r.status, r.json.sang && [r.json.sang.tittel, r.json.sang.artist, r.json.sang.ccli, r.json.sang.toneart], JSON.stringify(r.json).includes('Store Gud, når'),
+            (await sangRad(lysSangId)).tekst,
+        ], [201, ['Store Gud fra Lys', 'Carl Boberg', '14181', 'Bb'], false, '{comment: Vers 1}\nStore Gud, når jeg (x2) ser\n\n{comment: Refreng}\nDa bryter sjelen ut']);
+        r = await api(A, 'sanger', { nokkel: altNokkel });
+        sjekk('...lese-API-et viser sangen uten teksten, og aktivitetsloggen har én linje', [
+            r.json.sanger.some((x) => x.id === lysSangId), JSON.stringify(r.json).includes('Store Gud, når'), JSON.parse((await sistLogget('sang.api')).verdier || '{}'),
+            (await sistLogget('sang.api')).bruker_navn,
+        ], [true, false, { ny: 1, endret: 0 }, 'Lys (API)']);
+        r = await api(A, `sanger/${lysSangId}`, { nokkel: lys, metode: 'PATCH', kropp: { toneart: 'C' } });
+        const etterTone = await sangRad(lysSangId);
+        sjekk('endre ett felt: teksten og resten står', [r.json.endret, etterTone.toneart, etterTone.artist, (etterTone.tekst || '').startsWith('{comment: Vers 1}')], [true, 'C', 'Carl Boberg', true]);
+        await pool.query("UPDATE sanger SET chordpro_tekst = '{comment: Vers 1}\n[C]Store Gud' WHERE id = ?", [lysSangId]);
+        r = await api(A, `sanger/${lysSangId}`, { nokkel: lys, metode: 'PATCH', kropp: { tekst: 'Store Gud, når jeg i undring' } });
+        sjekk('ny tekst overskriver, også akkordene (valgt av brukeren)', [r.json.endret, (await sangRad(lysSangId)).tekst], [true, 'Store Gud, når jeg i undring']);
+        await api(A, `sanger/${lysSangId}`, { nokkel: lys, metode: 'PATCH', kropp: { chordpro: '[G]Store [C]Gud' } });
+        sjekk('ChordPro lagres som det er', (await sangRad(lysSangId)).tekst, '[G]Store [C]Gud');
+        r = await api(A, `sanger/${lysSangId}`, { nokkel: lys, metode: 'PATCH', kropp: { chordpro: '[G]Store [C]Gud' } });
+        sjekk('...det samme en gang til: `endret` er false', [r.status, r.json.endret], [200, false]);
+        const bSang = (await pool.query("INSERT INTO sanger (tenant_id, tittel) VALUES (?, 'B sin sang')", [Bo.tenantId]))[0].insertId;
+        sjekk('tekst og ChordPro samtidig, uten tittel, tom tittel og en annen organisasjons sang: avvist, og den er urørt', [
+            (await api(A, 'sanger', { nokkel: lys, metode: 'POST', kropp: { tittel: 'X', tekst: 'a', chordpro: 'b' } })).json.felt,
+            (await api(A, 'sanger', { nokkel: lys, metode: 'POST', kropp: { artist: 'X' } })).json.felt,
+            (await api(A, `sanger/${lysSangId}`, { nokkel: lys, metode: 'PATCH', kropp: { tittel: '' } })).json.felt,
+            (await api(A, `sanger/${bSang}`, { nokkel: lys, metode: 'PATCH', kropp: { tittel: 'Kapret' } })).json.feil,
+            (await pool.query('SELECT tittel FROM sanger WHERE id = ?', [bSang]))[0][0].tittel,
+        ], ['tekst', 'tittel', 'tittel', 'finnes-ikke', 'B sin sang']);
+
+        await pool.query("INSERT INTO sanger (tenant_id, tittel, ccli_nummer) VALUES (?, 'Amazing Grace (gammel tittel)', 'CCLI 22025'), (?, 'Lik tittel', NULL), (?, 'Lik tittel', NULL), (?, 'Bare én', NULL)",
+            [A.tenantId, A.tenantId, A.tenantId, A.tenantId]);
+        const [amazing] = await sangerMed('Amazing Grace (gammel tittel)');
+        const [bareEn] = await sangerMed('Bare én');
+        r = await api(A, 'sanger/synk', { nokkel: lys, metode: 'POST', kropp: { sanger: [
+            { tittel: 'Amazing Grace', ccli: '22025', tekst: 'Amazing grace' },
+            { tittel: '  bare  ÉN ', artist: 'Ny artist' },
+            { tittel: 'Lik tittel' },
+            { tittel: 'Helt ny', tekst: '[Vers]\nNy' }, { tittel: 'Helt ny' },
+            { id: bSang, tittel: 'Annen menighet' },
+            { artist: 'Uten tittel' },
+            { id: lysSangId, tittel: 'Store Gud fra Lys', chordpro: '[G]Store [C]Gud' },
+        ] } });
+        sjekk('synkroniseringen: CCLI-nummeret, så tittelen, tvetydig ved flere treff, to nye med samme tittel, en annen organisasjons id og et felt med feil, hver for seg', [
+            r.status, r.json.sanger && r.json.sanger.map((x) => [x.nr, x.handling, x.feil || null, x.felt || null]),
+        ], [200, [[0, 'endret', null, null], [1, 'endret', null, null], [2, 'tvetydig', null, null], [3, 'ny', null, null], [4, 'ny', null, null],
+            [5, 'feil', 'finnes-ikke', null], [6, 'feil', 'felt', 'tittel'], [7, 'uendret', null, null]]]);
+        sjekk('...etterpå: CCLI-treffet har ny tittel og tekst, tittelen er funnet uten store bokstaver, to nye sanger, og den andre organisasjonens er urørt', [
+            (await sangRad(amazing)).tittel, (await sangRad(amazing)).tekst, (await sangRad(bareEn)).artist, (await sangerMed('Helt ny')).length, (await sangerMed('Lik tittel')).length,
+            (await pool.query('SELECT tittel FROM sanger WHERE id = ?', [bSang]))[0][0].tittel, JSON.parse((await sistLogget('sang.api')).verdier || '{}'),
+        ], ['Amazing Grace', 'Amazing grace', 'Ny artist', 2, 2, 'B sin sang', { ny: 2, endret: 2 }]);
+        sjekk(`høyst ${SG.MAKS_SANGER_PER_SYNK} sanger om gangen, og en liste`, [
+            (await api(A, 'sanger/synk', { nokkel: lys, metode: 'POST', kropp: { sanger: Array.from({ length: SG.MAKS_SANGER_PER_SYNK + 1 }, (_, i) => ({ tittel: `S${i}` })) } })).json.felt,
+            (await api(A, 'sanger/synk', { nokkel: lys, metode: 'POST', kropp: { sanger: {} } })).json.felt,
+        ], ['sanger', 'sanger']);
+        const langTekst = 'Store Gud, når jeg i undring\n'.repeat(180);
+        r = await api(A, 'sanger/synk', { nokkel: lys, metode: 'POST', kropp: { sanger: Array.from({ length: 20 }, (_, i) => ({ tittel: `Lang ${i}`, tekst: langTekst })) } });
+        sjekk('en kropp over appens vanlige 64 kB går (20 sanger med lang tekst), men over 1 MB er 413 `for-stor`', [
+            r.status, r.json.sanger && r.json.sanger.every((x) => x.handling === 'ny'),
+            (await api(A, 'sanger/synk', { nokkel: lys, metode: 'POST', ra: JSON.stringify({ sanger: [{ tittel: 'x', tekst: 'y'.repeat(1100000) }] }) })).json,
+        ], [200, true, { ok: false, feil: 'for-stor' }]);
+        // Fire samtidige med 30 sanger hver: uten låsen leser de biblioteket mens de andre fortsatt legger inn, og lager de samme
+        // sangene flere ganger (med én sang hver ble forespørslene aldri samtidige nok til å vise det).
+        const samtidigeSanger = Array.from({ length: 30 }, (_, i) => ({ tittel: `Samtidig ${i}` }));
+        const samtidig = await Promise.all([1, 2, 3, 4].map(() => api(A, 'sanger/synk', { nokkel: lys, metode: 'POST', kropp: { sanger: samtidigeSanger } })));
+        const [[{ samtidigeIBiblioteket }]] = await pool.query("SELECT COUNT(*) AS samtidigeIBiblioteket FROM sanger WHERE tenant_id = ? AND tittel LIKE 'Samtidig %'", [A.tenantId]);
+        sjekk('fire samtidige synkroniseringer av de samme 30 nye sangene: hver sang én gang', [
+            samtidig.map((x) => x.status), Number(samtidigeIBiblioteket),
+            samtidig.map((x) => (x.json && x.json.sanger ? [...new Set(x.json.sanger.map((y) => y.handling))].join() : '')).sort(),
+        ], [[200, 200, 200, 200], 30, ['ny', 'uendret', 'uendret', 'uendret']]);
+
+        // ---------------------------------------------------------------
+        overskrift('Skrive-API-et: kjøreplanen');
+        // ---------------------------------------------------------------
+        const planI = async (id = lysId) => (await pool.query(
+            'SELECT id, tittel, type, sang_id, toneart, varighet_min, er_ovelse FROM kjoreplan_items WHERE meeting_id = ? ORDER BY er_ovelse DESC, rekkefolge', [id]))[0].map((x) => ({ ...x }));
+        const nyttPunkt = (kropp, id = lysId) => api(A, `moter/${id}/kjoreplan`, { nokkel: lys, metode: 'POST', kropp });
+        const omtalerFor = await omtaler();
+        await nyttPunkt({ tittel: 'Velkommen', varighetMin: 5, notat: 'Takk @Medlem' });
+        r = await nyttPunkt({ sang: lysSangId, varighetMin: 4, roller: [lyd], etter: 0 });
+        const sangPunkt = (r.json && r.json.punkt) || {};
+        sjekk('nye punkter: et vanlig, og en sang fra biblioteket først (etter: 0) med tittel og type fra sangen og rollen', [
+            r.status, (await planI()).map((p) => [p.tittel, p.type, p.sang_id, p.toneart, p.varighet_min]),
+            [sangPunkt.tittel, sangPunkt.type, sangPunkt.sang && sangPunkt.sang.toneart, sangPunkt.roller, sangPunkt.start],
+        ], [201, [['Store Gud fra Lys', 'sang', lysSangId, null, 4], ['Velkommen', 'annet', null, null, 5]], ['Store Gud fra Lys', 'sang', 'C', [lyd], '11:00']]);
+        const sisteOmtale = (await pool.query("SELECT nokkel, verdier FROM varsler WHERE tenant_id = ? AND user_id = ? AND type = 'omtale' ORDER BY id DESC LIMIT 1",
+            [A.tenantId, A.medlem]))[0][0] || {};
+        const omtaleVerdier = JSON.parse(sisteOmtale.verdier || '{}');
+        sjekk('...i aktivitetsloggen, og @omtalen i notatet varsler om akkurat det punktet, fra nøkkelen', [
+            (await sistLogget('plan.punktLagtTil')).bruker_navn, await omtaler(), sisteOmtale.nokkel, omtaleVerdier.punkt, omtaleVerdier.navn,
+        ], ['Lys (API)', omtalerFor + 1, 'varseltekst.omtalePunkt', 'Velkommen', 'Lys (API)']);
+        sjekk('feil: ukjent type, sang eller rolle fra en annen organisasjon, en øvelse som ikke finnes, et punkt å stå etter som ikke finnes, uten tittel, 0 minutter og et annet møte', [
+            (await nyttPunkt({ tittel: 'X', type: 'tull' })).json.felt, (await nyttPunkt({ sang: bSang })).json.feil, (await nyttPunkt({ tittel: 'X', roller: [rolleB] })).json.feil,
+            (await nyttPunkt({ tittel: 'X', ovelse: true })).json.felt, (await nyttPunkt({ tittel: 'X', etter: 999999999 })).json.feil, (await nyttPunkt({ varighetMin: 5 })).json.felt,
+            (await nyttPunkt({ tittel: 'X', varighetMin: 0 })).json.felt, (await nyttPunkt({ tittel: 'X' }, moteB)).json.feil, (await planI()).length,
+        ], ['type', 'sang', 'rolle', 'ovelse', 'punkt', 'tittel', 'varighetMin', 'finnes-ikke', 2]);
+
+        const sangPunktId = sangPunkt.id || 0;
+        const endrePunkt = (kropp, punktId = sangPunktId) => api(A, `moter/${lysId}/kjoreplan/${punktId}`, { nokkel: lys, metode: 'PATCH', kropp });
+        r = await endrePunkt({ varighetMin: 6 });
+        sjekk('endre varigheten: sangens toneart blir ikke punktets egen (arven står)', [r.status, (await planI())[0].toneart, (await planI())[0].varighet_min, r.json.punkt && r.json.punkt.sang.toneart],
+            [200, null, 6, 'C']);
+        r = await endrePunkt({ toneart: 'D', roller: [] });
+        sjekk('egen toneart og ingen roller, i aktivitetsloggen', [(await planI())[0].toneart, r.json.punkt && r.json.punkt.roller, (await sistLogget('plan.punktEndret')).bruker_navn], ['D', [], 'Lys (API)']);
+        await endrePunkt({ sang: null, toneart: null, tittel: 'Fritekst' });
+        sjekk('koble fra sangen og tømme tonearten med null', [(await planI())[0].sang_id, (await planI())[0].toneart, (await planI())[0].tittel], [null, null, 'Fritekst']);
+        const annetPunkt = (await meetingsRepo.finn(A.tenantId, mote)).kjoreplan[0].id;
+        const annetTittel = (await pool.query('SELECT tittel FROM kjoreplan_items WHERE id = ?', [annetPunkt]))[0][0].tittel;
+        sjekk('et punkt i et annet møte: 404, og det er urørt', [
+            (await endrePunkt({ tittel: 'Kapret' }, annetPunkt)).json.feil,
+            (await api(A, `moter/${lysId}/kjoreplan/${annetPunkt}`, { nokkel: lys, metode: 'DELETE' })).json.feil,
+            (await pool.query('SELECT tittel FROM kjoreplan_items WHERE id = ?', [annetPunkt]))[0][0].tittel,
+        ], ['finnes-ikke', 'finnes-ikke', annetTittel]);
+
+        const [forstId, andreId] = (await planI()).map((p) => p.id);
+        r = await api(A, `moter/${lysId}/kjoreplan/rekkefolge`, { nokkel: lys, metode: 'PUT', kropp: { punkter: [andreId, forstId] } });
+        sjekk('ny rekkefølge, med klokkeslettene', [r.status, r.json.kjoreplan && r.json.kjoreplan.map((p) => [p.id, p.start])], [200, [[andreId, '11:00'], [forstId, '11:05']]]);
+        await meetingsRepo.settOvelse(A.tenantId, lysId, { dato: nyDato, tid: '09:00' });
+        r = await nyttPunkt({ tittel: 'Lydsjekk', ovelse: true });
+        const ovelsePunkt = (r.json && r.json.punkt && r.json.punkt.id) || 0;
+        sjekk('et punkt i øvelsen; en rekkefølge som blander øvelsen og møtet eller har et annet møtes punkt: 400 `punkt`', [
+            (await planI()).filter((p) => p.er_ovelse).map((p) => p.tittel),
+            (await api(A, `moter/${lysId}/kjoreplan/rekkefolge`, { nokkel: lys, metode: 'PUT', kropp: { punkter: [forstId, ovelsePunkt] } })).json.feil,
+            (await api(A, `moter/${lysId}/kjoreplan/rekkefolge`, { nokkel: lys, metode: 'PUT', kropp: { punkter: [forstId, annetPunkt] } })).json,
+        ], [['Lydsjekk'], 'punkt', { ok: false, feil: 'punkt', punkt: annetPunkt }]);
+        r = await api(A, `moter/${lysId}/kjoreplan/${forstId}`, { nokkel: lys, metode: 'DELETE' });
+        sjekk('slette et punkt, og en gang til: 404', [r.status, (await planI()).some((p) => p.id === forstId),
+            (await api(A, `moter/${lysId}/kjoreplan/${forstId}`, { nokkel: lys, metode: 'DELETE' })).status, (await sistLogget('plan.punktSlettet')).bruker_navn], [200, false, 404, 'Lys (API)']);
+
+        await pool.query("INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, 'kjoreplan', 'master'), (?, 'sanger', 'master')", [A.tenantId, A.tenantId]);
+        sjekk('uten Kjøreplan og Sanger: 404 for punktene og sangene, og møtene virker', [
+            (await nyttPunkt({ tittel: 'X' })).json.feil, (await api(A, 'sanger', { nokkel: lys, metode: 'POST', kropp: { tittel: 'X' } })).json.feil,
+            (await api(A, `moter/${lysId}`, { nokkel: lys, metode: 'PATCH', kropp: { tittel: 'Uten kjøreplan' } })).status,
+        ], ['modul', 'modul', 200]);
+        await pool.query('DELETE FROM tenant_moduler_av WHERE tenant_id = ?', [A.tenantId]);
+        await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 1 DAY WHERE id = ?', [A.tenantId]);
+        sjekk('i en demo er skrive-API-et stengt', (await api(A, 'moter', { nokkel: lys, metode: 'POST', kropp: nyttFraLys })).status, 403);
+        await pool.query('UPDATE tenants SET demo_utloper = NULL WHERE id = ?', [A.tenantId]);
 
         overskrift('Takstgrensen (til slutt: den stenger IP-en i et minutt)');
         let sist = 0;

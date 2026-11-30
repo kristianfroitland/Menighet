@@ -86,7 +86,7 @@ We own and run the servers, the database and the backups ourselves, in Norway. I
 | SMTP2GO (Sand Dune Mail Ltd) | Sends email from Showflow: invitations, reminders and notifications | New Zealand. Data about users in the EEA is stored in the EEA |
 | Apple, Google or Mozilla | Deliver push notifications to your device when you have turned them on. The content is encrypted, so they cannot read it | Depends on your device, including the USA |
 
-If the church has turned on sign-in with Google or Microsoft, it is the church's own setup with that provider that is used. If the church has connected Showflow to another system with the API or webhooks, data is fetched by or sent to that system because the church has asked for it. That system is the church's responsibility.
+If the church has turned on sign-in with Google or Microsoft, it is the church's own setup with that provider that is used. If the church has connected Showflow to another system with the API or webhooks, data is fetched, sent or changed by that system because the church has asked for it. That system is the church's responsibility.
 
 ## 6. Transfers out of the EEA
 

@@ -3522,14 +3522,25 @@ async function kjor() {
         const tabell = (sprak, re, del = 'resten') => [...deler(sprak)[del].matchAll(re)].map((x) => x.slice(1).join(':'));
         const HENDELSE_RAD = /<tr><td><code>([a-z]+\.[a-z]+)<\/code><\/td>/g;
         const FEIL_RAD = /<tr><td><code>([a-z-]+)<\/code><\/td><td>(\d{3})<\/td>/g;
-        const koderI = (fil) => {
-            const kilde = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', fil), 'utf8');
+        // Lese- og skrive-API-et (v1.98) har én feiltabell, så kodene fra begge filene.
+        const koderI = (...filer) => {
+            const kilde = filer.map((fil) => fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', fil), 'utf8')).join('\n');
             return [...new Set([...kilde.matchAll(/feil\(res, (\d{3}), '([a-z-]+)'/g)].map((x) => `${x[2]}:${x[1]}`))].sort();
         };
-        const koderIKoden = koderI('apiData.js');
+        const koderIKoden = koderI('apiData.js', 'apiSkriv.js');
         sjekk('API-dokumentasjonen: hendelsestabellen er hendelsene koden har, og feiltabellen feilkodene med status, på begge språk', [
             tabell('nb', HENDELSE_RAD), tabell('en', HENDELSE_RAD), tabell('nb', FEIL_RAD).sort(), tabell('en', FEIL_RAD).sort(), koderIKoden.length >= 7,
         ], [W.HENDELSER, W.HENDELSER, koderIKoden, koderIKoden, true]);
+        const SG = require('../src/routes/apiSkriv').GRENSER;
+        const tusen = (n, skille) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, skille);
+        sjekk('...og skrive-API-et (v1.98): feilkodene fra begge filene, og grensene er kodens egne', [
+            koderI('apiSkriv.js').length >= 8 && koderI('apiSkriv.js').every((k) => koderIKoden.includes(k)),
+            SG.MAKS_KROPP === '1mb' && apiNb.includes('høyst 1 MB') && apiEn.includes('at most 1 MB'),
+            apiNb.includes(`høyst ${tusen(SG.MAKS_TEKST, ' ')} tegn`) && apiEn.includes(`at most ${tusen(SG.MAKS_TEKST, ',')} characters`),
+            apiNb.includes(`høyst ${tusen(SG.MAKS_INFORMASJON, ' ')} tegn`) && apiEn.includes(`at most ${tusen(SG.MAKS_INFORMASJON, ',')} characters`),
+            apiNb.includes(`Høyst ${SG.MAKS_SANGER_PER_SYNK} sanger per synkronisering`) && apiEn.includes(`At most ${SG.MAKS_SANGER_PER_SYNK} songs per sync`),
+            ['moter-skriv', 'sanger-skriv'].every((o) => I.OMFANG.includes(o)),
+        ], [true, true, true, true, true, true]);
         const liveKoder = koderI('api.js');
         sjekk('...og Stream Deck-delen (v1.96): én del på hvert språk, og feiltabellen er nøyaktig kodene i src/routes/api.js med status', [
             deler('nb').antallLive, deler('en').antallLive, tabell('nb', FEIL_RAD, 'live').sort(), tabell('en', FEIL_RAD, 'live').sort(), liveKoder.length >= 9,

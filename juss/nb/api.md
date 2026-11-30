@@ -1,29 +1,33 @@
 ---
 tittel: API og webhooks for Showflow
-versjon: 1.1
-gjelder-fra: 2026-11-22
+versjon: 1.2
+gjelder-fra: 2026-11-30
 status: publisert
 ---
 
-Med API-et kan et annet system lese møter, bemanning, personer og sanger fra en menighets Showflow. Med webhooks får systemet beskjed med én gang noe endres. Begge krever at menighetens administrator har satt det opp under Innstillinger → Integrasjoner.
+Med API-et kan et annet system lese møter, bemanning, personer og sanger fra en menighets Showflow, og lage og endre møter, bemanning, kjøreplaner og sanger. Med webhooks får systemet beskjed med én gang noe endres. Begge krever at menighetens administrator har satt det opp under Innstillinger → Integrasjoner.
 
 ## Kort fortalt
 
-- API-et er bare for lesing. Svarene er JSON.
-- Hver nøkkel hører til én menighet og har et omfang: det den får lese.
+- API-et kan lese og skrive. Det som sendes og svarene, er JSON.
+- Hver nøkkel hører til én menighet og har et omfang: det den får lese og endre.
 - En webhook er en adresse dere velger. Showflow sender en signert melding dit når noe av det dere har valgt, skjer.
 - Feltnavnene er på norsk, som i resten av Showflow.
 - Til Stream Deck, Companion og OBS finnes et eget API med personens egen nøkkel. Det kan også styre møtet. Se «Stream Deck, Companion og OBS» nederst.
 
 ## Nøkler og omfang
 
-Administratoren lager en nøkkel og velger hva den får lese. Nøkkelen vises bare én gang. Gi hvert system sin egen nøkkel, så kan dere slette den uten å røre de andre.
+Administratoren lager en nøkkel og velger hva den får lese og endre. Nøkkelen vises bare én gang. Gi hvert system sin egen nøkkel, så kan dere slette den uten å røre de andre.
 
 | Omfang | Gir tilgang til |
 |---|---|
 | `moter` | Møter, kjøreplaner, øvelser, bemanning med navn og svar, og rollene |
 | `personer` | Personene i menigheten, med e-post, telefon, tilgang og vanlige roller |
 | `sanger` | Sangbiblioteket: tittel, artist, CCLI-nummer, toneart, tempo og taktart. Ikke tekst og akkorder |
+| `moter-skriv` | Lage og endre møter, sette bemanning og endre kjøreplanene. Se «Skrive» |
+| `sanger-skriv` | Legge inn og endre sanger i sangbiblioteket, også teksten. Se «Skrive» |
+
+Et skriveomfang gir ikke lesing. Skal en nøkkel både lese og endre møter, trenger den `moter` og `moter-skriv`.
 
 Nøkkelen gir aldri personlige notater, private samtaler, designbestillinger, merknader på svar eller administratorens merknad om en person.
 
@@ -44,7 +48,15 @@ Har menigheten eget domene, virker også `https://<domenet>/api/v1`. Et vellykke
 | `omfang` | 403 | Nøkkelen har ikke omfanget som trengs |
 | `modul` | 404 | Menigheten har ikke denne delen av Showflow |
 | `periode` | 400 | `fra` eller `til` er ikke en gyldig dato, eller perioden er for lang |
-| `finnes-ikke` | 404 | Møtet finnes ikke i menigheten |
+| `finnes-ikke` | 404 | Møtet, punktet eller sangen finnes ikke i menigheten |
+| `felt` | 400 | Et felt mangler eller er ugyldig. Navnet står i `felt` |
+| `json` | 400 | Det som er sendt, er ikke et JSON-objekt med `Content-Type: application/json` |
+| `rolle` | 400 | En rolle hører ikke til møtet. Id-en står i `rolle` |
+| `person` | 400 | En person finnes ikke i menigheten eller er deaktivert. Id-en står i `person` |
+| `sang` | 400 | Sangen finnes ikke i sangbiblioteket |
+| `punkt` | 400 | Et punkt hører ikke til lista. Id-en står i `punkt` |
+| `opptatt` | 409 | En annen synkronisering av sangene pågår. Prøv igjen |
+| `for-stor` | 413 | Det som er sendt, er større enn 1 MB |
 | `for-mange` | 429 | For mange forespørsler. Vent et minutt |
 | `intern` | 500 | Noe gikk galt hos oss. Prøv igjen senere |
 
@@ -95,11 +107,101 @@ Et møte fra `GET /moter/{id}` ser slik ut (forkortet):
 - `start` er når punktet begynner, regnet fra varighetene. Den er `null` når ingen punkter har varighet.
 - `planPublisert` er `false` når kjøreplanen er et utkast. Nøkkelen ser utkastet, som en administrator gjør.
 
+## Skrive
+
+Med omfangene `moter-skriv` og `sanger-skriv` kan et system, som et presentasjonsprogram, lage og endre. Send JSON med overskriften `Content-Type: application/json`.
+
+| Adresse | Omfang | Gjør |
+|---|---|---|
+| `POST /moter` | `moter-skriv` | Lager et møte. Svarer med møtet som `GET /moter/{id}` |
+| `PATCH /moter/{id}` | `moter-skriv` | Endrer `dato`, `tid`, `tittel` eller `informasjon` |
+| `PUT /moter/{id}/bemanning` | `moter-skriv` | Setter hvem som står i rollene som sendes. De andre rollene røres ikke |
+| `POST /moter/{id}/kjoreplan` | `moter-skriv` | Legger til et punkt, også en sang fra sangbiblioteket |
+| `PATCH /moter/{id}/kjoreplan/{punkt}` | `moter-skriv` | Endrer et punkt |
+| `DELETE /moter/{id}/kjoreplan/{punkt}` | `moter-skriv` | Sletter et punkt |
+| `PUT /moter/{id}/kjoreplan/rekkefolge` | `moter-skriv` | Gir punktene en ny rekkefølge |
+| `POST /sanger` | `sanger-skriv` | Legger inn en sang |
+| `PATCH /sanger/{id}` | `sanger-skriv` | Endrer en sang |
+| `POST /sanger/synk` | `sanger-skriv` | Legger inn eller oppdaterer mange sanger, og finner igjen dem som finnes |
+
+Det som endres gjennom API-et, følger de samme reglene som i appen:
+
+- Det står i aktivitetsloggen med nøkkelens navn og «(API)».
+- Den som settes på en vakt, får varsel og svarer ja eller nei som vanlig. Den som tas av, får beskjed. En @omtale i informasjonen eller et notat varsler den som er nevnt.
+- Webhookene sendes. Møtehendelsene har `kilde: "api"`, så systemet kan kjenne igjen sine egne endringer.
+- Møter og sanger slettes ikke gjennom API-et. Det gjøres i appen.
+
+Felles for alle:
+
+- `PATCH` endrer bare feltene som sendes. `null` tømmer et felt som kan være tomt.
+- Er et felt feil, svarer API-et 400 `felt` med navnet i `felt`, og ingenting er endret.
+- Svaret har det som ble laget eller endret, i samme form som lese-API-et.
+
+### Møter
+
+```
+curl -X POST https://showflow.church/t/menigheten/api/v1/moter \
+  -H "Authorization: Bearer sfk_..." -H "Content-Type: application/json" \
+  -d '{ "dato": "2026-12-06", "tid": "11:00", "tittel": "Gudstjeneste", "informasjon": "Ta med kaffe." }'
+```
+
+- `dato` og `tid` må være med når møtet lages. `tittel` og `informasjon` kan stå tomme.
+- Et nytt møte får menighetens faste oppgaver på kjøkkenet, og kjøreplanen er et utkast når menigheten har valgt det.
+- Flyttes møtet til en annen dag, følger øvelsen med.
+
+### Bemanning
+
+```
+PUT /moter/42/bemanning
+{ "roller": [ { "rolle": 3, "personer": [12, 15] }, { "rolle": 4, "personer": [] } ] }
+```
+
+- `rolle` er en id fra `GET /roller` eller fra møtets `bemanning`. `personer` er id-er fra `GET /personer`. En tom liste tømmer rollen.
+- Bare aktive og inviterte personer kan settes på. Et ja eller nei som er gitt, står så lenge personen står i rollen.
+- En som har meldt fravær den dagen, settes ikke på og står i `oversett` i svaret. En person i to roller er lov, og står i `dobbeltbooket`.
+
+### Kjøreplanen
+
+Et punkt har feltene `tittel`, `type`, `sang`, `varighetMin`, `notat`, `toneart`, `tempoBpm`, `taktart` og `roller`. Et nytt punkt kan også ha `ovelse` og `etter`.
+
+- `type` er `sang`, `tale`, `bonn`, `nadverd`, `pause`, `annonsering` eller `annet`.
+- `sang` er id-en til en sang i sangbiblioteket. Mangler `tittel`, brukes sangens, og typen blir `sang`. `null` kobler punktet fra sangen.
+- `toneart`, `tempoBpm` og `taktart` på et punkt med sang gjelder bare dette møtet. Uten dem gjelder sangens.
+- `roller` er rollene punktet angår. En tom liste betyr alle.
+- `ovelse: true` legger punktet i øvelsen. Møtet må ha en øvelse.
+- `etter` er id-en til punktet det nye skal stå etter, eller `0` for først. Uten `etter` kommer punktet sist.
+- Rekkefølgen sendes som `{ "punkter": [302, 301] }`, med punktene fra én liste: møtet eller øvelsen. Punkter som ikke er med, kommer sist.
+
+### Sanger
+
+En sang har feltene `tittel`, `artist`, `ccli`, `toneart`, `tempoBpm` og `taktart`, og teksten som `tekst` eller `chordpro`:
+
+- `tekst` er ren sangtekst. En linje med bare `[Vers 1]` blir en overskrift, og andre hakeparenteser blir vanlige parenteser, så de ikke leses som akkorder.
+- `chordpro` er ChordPro med akkorder, og lagres som det er.
+- Teksten erstatter den som står, også akkorder som er skrevet inn i Showflow. API-et gir aldri ut teksten igjen.
+
+`POST /sanger/synk` tar en liste og finner igjen sangene som finnes:
+
+```
+POST /sanger/synk
+{ "sanger": [
+  { "id": 9, "tittel": "Store Gud", "ccli": "14181", "tekst": "[Vers 1]\nStore Gud, når jeg i undring ..." },
+  { "tittel": "Ny sang", "artist": "Lovsangsteamet" }
+] }
+```
+
+- Hver sang finnes igjen på `id` når den er sendt, ellers på CCLI-nummeret, ellers på tittelen, uten forskjell på store og små bokstaver.
+- Svaret har én rad per sang med `nr` (plassen i lista) og `handling`: `ny`, `endret`, `uendret`, `tvetydig` (flere sanger passer, og ingenting er gjort) eller `feil` (med koden i `feil`).
+- Ta vare på `id` fra svaret og send den neste gang. Da treffer det alltid riktig sang, også når to sanger har samme tittel.
+- To sanger med samme tittel i den samme forespørselen blir to sanger.
+
 ## Grenser
 
 - 300 forespørsler i minuttet per nøkkel.
 - 60 feil i minuttet fra samme adresse før den stenges et minutt.
 - Høyst 10 nøkler og 10 webhooks per menighet.
+- Det som sendes, kan være høyst 1 MB. En sangtekst kan ha høyst 50 000 tegn, og informasjon og notater høyst 10 000 tegn.
+- Høyst 50 sanger per synkronisering. Synkroniseringene for en menighet går én om gangen.
 
 ## Webhooks
 
@@ -107,7 +209,7 @@ En webhook er en https-adresse og en liste med hendelser. Når en av dem skjer, 
 
 | Hendelse | Når |
 |---|---|
-| `mote.opprettet` | Et møte er laget, i appen, av en fast serie eller fra kalenderen |
+| `mote.opprettet` | Et møte er laget, i appen, av en fast serie, fra kalenderen eller gjennom API-et |
 | `mote.endret` | Dato, tid, tittel eller informasjon er endret, eller møtet er borte fra kalenderen det kom fra (`avlyst`) |
 | `mote.slettet` | Et møte er slettet |
 | `bemanning.endret` | Noen er satt på eller tatt av et møte |
@@ -131,7 +233,7 @@ En webhook er en https-adresse og en liste med hendelser. Når en av dem skjer, 
 }
 ```
 
-- Møtehendelsene har `data.mote` og `data.kilde`: `app`, `serie` eller `kalender`.
+- Møtehendelsene har `data.mote` og `data.kilde`: `app`, `serie`, `kalender` eller `api`.
 - `bemanning.svar` har `data.rolle`, `data.person` og `data.svar` (`bekreftet` eller `avslatt`). Merknaden på svaret er ikke med.
 - `plan.publisert` har bare `data.mote`.
 - Meldingen har navn på møter, roller og personer, men aldri e-post eller telefon. Trenger systemet mer, kan det spørre API-et.

@@ -13,7 +13,8 @@ const { krypter, dekrypter } = require('../krypto');
 
 const MAKS_NOKLER = 10;
 const MAKS_WEBHOOKS = 10;
-const OMFANG = ['moter', 'personer', 'sanger'];
+// Lesing (v1.91) og skriving (v1.98, src/routes/apiSkriv.js). Et skriveomfang gir ikke lesing.
+const OMFANG = ['moter', 'personer', 'sanger', 'moter-skriv', 'sanger-skriv'];
 
 // ---------- API-nøkler ----------
 

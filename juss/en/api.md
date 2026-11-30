@@ -1,29 +1,33 @@
 ---
 tittel: API and webhooks for Showflow
-versjon: 1.1
-gjelder-fra: 2026-11-22
+versjon: 1.2
+gjelder-fra: 2026-11-30
 status: publisert
 ---
 
-With the API, another system can read services, scheduling, people and songs from a church's Showflow. With webhooks, the system is told as soon as something changes. Both require the church's administrator to set them up under Settings → Integrations.
+With the API, another system can read services, scheduling, people and songs from a church's Showflow, and create and change services, scheduling, run sheets and songs. With webhooks, the system is told as soon as something changes. Both require the church's administrator to set them up under Settings → Integrations.
 
 ## In short
 
-- The API is read-only. The responses are JSON.
-- Each key belongs to one church and has a scope: what it may read.
+- The API can read and write. What you send and the responses are JSON.
+- Each key belongs to one church and has a scope: what it may read and change.
 - A webhook is an address you choose. Showflow sends a signed message there when something you have chosen happens.
 - The field names are Norwegian, as in the rest of Showflow.
 - For Stream Deck, Companion and OBS there is a separate API with the person's own key. It can also control the service. See “Stream Deck, Companion and OBS” at the bottom.
 
 ## Keys and scopes
 
-The administrator creates a key and chooses what it may read. The key is shown only once. Give each system its own key, so you can delete it without touching the others.
+The administrator creates a key and chooses what it may read and change. The key is shown only once. Give each system its own key, so you can delete it without touching the others.
 
 | Scope | Gives access to |
 |---|---|
 | `moter` | Services, run sheets, rehearsals, scheduling with names and answers, and the roles |
 | `personer` | The people in the church, with email, phone, access and usual roles |
 | `sanger` | The song library: title, artist, CCLI number, key, tempo and time signature. Not lyrics and chords |
+| `moter-skriv` | Create and change services, set the scheduling and change the run sheets. See “Writing” |
+| `sanger-skriv` | Add and change songs in the song library, including the lyrics. See “Writing” |
+
+A write scope does not give reading. A key that should both read and change services needs `moter` and `moter-skriv`.
 
 A key never gives personal notes, private conversations, design orders, notes on answers or the administrator's note about a person.
 
@@ -44,7 +48,15 @@ If the church has its own domain, `https://<domain>/api/v1` works too. A success
 | `omfang` | 403 | The key does not have the scope needed |
 | `modul` | 404 | The church does not have this part of Showflow |
 | `periode` | 400 | `fra` or `til` is not a valid date, or the period is too long |
-| `finnes-ikke` | 404 | The service does not exist in the church |
+| `finnes-ikke` | 404 | The service, item or song does not exist in the church |
+| `felt` | 400 | A field is missing or invalid. Its name is in `felt` |
+| `json` | 400 | What was sent is not a JSON object with `Content-Type: application/json` |
+| `rolle` | 400 | A role does not belong to the service. Its id is in `rolle` |
+| `person` | 400 | A person does not exist in the church or is deactivated. Their id is in `person` |
+| `sang` | 400 | The song does not exist in the song library |
+| `punkt` | 400 | An item does not belong to the list. Its id is in `punkt` |
+| `opptatt` | 409 | Another sync of the songs is running. Try again |
+| `for-stor` | 413 | What was sent is larger than 1 MB |
 | `for-mange` | 429 | Too many requests. Wait a minute |
 | `intern` | 500 | Something went wrong on our side. Try again later |
 
@@ -95,11 +107,101 @@ A service from `GET /moter/{id}` looks like this (shortened):
 - `start` is when the item begins, calculated from the durations. It is `null` when no items have a duration.
 - `planPublisert` is `false` when the run sheet is a draft. The key sees the draft, as an administrator does.
 
+## Writing
+
+With the scopes `moter-skriv` and `sanger-skriv`, a system such as a presentation program can create and change things. Send JSON with the header `Content-Type: application/json`.
+
+| Address | Scope | Does |
+|---|---|---|
+| `POST /moter` | `moter-skriv` | Creates a service. Responds with the service as `GET /moter/{id}` |
+| `PATCH /moter/{id}` | `moter-skriv` | Changes `dato`, `tid`, `tittel` or `informasjon` |
+| `PUT /moter/{id}/bemanning` | `moter-skriv` | Sets who is in the roles that are sent. The other roles are not touched |
+| `POST /moter/{id}/kjoreplan` | `moter-skriv` | Adds an item, also a song from the song library |
+| `PATCH /moter/{id}/kjoreplan/{item}` | `moter-skriv` | Changes an item |
+| `DELETE /moter/{id}/kjoreplan/{item}` | `moter-skriv` | Deletes an item |
+| `PUT /moter/{id}/kjoreplan/rekkefolge` | `moter-skriv` | Puts the items in a new order |
+| `POST /sanger` | `sanger-skriv` | Adds a song |
+| `PATCH /sanger/{id}` | `sanger-skriv` | Changes a song |
+| `POST /sanger/synk` | `sanger-skriv` | Adds or updates many songs, and finds the ones that already exist |
+
+What is changed through the API follows the same rules as in the app:
+
+- It is in the activity log with the key's name and “(API)”.
+- Someone put on an assignment gets a notification and answers yes or no as usual. Someone taken off is told. An @mention in the information or a note notifies the person mentioned.
+- The webhooks are sent. The service events have `kilde: "api"`, so the system can recognise its own changes.
+- Services and songs are not deleted through the API. That is done in the app.
+
+For all of them:
+
+- `PATCH` only changes the fields that are sent. `null` empties a field that may be empty.
+- If a field is wrong, the API responds 400 `felt` with its name in `felt`, and nothing is changed.
+- The response has what was created or changed, in the same form as the read API.
+
+### Services
+
+```
+curl -X POST https://showflow.church/t/your-church/api/v1/moter \
+  -H "Authorization: Bearer sfk_..." -H "Content-Type: application/json" \
+  -d '{ "dato": "2026-12-06", "tid": "11:00", "tittel": "Sunday service", "informasjon": "Bring coffee." }'
+```
+
+- `dato` and `tid` are required when the service is created. `tittel` and `informasjon` may be empty.
+- A new service gets the church's usual kitchen tasks, and its run sheet is a draft when the church has chosen that.
+- If the service is moved to another day, the rehearsal moves with it.
+
+### Scheduling
+
+```
+PUT /moter/42/bemanning
+{ "roller": [ { "rolle": 3, "personer": [12, 15] }, { "rolle": 4, "personer": [] } ] }
+```
+
+- `rolle` is an id from `GET /roller` or from the service's `bemanning`. `personer` are ids from `GET /personer`. An empty list empties the role.
+- Only active and invited people can be scheduled. A yes or no that has been given stands as long as the person stays in the role.
+- Someone who has registered an absence that day is not scheduled and is listed in `oversett` in the response. One person in two roles is allowed, and is listed in `dobbeltbooket`.
+
+### Run sheet
+
+An item has the fields `tittel`, `type`, `sang`, `varighetMin`, `notat`, `toneart`, `tempoBpm`, `taktart` and `roller`. A new item can also have `ovelse` and `etter`.
+
+- `type` is `sang`, `tale`, `bonn`, `nadverd`, `pause`, `annonsering` or `annet`.
+- `sang` is the id of a song in the song library. If `tittel` is missing, the song's is used, and the type becomes `sang`. `null` unlinks the item from the song.
+- `toneart`, `tempoBpm` and `taktart` on an item with a song only apply to this service. Without them, the song's apply.
+- `roller` are the roles the item concerns. An empty list means everyone.
+- `ovelse: true` puts the item in the rehearsal. The service must have a rehearsal.
+- `etter` is the id of the item the new one should follow, or `0` for first. Without `etter` the item comes last.
+- The order is sent as `{ "punkter": [302, 301] }`, with the items from one list: the service or the rehearsal. Items that are not included come last.
+
+### Songs
+
+A song has the fields `tittel`, `artist`, `ccli`, `toneart`, `tempoBpm` and `taktart`, and the lyrics as `tekst` or `chordpro`:
+
+- `tekst` is plain lyrics. A line with only `[Verse 1]` becomes a heading, and other square brackets become ordinary brackets, so they are not read as chords.
+- `chordpro` is ChordPro with chords, and is stored as it is.
+- The lyrics replace what is there, including chords written in Showflow. The API never gives the lyrics out again.
+
+`POST /sanger/synk` takes a list and finds the songs that already exist:
+
+```
+POST /sanger/synk
+{ "sanger": [
+  { "id": 9, "tittel": "How Great Thou Art", "ccli": "14181", "tekst": "[Verse 1]\nO Lord my God, when I in awesome wonder ..." },
+  { "tittel": "New song", "artist": "The worship team" }
+] }
+```
+
+- Each song is found by `id` when it is sent, otherwise by its CCLI number, otherwise by its title, ignoring upper and lower case.
+- The response has one row per song with `nr` (its place in the list) and `handling`: `ny` (new), `endret` (changed), `uendret` (unchanged), `tvetydig` (several songs match, and nothing was done) or `feil` (with the code in `feil`).
+- Keep the `id` from the response and send it next time. Then it always hits the right song, also when two songs have the same title.
+- Two songs with the same title in the same request become two songs.
+
 ## Limits
 
 - 300 requests per minute per key.
 - 60 errors per minute from the same address before it is blocked for a minute.
 - At most 10 keys and 10 webhooks per church.
+- What is sent can be at most 1 MB. Lyrics can have at most 50,000 characters, and information and notes at most 10,000 characters.
+- At most 50 songs per sync. The syncs for a church run one at a time.
 
 ## Webhooks
 
@@ -107,7 +209,7 @@ A webhook is an https address and a list of events. When one of them happens, Sh
 
 | Event | When |
 |---|---|
-| `mote.opprettet` | A service was created, in the app, by a recurring series or from the calendar |
+| `mote.opprettet` | A service was created, in the app, by a recurring series, from the calendar or through the API |
 | `mote.endret` | Date, time, title or information changed, or the service is gone from the calendar it came from (`avlyst`) |
 | `mote.slettet` | A service was deleted |
 | `bemanning.endret` | Someone was added to or removed from a service |
@@ -131,7 +233,7 @@ A webhook is an https address and a list of events. When one of them happens, Sh
 }
 ```
 
-- The service events have `data.mote` and `data.kilde`: `app`, `serie` or `kalender`.
+- The service events have `data.mote` and `data.kilde`: `app`, `serie`, `kalender` or `api`.
 - `bemanning.svar` has `data.rolle`, `data.person` and `data.svar` (`bekreftet` or `avslatt`). The note on the answer is not included.
 - `plan.publisert` only has `data.mote`.
 - The message has the names of services, roles and people, but never email or phone. If the system needs more, it can ask the API.

@@ -51,6 +51,8 @@ const HANDLINGER = {
     'sang.arkivert': { nokkel: 'aktivitet.sangArkivert', kategori: 'innhold' },
     'sang.hentetFram': { nokkel: 'aktivitet.sangHentetFram', kategori: 'innhold' },
     'sang.slettet': { nokkel: 'aktivitet.sangSlettet', kategori: 'innhold' },
+    // Sanger lagt inn eller endret gjennom skrive-API-et (v1.98): én linje per forespørsel, ikke per sang.
+    'sang.api': { nokkel: 'aktivitet.sangApi', kategori: 'innhold' },
     'mal.slettet': { nokkel: 'aktivitet.malSlettet', kategori: 'innhold' },
     'innstillinger.sso': { nokkel: 'aktivitet.innstSso', kategori: 'innstillinger' },
     'innstillinger.smtp': { nokkel: 'aktivitet.innstSmtp', kategori: 'innstillinger' },

@@ -135,6 +135,9 @@ app.use((req, res, next) => {
     next();
 });
 
+// Skrive-API-et (v1.98): sangtekster i bulk trenger mer enn 64 kB, og en feil i JSON-en skal svare med JSON. Bare
+// skriveadressene (/api/v1/moter og /api/v1/sanger); kroppen er lest når parserne under kommer dit.
+app.use(require('./src/routes/apiSkriv').lesJson);
 app.use(express.urlencoded({ extended: false }));
 // Chatten sender meldinger, reaksjoner og lesekvitteringer som JSON via fetch.
 // Grensen er satt bevisst: den største lovlige kroppen her er én chatmelding
@@ -300,6 +303,8 @@ tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes
 // Lese-API-et med organisasjonens nøkler (v1.91, src/routes/apiData.js). Først: det svarer bare på sine egne adresser,
 // og resten går videre til Stream Deck-API-et under. Modulen sjekkes i ruten, så den kan svare med JSON.
 tenantRouter.use('/api/v1', require('./src/routes/apiData'));
+// Skrive-API-et (v1.98, src/routes/apiSkriv.js): samme nøkler, egne omfang. Heller ikke det har en «alt annet».
+tenantRouter.use('/api/v1', require('./src/routes/apiSkriv'));
 // Stream Deck / Companion (v1.77): bare med personens nøkkel, aldri økten. Se src/routes/api.js. Modulen Kjøreplan sjekkes
 // i ruten fra 1.96, så den kan svare med JSON som lese-API-et.
 tenantRouter.use('/api/v1', require('./src/routes/api'));

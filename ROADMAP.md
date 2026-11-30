@@ -1,6 +1,6 @@
 # Veikart
 
-Status per 21. november 2026, v1.95.0. Erstatter `MANGLER.md` (sist oppdatert
+Status per 30. november 2026, v1.98.0. Erstatter `MANGLER.md` (sist oppdatert
 i v1.7.0, og full av ting som er bygget for lenge siden).
 
 Alt her er kontrollert mot koden, ikke skrevet etter hukommelsen. Står noe som
@@ -161,8 +161,10 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
    knapper; testet mot en ekte lokal Showflow). ⚑ **Gjenstår:** prøve den i ekte Companion, og om den skal publiseres hos
    Bitfocus (eget GitHub-repo og deres gjennomgang) eller deles som fil.
 4. ~~**API og webhooks**~~ — **gjort i 1.91.0** (organisasjonens nøkler med omfang, lese-API for møter, bemanning, personer og
-   sanger, og signerte webhooks med nye forsøk; dokumentasjon på `/api-docs`). **Gjenstår:** skriving gjennom API-et (lage
-   møter, sette bemanning), og hendelser for kjøreplanendringer og personer. Ikke prøvd mot en ekte mottaker på nett.
+   sanger, og signerte webhooks med nye forsøk; dokumentasjon på `/api-docs`). ~~Skriving gjennom API-et~~ **gjort i 1.98.0**
+   (lage og endre møter, bemanning, kjøreplanens punkter og sangbiblioteket med tekst; valgt av brukeren 30. nov 2026 for Lys).
+   **Gjenstår:** knappen i Lys som sender sangene og kjøreplanen (venter på at den andre økten i Lys er ferdig), hendelser for
+   kjøreplanendringer og personer, og å prøve det mot en ekte mottaker på nett.
 5. **Varsler til Slack/Teams** (M) — bygger på webhookene fra 1.91: Slack og Teams vil ha sitt eget format, så det
    trengs et valg av format per webhook.
 6. **SMS-varsler** (M) ⚑ — for dem som ikke bruker appen eller e-post. Koster per
@@ -172,6 +174,12 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 8. **Ekte DNS-verifisering av egendomener** (M) — 1.43.1 hindrer at noen tar
    installasjonens eget navn, men ikke at noen skriver inn et domene de ikke rår
    over (ufarlig til DNS for det faktisk peker hit).
+9. **Tidsbruk over flere møter** (M) — ~~tidsbruken per møte~~ er **gjort i 1.97.0** (når hvert punkt startet og sluttet,
+   mot planen da punktet startet, siden «Tidsbruk» under «Under møtet»). Valgt av brukeren 29. nov 2026: oversikten over
+   flere møter kommer senere, f.eks. hvilke punkter som pleier å sprekke, og snittet for samme slags møte. Tidene finnes
+   bare for møter kjørt fra 1.97.0.
+10. ~~**Beskjed til scenen**~~ — **gjort i 1.97.0** (fra kontrollrommet til sceneklokka, med størrelse, farge og plassering,
+   også uten nett). Ikke prøvd på en ekte sceneskjerm.
 
 ---
 
@@ -252,7 +260,9 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
 
 17. **Prøv på ekte utstyr** — første prøve på iPhone som app (9. nov) ga ingen lyd fra mikrofonen; 1.84.1 tar opp på en måte iPhone
     tåler. **Virket på to iPhoner som app 15. nov** (under prøven uten internett). **Gjenstår:** Android, iPhone i Safari-fanen, med
-    skjermen låst, push-varsel ved aktivitet, og basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen.
+    skjermen låst, push-varsel ved aktivitet, og basestasjonen med lydkort mot det kablede anlegget. Mål forsinkelsen. Og fra
+    1.97.0: at intercomen kobler seg opp igjen av seg selv etter at telefonen har sovet (brukeren måtte «av og til refreshe siden»;
+    rettet og prøvd i Chrome, ikke på en ekte telefon).
 18. ~~**iPhone: lyden stopper når skjermen låses**~~ — **gjort i 1.86.0:** på telefon står det hva som gjelder (skjermen holdes
     på, eller «Hold skjermen på» når telefonen ikke tillater det), og «Lyden var av …» når du kommer tilbake etter at lydmotoren
     har stått. **Gjenstår (⚑ App Store):** en app-innpakning, hvis låst skjerm blir et problem i praksis. En nettside kan ikke
@@ -353,7 +363,10 @@ prøveperiode fra «Bestill en demo» · Express 5 · første språkvask · øve
 øvelse før møtet · toppbilde og logo på planene · flere tilganger på samme person · bare én styrer om gangen ·
 sceneklokke · roller på ett møte · informasjon til alle som er med · innboks for henvendelser og feilmeldinger ·
 valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · ingen blindveier som app på telefonen ·
-kontrollrommet (skjerm 2 og uten nett).
+kontrollrommet (skjerm 2 og uten nett) · live-API-et dokumentert og en egen Companion-modul (ikke publisert) ·
+notatet som tekst i punktet, med «Del notatet» · push-varsler som merkes lest og tallet på app-ikonet · bjella med bare uleste ·
+beskjed til scenen · tidsbruk per møte · intercomen kobler seg opp igjen av seg selv · skrive-API for møter, bemanning,
+kjøreplaner og sanger.
 
 ---
 
@@ -377,7 +390,9 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
 1. ~~**Drift:** Showflow inn i Vaktbikkja~~ — sto der alt (Fase 0).
 2. **Prøve for hånd:** intercomen på Android og basestasjonen med et ekte lydkort mot det kablede anlegget (1.81; iPhone som app og
    reserven uten internett virket 15. nov), prøveperioden fra start til slutt med din egen e-post,
-   PDF-arket på en ekte iPhone som app (1.73), og kontrollrommet på Windows (Mac virket).
+   PDF-arket på en ekte iPhone som app (1.73), og kontrollrommet på Windows (Mac virket). Fra 1.96–1.97: «Merk alle som lest»
+   i bjella på iPhone som app, at tallet på app-ikonet forsvinner, intercomen etter at telefonen har sovet, beskjeden på en
+   ekte sceneskjerm, og Companion-modulen i ekte Companion.
 2b. ~~**Delte notater på punktene**~~ — **gjort i 1.88.0** (ønsket av brukeren 12. nov): del med roller på møtet eller alle,
    valget huskes, og live-visningen får notatet med én gang.
 3. ~~**Notestativet under øvelsen**~~ — **gjort i 1.87.0:** viser øvelsens sanger når styreren kjører øvelsen (faner for å bytte,

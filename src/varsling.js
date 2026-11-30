@@ -62,7 +62,8 @@ async function varsleOmBemanning(tenant, mote, fraUserId, gamle, nye, roller) {
  * `hvor` er 'beskrivelse' (møtets beskrivelse) eller { punkt: tittel } (notatet
  * på et punkt i møteplanen).
  */
-async function varsleOmOmtaler(tenant, mote, fraUserId, { nyTekst, gammelTekst, personer, hvor }) {
+/** `fraNavn`: avsenderen når den ikke er en person, som en API-nøkkel (v1.98). */
+async function varsleOmOmtaler(tenant, mote, fraUserId, { nyTekst, gammelTekst, personer, hvor, fraNavn }) {
     const omtalte = nyeOmtalte(nyTekst, gammelTekst, personer);
     if (omtalte.length === 0) return;
     const fra = personer.find((p) => Number(p.id) === Number(fraUserId));
@@ -75,7 +76,7 @@ async function varsleOmOmtaler(tenant, mote, fraUserId, { nyTekst, gammelTekst, 
         fraUserId,
         type: 'omtale',
         nokkel: punkt ? 'varseltekst.omtalePunkt' : 'varseltekst.omtale',
-        verdier: { navn: fra ? fra.navn : '', punkt: punkt || '', mote: mote_(mote) },
+        verdier: { navn: fra ? fra.navn : fraNavn || '', punkt: punkt || '', mote: mote_(mote) },
         lenke: `${tenant.basePath}/mote/${mote.id}`,
     });
 }
