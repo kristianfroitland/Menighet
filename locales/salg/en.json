@@ -388,6 +388,7 @@
     "label": "Lys",
     "tittel": "Lys puts it on the screen",
     "lede": "Lys is Showflow’s presentation program. Lyrics, video, images, PowerPoint and Keynote in a separate output window, driven by the run sheet you made in Showflow.",
+    "bildeAlt": "The operator window in Lys: the run sheet on the left, the song’s slides in the middle and what is live on the right",
     "punkter": [
       {
         "tittel": "The run sheet from Showflow",
@@ -415,6 +416,17 @@
     "tittelEm": "what goes on the screen, when it should.",
     "lede": "Lys shows lyrics, video, images, web pages, PowerPoint and Keynote in a separate window on the projector or screen, and fetches the run sheet from Showflow.",
     "nyhet": "Lys is new and developing quickly. Try it before a Sunday, and tell us what is missing.",
+    "bilder": {
+      "kontrollAlt": "The operator window in Lys: the run sheet on the left, the song’s slides in the middle and what is live on the right",
+      "visningTittel": "What the congregation sees",
+      "visningTekst": "The lyrics on the projector or screen, large and easy to read, on the background you choose. What you get ready is not shown until you show it.",
+      "visningAlt": "Lyrics on a screen, shown by Lys: four lines of white text on a dark background",
+      "kommer": "Coming in the next version",
+      "innloggingTekst": "Sign in with your Showflow account. Lys shows a code, and you approve it in the browser.",
+      "innloggingAlt": "Lys waiting for approval, with the code that should match the one in the browser",
+      "moterTekst": "Then Lys fetches the church’s services, with no keys to paste.",
+      "moterAlt": "Lys connected to the church Nordbyen, with the services from Showflow"
+    },
     "lastNed": {
       "tittel": "Download Lys",
       "mac": "Mac",

@@ -34,6 +34,7 @@
     const HAKE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5 11-11"/></svg>';
     const LOGO = '<g transform="translate(6 9)"><rect x="0" y="0" width="30" height="30" rx="8" fill="#1f3a2e"/><circle cx="9.5" cy="9" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="7.8" width="11" height="2.4" rx="1.2" fill="#fff" opacity=".45"/><circle cx="9.5" cy="15" r="3" fill="#e8a33d"/><rect x="14" y="13.8" width="11" height="2.4" rx="1.2" fill="#e8a33d"/><circle cx="9.5" cy="21" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="19.8" width="7" height="2.4" rx="1.2" fill="#fff" opacity=".45"/></g><text x="48" y="32" font-family="Fraunces,Georgia,serif" font-size="23" font-weight="700" fill="#1f3a2e" letter-spacing="-0.5">Showflow</text>';
     const L = s.lysSide.lastNed;
+    const B = s.lysSide.bilder;
 %>
 
 <a class="hopp-lenke" href="#innhold"><%= s.hopp %></a>
@@ -64,6 +65,10 @@
       <p class="lede"><%= s.lysSide.lede %></p>
       <p class="lys-ny"><%= s.lysSide.nyhet %></p>
     </div>
+    <%# Ekte skjermbilder fra Lys (v1.101): --capture-demo og --capture-showflow i Lys-repoet. %>
+    <figure class="lys-skjerm">
+      <img src="<%= eiendel('/salg/lys/kontroll.jpg') %>" width="1600" height="997" alt="<%= B.kontrollAlt %>" fetchpriority="high">
+    </figure>
   </div>
 </section>
 
@@ -95,6 +100,18 @@
 </section>
 
 <section class="section">
+  <div class="wrap lys-delt reveal">
+    <div>
+      <h2 class="big"><%= B.visningTittel %></h2>
+      <p class="lede"><%= B.visningTekst %></p>
+    </div>
+    <figure class="lys-skjerm lys-skjerm--liten">
+      <img src="<%= eiendel('/salg/lys/visning.jpg') %>" width="1280" height="720" alt="<%= B.visningAlt %>" loading="lazy">
+    </figure>
+  </div>
+</section>
+
+<section class="section section--tint">
   <div class="wrap">
     <div class="head reveal">
       <h2 class="big"><%= s.lysSide.funksjoner.tittel %></h2>
@@ -107,7 +124,7 @@
   </div>
 </section>
 
-<section class="section section--tint">
+<section class="section">
   <div class="wrap">
     <div class="head reveal" style="max-width:660px">
       <h2 class="big"><%= s.lysSide.showflow.tittel %></h2>
@@ -118,10 +135,19 @@
       <li><%- HAKE %><span><%- m(punkt) %></span></li>
       <% }) %>
     </ul>
+    <%# «Logg inn med Showflow» er bygget i Lys, men ikke i utgaven som lastes ned (0.7.8): merket til Lys 0.8 er ute. %>
+    <div class="lys-par reveal">
+      <% [['innlogging', B.innloggingAlt, B.innloggingTekst], ['moter', B.moterAlt, B.moterTekst]].forEach(function (bilde) { %>
+      <figure class="lys-skjerm lys-skjerm--liten">
+        <img src="<%= eiendel('/salg/lys/' + bilde[0] + '.jpg') %>" width="1200" height="853" alt="<%= bilde[1] %>" loading="lazy">
+        <figcaption><span class="lys-merke"><%= B.kommer %></span> <%= bilde[2] %></figcaption>
+      </figure>
+      <% }) %>
+    </div>
   </div>
 </section>
 
-<section class="section">
+<section class="section section--tint">
   <div class="wrap">
     <div class="head reveal" style="text-align:center">
       <h2 class="big" style="margin:0 auto"><%= s.lysSide.sporsmal.tittel %></h2>

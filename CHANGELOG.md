@@ -2,6 +2,15 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.101.0 – 30. november 2026
+
+**Lys vist med bilder.**
+
+- Siden om Lys (showflow.church/lys) viser ekte skjermbilder fra appen: operatørvinduet med kjøreplanen og lysbildene,
+  det publikum ser på skjermen, og innloggingen med Showflow og møtene fra menigheten.
+- Bildene av innloggingen er merket «Kommer i neste versjon», fordi den ikke er med i utgaven av Lys som lastes ned i dag.
+- Delen om Lys på salgssiden har fått bildet av operatørvinduet.
+
 ## 1.100.1 – 30. november 2026
 
 - Når du logger ut i Lys, kobles maskinen fra i Showflow også, og den forsvinner fra Min konto.

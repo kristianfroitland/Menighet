@@ -338,6 +338,13 @@ async function main() {
         sjekk('salgssiden har delen om Lys med lenken til nedlastingen, på begge språk, og sitemap har sidene', [
             salg.includes('id="lys"'), salg.includes('href="/lys"'), salgNo.includes('href="/no/lys"'), (await (await besok('/sitemap.xml')).text()).includes('/no/lys</loc>'),
         ], [true, true, true, true]);
+        // Skjermbildene av Lys (v1.101): hvert bilde på sidene finnes, er et bilde, og har en beskrivelse.
+        const bilder = [...new Set([...html.matchAll(/<img src="([^"]+)"[^>]*>/g), ...salg.matchAll(/<img src="(\/salg\/lys\/[^"]+)"[^>]*>/g)].map((x) => x[1]))];
+        const svarBilder = await Promise.all(bilder.map(async (src) => { const b = await fetch(basis + src); return [src.split('?')[0], b.status, b.headers.get('content-type')]; }));
+        sjekk('skjermbildene av Lys finnes, er bilder og har alt-tekst', [
+            svarBilder.filter(([, status, type]) => status !== 200 || !/^image\//.test(type || '')), bilder.length >= 4,
+            [...html.matchAll(/<img [^>]*>/g)].every((x) => / alt="[^"]{10,}"/.test(x[0])), salg.includes('/salg/lys/kontroll.jpg'),
+        ], [[], true, true, true]);
         const kontoSide = await adminInne.hent(`${A.B}/min-konto`);
         sjekk('Min konto lenker til nedlastingssiden hos oss', kontoSide.tekst.includes(`${basis}/no/lys`) || kontoSide.tekst.includes(`${basis}/lys`), true);
     } finally {

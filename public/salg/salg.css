@@ -548,3 +548,15 @@ footer{background:var(--paper-dark);padding:3rem 0 3.5rem;font-size:.92rem;color
 .lys-liste li{display:flex;gap:.7rem;align-items:flex-start;color:var(--ink-soft)}
 .lys-liste li svg{color:var(--lamp);flex:none;margin-top:.25rem}
 .lys-liste strong{color:var(--ink)}
+/* Skjermbildene av Lys (v1.101): ekte bilder fra appen, med ramme og skygge som et vindu. */
+.lys-skjerm{max-width:1120px;margin:2.5rem auto 0}
+.lys-skjerm img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid rgba(15,23,42,.14);
+  box-shadow:0 30px 60px -30px rgba(15,23,42,.55),0 8px 20px -12px rgba(15,23,42,.35);background:#1c1d21}
+.lys-skjerm--liten{margin:0}
+.lys-skjerm figcaption{margin-top:.8rem;color:var(--ink-soft);font-size:.92rem}
+.lys-delt{display:grid;gap:2rem;align-items:center}
+@media (min-width:860px){.lys-delt{grid-template-columns:1fr 1.25fr}}
+.lys-par{display:grid;gap:1.5rem;margin-top:2.25rem}
+@media (min-width:760px){.lys-par{grid-template-columns:1fr 1fr}}
+.lys-merke{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--lamp);
+  border:1px solid var(--lamp);border-radius:99px;padding:.1rem .55rem;margin-right:.35rem;vertical-align:middle}

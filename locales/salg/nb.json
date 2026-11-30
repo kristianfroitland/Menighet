@@ -388,6 +388,7 @@
     "label": "Lys",
     "tittel": "Lys viser det på skjermen",
     "lede": "Lys er presentasjonsprogrammet til Showflow. Sangtekster, video, bilder, PowerPoint og Keynote i et eget visningsvindu, styrt fra kjøreplanen dere har laget i Showflow.",
+    "bildeAlt": "Operatørvinduet i Lys: kjøreplanen til venstre, lysbildene til sangen i midten og det som vises live til høyre",
     "punkter": [
       {
         "tittel": "Kjøreplanen fra Showflow",
@@ -415,6 +416,17 @@
     "tittelEm": "det som skal på skjermen, når det skal.",
     "lede": "Lys viser sangtekster, video, bilder, nettsider, PowerPoint og Keynote i et eget vindu på projektoren eller skjermen, og henter kjøreplanen fra Showflow.",
     "nyhet": "Lys er nytt og utvikles fortløpende. Prøv det før en søndag, og si fra om det som mangler.",
+    "bilder": {
+      "kontrollAlt": "Operatørvinduet i Lys: kjøreplanen til venstre, lysbildene til sangen i midten og det som vises live til høyre",
+      "visningTittel": "Det publikum ser",
+      "visningTekst": "Sangteksten på projektoren eller skjermen, stor og lett å lese, på bakgrunnen dere velger. Det dere gjør klart, vises ikke før dere viser det.",
+      "visningAlt": "Sangtekst på en skjerm, vist av Lys: fire linjer hvit tekst på en mørk bakgrunn",
+      "kommer": "Kommer i neste versjon",
+      "innloggingTekst": "Logg inn med Showflow-kontoen. Lys viser en kode, og du godkjenner i nettleseren.",
+      "innloggingAlt": "Lys venter på godkjenning, med koden som skal være den samme i nettleseren",
+      "moterTekst": "Så henter Lys møtene fra menigheten, uten nøkler å lime inn.",
+      "moterAlt": "Lys koblet til menigheten Nordbyen, med møtene fra Showflow"
+    },
     "lastNed": {
       "tittel": "Last ned Lys",
       "mac": "Mac",
