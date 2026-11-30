@@ -63,6 +63,10 @@ const config = {
         til: process.env.KONTAKT_TIL || 'post@wlg.no',
     },
 
+    // Nedlastingen av Lys (v1.100, src/lysUtgaver.js): utgavene leses fra Lys' egen oppdateringsside. Tom = ingen henting
+    // (testene), og siden lenker da bare dit. Filene lastes ned derfra; showflow.church sender bare videre.
+    lysUtgaverUrl: process.env.LYS_UTGAVER_URL === undefined ? 'https://lys.wlg.no/api/utgaver' : process.env.LYS_UTGAVER_URL,
+
     // Nøkkelen som krypterer hemmeligheter som må kunne leses tilbake
     // (SSO client secrets — se src/krypto.js). Faller tilbake
     // på SESSION_SECRET hvis den ikke er satt, slik at eksisterende

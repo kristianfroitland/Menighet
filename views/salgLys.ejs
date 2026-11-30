@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="<%= s.meta.lang %>">
+<head>
+<%#
+    Nedlastingssiden for Lys (v1.100, ROADMAP Fase 7 trinn 5): /lys og /no/lys. Samme stilark og skript som salgssiden,
+    og som der står ALL tekst i locales/salg/<språk>.json (under «lysSide»). Utgavene kommer fra src/lysUtgaver.js;
+    mangler en, sier siden det og lenker til lys.wlg.no. Bare det Lys faktisk gjør i dag (README i Lys-repoet).
+%>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= s.lysSide.meta.tittel %></title>
+<meta name="description" content="<%= s.lysSide.meta.beskrivelse %>">
+<link rel="canonical" href="<%= kanonisk %>">
+<link rel="alternate" hreflang="en" href="<%= base %>/lys">
+<link rel="alternate" hreflang="nb" href="<%= base %>/no/lys">
+<link rel="alternate" hreflang="x-default" href="<%= base %>/lys">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/ikon-180.png">
+<meta name="theme-color" content="#1f3a2e">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Showflow">
+<meta property="og:locale" content="<%= s.meta.ogLocale %>">
+<meta property="og:url" content="<%= kanonisk %>">
+<meta property="og:title" content="<%= s.lysSide.meta.tittel %>">
+<meta property="og:description" content="<%= s.lysSide.meta.beskrivelse %>">
+<meta property="og:image" content="<%= base %>/salg/og-image.png">
+<% strukturert.forEach(function (objekt) { %>
+<script type="application/ld+json" nonce="<%= locals.nonce %>"><%- jsonForScript(objekt) %></script>
+<% }) %>
+<link rel="stylesheet" href="<%= eiendel('/salg/salg.css') %>">
+</head>
+<body>
+<%
+    const HAKE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5 11-11"/></svg>';
+    const LOGO = '<g transform="translate(6 9)"><rect x="0" y="0" width="30" height="30" rx="8" fill="#1f3a2e"/><circle cx="9.5" cy="9" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="7.8" width="11" height="2.4" rx="1.2" fill="#fff" opacity=".45"/><circle cx="9.5" cy="15" r="3" fill="#e8a33d"/><rect x="14" y="13.8" width="11" height="2.4" rx="1.2" fill="#e8a33d"/><circle cx="9.5" cy="21" r="2.2" fill="#fff" opacity=".45"/><rect x="14" y="19.8" width="7" height="2.4" rx="1.2" fill="#fff" opacity=".45"/></g><text x="48" y="32" font-family="Fraunces,Georgia,serif" font-size="23" font-weight="700" fill="#1f3a2e" letter-spacing="-0.5">Showflow</text>';
+    const L = s.lysSide.lastNed;
+%>
+
+<a class="hopp-lenke" href="#innhold"><%= s.hopp %></a>
+
+<header id="top">
+  <div class="wrap bar">
+    <a href="<%= hjem %>" aria-label="<%= s.nav.hjem %>" style="display:flex">
+      <svg viewBox="0 0 190 48" width="150" height="38" role="img" aria-label="Showflow"><%- LOGO %></svg>
+    </a>
+    <nav class="nav">
+      <a href="<%= hjem %>" data-tilbake><%= s.lysSide.tilbake %></a>
+    </nav>
+    <div class="bar__act">
+      <a class="bar__lenke bar__sprak" href="<%= annenSti %>" hreflang="<%= annetSprak %>" lang="<%= annetSprak %>" title="<%= s.nav.annetSprakNavn %>"><%= s.nav.annetSprak %></a>
+      <a class="bar__lenke" href="/logg-inn"><%= s.nav.loggInn %></a>
+      <a class="btn btn--primary" href="#last-ned"><%= L.tittel %></a>
+    </div>
+  </div>
+</header>
+
+<main id="innhold">
+
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-inner">
+      <span class="eyebrow"><span class="dot"></span> <%= s.lysSide.eyebrow %></span>
+      <h1><%= s.lysSide.tittel %> <em><%= s.lysSide.tittelEm %></em></h1>
+      <p class="lede"><%= s.lysSide.lede %></p>
+      <p class="lys-ny"><%= s.lysSide.nyhet %></p>
+    </div>
+  </div>
+</section>
+
+<section class="section section--tint" id="last-ned">
+  <div class="wrap">
+    <div class="head reveal" style="text-align:center">
+      <h2 class="big" style="margin:0 auto"><%= L.tittel %></h2>
+    </div>
+    <div class="tiers reveal">
+      <% [['mac', utgaver.mac, L.mac], ['windows', utgaver.windows, L.windows]].forEach(function (par) { const plattform = par[0]; const u = par[1]; const navn = par[2]; %>
+      <div class="tier<% if (plattform === 'mac') { %> tier--lead<% } %>">
+        <div class="cap"><%= navn %><% if (u && u.forhandsversjon) { %> · <%= L.forhandsversjon %><% } %></div>
+        <% if (u) { %>
+          <div class="amount amount--ord"><%= fyll(L.versjon, { versjon: u.versjon }) %></div>
+          <% if (plattform === 'mac' && u.minimumMacos) { %><p class="sub"><%= fyll(L.macKrav, { versjon: u.minimumMacos }) %></p><% } %>
+          <% if (plattform === 'windows' && u.minimumWindows) { %><p class="sub"><%= fyll(L.windowsKrav, { versjon: u.minimumWindows }) %></p><% } %>
+          <% if (plattform === 'windows') { %><p class="sub"><%= L.windowsMangler %></p><% } %>
+          <a class="btn btn--primary" href="/lys/last-ned/<%= plattform %><% if (sprak === 'nb') { %>?lang=nb<% } %>"><%= fyll(L.knapp, { plattform: navn }) %></a>
+          <% if (u.bytes) { %><p class="who"><%= storrelse(u.bytes) %></p><% } %>
+          <% if (u.sha256) { %><p class="lys-sha"><%= L.sha %> <code><%= u.sha256 %></code></p><% } %>
+        <% } else { %>
+          <p class="sub"><%= L.ikkeTilgjengelig %></p>
+        <% } %>
+      </div>
+      <% }) %>
+    </div>
+    <p class="tier-note reveal"><%= L.oppdateringer %><% if (utgaver.side) { %> <a href="<%= utgaver.side %>" target="_blank" rel="noopener"><%= L.annenSide %></a><% } %></p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="head reveal">
+      <h2 class="big"><%= s.lysSide.funksjoner.tittel %></h2>
+    </div>
+    <ul class="lys-liste reveal">
+      <% s.lysSide.funksjoner.punkter.forEach(function (punkt) { %>
+      <li><%- HAKE %><span><%- m(punkt) %></span></li>
+      <% }) %>
+    </ul>
+  </div>
+</section>
+
+<section class="section section--tint">
+  <div class="wrap">
+    <div class="head reveal" style="max-width:660px">
+      <h2 class="big"><%= s.lysSide.showflow.tittel %></h2>
+      <p class="lede"><%= s.lysSide.showflow.lede %></p>
+    </div>
+    <ul class="lys-liste reveal">
+      <% s.lysSide.showflow.punkter.forEach(function (punkt) { %>
+      <li><%- HAKE %><span><%- m(punkt) %></span></li>
+      <% }) %>
+    </ul>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="head reveal" style="text-align:center">
+      <h2 class="big" style="margin:0 auto"><%= s.lysSide.sporsmal.tittel %></h2>
+    </div>
+    <div class="faq reveal">
+      <% s.lysSide.sporsmal.liste.forEach(function (q, i) { %>
+      <details<% if (i === 0) { %> open<% } %>>
+        <summary><%= q.s %></summary>
+        <div class="a"><%- m(q.svar) %></div>
+      </details>
+      <% }) %>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <svg viewBox="0 0 190 48" width="150" height="38" role="img" aria-label="Showflow"><%- LOGO %></svg>
+      <p style="margin-top:.6rem"><%= s.bunn.slagord %></p>
+    </div>
+    <nav aria-label="Showflow">
+      <a href="<%= hjem %>"><%= s.lysSide.tilbake %></a><a href="/logg-inn"><%= s.nav.loggInn %></a>
+      <a href="<%= annenSti %>" hreflang="<%= annetSprak %>" lang="<%= annetSprak %>"><%= s.nav.annetSprak %></a>
+    </nav>
+    <div class="fine">
+      <span>© <span data-year>2026</span> Showflow</span>
+      <span><%= s.bunn.ingenSporing %></span>
+      <% if (jussLenker.length) { %>
+      <span class="juss-lenker"><% jussLenker.forEach(function (l) { %><a href="<%= l.href %>"><%= s.juss.navn[l.nokkel] %></a><% }) %></span>
+      <% } %>
+    </div>
+    <a class="made-by" href="https://wlg.no" target="_blank" rel="noopener">
+      <span class="made-by__logo" aria-hidden="true"></span>
+      <span class="made-by__tekst"><small><%= s.bunn.designetAv %></small><strong>WLG Media</strong></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+    </a>
+  </div>
+</footer>
+<script src="<%= eiendel('/salg/salg.js') %>" defer></script>
+</body>
+</html>

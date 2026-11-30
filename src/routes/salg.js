@@ -25,12 +25,13 @@ const demo = require('../demo');
 const proveperiode = require('../proveperiode');
 const { TEKSTER, medFormatering, utenFormatering } = require('../salgstekst');
 const juss = require('../juss');
+const lysUtgaver = require('../lysUtgaver');
 
 const router = lagRouter();
 
 // robots.txt: en menighets egendomene skal ikke i søkemotorene i det hele tatt.
 const ROBOTS_EGENDOMENE = ['User-agent: *', 'Disallow: /', ''].join('\n');
-const robotsHoveddomene = (base) => ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /t/', 'Disallow: /henvendelse/', 'Disallow: /master',
+const robotsHoveddomene = (base) => ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /t/', 'Disallow: /henvendelse/', 'Disallow: /master', 'Disallow: /lys/last-ned/',
     '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n');
 
 function grunnUrl(req) {
@@ -106,6 +107,75 @@ router.get('/no', (req, res, next) => {
     visSalgsside(req, res, 'nb');
 });
 
+// ---------- Lys (v1.100, ROADMAP Fase 7 trinn 5) ----------
+// Nedlastingssiden for presentasjonsprogrammet: /lys (engelsk) og /no/lys (norsk), med den nyeste utgaven for Mac og
+// Windows fra Lys' egen oppdateringsside (src/lysUtgaver.js). Filene ligger der; /lys/last-ned/:plattform sender videre.
+
+/** Plassholderne i salgstekstene («{versjon}»). */
+const fyll = (tekst, verdier) => String(tekst || '').replace(/\{(\w+)\}/g, (_, k) => (verdier[k] ?? ''));
+
+async function visLys(req, res, sprak) {
+    const s = TEKSTER[sprak];
+    const base = grunnUrl(req);
+    const sti = sprak === 'nb' ? '/no/lys' : '/lys';
+    const utgaver = await lysUtgaver.hent();
+    const tall = sprak === 'nb' ? 'nb-NO' : 'en-GB';
+    const strukturert = [{
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        name: 'Lys',
+        url: `${base}${sti}`,
+        applicationCategory: 'MultimediaApplication',
+        operatingSystem: ['macOS', 'Windows'].filter((_, i) => [utgaver.mac, utgaver.windows][i]).join(', ') || 'macOS',
+        description: s.lysSide.meta.beskrivelse,
+        ...(utgaver.mac ? { softwareVersion: utgaver.mac.versjon } : {}),
+        publisher: { '@type': 'Organization', name: 'WLG Media', url: 'https://wlg.no' },
+    }];
+    res.set('Vary', 'Accept-Language');
+    res.render('salgLys', {
+        s,
+        sprak,
+        m: medFormatering,
+        fyll,
+        base,
+        kanonisk: `${base}${sti}`,
+        hjem: sprak === 'nb' ? '/no' : '/',
+        annenSti: sprak === 'nb' ? '/lys?lang=en' : '/no/lys',
+        annetSprak: sprak === 'nb' ? 'en' : 'nb',
+        utgaver,
+        storrelse: (bytes) => `${(bytes / 1048576).toLocaleString(tall, { maximumFractionDigits: 1 })} MB`,
+        strukturert,
+        jussLenker: juss.publiserte(sprak),
+    });
+}
+
+router.get('/lys', async (req, res, next) => {
+    if (req.tenant) return next();
+    if (req.query.lang !== 'en') {
+        const best = req.acceptsLanguages('en', 'nb', 'nn', 'no');
+        if (best && best !== 'en') {
+            res.set('Vary', 'Accept-Language');
+            return res.redirect(302, '/no/lys');
+        }
+    }
+    await visLys(req, res, 'en');
+});
+
+router.get('/no/lys', async (req, res, next) => {
+    if (req.tenant) return next();
+    await visLys(req, res, 'nb');
+});
+
+// Nedlastingen går via showflow.church, til filen på Lys' egen side. Bare en adresse lysUtgaver har godtatt (samme vert
+// som utgavelista). Finnes ingen utgave, tilbake til siden, som forklarer.
+router.get('/lys/last-ned/:plattform', async (req, res, next) => {
+    if (req.tenant || !['mac', 'windows'].includes(req.params.plattform)) return next();
+    res.set('Cache-Control', 'no-store');
+    const utgave = (await lysUtgaver.hent())[req.params.plattform];
+    if (!utgave) return res.redirect(302, req.query.lang === 'nb' ? '/no/lys' : '/lys');
+    res.redirect(302, utgave.url);
+});
+
 router.get('/robots.txt', (req, res) => {
     res.type('text/plain');
     res.send(req.tenant ? ROBOTS_EGENDOMENE : robotsHoveddomene(grunnUrl(req)));
@@ -123,6 +193,8 @@ router.get('/sitemap.xml', (req, res, next) => {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${url('/', 'en', '/no', 'nb')}
 ${url('/no', 'nb', '/', 'en')}
+${url('/lys', 'en', '/no/lys', 'nb')}
+${url('/no/lys', 'nb', '/lys', 'en')}
 </urlset>
 `);
 });

@@ -15,6 +15,7 @@ const { erGyldig } = require('../i18n');
 const { trygLokalSti, grunnUrlFraForesporsel, formaterDato, datoISetning } = require('../helpers');
 const { visFeil } = require('../feilside');
 const juss = require('../juss');
+const { config } = require('../config');
 
 // Nøkkel for Stream Deck / Companion (v1.77): de som kan styre et møte, når organisasjonen har kjøreplan, og aldri i en demo.
 const API_ROLLER = ['admin', 'ansatt', 'moteleder'];
@@ -61,6 +62,8 @@ async function visSide(req, res, brukerId, { nyApiNokkel = null } = {}) {
     res.render('minKonto', {
         kanBrukeLys: lys,
         datoISetning,
+        // Nedlastingssiden (v1.100) finnes bare på installasjonens egen adresse, ikke på et egendomene.
+        lysNedlasting: `${(config.baseUrlOverride || grunnUrlFraForesporsel(req)).replace(/\/$/, '')}${res.locals.t.sprak === 'nb' ? '/no/lys' : '/lys'}`,
         lysEnheter: lys ? await appEnheterRepo.hentForBruker(req.tenant.id, brukerId) : [],
         kanHaApiNokkel: kanApi,
         apiNokkel: kanApi ? await usersRepo.apiNokkelInfo(req.tenant.id, brukerId) : null,

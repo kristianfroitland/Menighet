@@ -2,6 +2,16 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.100.0 – 30. november 2026
+
+**Last ned Lys fra Showflow.**
+
+- Ny side, showflow.church/lys (/no/lys på norsk): hva Lys gjør, hvordan det henger sammen med Showflow, og knapper
+  for å laste ned den nyeste versjonen for Mac og Windows. Siden viser versjon, størrelse, hva som kreves og sjekksummen.
+- Windows-utgaven står som forhåndsversjon, og siden sier hva som mangler i den.
+- Salgssiden har fått en egen del om Lys, med lenke til nedlastingen.
+- «Last ned Lys» under Min konto går til den nye siden.
+
 ## 1.99.0 – 30. november 2026
 
 **Lys i Showflow, første trinn.** Lys, presentasjonsprogrammet, skal bli en del av Showflow. Denne utgaven er Showflow-delen

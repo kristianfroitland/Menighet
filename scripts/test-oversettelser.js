@@ -357,6 +357,7 @@ for (const sprak of salgstekst.SPRAK) {
     let html = '';
     let demoHtml = '';
     let jussHtml = '';
+    let lysHtml = '';
     try {
         html = ejs.render(les(path.join(ROT, 'views', 'salg.ejs')), {
             s: vakt(S[sprak], 's'), sprak, m: salgstekst.medFormatering, base: 'https://x.test', kanonisk: 'https://x.test/',
@@ -374,13 +375,23 @@ for (const sprak of salgstekst.SPRAK) {
             versjonstekst: 'v', andre: JUSS_LENKER.slice(1), eiendel,
             dok: { tittel: 'T', html: '<p>x</p>', apne: ['[AVKLARES: x]'], overskrifter: [1, 2, 3].map((n) => ({ id: 'del-' + n, tekst: 'Del ' + n })) },
         });
+        // Nedlastingssiden for Lys (v1.100): én gang med begge utgavene og én uten (siden svarte ikke), så hver del tegnes.
+        const utgave = (forhand) => ({ versjon: '0.8.0', bygg: 17, url: 'https://x.test/f', bytes: 7864320, sha256: 'a'.repeat(64), forhandsversjon: forhand, minimumMacos: '14', minimumWindows: '11' });
+        for (const utgaver of [{ mac: utgave(false), windows: utgave(true), side: 'https://x.test/' }, { mac: null, windows: null, side: null }]) {
+            lysHtml += ejs.render(les(path.join(ROT, 'views', 'salgLys.ejs')), {
+                s: vakt(S[sprak], 's'), sprak, m: salgstekst.medFormatering, fyll: (t, v) => String(t).replace(/\{(\w+)\}/g, (_, k) => v[k]),
+                base: 'https://x.test', kanonisk: 'https://x.test/lys', hjem: '/', annenSti: '/no/lys', annetSprak: 'nb', utgaver,
+                storrelse: () => '7.5 MB', strukturert: [], jsonForScript, eiendel, jussLenker: JUSS_LENKER,
+            });
+        }
     } catch (e) {
         mangler.push(`malen kastet: ${e.message.split('\n')[0]}`);
     }
     sjekk(`${sprak}: salgssiden og /demo finner hver tekst de bruker`, [...new Set(mangler)], []);
     sjekk(`${sprak}: ingen «undefined» i sidene, og <html lang="${S[sprak].meta.lang}">`,
-        [html.includes('undefined') || demoHtml.includes('undefined') || jussHtml.includes('undefined'), html.includes(`<html lang="${S[sprak].meta.lang}">`), demoHtml.includes(`<html lang="${S[sprak].meta.lang}">`)],
-        [false, true, true]);
+        [html.includes('undefined') || demoHtml.includes('undefined') || jussHtml.includes('undefined') || lysHtml.includes('undefined'),
+            html.includes(`<html lang="${S[sprak].meta.lang}">`), demoHtml.includes(`<html lang="${S[sprak].meta.lang}">`), lysHtml.includes(`<html lang="${S[sprak].meta.lang}">`)],
+        [false, true, true, true]);
 }
 sjekk('sidene for personvern, vilkår og databehandleravtale har et navn på hvert dokument, og versjonslinja har plass til versjon og dato',
     salgstekst.SPRAK.map((sprak) => [Object.keys(S[sprak].juss.navn).sort().join(','), /\{versjon\}.*\{dato\}/.test(S[sprak].juss.versjon)]),

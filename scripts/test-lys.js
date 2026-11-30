@@ -19,7 +19,8 @@ const appRepo = require('../src/repos/appEnheter');
 const { iDag } = require('../src/helpers');
 const nb = require('../locales/nb.json');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
-const { tilgjengelighetsfunn } = require('./test-crawl');
+const http = require('http');
+const { tilgjengelighetsfunn, navigasjonsfunn, skriptfunn } = require('./test-crawl');
 
 const PREFIKS = 'zz-lys-';
 const PASSORD = 'Testpassord123!';
@@ -60,7 +61,22 @@ async function main() {
     if (ryddet) console.log(`(ryddet bort ${ryddet} gammel testorganisasjon(er))`);
     const A = await lagOrganisasjon('a', [['admin', 'admin'], ['ansatt', 'ansatt'], ['moteleder', 'moteleder'], ['medlem', 'member']]);
     const C = await lagOrganisasjon('c', [['admin', 'admin']]);
-    const server = await startServer({ SMTP2GO_API_KEY: '' });
+    // Lys' oppdateringsside (v1.100), falsk: den nyeste Mac-utgaven peker til en ANNEN vert og skal hoppes over.
+    let utgavekall = 0;
+    const falskSide = http.createServer((req, res) => {
+        utgavekall++;
+        const o = `http://127.0.0.1:${falskSide.address().port}`;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify([
+            { version: '0.9.0', build: 18, platform: 'macos', channel: 'stable', architecture: 'arm64', url: 'https://annen.example/Lys-0.9.0.zip', bytes: 1, sha256: 'a'.repeat(64) },
+            { version: '0.8.0', build: 17, platform: 'macos', channel: 'stable', architecture: 'arm64', minimumMacos: '14.0', url: `${o}/Lys-0.8.0-17-arm64.zip`, bytes: 7864320, sha256: 'b'.repeat(64) },
+            { version: '0.7.8', build: 16, platform: 'macos', channel: 'stable', architecture: 'arm64', minimumMacos: '14.0', url: `${o}/Lys-0.7.8-16-arm64.zip`, bytes: 7822837, sha256: 'c'.repeat(64) },
+            { version: '0.8.0', build: 17, platform: 'windows', channel: 'preview', architecture: 'windows-x64', minimumWindows: '11', url: `${o}/Lys-0.8.0-17-windows-x64.exe`, bytes: 71099579, sha256: 'd'.repeat(64) },
+        ]));
+    });
+    await new Promise((r) => falskSide.listen(0, '127.0.0.1', r));
+    const falskOrigin = `http://127.0.0.1:${falskSide.address().port}`;
+    const server = await startServer({ SMTP2GO_API_KEY: '', LYS_UTGAVER_URL: `${falskOrigin}/api/utgaver` });
     const { basis } = server;
     console.log(`(starter egen server på ${basis})`);
 
@@ -290,8 +306,35 @@ async function main() {
         let sist = 0;
         for (let i = 0; i < 12; i++) sist = (await lys('/api/app/innlogging', { navn: `zz-lys ${i}` })).status;
         sjekk('mange innlogginger fra samme sted: 429', sist, 429);
+
+        // ---------------------------------------------------------------
+        overskrift('Nedlastingssiden og salgssiden (v1.100)');
+        // ---------------------------------------------------------------
+        const besok = (sti, sprak = 'en') => fetch(basis + sti, { headers: { 'Accept-Language': sprak }, redirect: 'manual' });
+        let svar = await besok('/lys');
+        let html = await svar.text();
+        sjekk('/lys: den nyeste Mac-utgaven på riktig vert (ikke en annen vert), og Windows som forhåndsversjon, med størrelse og sjekksum', [
+            svar.status, html.includes('Version 0.8.0'), html.includes('annen.example'), html.includes('0.9.0'), html.includes('Preview'),
+            html.includes('7.5 MB'), html.includes('b'.repeat(64)), html.includes('macOS 14 or later'), html.includes('href="/lys/last-ned/mac"'),
+        ], [200, true, false, false, true, true, true, true, true]);
+        sjekk('...uten funn i tilgjengeligheten, med vei tilbake, og bare skript med sidens engangskode',
+            [tilgjengelighetsfunn(html), navigasjonsfunn(html, basis, '/lys'), skriptfunn(html, svar.headers.get('content-security-policy'))], [[], [], []]);
+        sjekk('norsk nettleser til /no/lys, og den er på norsk', [(await besok('/lys', 'nb')).headers.get('location'), (await (await besok('/no/lys', 'nb')).text()).includes('Versjon 0.8.0')],
+            ['/no/lys', true]);
+        sjekk('nedlastingen sender videre til filen på Lys-siden, og en ukjent plattform finnes ikke', [
+            (await besok('/lys/last-ned/mac')).headers.get('location'), (await besok('/lys/last-ned/windows')).headers.get('location'), (await besok('/lys/last-ned/linux')).status,
+        ], [`${falskOrigin}/Lys-0.8.0-17-arm64.zip`, `${falskOrigin}/Lys-0.8.0-17-windows-x64.exe`, 404]);
+        sjekk('utgavene hentes én gang og huskes, ikke for hvert besøk', utgavekall, 1);
+        const salg = await (await besok('/?lang=en')).text();
+        const salgNo = await (await besok('/no', 'nb')).text();
+        sjekk('salgssiden har delen om Lys med lenken til nedlastingen, på begge språk, og sitemap har sidene', [
+            salg.includes('id="lys"'), salg.includes('href="/lys"'), salgNo.includes('href="/no/lys"'), (await (await besok('/sitemap.xml')).text()).includes('/no/lys</loc>'),
+        ], [true, true, true, true]);
+        const kontoSide = await adminInne.hent(`${A.B}/min-konto`);
+        sjekk('Min konto lenker til nedlastingssiden hos oss', kontoSide.tekst.includes(`${basis}/no/lys`) || kontoSide.tekst.includes(`${basis}/lys`), true);
     } finally {
         await server.stopp();
+        falskSide.close();
     }
 }
 

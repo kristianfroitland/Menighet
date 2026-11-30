@@ -15,6 +15,7 @@
     "features": "Features",
     "music": "Music",
     "live": "Live",
+    "lys": "Lys",
     "integrasjoner": "Integrations",
     "pris": "Pricing",
     "faq": "FAQ",
@@ -382,6 +383,89 @@
         "tekst": "If someone else opens the controls, the person in charge is asked first. Nobody presses Next at the same time."
       }
     ]
+  },
+  "lys": {
+    "label": "Lys",
+    "tittel": "Lys puts it on the screen",
+    "lede": "Lys is Showflow’s presentation program. Lyrics, video, images, PowerPoint and Keynote in a separate output window, driven by the run sheet you made in Showflow.",
+    "punkter": [
+      {
+        "tittel": "The run sheet from Showflow",
+        "tekst": "Lys fetches the service’s run sheet and links the songs to the song library on the computer. If someone changes the plan in Showflow, you fetch the changes with one click."
+      },
+      {
+        "tittel": "Follows the service live",
+        "tekst": "Lys shows the item running in Showflow and gets it ready, and can press Next in Showflow when you move on in Lys."
+      },
+      {
+        "tittel": "Made for Sunday",
+        "tekst": "Black screen, hidden lyrics, stage monitor, key/fill to ATEM and remote control from phone and iPad. Getting the next item ready never changes what is already on screen."
+      }
+    ],
+    "knapp": "Read about Lys and download"
+  },
+  "lysSide": {
+    "meta": {
+      "tittel": "Lys — Showflow’s presentation program",
+      "beskrivelse": "Download Lys for Mac and Windows. Lyrics, video, images, PowerPoint and Keynote on screen, with the run sheet from Showflow."
+    },
+    "tilbake": "← Back to Showflow",
+    "eyebrow": "Presentation for churches",
+    "tittel": "Lys —",
+    "tittelEm": "what goes on the screen, when it should.",
+    "lede": "Lys shows lyrics, video, images, web pages, PowerPoint and Keynote in a separate window on the projector or screen, and fetches the run sheet from Showflow.",
+    "nyhet": "Lys is new and developing quickly. Try it before a Sunday, and tell us what is missing.",
+    "lastNed": {
+      "tittel": "Download Lys",
+      "mac": "Mac",
+      "macKrav": "Mac with Apple silicon (M1 or later) and macOS {versjon} or later.",
+      "windows": "Windows",
+      "windowsKrav": "Windows {versjon}.",
+      "forhandsversjon": "Preview",
+      "windowsMangler": "The Windows version is not finished: video, PowerPoint and web pages are still missing. Windows may warn that the publisher is unknown.",
+      "versjon": "Version {versjon}",
+      "knapp": "Download for {plattform}",
+      "sha": "SHA-256",
+      "ikkeTilgjengelig": "The download is not available right now.",
+      "annenSide": "All versions, and what is new in each, are on lys.wlg.no.",
+      "oppdateringer": "Lys for Mac checks for new versions itself and asks before it updates."
+    },
+    "funksjoner": {
+      "tittel": "What Lys does",
+      "punkter": [
+        "<strong>Songs</strong> with verses and choruses in colour, split into slides for you, and search through all the lyrics.",
+        "<strong>Video and images</strong> from the computer, with pause, seeking and looping, and YouTube with the official player.",
+        "<strong>PowerPoint and Keynote</strong> with animations and video, played by the programs themselves on the Mac.",
+        "<strong>Black screen and hidden lyrics</strong> with one click, and getting ready never changes what is on screen.",
+        "<strong>Stage monitor</strong> with the next lyrics, a clock and a countdown for those on stage.",
+        "<strong>Key/fill</strong> to ATEM and other mixers, through two display outputs or Blackmagic DeckLink and UltraStudio.",
+        "<strong>Remote control</strong> from phone and iPad on the same network, without an app.",
+        "<strong>Import from EasyWorship</strong> 6.1 and 7, straight into the library."
+      ]
+    },
+    "showflow": {
+      "tittel": "Together with Showflow",
+      "lede": "If your church has Showflow, Lys fetches the run sheet from there.",
+      "punkter": [
+        "Lys fetches the service’s run sheet, links the songs to the library on the computer by CCLI number or title, and fetches the changes when the plan changes.",
+        "Lys shows the item running in Showflow, the time left and when the service will finish, and gets the item ready without showing it.",
+        "When you show the next item in Lys, Lys can press Next in Showflow, so the live view and the stage clock follow.",
+        "Showflow lets only one person control at a time. If someone else is in control, Lys shows who."
+      ]
+    },
+    "sporsmal": {
+      "tittel": "Questions",
+      "liste": [
+        {
+          "s": "Does Lys need the internet?",
+          "svar": "No. Everything Lys shows is on the computer. The network is only needed to fetch the run sheet from Showflow, for YouTube and web pages, and for updates."
+        },
+        {
+          "s": "Does Lys work without Showflow?",
+          "svar": "Yes. Lys is an ordinary presentation program with its own run sheet and library. With Showflow, the run sheet is only written in one place."
+        }
+      ]
+    }
   },
   "malgrupper": {
     "label": "Who it's for",

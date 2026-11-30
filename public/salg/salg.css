@@ -537,3 +537,14 @@ footer{background:var(--paper-dark);padding:3rem 0 3.5rem;font-size:.92rem;color
   .juss-tekst h2{break-after:avoid}
   .juss-tekst a{color:inherit;font-weight:inherit;text-decoration:none}
 }
+
+/* --- Lys: nedlastingssiden (v1.100, views/salgLys.ejs) -------------------- */
+.lys-sha{font-size:.78rem;color:var(--ink-soft);margin-top:.9rem;word-break:break-all}
+.lys-sha code{font-size:.74rem}
+.lys-ny{max-width:640px;margin:1.4rem auto 0;color:var(--ink-soft);font-size:.95rem}
+.lys-tilbake{display:inline-block;margin-bottom:1.4rem;color:var(--ink-soft);font-weight:600;text-decoration:none}
+.lys-tilbake:hover{color:var(--ink)}
+.lys-liste{max-width:760px;list-style:none;margin:0;padding:0;display:grid;gap:.75rem}
+.lys-liste li{display:flex;gap:.7rem;align-items:flex-start;color:var(--ink-soft)}
+.lys-liste li svg{color:var(--lamp);flex:none;margin-top:.25rem}
+.lys-liste strong{color:var(--ink)}

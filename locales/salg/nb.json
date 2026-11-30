@@ -15,6 +15,7 @@
     "features": "Funksjoner",
     "music": "Musikk",
     "live": "Live",
+    "lys": "Lys",
     "integrasjoner": "Integrasjoner",
     "pris": "Pris",
     "faq": "Spørsmål",
@@ -382,6 +383,89 @@
         "tekst": "Kommer en annen inn, får den som styrer spørsmålet. Ingen trykker Neste hver sin gang."
       }
     ]
+  },
+  "lys": {
+    "label": "Lys",
+    "tittel": "Lys viser det på skjermen",
+    "lede": "Lys er presentasjonsprogrammet til Showflow. Sangtekster, video, bilder, PowerPoint og Keynote i et eget visningsvindu, styrt fra kjøreplanen dere har laget i Showflow.",
+    "punkter": [
+      {
+        "tittel": "Kjøreplanen fra Showflow",
+        "tekst": "Lys henter møtets kjøreplan og kobler sangene til sangbiblioteket på maskinen. Endrer noen planen i Showflow, henter dere endringene med ett trykk."
+      },
+      {
+        "tittel": "Følger møtet live",
+        "tekst": "Lys viser punktet som går i Showflow og klargjør det, og kan trykke Neste i Showflow når dere går videre i Lys."
+      },
+      {
+        "tittel": "Laget for søndagen",
+        "tekst": "Sort skjerm, skjult tekst, scenemonitor, key/fill til ATEM og fjernstyring fra mobil og iPad. Klargjøring endrer aldri det som allerede vises."
+      }
+    ],
+    "knapp": "Les om Lys og last ned"
+  },
+  "lysSide": {
+    "meta": {
+      "tittel": "Lys — presentasjonsprogrammet til Showflow",
+      "beskrivelse": "Last ned Lys for Mac og Windows. Sangtekster, video, bilder, PowerPoint og Keynote på skjermen, med kjøreplanen fra Showflow."
+    },
+    "tilbake": "← Til Showflow",
+    "eyebrow": "Presentasjon for menigheter",
+    "tittel": "Lys —",
+    "tittelEm": "det som skal på skjermen, når det skal.",
+    "lede": "Lys viser sangtekster, video, bilder, nettsider, PowerPoint og Keynote i et eget vindu på projektoren eller skjermen, og henter kjøreplanen fra Showflow.",
+    "nyhet": "Lys er nytt og utvikles fortløpende. Prøv det før en søndag, og si fra om det som mangler.",
+    "lastNed": {
+      "tittel": "Last ned Lys",
+      "mac": "Mac",
+      "macKrav": "Mac med Apple-brikke (M1 eller nyere) og macOS {versjon} eller nyere.",
+      "windows": "Windows",
+      "windowsKrav": "Windows {versjon}.",
+      "forhandsversjon": "Forhåndsversjon",
+      "windowsMangler": "Windows-utgaven er ikke ferdig: video, PowerPoint og nettsider mangler ennå. Windows kan advare om at utgiveren er ukjent.",
+      "versjon": "Versjon {versjon}",
+      "knapp": "Last ned for {plattform}",
+      "sha": "SHA-256",
+      "ikkeTilgjengelig": "Nedlastingen er ikke tilgjengelig akkurat nå.",
+      "annenSide": "Alle utgaver, og hva som er nytt i hver, står på lys.wlg.no.",
+      "oppdateringer": "Lys for Mac ser selv etter nye versjoner og spør før det oppdaterer."
+    },
+    "funksjoner": {
+      "tittel": "Det Lys gjør",
+      "punkter": [
+        "<strong>Sanger</strong> med vers og refreng i farger, delt i lysbilder for deg, og søk i hele teksten.",
+        "<strong>Video og bilder</strong> fra maskinen, med pause, spoling og gjentakelse, og YouTube med den offisielle spilleren.",
+        "<strong>PowerPoint og Keynote</strong> med animasjoner og video, spilt av programmene selv på Macen.",
+        "<strong>Sort skjerm og skjult tekst</strong> med ett trykk, og klargjøring som aldri endrer det som vises.",
+        "<strong>Scenemonitor</strong> med neste tekst, klokke og nedtelling for dem på scenen.",
+        "<strong>Key/fill</strong> til ATEM og andre miksere, gjennom to skjermutganger eller Blackmagic DeckLink og UltraStudio.",
+        "<strong>Fjernstyring</strong> fra mobil og iPad på samme nett, uten app.",
+        "<strong>Import fra EasyWorship</strong> 6.1 og 7, rett til biblioteket."
+      ]
+    },
+    "showflow": {
+      "tittel": "Sammen med Showflow",
+      "lede": "Har menigheten Showflow, henter Lys kjøreplanen derfra.",
+      "punkter": [
+        "Lys henter møtets kjøreplan, kobler sangene til biblioteket på maskinen med CCLI-nummer eller tittel, og henter endringene når planen endres.",
+        "Lys viser punktet som går i Showflow, tiden igjen og når møtet er ferdig, og klargjør punktet uten å vise det.",
+        "Når dere viser neste punkt i Lys, kan Lys trykke Neste i Showflow, så live-visningen og sceneklokka følger med.",
+        "Showflow lar bare én styre om gangen. Styrer en annen, viser Lys hvem."
+      ]
+    },
+    "sporsmal": {
+      "tittel": "Spørsmål",
+      "liste": [
+        {
+          "s": "Trenger Lys internett?",
+          "svar": "Nei. Alt Lys viser, ligger på maskinen. Nettet trengs bare for å hente kjøreplanen fra Showflow, for YouTube og nettsider, og for oppdateringer."
+        },
+        {
+          "s": "Virker Lys uten Showflow?",
+          "svar": "Ja. Lys er et vanlig presentasjonsprogram med egen kjøreplan og eget bibliotek. Med Showflow skrives kjøreplanen bare ett sted."
+        }
+      ]
+    }
   },
   "malgrupper": {
     "label": "Hvem det er for",

@@ -72,7 +72,7 @@ At du står i en menighets Showflow, kan si noe om tro eller tilhørighet. Menig
 - **`tk_sesjon`** holder deg innlogget i inntil 30 dager. Den er nødvendig for at tjenesten skal virke.
 - **Lagring i nettleseren** brukes til valgene dine (utseende, visning, kort du har skjult), til intercomens innstillinger og til at kontrollrommet kan styre et møte uten nett. Dette ligger bare på din enhet.
 
-Vi bruker ingen informasjonskapsler til statistikk, sporing eller reklame. Derfor ber vi ikke om samtykke til informasjonskapsler. Skriftene på sidene ligger på våre egne servere.
+Vi bruker ingen informasjonskapsler til statistikk, sporing eller reklame. Derfor ber vi ikke om samtykke til informasjonskapsler. Skriftene på sidene ligger på våre egne servere. Lys lastes ned fra lys.wlg.no, som også er vår.
 
 ## 5. Leverandører vi bruker
 

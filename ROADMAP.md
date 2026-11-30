@@ -324,7 +324,9 @@ Trinn (hvert er en utgave som kan legges ut for seg):
 2. **Lys 0.8:** «Logg inn med Showflow», velg møte fra lista, og det felles sangbiblioteket (kopi på maskinen, begge veier).
 3. **Showflow 1.100 + Lys 0.9:** kjøreplanen live begge veier (WebSocket), Lys-oppsett på punktene, og kø uten nett.
 4. **Mediene:** Showflow viser hvilke filer et punkt bruker; Lys sjekker dem før møtet.
-5. **Pakken:** nedlasting og oppdateringer på showflow.church/lys, «Åpne i Lys» på møtesiden, Lys på salgssiden.
+5. **Pakken:** ~~nedlasting på showflow.church/lys og Lys på salgssiden~~ **gjort i 1.100.0** (filene og oppdateringene ligger
+   fortsatt på lys.wlg.no; showflow.church sender videre). **Gjenstår:** «Åpne i Lys» på møtesiden, og å nevne «Logg inn med
+   Showflow» og det felles biblioteket på sidene når Lys 0.8 er ute (sidene lover bare det Lys 0.7.8 gjør).
 6. **Windows** følger Mac i hvert trinn så langt Windows-utgaven er kommet.
 
 ## Teknisk gjeld (flettes inn underveis)

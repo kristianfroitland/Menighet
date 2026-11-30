@@ -78,6 +78,7 @@
       <a href="#features"><%= s.nav.features %></a>
       <a href="#music"><%= s.nav.music %></a>
       <a href="#live"><%= s.nav.live %></a>
+      <a href="#lys"><%= s.nav.lys %></a>
       <a href="#integrations"><%= s.nav.integrasjoner %></a>
       <a href="#pricing"><%= s.nav.pris %></a>
       <a href="#faq"><%= s.nav.faq %></a>
@@ -386,6 +387,26 @@
   </div>
 </section>
 
+<%# Lys, presentasjonsprogrammet (v1.100): det som virker i dag, og lenken til nedlastingssiden. %>
+<section class="section section--tint" id="lys">
+  <div class="wrap">
+    <div class="head reveal" style="max-width:660px">
+      <div class="label"><%= s.lys.label %></div>
+      <h2 class="big"><%= s.lys.tittel %></h2>
+      <p class="lede"><%= s.lys.lede %></p>
+    </div>
+    <div class="integ reveal">
+      <% s.lys.punkter.forEach(function (punkt) { %>
+      <div>
+        <h3><%= punkt.tittel %></h3>
+        <p><%= punkt.tekst %></p>
+      </div>
+      <% }) %>
+    </div>
+    <p class="reveal" style="margin-top:2rem"><a class="btn btn--primary" href="<%= sprak === 'nb' ? '/no/lys' : '/lys' %>"><%= s.lys.knapp %></a></p>
+  </div>
+</section>
+
 <section class="section">
   <div class="wrap">
     <div class="head reveal">
@@ -530,7 +551,7 @@
       <p style="margin-top:.6rem"><%= s.bunn.slagord %></p>
     </div>
     <nav aria-label="Showflow">
-      <a href="#how"><%= s.nav.how %></a><a href="#features"><%= s.nav.features %></a><a href="#integrations"><%= s.nav.integrasjoner %></a>
+      <a href="#how"><%= s.nav.how %></a><a href="#features"><%= s.nav.features %></a><a href="<%= sprak === 'nb' ? '/no/lys' : '/lys' %>"><%= s.nav.lys %></a><a href="#integrations"><%= s.nav.integrasjoner %></a>
       <a href="#pricing"><%= s.nav.pris %></a><a href="#faq"><%= s.nav.faq %></a>
       <a href="#contact"><%= s.bunn.kontakt %></a><a href="/logg-inn"><%= s.nav.loggInn %></a>
       <a href="<%= annenSti %>" hreflang="<%= annetSprak %>" lang="<%= annetSprak %>"><%= s.nav.annetSprak %></a>
