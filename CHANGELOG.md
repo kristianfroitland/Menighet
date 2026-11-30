@@ -2,6 +2,22 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.99.0 – 30. november 2026
+
+**Lys i Showflow, første trinn.** Lys, presentasjonsprogrammet, skal bli en del av Showflow. Denne utgaven er Showflow-delen
+av første trinn. Lys får knappen i en egen utgave av Lys.
+
+- Ny modul: **Lys**. Den er et tillegg og er av til vi slår den på for menigheten.
+- **Logg inn med Showflow:** Lys viser en kode og åpner nettleseren. Der logger du inn, sjekker at koden er den samme, og
+  velger menigheten. Lys trenger da ingen API-nøkler.
+- Lys kan brukes av administratorer, ansatte og møteledere, som kontrollrommet. Det Lys endrer, står i aktivitetsloggen
+  med navnet ditt, og du får ikke varsel om dine egne endringer.
+- Lys følger og styrer møtet live med den samme innloggingen. Den personlige nøkkelen for Stream Deck trengs ikke lenger
+  i Lys.
+- Lys henter sangbiblioteket med tekstene, og bare det som er endret siden sist. Slik kan Lys ha en kopi på maskinen og
+  virke uten nett.
+- Under **Min konto** står maskinene som er koblet til Lys, og du kan koble dem fra.
+
 ## 1.98.0 – 30. november 2026
 
 **Skrive gjennom API-et.**

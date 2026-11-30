@@ -60,12 +60,18 @@ async function fullfor(req, res, konto) {
     const liste = await usersRepo.medlemskap(konto.id);
     if (liste.length === 0) return visInnlogging(res, res.locals.t('kontoinn.ingenOrg'));
     req.session.konto = { id: konto.id, passordMerke: passordMerke(konto) };
+    // Innloggingen startet på godkjenningen av Lys (v1.99, routes/appInnlogging.js): tilbake dit.
+    if (appKobleVenter(req)) return res.redirect('/app/koble');
     if (liste.length === 1) return velg(req, res, liste[0]);
     res.redirect('/logg-inn/velg');
 }
 
+/** Venter godkjenningen av Lys på at personen logger inn (høyst så lenge koden gjelder)? */
+const appKobleVenter = (req) => !!(req.session.appKoble && Date.now() - Number(req.session.appKoble.tid || 0) < require('../repos/appEnheter').GYLDIG_MIN * 60000);
+
 router.get('/logg-inn', (req, res) => {
     if (req.session.masterAdmin && !req.session.konto) return res.redirect('/master');
+    if (req.session.konto && appKobleVenter(req)) return res.redirect('/app/koble');
     if (req.session.konto) return res.redirect('/logg-inn/velg');
     visInnlogging(res, '', String(req.query.epost || '').slice(0, 255));
 });

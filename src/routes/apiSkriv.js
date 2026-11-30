@@ -46,6 +46,7 @@ const { kringkastOppdatering } = require('../ws');
 const { harModul } = require('../moduler');
 const { gyldigDato, gyldigTid } = require('../helpers');
 const { krev, feil, json, moteSvar, punkter } = require('./apiData').felles;
+const { tekstTilChordPro } = require('../sangtekst');
 
 const router = lagRouter();
 
@@ -60,7 +61,8 @@ const MAKS_VARIGHET = 1440;
 // ---------- Kroppen ----------
 
 const lesKropp = express.json({ limit: MAKS_KROPP });
-const SKRIVEADRESSE = /^(?:\/t\/[^/]+)?\/api\/v1\/(?:moter|sanger)(?:\/|$)/;
+// Også app-API-et for Lys (v1.99): /api/app/v1/moter og /api/app/v1/sanger.
+const SKRIVEADRESSE = /^(?:\/t\/[^/]+)?\/api\/(?:app\/)?v1\/(?:moter|sanger)(?:\/|$)/;
 
 /** Leser JSON-kroppen til skriveadressene med en større grense enn resten av appen. Se punkt 6 øverst. */
 function lesJson(req, res, next) {
@@ -128,7 +130,8 @@ function skriv(omfang, moduler, fn) {
         // Bare JSON: et vanlig skjema (application/x-www-form-urlencoded) leses av appens egen parser og ville ellers sluppet gjennom.
         const kreverKropp = req.method !== 'DELETE';
         if (kreverKropp && (!req.is('application/json') || !req.body || typeof req.body !== 'object' || Array.isArray(req.body))) return feil(res, 400, 'json');
-        req.apiBruker = { id: null, navn: `${req.orgNokkel.navn} (API)` };
+        // Fra Lys (v1.99) er det personen som har gjort det: navnet i loggen, og ingen varsel om egne endringer.
+        req.apiBruker = req.appTilgang ? { id: req.appTilgang.brukerId, navn: req.appTilgang.navn } : { id: null, navn: `${req.orgNokkel.navn} (API)` };
         try {
             await fn(req, res);
         } catch (e) {
@@ -159,7 +162,7 @@ router.post('/moter', ...skriv('moter-skriv', ['moter'], async (req, res) => {
     // Som et nytt møte i appen (admin.js): matlagets faste oppgaver, og @omtaler i informasjonen.
     await matRepo.kopierMalTilMote(req.tenant.id, id);
     if (ny.notat) {
-        await varsling.varsleOmOmtaler(req.tenant, { id, dato: ny.dato, tittel: ny.tittel }, null, {
+        await varsling.varsleOmOmtaler(req.tenant, { id, dato: ny.dato, tittel: ny.tittel }, req.apiBruker.id, {
             nyTekst: ny.notat, gammelTekst: '', personer: await usersRepo.hentAlle(req.tenant.id), hvor: 'beskrivelse', fraNavn: fraNavn(req),
         });
     }
@@ -191,7 +194,7 @@ router.patch('/moter/:id', ...skriv('moter-skriv', ['moter'], async (req, res) =
         // Som skjemaet i mote.js: informasjonen alene logges ikke.
         if (flyttet) await aktivitet.logg(req, res, 'mote.flyttet', { mote: aktivitet.moteVerdi(ny), fra: mote.dato });
         else if (endret) await aktivitet.logg(req, res, 'mote.endret', { mote: aktivitet.moteVerdi(ny) });
-        await varsling.varsleOmOmtaler(req.tenant, mote, null, {
+        await varsling.varsleOmOmtaler(req.tenant, mote, req.apiBruker.id, {
             nyTekst: ny.notat, gammelTekst: mote.notat, personer: await usersRepo.hentAlle(req.tenant.id), hvor: 'beskrivelse', fraNavn: fraNavn(req),
         });
     }
@@ -240,7 +243,7 @@ router.put('/moter/:id/bemanning', ...skriv('moter-skriv', ['bemanning'], async 
 
     await meetingsRepo.settTildelinger(req.tenant.id, mote.id, nye);
     await aktivitet.loggBemanning(req, res, mote, mote.tildelinger, nye, roller, personer);
-    await varsling.varsleOmBemanning(req.tenant, mote, null, mote.tildelinger, nye, roller);
+    await varsling.varsleOmBemanning(req.tenant, mote, req.apiBruker.id, mote.tildelinger, nye, roller);
 
     const iRoller = new Map();
     for (const t of nye) iRoller.set(t.userId, (iRoller.get(t.userId) || 0) + 1);
@@ -317,7 +320,7 @@ router.post('/moter/:id/kjoreplan', ...skriv('moter-skriv', ['kjoreplan'], async
     if (roller.ider && roller.ider.length) await punktRollerRepo.sett(id, roller.ider, roller.gyldige);
     await plasser(req, await meetingsRepo.finn(req.tenant.id, mote.id), id, erOvelse, etter);
     await aktivitet.logg(req, res, 'plan.punktLagtTil', { mote: aktivitet.moteVerdi(mote), punkt: felter.tittel, erOvelse });
-    await varsling.varsleOmOmtaler(req.tenant, mote, null, {
+    await varsling.varsleOmOmtaler(req.tenant, mote, req.apiBruker.id, {
         nyTekst: felter.notat || '', gammelTekst: '', personer: await usersRepo.hentAlle(req.tenant.id), hvor: { punkt: felter.tittel }, fraNavn: fraNavn(req),
     });
     await kringkastOppdatering(mote.id);
@@ -381,7 +384,7 @@ router.patch('/moter/:id/kjoreplan/:punktId', ...skriv('moter-skriv', ['kjorepla
     }
     if (for_.endret || rollerEndret) {
         await aktivitet.logg(req, res, 'plan.punktEndret', { mote: aktivitet.moteVerdi(mote), punkt: ny.tittel, erOvelse: punkt.erOvelse });
-        await varsling.varsleOmOmtaler(req.tenant, mote, null, {
+        await varsling.varsleOmOmtaler(req.tenant, mote, req.apiBruker.id, {
             nyTekst: ny.notat, gammelTekst: punkt.notat, personer: await usersRepo.hentAlle(req.tenant.id), hvor: { punkt: ny.tittel }, fraNavn: fraNavn(req),
         });
         await kringkastOppdatering(mote.id);
@@ -406,19 +409,6 @@ router.delete('/moter/:id/kjoreplan/:punktId', ...skriv('moter-skriv', ['kjorepl
 }));
 
 // ---------- Sangbiblioteket ----------
-
-/**
- * Ren sangtekst (som i Lys) til ChordPro: en linje som bare er «[Noe]», blir en overskrift ({comment: Noe}), og
- * hakeparenteser ellers i en linje blir vanlige parenteser, så «Halleluja [x2]» ikke leses som en akkord. En linje som
- * ser ut som et ChordPro-direktiv ({…}), får parenteser av samme grunn.
- */
-function tekstTilChordPro(raa) {
-    return raa.split('\n').map((linje) => {
-        const overskrift = linje.trim().match(/^\[([^\]]+)\]$/);
-        if (overskrift) return `{comment: ${overskrift[1].trim().replace(/[{}]/g, '')}}`;
-        return linje.replace(/\[([^\]]*)\]/g, '($1)').replace(/^(\s*)\{(.*)\}(\s*)$/, '$1($2)$3');
-    }).join('\n');
-}
 
 /** Feltene til en sang fra kroppen. `tekst` og `chordpro` er to måter å sende teksten på, aldri begge. */
 function lesSangFelter(k, { ny }) {

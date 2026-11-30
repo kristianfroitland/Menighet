@@ -2686,7 +2686,9 @@ async function kjor() {
         t1 = await tenantsRepo.hentTenantVedId(M1.tenantId);
         sjekk('master slår på igjen: chat er tilbake, org sitt skjulte (mat) står', [t1.moduler.has('chat'), t1.moduler.has('mat')], [true, false]);
         const t2 = await tenantsRepo.hentTenantVedId(M2.tenantId);
-        sjekk('en annen organisasjon påvirkes ikke', [t2.modulerAv, t2.moduler.size], [{ master: [], org: [] }, moduler.MODULER.length + 1]);
+        // En ny organisasjon har alt unntatt tilleggene som er av til MSP-admin slår dem på (Lys, v1.99).
+        sjekk('en annen organisasjon påvirkes ikke (og har tilleggene av)', [t2.modulerAv, t2.moduler.size, moduler.STANDARD_AV],
+            [{ master: moduler.STANDARD_AV, org: [] }, moduler.MODULER.length + 1 - moduler.STANDARD_AV.length, ['lys']]);
         let kastet = false;
         try { await tenantsRepo.settModulerAv(M1.tenantId, 'tull', []); } catch { kastet = true; }
         sjekkSant('et ukjent nivå avvises', kastet);

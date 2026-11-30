@@ -16,13 +16,21 @@
  */
 
 /** Rekkefølgen er visningsrekkefølgen i /master og under Oppsett. */
-const MODULER = ['bemanning', 'kjoreplan', 'sanger', 'chat', 'sondagsskole', 'besok', 'mat', 'design', 'intercom', 'integrasjoner'];
+const MODULER = ['bemanning', 'kjoreplan', 'sanger', 'chat', 'sondagsskole', 'besok', 'mat', 'design', 'intercom', 'integrasjoner', 'lys'];
+
+/**
+ * Moduler som er AV for en ny organisasjon (v1.99): Lys er et tillegg som MSP-admin slår på (valgt av brukeren). Unntaket fra
+ * regelen om at en ny modul er på for alle: tenantsRepo.opprett legger dem inn som slått av på master-nivå, og migrering 092
+ * gjorde det samme for organisasjonene som fantes.
+ */
+const STANDARD_AV = ['lys'];
 
 /** Moduler som hører til et møte — én av dem gir møtelista («moter»). */
 const MOTEMODULER = ['bemanning', 'kjoreplan', 'sondagsskole', 'besok', 'mat'];
 
 /** Sangbiblioteket og notestativet bygger på kjøreplanen (sangene står i møteplanen). */
-const KREVER = { sanger: ['kjoreplan'] };
+// Lys (v1.99) åpner møtenes kjøreplaner, så uten Kjøreplan har den ingenting å vise.
+const KREVER = { sanger: ['kjoreplan'], lys: ['kjoreplan'] };
 
 const gyldig = (modul) => MODULER.includes(modul);
 
@@ -76,8 +84,9 @@ function tekster(t) {
         design: [t('modul.design'), t('modul.designHjelp')],
         intercom: [t('modul.intercom'), t('modul.intercomHjelp')],
         integrasjoner: [t('modul.integrasjoner'), t('modul.integrasjonerHjelp')],
+        lys: [t('modul.lys'), t('modul.lysHjelp')],
     };
     return MODULER.map((key) => ({ key, navn: T[key][0], hjelp: T[key][1] }));
 }
 
-module.exports = { MODULER, MOTEMODULER, KREVER, gyldig, aktive, tolkAv, harModul, tekster };
+module.exports = { MODULER, STANDARD_AV, MOTEMODULER, KREVER, gyldig, aktive, tolkAv, harModul, tekster };

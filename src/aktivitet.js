@@ -19,6 +19,19 @@ async function logg(req, res, handling, verdier = {}) {
     }
 }
 
+/**
+ * Uten en forespørsel i organisasjonen (v1.99): godkjenningen av Lys skjer på installasjonens adresse, der organisasjonen
+ * velges i skjemaet. Samme vern som `logg`.
+ */
+async function loggFor(tenantId, bruker, handling, verdier = {}) {
+    try {
+        if (!HANDLINGER[handling]) throw new Error(`Ukjent handling i aktivitetsloggen: ${handling}`);
+        await aktivitetRepo.lagre(tenantId, { userId: bruker.id, brukerNavn: bruker.navn, handling, verdier });
+    } catch (feil) {
+        console.error('Klarte ikke skrive til aktivitetsloggen:', feil);
+    }
+}
+
 /** Møtet slik loggen husker det: tittel og dato, ikke hele objektet. */
 const moteVerdi = (mote) => ({ tittel: mote.tittel || '', dato: String(mote.dato || '').slice(0, 10) });
 
@@ -32,4 +45,4 @@ async function loggBemanning(req, res, mote, gamle, nye, roller, personer) {
     await logg(req, res, 'mote.bemanning', { mote: moteVerdi(mote), lagtTil, fjernet });
 }
 
-module.exports = { logg, loggBemanning, moteVerdi };
+module.exports = { logg, loggFor, loggBemanning, moteVerdi };

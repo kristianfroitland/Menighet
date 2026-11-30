@@ -1552,6 +1552,16 @@ textarea {
     font-size: 0.94rem;
 }
 .melding.feil { border-left-color: var(--varsel); }
+/* Koden fra Lys på godkjenningssiden (v1.99, views/appKoble.ejs): stor og lett å sammenligne med den i Lys. */
+.app-kode {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: clamp(1.8rem, 8vw, 2.6rem);
+    letter-spacing: 0.12em;
+    font-weight: 700;
+    color: var(--overskrift);
+    text-align: center;
+    margin: 0.8rem 0;
+}
 
 .bunntekst {
     text-align: center;

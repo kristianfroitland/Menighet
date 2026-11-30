@@ -295,6 +295,38 @@ realistiske data, og ved å lese gjennom koden fra 1.81–1.83. Størrelse som o
     tysk nettleser (hver side) og prøvelenken. Fant to feil: prøveperioden var norsk også for den som registrerte seg på engelsk
     (siden, appen og standardrollene), og en nettleser uten språkønske (`*`) fikk en dansk demo. Begge rettet.
 
+## Fase 7 — Lys i Showflow (besluttet 30. november 2026)
+
+Lys (presentasjons- og avspillingsprogrammet, eget repo i `../../presentasjonsprogram mac:windows/`) og Showflow skal bli
+én pakke som virker sømløst. Lys heter fortsatt Lys. Valgt av brukeren 30. nov 2026:
+
+- **Sangene:** ett felles bibliotek i Showflow. Lys har en kopi på maskinen (virker uten nett), og endringer går begge veier.
+  Siste endring vinner, med sikkerhetskopi. En innlogget Lys får sangtekstene (lese-API-et gir dem fortsatt aldri ut).
+- **Kjøreplanen:** Showflow er fasit. Lys åpner møtet fra Showflow, og en endring i den ene vises i den andre med én gang.
+  Det Lys trenger og Showflow ikke har (video, bilder, PowerPoint, bakgrunner), lagres på punktet som Lys-oppsett. Uten nett
+  jobber Lys videre og sender når nettet er tilbake.
+- **Mediene:** blir på Lys-maskinen. Showflow vet hvilke filer et punkt bruker, og Lys sier fra før møtet når en fil mangler.
+- **Produktet:** Lys er en modul (tillegg) som MSP-admin slår på per menighet, lastes ned fra showflow.church/lys, og virker
+  uten innlogging som et enkelt presentasjonsprogram. Det felles kommer bare med Showflow.
+- **Helt uten nett** (krav fra brukeren): Lys skal virke fullt ut om nettet forsvinner, også midt i et møte. Alt Lys trenger
+  for å vise (sangene med tekst, kjøreplanen for møtet, Lys-oppsettet og mediene), ligger på maskinen. Innloggingen husker
+  Lys, så den kan åpnes uten nett. Endringer gjort uten nett står i kø og sendes når nettet er tilbake. Nettet brukes bare
+  til å synkronisere, aldri til å vise. Hvert trinn prøves med nettet tatt bort.
+- **Innloggingen** (valgt av meg, kan endres): «Logg inn med Showflow» i Lys. Nettleseren åpnes, personen godkjenner der, og
+  maskinen står under Min konto, der den kan kobles fra. API-nøklene forsvinner fra Lys. Lys får det personen får i
+  kontrollrommet: admin, ansatt og møteleder (sangene kan bare admin og ansatt endre, som i appen).
+
+Trinn (hvert er en utgave som kan legges ut for seg):
+
+1. ~~**Showflow 1.99:**~~ **gjort i 1.99.0:** modulen «Lys» (av som standard), «Logg inn med Showflow» for apper
+   (godkjenning i nettleseren, maskinene under Min konto), og app-API-et: møtene, kjøreplanen, sangene med tekst og
+   endringer siden sist, og de samme skriverutene som skrive-API-et med personens tilgang.
+2. **Lys 0.8:** «Logg inn med Showflow», velg møte fra lista, og det felles sangbiblioteket (kopi på maskinen, begge veier).
+3. **Showflow 1.100 + Lys 0.9:** kjøreplanen live begge veier (WebSocket), Lys-oppsett på punktene, og kø uten nett.
+4. **Mediene:** Showflow viser hvilke filer et punkt bruker; Lys sjekker dem før møtet.
+5. **Pakken:** nedlasting og oppdateringer på showflow.church/lys, «Åpne i Lys» på møtesiden, Lys på salgssiden.
+6. **Windows** følger Mac i hvert trinn så langt Windows-utgaven er kommet.
+
 ## Teknisk gjeld (flettes inn underveis)
 
 - ~~**Fjerne `tenant_smtp_config`**~~ — migrering 082 fjerner tabellen med de gamle SMTP-innstillingene,

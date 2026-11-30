@@ -70,6 +70,9 @@ const HANDLINGER = {
     'integrasjon.webhookLaget': { nokkel: 'aktivitet.integrasjonWebhookLaget', kategori: 'innstillinger' },
     'integrasjon.webhookEndret': { nokkel: 'aktivitet.integrasjonWebhookEndret', kategori: 'innstillinger' },
     'integrasjon.webhookSlettet': { nokkel: 'aktivitet.integrasjonWebhookSlettet', kategori: 'innstillinger' },
+    // Lys koblet til eller fra (v1.99): «Logg inn med Showflow» og Min konto.
+    'lys.koblet': { nokkel: 'aktivitet.lysKoblet', kategori: 'innstillinger' },
+    'lys.frakoblet': { nokkel: 'aktivitet.lysFrakoblet', kategori: 'innstillinger' },
 };
 
 const KATEGORIER = {

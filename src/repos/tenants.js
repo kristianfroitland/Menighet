@@ -466,6 +466,10 @@ async function opprettMedTilkobling(tilkobling, { slug, navn, kalenderDomene, op
             [tenantId, kalenderDomene, nyNokkel(), nyNokkel()]
         );
         await tilkobling.query('INSERT INTO tenant_sso_config (tenant_id) VALUES (?)', [tenantId]);
+        // Tilleggene som er av til MSP-admin slår dem på (Lys, v1.99).
+        for (const modul of require('../moduler').STANDARD_AV) {
+            await tilkobling.query("INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, ?, 'master')", [tenantId, modul]);
+        }
         await tilkobling.commit();
         return tenantId;
     } catch (feil) {
@@ -653,6 +657,21 @@ async function hentModulerForAlle() {
     return ut;
 }
 
+/**
+ * Navnet personen kjenner organisasjonen ved (v1.99, til Lys): visningsnavnet, med mindre det er standardnavnet «Showflow»
+ * fra migrering 057 (som sier ingenting om hvem det er), ellers organisasjonens navn. Samme regel som valget i konto.js.
+ */
+function organisasjonsnavn(siteNavn, navn) {
+    return siteNavn && siteNavn !== 'Showflow' ? siteNavn : navn;
+}
+
+/** Organisasjonene blant `ider` med en prøveperiode som er ute (v1.99: Lys kan ikke kobles til dem). */
+async function utlopteProver(ider) {
+    if (!ider || ider.length === 0) return new Set();
+    const [rader] = await pool.query('SELECT id FROM tenants WHERE id IN (?) AND prove_utloper IS NOT NULL AND prove_utloper <= NOW()', [ider]);
+    return new Set(rader.map((r) => r.id));
+}
+
 /** For en bakgrunnsjobb: har organisasjonen `modul`? En som ikke står i kartet, har alt. */
 function harModulIKart(kart, tenantId, modul) {
     const sett = kart.get(tenantId);
@@ -714,6 +733,8 @@ module.exports = {
     settModulerAv,
     hentModulerForAlle,
     harModulIKart,
+    utlopteProver,
+    organisasjonsnavn,
     settKrevSvar,
     settNyePlanerUtkast,
     startsvarFor,

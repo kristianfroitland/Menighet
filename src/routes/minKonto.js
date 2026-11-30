@@ -12,13 +12,17 @@ const push = require('../push');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverInnlogget } = require('../middleware/tenant');
 const { erGyldig } = require('../i18n');
-const { trygLokalSti, grunnUrlFraForesporsel, formaterDato } = require('../helpers');
+const { trygLokalSti, grunnUrlFraForesporsel, formaterDato, datoISetning } = require('../helpers');
 const { visFeil } = require('../feilside');
 const juss = require('../juss');
 
 // Nøkkel for Stream Deck / Companion (v1.77): de som kan styre et møte, når organisasjonen har kjøreplan, og aldri i en demo.
 const API_ROLLER = ['admin', 'ansatt', 'moteleder'];
 const kanHaApiNokkel = (req, bruker) => !!bruker && API_ROLLER.includes(bruker.rolle) && harModul(req.tenant, 'kjoreplan') && !req.tenant.demo;
+// Lys (v1.99): de samme rollene, med modulen Lys. Maskinene kobles til fra Lys («Logg inn med Showflow»), og fra her.
+const appEnheterRepo = require('../repos/appEnheter');
+const aktivitet = require('../aktivitet');
+const kanBrukeLys = (req, bruker) => !!bruker && API_ROLLER.includes(bruker.rolle) && harModul(req.tenant, 'lys') && !req.tenant.demo;
 
 /** Lenken til Stream Deck-delen av API-dokumentasjonen (v1.96), på språket som finnes. Null til dokumentet er publisert. */
 function companionDokumentasjon(sprak) {
@@ -53,7 +57,11 @@ router.get('/', async (req, res) => {
 async function visSide(req, res, brukerId, { nyApiNokkel = null } = {}) {
     const bruker = await usersRepo.finn(req.tenant.id, brukerId);
     const kanApi = kanHaApiNokkel(req, bruker);
+    const lys = kanBrukeLys(req, bruker);
     res.render('minKonto', {
+        kanBrukeLys: lys,
+        datoISetning,
+        lysEnheter: lys ? await appEnheterRepo.hentForBruker(req.tenant.id, brukerId) : [],
         kanHaApiNokkel: kanApi,
         apiNokkel: kanApi ? await usersRepo.apiNokkelInfo(req.tenant.id, brukerId) : null,
         nyApiNokkel,
@@ -82,6 +90,16 @@ router.post('/api-nokkel', async (req, res) => {
     const nokkel = await usersRepo.lagApiNokkel(req.tenant.id, brukerId);
     res.set('Cache-Control', 'no-store');
     await visSide(req, res, brukerId, { nyApiNokkel: nokkel });
+});
+
+// Kobler fra en av personens egne Lys-maskiner: nøkkelen virker ikke lenger, og Lys må logge inn på nytt.
+router.post('/lys/:id/fjern', async (req, res) => {
+    const brukerId = egenBrukerId(res);
+    if (brukerId && sjekkCsrf(req)) {
+        const navn = await appEnheterRepo.slett(req.tenant.id, brukerId, Number(req.params.id));
+        if (navn !== null) await aktivitet.logg(req, res, 'lys.frakoblet', { navn });
+    }
+    res.redirect(`${req.tenant.basePath}/min-konto#lys`);
 });
 
 router.post('/api-nokkel/slett', async (req, res) => {

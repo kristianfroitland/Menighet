@@ -135,6 +135,33 @@
         <% } %>
     </div>
 
+    <%# Lys (v1.99): maskinene som er koblet til med «Logg inn med Showflow». De lages fra Lys, ikke her. %>
+    <% if (kanBrukeLys) { %>
+    <div class="kort" id="lys">
+        <h2><%= t('lysapp.tittel') %></h2>
+        <p class="forklaring"><%= t('lysapp.forklaring') %></p>
+        <% if (lysEnheter.length === 0) { %>
+            <p class="hjelpetekst"><%= t('lysapp.ingen') %></p>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% lysEnheter.forEach(function (e) { %>
+                    <li class="mote-rad">
+                        <div>
+                            <div class="mote-dato"><%= e.navn %></div>
+                            <div class="hjelpetekst"><%= t('lysapp.koblet', { dato: datoISetning(String(e.laget).slice(0, 10), t) }) %><% if (e.sist_brukt) { %> · <%= t('lysapp.sistBrukt', { dato: datoISetning(String(e.sist_brukt).slice(0, 10), t) }) %><% } %></div>
+                        </div>
+                        <form method="post" action="<%= tenant.basePath %>/min-konto/lys/<%= e.id %>/fjern" data-bekreft="<%= t('lysapp.frakobleBekreft') %>" style="margin:0;">
+                            <input type="hidden" name="csrf" value="<%= csrf %>">
+                            <button type="submit" class="knapp liten faresone" aria-label="<%= t('lysapp.frakoble') %> <%= e.navn %>"><%= t('lysapp.frakoble') %></button>
+                        </form>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+        <p class="hjelpetekst"><a href="https://lys.wlg.no/" target="_blank" rel="noopener"><%= t('lysapp.lastNed') %></a></p>
+    </div>
+    <% } %>
+
     <%# Stream Deck via Bitfocus Companion (v1.77). Nøkkelen vises bare én gang, rett etter at den er laget. %>
     <% if (kanHaApiNokkel) { %>
     <div class="kort" id="companion">

@@ -40,10 +40,19 @@ const MAKS_MOTER = 1000;
 /** `ekstra`: mer om feilen, som `felt` (skrive-API-et, v1.98). */
 const feil = (res, status, kode, ekstra) => res.status(status).json({ ok: false, feil: kode, ...ekstra });
 
-/** Nøkkel, omfang og moduler. `moduler`: minst én av dem (som kreverModul). */
+/**
+ * Nøkkel, omfang og moduler. `moduler`: minst én av dem (som kreverModul). Fra Lys (v1.99, apiApp.js) er nøkkelen og
+ * modulen Lys allerede sjekket, og omfanget følger personens rolle (`req.appTilgang`); da gjelder ikke Integrasjoner.
+ */
 function krev(omfang, ...moduler) {
     return async (req, res, next) => {
         res.set('Cache-Control', 'no-store');
+        if (req.appTilgang) {
+            if (omfang && !req.appTilgang.omfang.includes(omfang)) return feil(res, 403, 'omfang');
+            if (moduler.length && !harModul(req.tenant, ...moduler)) return feil(res, 404, 'modul');
+            req.orgNokkel = { id: `app:${req.appTilgang.enhetId}`, navn: req.appTilgang.navn, omfang: req.appTilgang.omfang };
+            return next();
+        }
         if (!harModul(req.tenant, 'integrasjoner')) return feil(res, 404, 'modul');
         if (!await innenfor(`apidata:ip:${req.ip}`, MAKS_PER_MINUTT * 4, 60000)) return feil(res, 429, 'for-mange');
         const treff = (req.get('authorization') || '').match(/^Bearer\s+(\S+)$/i);

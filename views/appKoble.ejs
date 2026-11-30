@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('appkoble.tittel') }) %>
+</head>
+<body>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topp"><%- include('partials/logo') %><h1><%= t('appkoble.tittel') %></h1></div>
+
+    <%# «Logg inn med Showflow» fra Lys (v1.99, src/routes/appInnlogging.js). Personen er logget inn med kontoen; her
+        godkjennes maskinen for én menighet. %>
+    <% if (ferdig) { %>
+        <div class="melding ok"><%= t('appkoble.koblet', { navn: ferdig.navn, org: ferdig.org }) %></div>
+    <% } else if (innlogging) { %>
+        <div class="kort">
+            <p><%= t('appkoble.forklaring', { navn: innlogging.navn }) %></p>
+            <p class="app-kode" aria-label="<%= t('appkoble.kode') %>"><%= innlogging.kode %></p>
+            <div class="melding info"><%= t('appkoble.advarsel') %></div>
+            <% if (organisasjoner.length === 0) { %>
+                <div class="melding feil"><%= t('appkoble.ingenOrg') %></div>
+            <% } else { %>
+                <h2><%= t('appkoble.velgOrg') %></h2>
+                <ul class="mote-liste">
+                    <%# «org», ikke «t»: «t» er oversetteren (se velgTenant.ejs). %>
+                    <% organisasjoner.forEach(function (org) { %>
+                        <li class="mote-rad">
+                            <div><div class="mote-dato"><%= org.navn %></div></div>
+                            <form method="post" action="/app/koble" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="kode" value="<%= innlogging.raKode %>">
+                                <input type="hidden" name="id" value="<%= org.id %>">
+                                <button type="submit" class="knapp liten" aria-label="<%= t('appkoble.koble') %> <%= org.navn %>"><%= t('appkoble.koble') %></button>
+                            </form>
+                        </li>
+                    <% }); %>
+                </ul>
+            <% } %>
+            <form method="post" action="/app/koble/avvis" style="margin-top:1rem;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="kode" value="<%= innlogging.raKode %>">
+                <button type="submit" class="knapp liten faresone"><%= t('appkoble.avvis') %></button>
+            </form>
+        </div>
+    <% } else { %>
+        <% const meldinger = { ukjent: t('appkoble.ukjent'), forMange: t('appkoble.forMange'), utlopt: t('appkoble.utlopt'), avvist: t('appkoble.avvist') }; %>
+        <% if (melding && meldinger[melding]) { %><div class="melding <%= melding === 'avvist' ? 'info' : 'feil' %>"><%= meldinger[melding] %></div><% } %>
+        <form method="get" action="/app/koble" class="kort">
+            <label for="app-kode"><%= t('appkoble.skrivKode') %></label>
+            <input type="text" id="app-kode" name="kode" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9">
+            <button type="submit" class="knapp" style="margin-top:1rem;"><%= t('appkoble.fortsett') %></button>
+        </form>
+    <% } %>
+    <p class="hjelpetekst"><a href="/" data-tilbake><%= t('appkoble.lukk') %></a></p>
+    </main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

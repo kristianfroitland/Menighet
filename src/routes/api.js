@@ -50,6 +50,14 @@ const feil = (res, status, kode, mer = {}) => res.status(status).json({ ok: fals
 router.use(async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (!harModul(req.tenant, 'kjoreplan')) return feil(res, 404, 'modul');
+    // Fra Lys (v1.99, src/routes/apiApp.js): maskinens nøkkel, personen og rollen er alt sjekket. Lys følger og styrer
+    // møtet som personen selv, uten den personlige Stream Deck-nøkkelen.
+    if (req.appTilgang) {
+        const a = req.appTilgang;
+        req.apiBruker = { id: a.brukerId, navn: a.navn, rolle: a.rolle, sprak: a.sprak };
+        req.apiNokkel = '';
+        return next();
+    }
     const fraHode = (req.get('authorization') || '').match(/^Bearer\s+(\S+)$/i);
     const nokkel = fraHode ? fraHode[1] : typeof req.query.nokkel === 'string' ? req.query.nokkel : '';
     if (await forMange(`ip:${req.ip}`, MAKS_PER_IP)) return feil(res, 429, 'for-mange');

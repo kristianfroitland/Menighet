@@ -125,6 +125,8 @@ async function kjor(basis, o) {
             ['GET', '/api/v1/organisasjon'], ['GET', '/api/v1/moter'],
             // Skrive-API-et (v1.98): uten nøkkel 401 når modulen er på, 404 når den er av.
             ['POST', '/api/v1/moter'], ['POST', '/api/v1/sanger/synk']],
+        // Lys (v1.99): app-API-et (uten nøkkel 401 når modulen er på, 404 når den er av).
+        lys: [['GET', '/api/app/v1/meg'], ['GET', '/api/app/v1/bibliotek'], ['POST', '/api/app/v1/moter']],
     };
     const kall = (metode, sti, medCsrf) => (metode === 'GET' ? admin.hent(o.B + sti)
         : admin.post(o.B + sti, medCsrf ? { csrf: csrf.admin } : {}));

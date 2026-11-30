@@ -305,6 +305,12 @@ tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes
 tenantRouter.use('/api/v1', require('./src/routes/apiData'));
 // Skrive-API-et (v1.98, src/routes/apiSkriv.js): samme nøkler, egne omfang. Heller ikke det har en «alt annet».
 tenantRouter.use('/api/v1', require('./src/routes/apiSkriv'));
+// App-API-et for Lys (v1.99, src/routes/apiApp.js): personens nøkkel fra «Logg inn med Showflow», og så de samme lese- og
+// skriverutene og live-adressene (Stream Deck-API-et, som også gir JSON for en adresse som ikke finnes) med personens tilgang.
+{
+    const apiApp = require('./src/routes/apiApp');
+    tenantRouter.use('/api/app/v1', apiApp.autentiser, apiApp, require('./src/routes/apiData'), require('./src/routes/apiSkriv'), require('./src/routes/api'));
+}
 // Stream Deck / Companion (v1.77): bare med personens nøkkel, aldri økten. Se src/routes/api.js. Modulen Kjøreplan sjekkes
 // i ruten fra 1.96, så den kan svare med JSON som lese-API-et.
 tenantRouter.use('/api/v1', require('./src/routes/api'));
@@ -355,6 +361,8 @@ app.use(async (req, res, next) => {
 // demoskjemaet (v1.57). Etter egendomene-mellomvaren over: på en menighets eget domene skal ingen av
 // disse vises.
 app.use(require('./src/routes/konto'));
+// «Logg inn med Showflow» for Lys (v1.99): det Lys kaller, og godkjenningen i nettleseren.
+app.use(require('./src/routes/appInnlogging'));
 app.use('/henvendelse', require('./src/routes/henvendelse'));
 app.use('/prov', require('./src/routes/prov'));
 app.use(require('./src/routes/juss'));
@@ -542,6 +550,14 @@ function ryddKontoer() {
         .catch((feil) => console.error('Rydding av kontoer feilet:', feil.message));
 }
 setInterval(somLeder(ryddKontoer), SYNK_INTERVALL_MS).unref();
+
+// Innlogginger fra Lys som gikk ut for over et døgn siden (v1.99, src/repos/appEnheter.js).
+function ryddAppInnlogginger() {
+    require('./src/repos/appEnheter')
+        .ryddUtlopte()
+        .catch((feil) => console.error('Rydding av innlogginger fra Lys feilet:', feil.message));
+}
+setInterval(somLeder(ryddAppInnlogginger), SYNK_INTERVALL_MS).unref();
 
 /**
  * Sier fra hvis skjemaet ikke er oppdatert.

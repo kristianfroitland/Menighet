@@ -124,7 +124,7 @@ The agreement was entered into electronically when the Customer accepted the ter
 - Two-factor is available to everyone who signs in with a password. Repeated wrong passwords give a lockout.
 - A password change signs out all other sessions. A deactivated user loses access at once.
 - At the Supplier, only those who need it for operations and support have access to servers and the database.
-- API keys are stored only as a one-way code, and each key may only read and change what the administrator has chosen. Webhooks are only sent to public https addresses, and every message is signed.
+- API keys are stored only as a one-way code, and each key may only read and change what the administrator has chosen. Lys signs in with the person's account, and the person's role and status are checked on every request. Webhooks are only sent to public https addresses, and every message is signed.
 
 **Protection against attacks**
 
