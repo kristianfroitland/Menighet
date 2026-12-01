@@ -421,7 +421,6 @@
       "visningTittel": "Det publikum ser",
       "visningTekst": "Sangteksten på projektoren eller skjermen, stor og lett å lese, på bakgrunnen dere velger. Det dere gjør klart, vises ikke før dere viser det.",
       "visningAlt": "Sangtekst på en skjerm, vist av Lys: fire linjer hvit tekst på en mørk bakgrunn",
-      "kommer": "Kommer i neste versjon",
       "innloggingTekst": "Logg inn med Showflow-kontoen. Lys viser en kode, og du godkjenner i nettleseren.",
       "innloggingAlt": "Lys venter på godkjenning, med koden som skal være den samme i nettleseren",
       "moterTekst": "Så henter Lys møtene fra menigheten, uten nøkler å lime inn.",
@@ -434,20 +433,21 @@
       "windows": "Windows",
       "windowsKrav": "Windows {versjon}.",
       "forhandsversjon": "Forhåndsversjon",
-      "windowsMangler": "Windows-utgaven er ikke ferdig: video, PowerPoint og nettsider mangler ennå. Windows kan advare om at utgiveren er ukjent.",
+      "windowsProve": "Windows-utgaven er en forhåndsversjon: prøvd i Windows 11, men ennå ikke med fysisk utstyr som DeckLink, ATEM og klikkere.",
+      "windowsUsignert": "Den er ikke signert av en kjent utgiver ennå, så Windows kan advare om at utgiveren er ukjent.",
       "versjon": "Versjon {versjon}",
       "knapp": "Last ned for {plattform}",
       "sha": "SHA-256",
       "ikkeTilgjengelig": "Nedlastingen er ikke tilgjengelig akkurat nå.",
       "annenSide": "Alle utgaver, og hva som er nytt i hver, står på lys.wlg.no.",
-      "oppdateringer": "Lys for Mac ser selv etter nye versjoner og spør før det oppdaterer."
+      "oppdateringer": "Lys ser selv etter nye versjoner, på Mac og Windows, og spør før det oppdaterer."
     },
     "funksjoner": {
       "tittel": "Det Lys gjør",
       "punkter": [
         "<strong>Sanger</strong> med vers og refreng i farger, delt i lysbilder for deg, og søk i hele teksten.",
         "<strong>Video og bilder</strong> fra maskinen, med pause, spoling og gjentakelse, og YouTube med den offisielle spilleren.",
-        "<strong>PowerPoint og Keynote</strong> med animasjoner og video, spilt av programmene selv på Macen.",
+        "<strong>PowerPoint og Keynote</strong> med animasjoner og video, spilt av programmene selv. Keynote bare på Mac.",
         "<strong>Sort skjerm og skjult tekst</strong> med ett trykk, og klargjøring som aldri endrer det som vises.",
         "<strong>Scenemonitor</strong> med neste tekst, klokke og nedtelling for dem på scenen.",
         "<strong>Key/fill</strong> til ATEM og andre miksere, gjennom to skjermutganger eller Blackmagic DeckLink og UltraStudio.",

@@ -332,6 +332,13 @@ async function main() {
         sjekk('nedlastingen sender videre til filen på Lys-siden, og en ukjent plattform finnes ikke', [
             (await besok('/lys/last-ned/mac')).headers.get('location'), (await besok('/lys/last-ned/windows')).headers.get('location'), (await besok('/lys/last-ned/linux')).status,
         ], [`${falskOrigin}/Lys-0.8.0-17-arm64.zip`, `${falskOrigin}/Lys-0.8.0-17-windows-x64.exe`, 404]);
+        // Windows (v1.102): forhåndsversjonen er merket, og «ukjent utgiver» står til lys.wlg.no sier at signaturen er kontrollert.
+        const { velg } = require('../src/lysUtgaver');
+        const windows = (verifiedPublisher) => velg([{ version: '0.8.0', build: 17, platform: 'windows', channel: 'preview', url: 'https://x.test/f.exe', verifiedPublisher }], 'https://x.test').windows.kjentUtgiver;
+        sjekk('/lys: Windows er merket som forhåndsversjon og kan advare om ukjent utgiver; kjent utgiver bare med et navn fra Lys-siden', [
+            html.includes('The Windows version is a preview'), html.includes('Windows may warn that the publisher is unknown'), html.includes('Coming in the next version'),
+            windows('WLG Media'), windows(null), windows(true), windows('  '),
+        ], [true, true, false, true, false, false, false]);
         sjekk('utgavene hentes én gang og huskes, ikke for hvert besøk', utgavekall, 1);
         const salg = await (await besok('/?lang=en')).text();
         const salgNo = await (await besok('/no', 'nb')).text();

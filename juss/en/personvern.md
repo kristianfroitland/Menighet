@@ -63,6 +63,7 @@ Being listed in a church's Showflow can say something about faith or affiliation
 |---|---|---|---|---|
 | Sign-in account | Email, password (stored as a one-way code), two-factor, failed attempts | Secure sign-in, also when you are a member of several churches | Legitimate interest in secure sign-in | Until you are no longer a member of any church |
 | Contact form and trial | Name, email, church, phone (optional), size, message, language | Answer you and set up the trial | Steps before a contract, at your request | Two years after the last message in the conversation |
+| Visits to the website | Which public page (the sales page, the Lys page or the demo), the day, the website you came from (only its name), whether it was a computer, mobile or tablet, and the language. To count visitors per day: a code made from the IP address and the browser together with a key that changes every day | Know how many visit the pages and where they come from | Legitimate interest in understanding how the website is used | The code and the key are deleted the day after, so visits on different days cannot be linked. The rest, with nothing that points to you, for two years |
 | Error reports you send | Name, email, church, access level, the page you were on, browser, your text | Fix the error and answer you | Legitimate interest in fixing errors | As long as the church is a customer |
 | The customer relationship | Contact persons, agreement and invoices | Provide and invoice the service | Contract. Accounting records: the Norwegian Bookkeeping Act | As long as the agreement lasts. Accounting records for five years |
 | Operations and security | Error log without email addresses and keys. Your IP address is used to stop abuse (for example too many attempts on a form) | Keep the service stable and safe | Legitimate interest in secure operations | Error log: 90 days. The IP address is not stored in the database, only in memory on our own servers for at most one day. The server logs (IP address, time and address) are kept for [TO BE DECIDED: number of days, a common setup is 14] |
@@ -74,7 +75,7 @@ Being listed in a church's Showflow can say something about faith or affiliation
 - **`tk_sesjon`** keeps you signed in for up to 30 days. It is necessary for the service to work.
 - **Storage in the browser** is used for your choices (appearance, view, cards you have hidden), for the intercom's settings and so the control room can run a service without a connection. This only exists on your device.
 
-We use no cookies for statistics, tracking or advertising. That is why we do not ask for consent to cookies. The fonts on the pages are served from our own servers. Lys is downloaded from lys.wlg.no, which is also ours.
+We use no cookies for statistics, tracking or advertising. That is why we do not ask for consent to cookies. Visits to the public pages are counted on the server, without cookies or scripts (see section 3). If your browser asks not to be tracked (Do Not Track or Global Privacy Control), the visit is counted without the code. The fonts on the pages are served from our own servers. Lys is downloaded from lys.wlg.no, which is also ours.
 
 ## 5. Suppliers we use
 

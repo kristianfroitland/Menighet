@@ -22,7 +22,7 @@ const staffingRolesRepo = require('../repos/staffingRoles');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { erGyldig } = require('../i18n');
 const { kreverMasterAdmin, revaliderMasterAdmin } = require('../middleware/tenant');
-const { grunnUrlFraForesporsel } = require('../helpers');
+const { grunnUrlFraForesporsel, iDag } = require('../helpers');
 const smtp2go = require('../smtp2go');
 const { sendTest } = require('../mailer');
 const { config } = require('../config');
@@ -315,6 +315,45 @@ function maanedFra(raa) {
 async function ressursRader(periode) {
     return (await ressursRepo.oversikt(periode)).map((r) => ({ ...r, naa: samtidig.antallNaa(r.id) }));
 }
+
+// Besøksstatistikken for de offentlige sidene (v1.102, src/besok.js): de siste 7, 30, 90 eller 365 dagene.
+const BESOK_PERIODER = [7, 30, 90, 365];
+router.get('/besok', kreverMasterAdmin, async (req, res) => {
+    const dager = BESOK_PERIODER.includes(Number(req.query.dager)) ? Number(req.query.dager) : 30;
+    const til = iDag();
+    const fra = new Date(Date.parse(`${til}T00:00:00Z`) - (dager - 1) * 86400000).toISOString().slice(0, 10);
+    const stat = await require('../repos/besok').statistikk(fra, til);
+    // Alle dagene i perioden, også de uten besøk, så søylene står der dagene er.
+    const kart = new Map(stat.perDag.map((d) => [d.dag, d]));
+    const alleDager = Array.from({ length: dager }, (_, i) => {
+        const dag = new Date(Date.parse(`${fra}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10);
+        return kart.get(dag) || { dag, visninger: 0, unike: 0 };
+    });
+    // Søylene: per dag i en måned, per uke (fra mandag) i 90 dager, per måned i et år.
+    const inndeling = dager <= 30 ? 'dag' : dager <= 90 ? 'uke' : 'maned';
+    const nokkel = (dag) => {
+        if (inndeling === 'dag') return dag;
+        if (inndeling === 'maned') return dag.slice(0, 7);
+        const d = new Date(`${dag}T00:00:00Z`);
+        return new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+    };
+    const soyler = [];
+    for (const d of alleDager) {
+        const k = nokkel(d.dag);
+        const siste = soyler[soyler.length - 1];
+        if (siste && siste.nokkel === k) {
+            siste.visninger += d.visninger;
+            siste.unike += d.unike;
+        } else {
+            soyler.push({ nokkel: k, visninger: d.visninger, unike: d.unike });
+        }
+    }
+    const sum = (felt) => alleDager.reduce((n, d) => n + d[felt], 0);
+    res.render('masterBesok', {
+        stat, soyler, inndeling, dager, perioder: BESOK_PERIODER, fra, til,
+        totalt: { visninger: sum('visninger'), unike: sum('unike') },
+    });
+});
 
 router.get('/ressursbruk', kreverMasterAdmin, async (req, res) => {
     const periode = maanedFra(req.query.maaned);

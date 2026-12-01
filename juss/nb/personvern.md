@@ -61,6 +61,7 @@ At du står i en menighets Showflow, kan si noe om tro eller tilhørighet. Menig
 |---|---|---|---|---|
 | Innloggingskonto | E-post, passord (lagret som en enveis kode), tofaktor, mislykkede forsøk | Sikker innlogging, også når du er med i flere menigheter | Berettiget interesse i sikker innlogging | Til du ikke lenger er med i noen menighet |
 | Kontaktskjema og prøveperiode | Navn, e-post, menighet, telefon (valgfritt), størrelse, melding, språk | Svare deg og sette opp prøveperioden | Tiltak før avtale, på din forespørsel | To år etter siste melding i samtalen |
+| Besøk på nettstedet | Hvilken offentlig side (salgssiden, siden om Lys eller demoen), dagen, nettstedet du kom fra (bare navnet), om det var PC, mobil eller nettbrett, og språket. For å telle besøkende per dag: en kode laget av IP-adressen og nettleseren sammen med en nøkkel som byttes hver dag | Vite hvor mange som besøker sidene og hvor de kommer fra | Berettiget interesse i å forstå bruken av nettstedet | Koden og nøkkelen slettes dagen etter, så besøk på ulike dager kan ikke kobles sammen. Resten, uten noe som peker på deg, i to år |
 | Feilmeldinger du sender | Navn, e-post, menighet, tilgangsnivå, siden du var på, nettleser, teksten din | Rette feilen og svare deg | Berettiget interesse i å rette feil | Så lenge menigheten er kunde |
 | Kundeforholdet | Kontaktpersoner, avtale og fakturaer | Levere og fakturere tjenesten | Avtale. Regnskapsmateriale: bokføringsloven | Så lenge avtalen varer. Regnskapsmateriale i fem år |
 | Drift og sikkerhet | Feillogg uten e-postadresser og nøkler. IP-adressen din brukes for å stoppe misbruk (for eksempel for mange forsøk på et skjema) | Holde tjenesten stabil og trygg | Berettiget interesse i sikker drift | Feillogg: 90 dager. IP-adressen lagres ikke i databasen, bare i minnet på våre egne servere i høyst ett døgn. Serverloggene (IP-adresse, tidspunkt og adresse) beholdes i [AVKLARES: antall dager, vanlig oppsett er 14] |
@@ -72,7 +73,7 @@ At du står i en menighets Showflow, kan si noe om tro eller tilhørighet. Menig
 - **`tk_sesjon`** holder deg innlogget i inntil 30 dager. Den er nødvendig for at tjenesten skal virke.
 - **Lagring i nettleseren** brukes til valgene dine (utseende, visning, kort du har skjult), til intercomens innstillinger og til at kontrollrommet kan styre et møte uten nett. Dette ligger bare på din enhet.
 
-Vi bruker ingen informasjonskapsler til statistikk, sporing eller reklame. Derfor ber vi ikke om samtykke til informasjonskapsler. Skriftene på sidene ligger på våre egne servere. Lys lastes ned fra lys.wlg.no, som også er vår.
+Vi bruker ingen informasjonskapsler til statistikk, sporing eller reklame. Derfor ber vi ikke om samtykke til informasjonskapsler. Besøkene på de offentlige sidene telles på serveren, uten informasjonskapsler eller skript (se punkt 3). Ber nettleseren din om ikke å bli sporet (Do Not Track eller Global Privacy Control), telles besøket uten koden. Skriftene på sidene ligger på våre egne servere. Lys lastes ned fra lys.wlg.no, som også er vår.
 
 ## 5. Leverandører vi bruker
 

@@ -8,7 +8,9 @@
  *     besøkeren dit (/lys/last-ned/:plattform), og skal aldri sende noen til en annen vert fordi en liste sa det.
  *  3. Hurtigbuffer i minnet per prosess: `BUFFER_MS` etter et godt svar, `FEIL_BUFFER_MS` etter en feil. Samtidige kall
  *     deler den samme hentingen.
- *  4. Mac: den nyeste stabile. Windows: den nyeste stabile eller forhåndsversjonen (Windows-utgaven er ikke ferdig).
+ *  4. Mac: den nyeste stabile. Windows: den nyeste stabile eller forhåndsversjonen (Windows-utgaven er en forhåndsversjon).
+ *  5. `kjentUtgiver`: lys.wlg.no setter `verifiedPublisher` (utgiverens navn) bare når Authenticode-signaturen er kontrollert.
+ *     Til da sier siden at Windows kan advare om en ukjent utgiver (v1.102).
  */
 const { config } = require('./config');
 
@@ -42,6 +44,7 @@ function velg(liste, origin) {
         forhandsversjon: u.channel === 'preview',
         minimumMacos: /^\d{1,2}(\.\d{1,2})?$/.test(String(u.minimumMacos || '')) ? String(u.minimumMacos).replace(/\.0$/, '') : null,
         minimumWindows: /^\d{1,2}$/.test(String(u.minimumWindows || '')) ? String(u.minimumWindows) : null,
+        kjentUtgiver: typeof u.verifiedPublisher === 'string' && u.verifiedPublisher.trim() !== '',
     };
     return {
         mac: vis(nyest((u) => u.platform === 'macos' && u.channel === 'stable')),

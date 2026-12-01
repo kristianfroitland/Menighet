@@ -559,6 +559,15 @@ function ryddAppInnlogginger() {
 }
 setInterval(somLeder(ryddAppInnlogginger), SYNK_INTERVALL_MS).unref();
 
+// Besøksstatistikken (v1.102, src/besok.js): kodene og nøklene fra i går og før, og rader eldre enn to år.
+function ryddBesok() {
+    require('./src/repos/besok')
+        .rydd(require('./src/helpers').iDag())
+        .catch((feil) => console.error('Rydding av besøksstatistikken feilet:', feil.message));
+}
+setTimeout(somLeder(ryddBesok), 6 * 60 * 1000).unref();
+setInterval(somLeder(ryddBesok), SYNK_INTERVALL_MS).unref();
+
 /**
  * Sier fra hvis skjemaet ikke er oppdatert.
  *

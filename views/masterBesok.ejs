@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('nettsted.tittel') + ' – ' + t('mst.tittel') }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <main id="innhold">
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('nettsted.tittel') %></h1></div>
+    </div>
+
+    <p><a href="/master">← <%= t('nettsted.tilbake') %></a></p>
+    <p class="forklaring"><%= t('nettsted.forklaring') %></p>
+
+    <%#
+        Besøk på nettstedet (v1.102, src/besok.js): salgssiden, /lys og /demo, og hendelsene. Talt på serveren uten skript,
+        informasjonskapsler eller IP-adresser. «Besøkende» er summen av besøkende per dag (en kode per dag, slettet dagen etter).
+    %>
+    <%
+        const tall = new Intl.NumberFormat(t.sprak || 'nb');
+        const dato = function (iso, valg) {
+            // Midt på dagen (og midt i måneden), så tidssonen aldri flytter datoen.
+            return new Intl.DateTimeFormat(t.sprak || 'nb', valg).format(new Date(iso.length === 7 ? iso + '-15T12:00:00' : iso + 'T12:00:00'));
+        };
+        const etikett = function (s) {
+            if (inndeling === 'maned') return dato(s.nokkel, { month: 'short', year: '2-digit' });
+            return dato(s.nokkel, { day: 'numeric', month: 'short' });
+        };
+        const maks = Math.max(1, ...soyler.map(function (s) { return s.visninger; }));
+        const h = stat.hendelser;
+        const SIDER = { '/': 'nettsted.sideForside', '/no': 'nettsted.sideForsideNo', '/lys': 'nettsted.sideLys', '/no/lys': 'nettsted.sideLysNo', '/demo': 'nettsted.sideDemo' };
+        const ENHETER = { pc: 'nettsted.enhetPc', mobil: 'nettsted.enhetMobil', nettbrett: 'nettsted.enhetNettbrett' };
+        const SPRAK = { nb: 'nettsted.norsk', en: 'nettsted.engelsk' };
+        const PERIODER = { 7: 'nettsted.dager7', 30: 'nettsted.dager30', 90: 'nettsted.dager90', 365: 'nettsted.dager365' };
+        const kolTid = { dag: 'nettsted.kolDag', uke: 'nettsted.kolUke', maned: 'nettsted.kolManed' }[inndeling];
+        const overskrift = { dag: 'nettsted.perDag', uke: 'nettsted.perUke', maned: 'nettsted.perManed' }[inndeling];
+    %>
+
+    <nav class="nettsted-perioder" aria-label="<%= t('nettsted.periode') %>">
+        <% perioder.forEach(function (p) { %>
+        <a href="/master/besok?dager=<%= p %>" <% if (p === dager) { %>class="knapp liten" aria-current="page"<% } else { %>class="nettsted-periode"<% } %>><%= t(PERIODER[p]) %></a>
+        <% }) %>
+    </nav>
+
+    <dl class="nettsted-tall">
+        <div><dt><%= t('nettsted.visninger') %></dt><dd><%= tall.format(totalt.visninger) %></dd></div>
+        <div><dt><%= t('nettsted.besokende') %></dt><dd><%= tall.format(totalt.unike) %></dd></div>
+        <div><dt><%= t('nettsted.lysMac') %></dt><dd><%= tall.format(h['lys-mac'] || 0) %></dd></div>
+        <div><dt><%= t('nettsted.lysWindows') %></dt><dd><%= tall.format(h['lys-windows'] || 0) %></dd></div>
+        <div><dt><%= t('nettsted.demo') %></dt><dd><%= tall.format(h.demo || 0) %></dd></div>
+        <div><dt><%= t('nettsted.kontakt') %></dt><dd><%= tall.format(h.kontakt || 0) %></dd></div>
+        <div><dt><%= t('nettsted.prove') %></dt><dd><%= tall.format(h.prove || 0) %></dd></div>
+    </dl>
+    <p class="hjelpetekst"><%= t('nettsted.besokendeHjelp') %></p>
+
+    <h2><%= t(overskrift) %></h2>
+    <% if (totalt.visninger === 0) { %>
+        <p><%= t('nettsted.ingen') %></p>
+    <% } else { %>
+    <%# Søylene er bare til å se på; de samme tallene står i tabellen under. %>
+    <div class="nettsted-graf" aria-hidden="true">
+        <% soyler.forEach(function (s) { %>
+        <div class="nettsted-stolpe" title="<%= etikett(s) %>: <%= tall.format(s.visninger) %> / <%= tall.format(s.unike) %>">
+            <span class="nettsted-v" style="height: <%= Math.round(s.visninger / maks * 1000) / 10 %>%"></span>
+            <span class="nettsted-b" style="height: <%= Math.round(s.unike / maks * 1000) / 10 %>%"></span>
+        </div>
+        <% }) %>
+    </div>
+    <div class="nettsted-akse" aria-hidden="true"><span><%= etikett(soyler[0]) %></span><span><%= etikett(soyler[soyler.length - 1]) %></span></div>
+    <p class="hjelpetekst"><%= t('nettsted.tegnforklaring') %></p>
+
+    <details class="nettsted-detaljer">
+        <summary><%= t('nettsted.visTall') %></summary>
+        <div class="ressurs-rull">
+            <table class="ressurs-tabell">
+                <thead><tr><th scope="col"><%= t(kolTid) %></th><th scope="col" class="tall"><%= t('nettsted.kolVisninger') %></th><th scope="col" class="tall"><%= t('nettsted.kolBesokende') %></th></tr></thead>
+                <tbody>
+                    <% soyler.slice().reverse().forEach(function (s) { %>
+                    <tr><td><%= etikett(s) %></td><td class="tall"><%= tall.format(s.visninger) %></td><td class="tall"><%= tall.format(s.unike) %></td></tr>
+                    <% }) %>
+                </tbody>
+            </table>
+        </div>
+    </details>
+
+    <div class="nettsted-deler">
+        <% [
+            ['nettsted.sider', 'nettsted.kolSide', stat.sider, function (r) { return SIDER[r.navn] ? t(SIDER[r.navn]) : r.navn; }, function (r) { return r.navn; }],
+            ['nettsted.kilder', 'nettsted.kolKilde', stat.kilder, function (r) { return r.navn; }, null],
+            ['nettsted.enheter', 'nettsted.kolEnhet', stat.enheter, function (r) { return ENHETER[r.navn] ? t(ENHETER[r.navn]) : r.navn; }, null],
+            ['nettsted.sprakene', 'nettsted.kolSprak', stat.sprak, function (r) { return SPRAK[r.navn] ? t(SPRAK[r.navn]) : r.navn; }, null],
+        ].forEach(function (del) { %>
+        <section>
+            <h2><%= t(del[0]) %></h2>
+            <% if (!del[2].length) { %>
+                <p class="hjelpetekst"><%= del[0] === 'nettsted.kilder' ? t('nettsted.ingenKilder') : t('nettsted.ingen') %></p>
+            <% } else { %>
+            <div class="ressurs-rull">
+                <table class="ressurs-tabell">
+                    <thead><tr><th scope="col"><%= t(del[1]) %></th><th scope="col" class="tall"><%= t('nettsted.kolVisninger') %></th><th scope="col" class="tall"><%= t('nettsted.kolBesokende') %></th></tr></thead>
+                    <tbody>
+                        <% del[2].forEach(function (r) { %>
+                        <tr>
+                            <td><%= del[3](r) %><% if (del[4]) { %><div class="hjelpetekst"><%= del[4](r) %></div><% } %></td>
+                            <td class="tall"><%= tall.format(r.visninger) %></td>
+                            <td class="tall"><%= tall.format(r.unike) %></td>
+                        </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+            <% } %>
+        </section>
+        <% }) %>
+    </div>
+    <p class="hjelpetekst"><%= t('nettsted.forsteSide') %></p>
+    <% } %>
+    </main>
+
+</div>
+<%- include('partials/footer') %>
+</body>
+</html>

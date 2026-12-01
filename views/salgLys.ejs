@@ -85,7 +85,9 @@
           <div class="amount amount--ord"><%= fyll(L.versjon, { versjon: u.versjon }) %></div>
           <% if (plattform === 'mac' && u.minimumMacos) { %><p class="sub"><%= fyll(L.macKrav, { versjon: u.minimumMacos }) %></p><% } %>
           <% if (plattform === 'windows' && u.minimumWindows) { %><p class="sub"><%= fyll(L.windowsKrav, { versjon: u.minimumWindows }) %></p><% } %>
-          <% if (plattform === 'windows') { %><p class="sub"><%= L.windowsMangler %></p><% } %>
+          <%# Windows (v1.102): forhåndsversjon, og «ukjent utgiver» til lys.wlg.no sier at Authenticode er på plass (`kjentUtgiver`). %>
+          <% if (plattform === 'windows' && u.forhandsversjon) { %><p class="sub"><%= L.windowsProve %></p><% } %>
+          <% if (plattform === 'windows' && !u.kjentUtgiver) { %><p class="sub"><%= L.windowsUsignert %></p><% } %>
           <a class="btn btn--primary" href="/lys/last-ned/<%= plattform %><% if (sprak === 'nb') { %>?lang=nb<% } %>"><%= fyll(L.knapp, { plattform: navn }) %></a>
           <% if (u.bytes) { %><p class="who"><%= storrelse(u.bytes) %></p><% } %>
           <% if (u.sha256) { %><p class="lys-sha"><%= L.sha %> <code><%= u.sha256 %></code></p><% } %>
@@ -135,12 +137,12 @@
       <li><%- HAKE %><span><%- m(punkt) %></span></li>
       <% }) %>
     </ul>
-    <%# «Logg inn med Showflow» er bygget i Lys, men ikke i utgaven som lastes ned (0.7.8): merket til Lys 0.8 er ute. %>
+    <%# «Logg inn med Showflow»: i utgaven som lastes ned fra Lys 0.7.9 (Mac og Windows). Merket «Kommer i neste versjon» er fjernet (v1.102). %>
     <div class="lys-par reveal">
       <% [['innlogging', B.innloggingAlt, B.innloggingTekst], ['moter', B.moterAlt, B.moterTekst]].forEach(function (bilde) { %>
       <figure class="lys-skjerm lys-skjerm--liten">
         <img src="<%= eiendel('/salg/lys/' + bilde[0] + '.jpg') %>" width="1200" height="853" alt="<%= bilde[1] %>" loading="lazy">
-        <figcaption><span class="lys-merke"><%= B.kommer %></span> <%= bilde[2] %></figcaption>
+        <figcaption><%= bilde[2] %></figcaption>
       </figure>
       <% }) %>
     </div>

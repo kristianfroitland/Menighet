@@ -75,6 +75,8 @@ router.post('/:token', async (req, res) => {
         sprak: bruker.sprak || null, tema: bruker.tema || null,
     };
     req.session.konto = bruker.konto_id ? { id: bruker.konto_id, passordMerke: passordMerke(bruker) } : null;
+    // Besøksstatistikken (v1.102): en prøveperiode som er startet. Ingenting om hvem.
+    require('../besok').registrer(req, 'prove');
     res.redirect(`/t/${tenant.slug}/admin`);
 });
 

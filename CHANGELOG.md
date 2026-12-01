@@ -2,6 +2,22 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.102.0 – 1. desember 2026
+
+**Besøk på nettstedet i MSP-panelet.**
+
+- Ny side for MSP-admin, «Besøk på nettstedet» (/master/besok): sidevisninger og besøkende på salgssiden, siden om Lys og
+  demoen, per dag, uke eller måned, for de siste 7, 30 eller 90 dagene eller et helt år.
+- Siden viser også hvor mange som har lastet ned Lys for Mac og Windows, startet en demo, sendt kontaktskjemaet eller startet
+  en prøveperiode, og hvilke sider, nettsteder, enheter og språk besøkene kom fra.
+- Besøkene telles på serveren, uten skript, informasjonskapsler eller IP-adresser. En besøkende telles én gang per dag med en
+  kode som slettes dagen etter. Roboter, forhåndslasting og MSP-adminens egne besøk telles ikke, og en nettleser som ber om ikke
+  å bli sporet, telles ikke som besøkende. Utkastet til personvernerklæring sier det samme.
+- Siden om Lys: Windows-utgaven har video, PowerPoint og nettsider nå, og siden sier ikke lenger at de mangler. Den sier at
+  Windows-utgaven er en forhåndsversjon som ikke er prøvd med fysisk utstyr ennå, og at Windows kan advare om en ukjent utgiver.
+  Den advarselen forsvinner av seg selv når Windows-utgaven er signert.
+- Merket «Kommer i neste versjon» på bildene av innloggingen er borte: «Logg inn med Showflow» er med i Lys 0.7.9 og nyere.
+
 ## 1.101.0 – 30. november 2026
 
 **Lys vist med bilder.**

@@ -3489,14 +3489,18 @@ async function kjor() {
         const demoModul = require('../src/demo');
         const henvendelserRepo = require('../src/repos/henvendelser');
         const serverKode = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-        sjekk('tallene i dokumentene er kodens egne: prøveperioden, slettingen etter den, demoen, henvendelsene og innloggingen', [
+        sjekk('tallene i dokumentene er kodens egne: prøveperioden, slettingen etter den, demoen, henvendelsene, besøksstatistikken og innloggingen', [
             ren('vilkar', 'nb').includes(`varer i ${proveperiode.PROVE_DAGER} dager`), ren('vilkar', 'en').includes(`lasts ${proveperiode.PROVE_DAGER} days`),
             ren('vilkar', 'nb').includes(`slettes innholdet ${proveperiode.SLETT_ETTER_DAGER} dager etter`), ren('vilkar', 'en').includes(`deleted ${proveperiode.SLETT_ETTER_DAGER} days after`),
             ren('personvern', 'nb').includes(`slettes etter ${demoModul.VARIGHET_TIMER} timer`), ren('personvern', 'en').includes(`deleted after ${demoModul.VARIGHET_TIMER} hours`),
             henvendelserRepo.LAGRES_DAGER === 730 && ren('personvern', 'nb').includes('To år etter siste melding') && ren('personvern', 'en').includes('Two years after the last message'),
+            // Besøksstatistikken (v1.102): radene i to år, koden og nøkkelen til dagen etter (src/repos/besok.js#rydd).
+            require('../src/repos/besok').LAGRES_DAGER === 730 && ren('personvern', 'nb').includes('Koden og nøkkelen slettes dagen etter')
+                && ren('personvern', 'nb').includes('Resten, uten noe som peker på deg, i to år') && ren('personvern', 'en').includes('The code and the key are deleted the day after')
+                && ren('personvern', 'en').includes('The rest, with nothing that points to you, for two years'),
             /name: 'tk_sesjon'/.test(serverKode) && /maxAge: 30 \* 24 \* 60 \* 60 \* 1000/.test(serverKode)
                 && ren('personvern', 'nb').includes('tk_sesjon holder deg innlogget i inntil 30 dager') && ren('personvern', 'en').includes('tk_sesjon keeps you signed in for up to 30 days'),
-        ], [true, true, true, true, true, true, true, true]);
+        ], [true, true, true, true, true, true, true, true, true]);
         const W = require('../src/webhooks');
         const I = require('../src/repos/integrasjoner');
         const styringRepoForDok = require('../src/repos/styring');

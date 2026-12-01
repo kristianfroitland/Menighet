@@ -126,9 +126,12 @@ async function kjor(basis, stub, masterEpost) {
     const side = await besok.hent(`/prov/${reg.token}`);
     sjekk('gyldig lenke: siden med menigheten og passordfeltene', [side.status, side.tekst.includes(kirke), side.tekst.includes('name="passordIgjen"')], [200, true, true]);
     const csrf = csrfFra(side.tekst);
-    await besok.post(`/prov/${reg.token}`, { passord: PASSORD, passordIgjen: PASSORD });
-    const kort = await besok.post(`/prov/${reg.token}`, { csrf, passord: 'kort', passordIgjen: 'kort' });
-    const ulike = await besok.post(`/prov/${reg.token}`, { csrf, passord: PASSORD, passordIgjen: PASSORD + 'x' });
+    // Besøksstatistikken (v1.102) teller bare nettlesere, så forsøkene herfra sier at de er en. Radene ryddes på id under.
+    const nettleser = { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 zz-prv' } };
+    const besokFra = (await pool.query('SELECT COALESCE(MAX(id), 0) AS id FROM nettsted_besok'))[0][0].id;
+    await besok.post(`/prov/${reg.token}`, { passord: PASSORD, passordIgjen: PASSORD }, nettleser);
+    const kort = await besok.post(`/prov/${reg.token}`, { csrf, passord: 'kort', passordIgjen: 'kort' }, nettleser);
+    const ulike = await besok.post(`/prov/${reg.token}`, { csrf, passord: PASSORD, passordIgjen: PASSORD + 'x' }, nettleser);
     sjekk('uten CSRF, for kort eller ulike passord: ingen organisasjon, lenken står',
         [kort.tekst.includes(nb['prov.feilPassord'].replace('{n}', '8')), ulike.tekst.includes(nb['prov.feilPassord'].replace('{n}', '8')), (await pool.query('SELECT brukt, tenant_id FROM proveregistreringer WHERE token = ?', [reg.token]))[0][0]],
         [true, true, { brukt: null, tenant_id: null }]);
@@ -137,7 +140,7 @@ async function kjor(basis, stub, masterEpost) {
     overskrift('Lenken brukes: organisasjonen, admin og innlogget');
     // ---------------------------------------------------------------
     // To samtidige med gyldig CSRF (samme økt): nøyaktig én lager organisasjonen.
-    const samtidige = await Promise.all([1, 2, 3].map(() => besok.post(`/prov/${reg.token}`, { csrf, passord: PASSORD, passordIgjen: PASSORD })));
+    const samtidige = await Promise.all([1, 2, 3].map(() => besok.post(`/prov/${reg.token}`, { csrf, passord: PASSORD, passordIgjen: PASSORD }, nettleser)));
     const startet = samtidige.find((r) => r.status === 302) || samtidige[0];
     const slug = proveperiode.lagSlug(kirke);
     const org = await tenantMedSlug(slug);
@@ -155,6 +158,15 @@ async function kjor(basis, stub, masterEpost) {
     // De andre får «allerede startet» eller «ugyldig» (organisasjonen er ikke ferdig laget i det øyeblikket): aldri en til.
     sjekk('...også når den ble sendt tre ganger samtidig: én videre til admin, ingen av de andre',
         [samtidige.filter((r) => r.status === 302).length, samtidige.filter((r) => r.status !== 302).every((r) => r.tekst.includes(nb['prov.brukt']) || r.tekst.includes(nb['prov.ugyldig']))], [1, true]);
+    let besokRader = [];
+    for (let i = 0; i < 40 && besokRader.length === 0; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 50));
+        [besokRader] = await pool.query('SELECT id, hendelse FROM nettsted_besok WHERE id > ? ORDER BY id', [besokFra]);
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    [besokRader] = await pool.query('SELECT id, hendelse FROM nettsted_besok WHERE id > ? ORDER BY id', [besokFra]);
+    sjekk('besøksstatistikken har én «prøveperiode startet», ikke en for hvert forsøk', besokRader.map((r) => r.hendelse), ['prove']);
+    if (besokRader.length) await pool.query('DELETE FROM nettsted_besok WHERE id IN (?)', [besokRader.map((r) => r.id)]);
     sjekk('innloggingen med passordet virker på showflow-innloggingen', (await lagOkt(basis).post(`/t/${slug}/logg-inn`, { epost, passord: PASSORD })).status, 302);
     sjekk('...personen har norsk, som skjemaet', (await pool.query('SELECT sprak FROM users WHERE tenant_id = ? AND epost = ?', [org.id, epost]))[0][0].sprak, 'nb');
 

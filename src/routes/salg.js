@@ -26,6 +26,8 @@ const proveperiode = require('../proveperiode');
 const { TEKSTER, medFormatering, utenFormatering } = require('../salgstekst');
 const juss = require('../juss');
 const lysUtgaver = require('../lysUtgaver');
+// Besøksstatistikken (v1.102): telles på serveren, uten skript eller informasjonskapsler. Se src/besok.js.
+const besok = require('../besok');
 
 const router = lagRouter();
 
@@ -39,6 +41,7 @@ function grunnUrl(req) {
 }
 
 function visSalgsside(req, res, sprak) {
+    besok.registrer(req, 'side', { sti: sprak === 'nb' ? '/no' : '/', sprak });
     const s = TEKSTER[sprak];
     const base = grunnUrl(req);
     const sti = sprak === 'nb' ? '/no' : '/';
@@ -115,6 +118,7 @@ router.get('/no', (req, res, next) => {
 const fyll = (tekst, verdier) => String(tekst || '').replace(/\{(\w+)\}/g, (_, k) => (verdier[k] ?? ''));
 
 async function visLys(req, res, sprak) {
+    besok.registrer(req, 'side', { sti: sprak === 'nb' ? '/no/lys' : '/lys', sprak });
     const s = TEKSTER[sprak];
     const base = grunnUrl(req);
     const sti = sprak === 'nb' ? '/no/lys' : '/lys';
@@ -173,6 +177,7 @@ router.get('/lys/last-ned/:plattform', async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const utgave = (await lysUtgaver.hent())[req.params.plattform];
     if (!utgave) return res.redirect(302, req.query.lang === 'nb' ? '/no/lys' : '/lys');
+    besok.registrer(req, `lys-${req.params.plattform}`);
     res.redirect(302, utgave.url);
 });
 
@@ -229,7 +234,9 @@ function visDemo(req, res, sprak, beskjed, status = 200) {
 
 router.get('/demo', (req, res, next) => {
     if (req.tenant) return next();
-    visDemo(req, res, salgssprak(req), req.query.utlopt ? 'utlopt' : null);
+    const sprak = salgssprak(req);
+    besok.registrer(req, 'side', { sti: '/demo', sprak });
+    visDemo(req, res, sprak, req.query.utlopt ? 'utlopt' : null);
 });
 
 router.post('/demo', async (req, res, next) => {
@@ -266,6 +273,7 @@ router.post('/demo', async (req, res, next) => {
         return visDemo(req, res, sprak, 'feil', 500);
     }
     await demo.loggInn(req, laget.tenantId, laget.brukerId);
+    besok.registrer(req, 'demo');
     res.redirect(`/t/${laget.slug}/`);
 });
 
@@ -302,6 +310,7 @@ router.post('/api/contact', async (req, res, next) => {
         const henvendelseId = await henvendelserRepo.opprettKontakt(vurdering.data, sprak);
         console.log('Demoskjema: lagret i innboksen');
         const prove = await proveperiode.registrer(vurdering.data, sprak, henvendelseId, grunnUrl(req));
+        besok.registrer(req, 'kontakt');
         res.json({ ok: true, prove: prove.sendt });
     } catch (feil) {
         console.error('Demoskjema: ble ikke lagret:', feil.message);

@@ -421,7 +421,6 @@
       "visningTittel": "What the congregation sees",
       "visningTekst": "The lyrics on the projector or screen, large and easy to read, on the background you choose. What you get ready is not shown until you show it.",
       "visningAlt": "Lyrics on a screen, shown by Lys: four lines of white text on a dark background",
-      "kommer": "Coming in the next version",
       "innloggingTekst": "Sign in with your Showflow account. Lys shows a code, and you approve it in the browser.",
       "innloggingAlt": "Lys waiting for approval, with the code that should match the one in the browser",
       "moterTekst": "Then Lys fetches the church’s services, with no keys to paste.",
@@ -434,20 +433,21 @@
       "windows": "Windows",
       "windowsKrav": "Windows {versjon}.",
       "forhandsversjon": "Preview",
-      "windowsMangler": "The Windows version is not finished: video, PowerPoint and web pages are still missing. Windows may warn that the publisher is unknown.",
+      "windowsProve": "The Windows version is a preview: tested on Windows 11, but not yet with physical equipment such as DeckLink, ATEM and clickers.",
+      "windowsUsignert": "It is not yet signed by a known publisher, so Windows may warn that the publisher is unknown.",
       "versjon": "Version {versjon}",
       "knapp": "Download for {plattform}",
       "sha": "SHA-256",
       "ikkeTilgjengelig": "The download is not available right now.",
       "annenSide": "All versions, and what is new in each, are on lys.wlg.no.",
-      "oppdateringer": "Lys for Mac checks for new versions itself and asks before it updates."
+      "oppdateringer": "Lys checks for new versions itself, on Mac and Windows, and asks before it updates."
     },
     "funksjoner": {
       "tittel": "What Lys does",
       "punkter": [
         "<strong>Songs</strong> with verses and choruses in colour, split into slides for you, and search through all the lyrics.",
         "<strong>Video and images</strong> from the computer, with pause, seeking and looping, and YouTube with the official player.",
-        "<strong>PowerPoint and Keynote</strong> with animations and video, played by the programs themselves on the Mac.",
+        "<strong>PowerPoint and Keynote</strong> with animations and video, played by the programs themselves. Keynote on the Mac only.",
         "<strong>Black screen and hidden lyrics</strong> with one click, and getting ready never changes what is on screen.",
         "<strong>Stage monitor</strong> with the next lyrics, a clock and a countdown for those on stage.",
         "<strong>Key/fill</strong> to ATEM and other mixers, through two display outputs or Blackmagic DeckLink and UltraStudio.",
