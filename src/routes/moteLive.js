@@ -35,8 +35,10 @@ router.get('/:id/scene', kreverInnlogget, async (req, res) => {
     });
 });
 
-// Tokenet varer i seks timer. En sceneskjerm kan stå på lenger, og henter nytt før den kobler til på nytt.
-router.get('/:id/scene/token', kreverInnlogget, async (req, res) => {
+// Tokenet varer i seks timer. En side som står på lenger, henter nytt før den kobler til på nytt: sceneklokka (fra
+// 1.69, `/scene/token`, som kontrollrommets lagrede sider fortsatt bruker), og live, notestativet og presentasjonen
+// (fra 1.102.1, `/token`, public/sanntid.js). Samme tilgang som sidene: innlogget i organisasjonen.
+router.get(['/:id/token', '/:id/scene/token'], kreverInnlogget, async (req, res) => {
     const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
     const brukerId = res.locals.session.user ? res.locals.session.user.id : null;
     if (!mote || !brukerId) return res.status(404).json({ ok: false });
@@ -74,6 +76,7 @@ router.get('/:id', kreverInnlogget, async (req, res) => {
         formaterDato,
         kjoreplanTypeNavn,
         wsUrl: `/ws/live?id=${encodeURIComponent(mote.id)}&token=${encodeURIComponent(token)}`,
+        tokenUrl: `${req.tenant.basePath}/live/${mote.id}/token`,
         notatUrl: `${req.tenant.basePath}/mote/${mote.id}/notat`,
         moteNotatUrl: `${req.tenant.basePath}/mote/${mote.id}/mote-notat`,
         moteUrl: `${req.tenant.basePath}/mote/${mote.id}`,

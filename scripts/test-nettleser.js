@@ -1693,6 +1693,38 @@ async function kjor(chromium, o) {
         }
 
         // ---------------------------------------------------------------
+        overskrift('Live, presentasjonen og chatten (v1.102.1): et nytt token før hvert nytt forsøk på å koble til');
+        // ---------------------------------------------------------------
+        {
+            // Nettleseren ser ikke statuskoden når serveren avviser et utgått token, bare at tilkoblingen lukket seg.
+            // Den første tilkoblingen lukkes her (uten å nå serveren); den neste skal ha en ny adresse fra tokenadressen.
+            const fikk = [];
+            for (const [navn, sti, wsSti, tokenSti] of [
+                ['live', `/live/${o.mote}`, '/ws/live', `/live/${o.mote}/token`],
+                ['presentasjonen', `/mote/${o.mote}/stand-presentasjon`, '/ws/live', `/live/${o.mote}/token`],
+                ['chatten', '/chat', '/ws/chat', '/chat/token'],
+            ]) {
+                const fane = await kontekst.newPage();
+                fane.on('pageerror', (f) => konsollfeil.push(f.message));
+                const adresser = [];
+                const hentet = [];
+                fane.on('request', (r) => { if (new URL(r.url()).pathname === `${o.B}${tokenSti}`) hentet.push(adresser.length); });
+                await fane.routeWebSocket((u) => u.pathname === wsSti, (ws) => {
+                    adresser.push(ws.url());
+                    if (adresser.length === 1) ws.close({ code: 4000 });
+                    else ws.connectToServer();
+                });
+                await fane.goto(`${basis}${o.B}${sti}`);
+                const andre = await ventPa(() => adresser.length >= 2, 8000);
+                const token = (a) => new URL(a).searchParams.get('token');
+                fikk.push([navn, !!andre, hentet[0], !!adresser[1] && token(adresser[1]) !== token(adresser[0])]);
+                await fane.close();
+            }
+            sjekk('lukket: hver side henter et nytt token først, og kobler til igjen med det (ikke det gamle)', fikk, [
+                ['live', true, 1, true], ['presentasjonen', true, 1, true], ['chatten', true, 1, true]]);
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Det felles skriptet (det som før sto i onclick, onsubmit, onchange og onerror)');
         // ---------------------------------------------------------------
         const feedNokkel = async () => (await pool.query('SELECT feed_nokkel FROM tenant_settings WHERE tenant_id = ?', [o.tenantId]))[0][0].feed_nokkel;

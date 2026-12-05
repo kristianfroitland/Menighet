@@ -106,29 +106,21 @@
 </main>
     </div>
 
+<script src="<%= eiendel('/sanntid.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 // Innboksen holder seg oppdatert uten at man laster siden på nytt: kommer det
 // en melding i en samtale du IKKE står i, skal raden flytte seg opp og få
 // tallet sitt med én gang.
 (function () {
-    var token = <%- jsonForScript(chatToken) %>;
     var liste = document.querySelector('[data-samtale-innboks]');
-    var forsok = 0, socket = null;
 
+    // Kobler til igjen med et nytt token og økende ventetid (v1.102.1, public/sanntid.js).
     function koble() {
-        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        socket = new WebSocket(protokoll + '//' + location.host + '/ws/chat?token=' + encodeURIComponent(token));
-        socket.addEventListener('open', function () { forsok = 0; });
-        socket.addEventListener('message', function (e) {
-            var data;
-            try { data = JSON.parse(e.data); } catch (feil) { return; }
-            if (data.type === 'melding') oppdaterRad(data);
+        kobleSanntid({
+            wsUrl: <%- jsonForScript('/ws/chat?token=' + encodeURIComponent(chatToken)) %>,
+            tokenUrl: <%- jsonForScript(tokenUrl) %>,
+            melding: function (data) { if (data.type === 'melding') oppdaterRad(data); },
         });
-        socket.addEventListener('close', function () {
-            forsok++;
-            setTimeout(koble, Math.min(1000 * Math.pow(1.5, forsok), 15000));
-        });
-        socket.addEventListener('error', function () { socket.close(); });
     }
 
     function oppdaterRad(data) {

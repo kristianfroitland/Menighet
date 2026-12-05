@@ -325,6 +325,7 @@ var MOTE_ID = <%- jsonForScript(mote.id) %>;
 <script src="<%= eiendel('/akkordteori.js') %>"></script>
 <script src="<%= eiendel('/akkorddiagrammer.js') %>"></script>
 <script src="<%= eiendel('/akkordark.js') %>"></script>
+<script src="<%= eiendel('/sanntid.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 
 // ---------- Lys/mørk (uendret mønster fra tidligere) ----------
@@ -1051,8 +1052,7 @@ var kort = document.querySelectorAll('.stand-kort');
 // Uten kort her kobles det likevel til når øvelsen har sanger: da kan siden si fra om at den andre lista kjøres.
 if (kort.length > 0 || HAR_OVELSE_SANGER) {
     var wsPath = <%- jsonForScript(wsUrl) %>;
-    var forsokTeller = 0;
-    var socket;
+    var tokenUrl = <%- jsonForScript(tokenUrl) %>;
 
     // Rullingen til «spilles nå»-kortet skal bare skje når sangen faktisk
     // BYTTES mens man ser på siden — ikke ved første tilkobling. Uten dette
@@ -1088,27 +1088,20 @@ if (kort.length > 0 || HAR_OVELSE_SANGER) {
         }
     }
 
-    function koble() {
-        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        socket = new WebSocket(protokoll + '//' + location.host + wsPath);
-        socket.addEventListener('open', function () { forsokTeller = 0; });
-        socket.addEventListener('message', function (event) {
+    // Kobler til igjen med et nytt token og økende ventetid (v1.102.1, public/sanntid.js).
+    kobleSanntid({
+        wsUrl: wsPath,
+        tokenUrl: tokenUrl,
+        melding: function (data) {
             try {
-                var data = JSON.parse(event.data);
                 if (data.type === 'standSide') { mottaStandSide(data.standSide); return; }
                 if (data.aktivtPunktId !== undefined) markerSpillesNaa(data.aktivtPunktId);
                 if (data.del !== undefined) visDelHint(data.del);
                 if (data.standSide !== undefined) mottaStandSide(data.standSide);
                 oppdaterProgramPanel(data);
-            } catch (e) { /* ignorer korrupt melding */ }
-        });
-        socket.addEventListener('close', function () {
-            forsokTeller++;
-            setTimeout(koble, Math.min(1000 * Math.pow(1.5, forsokTeller), 15000));
-        });
-        socket.addEventListener('error', function () { socket.close(); });
-    }
-    koble();
+            } catch (e) { /* en melding siden ikke forstår, skal ikke stoppe tilkoblingen */ }
+        },
+    });
 }
 </script>
 </body>

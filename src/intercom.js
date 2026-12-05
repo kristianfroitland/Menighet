@@ -53,6 +53,7 @@ const samtidig = require('./samtidig');
 const varsling = require('./varsling');
 const delt = require('./delt');
 const { verifiserIntercomToken } = require('./liveAuth');
+const { avvis, oppgrader } = require('./wsAvslag');
 
 const RAMME_BYTES = 164; // = IntercomKodek.BYTES
 const INN_LENGDE = 4 + RAMME_BYTES; // type, port, sekvens (2), ramme
@@ -633,11 +634,9 @@ function kast(ws, kode) {
 }
 
 async function haandter(req, socket, head, url) {
+    // Hvert nei er et HTTP-svar, ikke bare en lukket socket (v1.102.1, src/wsAvslag.js).
     const v = verifiserIntercomToken(url.searchParams.get('token') || '');
-    if (!v) {
-        socket.destroy();
-        return;
-    }
+    if (!v) return avvis(socket, 401);
     let bruker;
     let tenant;
     let kanaler;
@@ -652,17 +651,13 @@ async function haandter(req, socket, head, url) {
             intercomRepo.hentRolletilgang(v.tenantId),
         ]);
     } catch {
-        socket.destroy();
-        return;
+        return avvis(socket, 503);
     }
     const stengt = !tenant || tenant.status !== 'active' || !tenant.moduler.has('intercom') || (tenant.prove && tenant.prove.utlopt);
     const ingenTilgang = !bruker || bruker.status !== 'active' || (v.base && !kanBase(bruker));
-    if (stengt || ingenTilgang) {
-        socket.destroy();
-        return;
-    }
+    if (stengt || ingenTilgang) return avvis(socket, 403);
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    oppgrader(wss, req, socket, head, (ws) => {
         if (!rom.has(v.tenantId)) rom.set(v.tenantId, { tenantId: v.tenantId, klienter: new Set(), kanaler: new Map(), medlemmer: new Map(), rolletilgang: new Map(), nesteKilde: 0, statusTimer: null, delTimer: null });
         const r = rom.get(v.tenantId);
         r.kanaler = new Map(kanaler.map((k) => [k.id, k]));

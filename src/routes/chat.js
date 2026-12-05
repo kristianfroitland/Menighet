@@ -58,6 +58,7 @@ router.get('/', async (req, res) => {
         personer: personer.filter((p) => p.id !== bruker.id),
         roller,
         chatToken: lagChatToken(bruker.id, req.tenant.id),
+        tokenUrl: `${req.tenant.basePath}/chat/token`,
     });
 });
 
@@ -109,6 +110,16 @@ router.post('/gruppe', async (req, res) => {
     res.redirect(id ? `${req.tenant.basePath}/chat/${id}` : tilbake);
 });
 
+// ---------- Tokenet til sanntidstilkoblingen ----------
+
+// Tokenet varer i seks timer. Innboksen og samtalen henter nytt før hvert nytt forsøk på å koble til (v1.102.1,
+// public/sanntid.js): før prøvde de det samme, utgåtte, igjen og igjen.
+router.get('/token', (req, res) => {
+    const bruker = res.locals.session.user;
+    if (!bruker) return res.status(404).json({ ok: false });
+    res.json({ ok: true, wsUrl: `/ws/chat?token=${encodeURIComponent(lagChatToken(bruker.id, req.tenant.id))}` });
+});
+
 // ---------- Én samtale ----------
 
 router.get('/:id', async (req, res) => {
@@ -132,6 +143,7 @@ router.get('/:id', async (req, res) => {
         opplastingsfeil: req.query.feil || '',
         maksMb: vedlegg.MAKS_MB,
         chatToken: lagChatToken(bruker.id, req.tenant.id),
+        tokenUrl: `${req.tenant.basePath}/chat/token`,
     });
 });
 

@@ -108,6 +108,7 @@
     </div>
 
 <script src="<%= eiendel('/omtale.js') %>" defer></script>
+<script src="<%= eiendel('/sanntid.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 (function () {
     var SAMTALE_ID = <%- jsonForScript(samtale.id) %>;
@@ -115,7 +116,8 @@
     var MITT_NAVN = <%- jsonForScript(session.user ? session.user.navn : '') %>;
     var BASE = <%- jsonForScript(tenant.basePath + '/chat/' + samtale.id) %>;
     var CSRF = <%- jsonForScript(csrf) %>;
-    var TOKEN = <%- jsonForScript(chatToken) %>;
+    var WS_URL = <%- jsonForScript('/ws/chat?token=' + encodeURIComponent(chatToken)) %>;
+    var TOKEN_URL = <%- jsonForScript(tokenUrl) %>;
     var ER_GRUPPE = <%- jsonForScript(samtale.type === 'gruppe') %>;
     var DELTAKERE = <%- jsonForScript(samtale.deltakere) %>;
     var TEKST = <%- jsonForScript({
@@ -372,36 +374,29 @@
 
     // ---------- Sanntid ----------
 
-    var forsok = 0, socket = null, skriverTimer = null, sistSendtSkriver = 0;
+    var forbindelse = null, skriverTimer = null, sistSendtSkriver = 0;
 
+    // Kobler til igjen med et nytt token og økende ventetid (v1.102.1, public/sanntid.js).
     function koble() {
-        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        socket = new WebSocket(protokoll + '//' + location.host + '/ws/chat?token=' + encodeURIComponent(TOKEN));
-        socket.addEventListener('open', function () { forsok = 0; });
-        socket.addEventListener('message', function (e) {
-            var data;
-            try { data = JSON.parse(e.data); } catch (feil) { return; }
-            if (Number(data.samtaleId) !== Number(SAMTALE_ID)) return;
+        forbindelse = kobleSanntid({ wsUrl: WS_URL, tokenUrl: TOKEN_URL, melding: mottaSanntid });
+    }
 
-            if (data.type === 'melding' || data.type === 'endret') {
-                if (data.melding) {
-                    var vaBunn = erBunnen();
-                    tegnMelding(data.melding);
-                    if (vaBunn) tilBunnen();
-                    if (data.type === 'melding') meldLest();
-                }
-            } else if (data.type === 'lest') {
-                var d = DELTAKERE.find(function (x) { return x.id === data.userId; });
-                if (d) { d.siste_lest_id = data.sisteLestId; oppdaterLesekvittering(); }
-            } else if (data.type === 'skriver') {
-                visSkriver(data.navn);
+    function mottaSanntid(data) {
+        if (Number(data.samtaleId) !== Number(SAMTALE_ID)) return;
+
+        if (data.type === 'melding' || data.type === 'endret') {
+            if (data.melding) {
+                var vaBunn = erBunnen();
+                tegnMelding(data.melding);
+                if (vaBunn) tilBunnen();
+                if (data.type === 'melding') meldLest();
             }
-        });
-        socket.addEventListener('close', function () {
-            forsok++;
-            setTimeout(koble, Math.min(1000 * Math.pow(1.5, forsok), 15000));
-        });
-        socket.addEventListener('error', function () { socket.close(); });
+        } else if (data.type === 'lest') {
+            var d = DELTAKERE.find(function (x) { return x.id === data.userId; });
+            if (d) { d.siste_lest_id = data.sisteLestId; oppdaterLesekvittering(); }
+        } else if (data.type === 'skriver') {
+            visSkriver(data.navn);
+        }
     }
 
     function visSkriver(navn) {
@@ -417,9 +412,7 @@
         var na = Date.now();
         if (na - sistSendtSkriver < 1000) return;
         sistSendtSkriver = na;
-        if (socket && socket.readyState === 1) {
-            socket.send(JSON.stringify({ type: 'skriver', samtaleId: SAMTALE_ID, navn: MITT_NAVN }));
-        }
+        if (forbindelse) forbindelse.send(JSON.stringify({ type: 'skriver', samtaleId: SAMTALE_ID, navn: MITT_NAVN }));
     });
 
     function meldLest() {

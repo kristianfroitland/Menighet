@@ -2,6 +2,20 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.102.1 – 5. desember 2026
+
+**Ingen korte brudd når en gammel side kobler til.**
+
+- 29. november (og én gang 22. november) svarte showflow.church med en feilside i omtrent fem sekunder. En nettleser koblet
+  til live-visningen med en tilkoblingsnøkkel som var gått ut, og Showflow lukket da tilkoblingen uten å svare. Serveren foran
+  appen tolket det som at appen var nede. Nå svarer Showflow alltid med en kort feilkode før tilkoblingen lukkes. Nodedash er
+  også rettet, så en slik tilkobling ikke lenger kan ta ned appen.
+- Live-visningen, notestativet, presentasjonsvisningen og chatten henter en ny nøkkel før de prøver å koble til igjen, og venter
+  litt lenger for hvert forsøk. Før prøvde de den samme nøkkelen igjen og igjen, så en side som hadde stått åpen i mer enn seks
+  timer, sluttet å oppdatere seg. Sceneklokka og intercomen gjorde dette riktig fra før.
+- Er du logget ut, er møtet slettet, eller har du ikke lenger tilgang, laster siden seg selv på nytt. Da ser du innloggingen
+  eller en forklaring, i stedet for en side som står stille.
+
 ## 1.102.0 – 1. desember 2026
 
 **Besøk på nettstedet i MSP-panelet.**

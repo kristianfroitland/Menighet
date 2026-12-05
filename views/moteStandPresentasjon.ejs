@@ -27,10 +27,12 @@
 </main>
 
 <script src="<%= eiendel('/akkordteori.js') %>"></script>
+<script src="<%= eiendel('/sanntid.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 var PUNKTER = <%- jsonForScript(punkter) %>;
 var standSide = <%- jsonForScript(standSide) %>;
 var wsPath = <%- jsonForScript(wsUrl) %>;
+var tokenUrl = <%- jsonForScript(tokenUrl) %>;
 
 var tomEl = document.getElementById('presentasjon-tom');
 var innholdEl = document.getElementById('presentasjon-innhold');
@@ -144,27 +146,19 @@ function folgRulling(punkt) {
     if (maks > 0) window.scrollTo({ top: maks * fraksjon, behavior: 'smooth' });
 }
 
+// Kobler til igjen med et nytt token og økende ventetid (v1.102.1, public/sanntid.js).
 function koble() {
-    var forsok = 0;
-    function apne() {
-        var protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        var socket = new WebSocket(protokoll + '//' + location.host + wsPath);
-        socket.addEventListener('open', function () { forsok = 0; });
-        socket.addEventListener('message', function (event) {
+    kobleSanntid({
+        wsUrl: wsPath,
+        tokenUrl: tokenUrl,
+        melding: function (data) {
             try {
-                var data = JSON.parse(event.data);
                 if (data.aktivtPunktId !== undefined) aktivtPunktId = data.aktivtPunktId;
                 if (data.standSide !== undefined) standSide = data.standSide;
                 tegn();
-            } catch (e) { /* ignorer korrupt melding */ }
-        });
-        socket.addEventListener('close', function () {
-            forsok++;
-            setTimeout(apne, Math.min(1000 * Math.pow(1.5, forsok), 15000));
-        });
-        socket.addEventListener('error', function () { socket.close(); });
-    }
-    apne();
+            } catch (e) { /* en melding siden ikke forstår, skal ikke stoppe tilkoblingen */ }
+        },
+    });
 }
 
 tegn();

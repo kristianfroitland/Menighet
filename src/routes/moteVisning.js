@@ -418,6 +418,8 @@ router.get('/:id/stand', async (req, res) => {
         formaterDato,
         kjoreplanTypeNavn,
         wsUrl: `/ws/live?id=${encodeURIComponent(mote.id)}&token=${encodeURIComponent(lagLiveToken(bruker.id, mote.id))}`,
+        // Nytt token før hvert nytt forsøk (v1.102.1, public/sanntid.js).
+        tokenUrl: `${req.tenant.basePath}/live/${mote.id}/token`,
         moteUrl: `${req.tenant.basePath}/mote/${mote.id}`,
         liveUrl: `${req.tenant.basePath}/live/${mote.id}`,
         csrf: sikreCsrf(req),
@@ -479,6 +481,8 @@ router.get('/:id/stand-presentasjon', async (req, res) => {
         standSide: standSync.hent(mote.id),
         formaterDato,
         wsUrl: `/ws/live?id=${encodeURIComponent(mote.id)}&token=${encodeURIComponent(lagLiveToken(bruker.id, mote.id))}`,
+        // Nytt token før hvert nytt forsøk (v1.102.1, public/sanntid.js).
+        tokenUrl: `${req.tenant.basePath}/live/${mote.id}/token`,
     });
 });
 

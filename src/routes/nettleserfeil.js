@@ -17,7 +17,7 @@ const SIDER = {
 const FEILTYPER = new Set(['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'EvalError', 'AggregateError']);
 const FILER = new Set([
     '', '/handlinger.js', '/akkordteori.js', '/akkorddiagrammer.js', '/akkordark.js',
-    '/omtale.js', '/samtale.js', '/nativepush.js', '/intercom/klient.js', '/intercom/side.js',
+    '/omtale.js', '/samtale.js', '/nativepush.js', '/intercom/klient.js', '/intercom/side.js', '/sanntid.js',
 ]);
 
 function kontrollerSkjema(req, res, next) {

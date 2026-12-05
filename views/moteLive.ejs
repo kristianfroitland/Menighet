@@ -90,16 +90,16 @@
 <%- include('partials/intercomSkript', { kanaler: intercomKanaler, tokenUrl: tenant.basePath + '/intercom/token' }) %>
 <% } %>
 
+<script src="<%= eiendel('/sanntid.js') %>"></script>
 <script nonce="<%= locals.nonce %>">
 const wsPath = <%- jsonForScript(wsUrl) %>;
+const tokenUrl = <%- jsonForScript(tokenUrl) %>;
 const notatUrl = <%- jsonForScript(notatUrl) %>;
 const moteNotatUrl = <%- jsonForScript(moteNotatUrl) %>;
 const csrf = <%- jsonForScript(csrf) %>;
 const innhold = document.getElementById('live-innhold');
 const listeEl = document.getElementById('live-liste');
 let sisteVisteTittel = null;
-let forsokTeller = 0;
-let socket = null;
 let aktivtPunkt = null; // { startetAtMs, varighetMin } — brukt av nedtellings-tikkeren
 let aktivtPunktId = null; // hvilket kjøreplan-punkt notat-boksen lagrer mot
 let notatTimer = null;
@@ -647,27 +647,14 @@ bytteKnapp.addEventListener('click', () => {
 });
 oppdaterVisningsmodus();
 
-function koble() {
-    const protokoll = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    socket = new WebSocket(protokoll + '//' + location.host + wsPath);
-
-    socket.addEventListener('open', () => { forsokTeller = 0; });
-
-    socket.addEventListener('message', (event) => {
-        try { visStatus(JSON.parse(event.data)); } catch (e) { /* ignorer korrupt melding */ }
-    });
-
-    socket.addEventListener('close', planleggReconnect);
-    socket.addEventListener('error', () => socket.close());
-}
-
-function planleggReconnect() {
-    forsokTeller++;
-    const ventetid = Math.min(1000 * Math.pow(1.5, forsokTeller), 15000);
-    setTimeout(koble, ventetid);
-}
-
-koble();
+// Kobler til igjen med et nytt token og økende ventetid (v1.102.1, public/sanntid.js).
+kobleSanntid({
+    wsUrl: wsPath,
+    tokenUrl,
+    melding: (data) => {
+        try { visStatus(data); } catch (e) { /* en melding siden ikke forstår, skal ikke stoppe tilkoblingen */ }
+    },
+});
 </script>
 </body>
 </html>

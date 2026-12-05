@@ -97,6 +97,183 @@ function lagOkt(basis) {
     };
 }
 
+/**
+ * Én WebSocket-oppkobling over rå TCP (v1.102.1): statuskoden i svaret ('ingen svar' når serveren bare lukket),
+ * om svaret har «Connection: close», og om serveren lukket tilkoblingen innen ett sekund. En oppkobling som får 101,
+ * står åpen (`lukket: false`) og lukkes av testen.
+ */
+function wsOppkobling(basis, sti, frist = 3000) {
+    const adresse = new URL(basis);
+    return new Promise((ok) => {
+        const start = Date.now();
+        const s = net.connect(Number(adresse.port), adresse.hostname);
+        let data = '';
+        let ferdig = false;
+        const slutt = (lukket) => {
+            if (ferdig) return;
+            ferdig = true;
+            clearTimeout(tidtaker);
+            s.destroy();
+            const hode = data.split('\r\n\r\n')[0] + '\r\n';
+            const kode = (hode.match(/^HTTP\/1\.1 (\d{3}) /) || [])[1];
+            ok({ status: kode || (data ? 'ukjent svar' : 'ingen svar'), lukk: /\r\nconnection: close\r\n/i.test(hode), lukket: lukket && Date.now() - start < 1000, data });
+        };
+        const tidtaker = setTimeout(() => slutt(false), frist);
+        s.on('error', () => {});
+        s.setEncoding('latin1');
+        s.on('data', (d) => {
+            data += d;
+            if (/^HTTP\/1\.1 101 /.test(data) && data.includes('\r\n\r\n')) setTimeout(() => slutt(false), 300);
+        });
+        s.on('close', () => slutt(true));
+        s.write(`GET ${sti} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+            + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+    });
+}
+
+/**
+ * public/sanntid.js (v1.102.1) lastet i `vm` med liksom-WebSocket, liksom-fetch og liksom-klokke. Nettleseren viser ikke
+ * statuskoden til en avvist oppkobling, så skriptet må hente et nytt token før hvert nytt forsøk, med økende ventetid.
+ */
+async function provSanntidSkriptet() {
+    const vm = require('vm');
+    const fil = path.join(__dirname, '..', 'public', 'sanntid.js');
+    if (!fs.existsSync(fil)) {
+        sjekk('public/sanntid.js finnes', false, true);
+        return;
+    }
+    const kode = fs.readFileSync(fil, 'utf8');
+    const tomt = () => new Promise((r) => setImmediate(r));
+    function lagMiljo({ sistLastet } = {}) {
+        const m = { sockets: [], timere: [], hentinger: [], lastet: 0, tokenSvar: null, lager: new Map() };
+        if (sistLastet) m.lager.set('showflow-sanntid-lastet', String(sistLastet));
+        class FalskWs {
+            constructor(url) { this.url = url; this.readyState = 0; this.lyttere = {}; this.sendt = []; m.sockets.push(this); }
+            addEventListener(type, fn) { (this.lyttere[type] = this.lyttere[type] || []).push(fn); }
+            send(d) { if (this.readyState !== 1) throw new Error('ikke åpen'); this.sendt.push(d); }
+            close() { this.lukk(1006); }
+            utlos(type, e) { for (const fn of this.lyttere[type] || []) fn(e); }
+            apne() { this.readyState = 1; this.utlos('open', {}); }
+            lukk(code) { if (this.readyState === 3) return; this.readyState = 3; this.utlos('close', { code }); }
+            melding(data) { this.utlos('message', { data }); }
+        }
+        let nesteId = 1;
+        const kontekst = {
+            WebSocket: FalskWs,
+            location: { protocol: 'https:', host: 'x.test', reload() { m.lastet++; } },
+            sessionStorage: { getItem: (k) => (m.lager.has(k) ? m.lager.get(k) : null), setItem: (k, v) => m.lager.set(k, String(v)) },
+            setTimeout: (fn, ms) => { const id = nesteId++; m.timere.push({ id, fn, ms }); return id; },
+            clearTimeout: (id) => { m.timere = m.timere.filter((t) => t.id !== id); },
+            fetch: (url, valg) => {
+                m.hentinger.push([url, valg && valg.credentials]);
+                const s = m.tokenSvar;
+                if (s === 'nettfeil') return Promise.reject(new TypeError('Failed to fetch'));
+                return Promise.resolve({
+                    status: s.status, ok: s.status >= 200 && s.status < 300, redirected: !!s.redirected,
+                    json: async () => { if (!s.json) throw new SyntaxError('ikke JSON'); return s.json; },
+                });
+            },
+        };
+        kontekst.window = kontekst;
+        vm.createContext(kontekst);
+        vm.runInContext(kode, kontekst, { filename: 'sanntid.js' });
+        m.kontekst = kontekst;
+        /** Kjører den neste tidtakeren (den eneste som skal stå) og venter til hentingen er ferdig. Gir ventetiden. */
+        m.neste = async () => {
+            const t = m.timere.shift();
+            if (!t) return null;
+            t.fn();
+            for (let i = 0; i < 6; i++) await tomt();
+            return t.ms;
+        };
+        m.siste = () => m.sockets[m.sockets.length - 1];
+        return m;
+    }
+    const svar = (token) => ({ status: 200, json: { ok: true, wsUrl: `/ws/live?id=1&token=${token}` } });
+    const iRom = (ms, grunn) => ms >= Math.min(grunn * 0.8, 15000) && ms <= Math.min(grunn * 1.2, 15000);
+
+    const m = lagMiljo();
+    const meldinger = [];
+    const k = m.kontekst.window.kobleSanntid({ wsUrl: '/ws/live?id=1&token=A', tokenUrl: '/t/x/live/1/token', melding: (d) => meldinger.push(d) });
+    sjekk('kobler til med én gang, med adressen fra siden', m.sockets.map((s) => s.url), ['wss://x.test/ws/live?id=1&token=A']);
+    m.sockets[0].apne();
+    m.sockets[0].melding('{"aktivtPunktId":3}');
+    m.sockets[0].melding('ikke json');
+    const sendt = k.send('{"type":"skriver"}');
+    sjekk('meldingene leses som JSON (en ødelagt melding hoppes over), og send går mens den er åpen',
+        [meldinger, sendt, m.sockets[0].sendt, k.apen()], [[{ aktivtPunktId: 3 }], true, ['{"type":"skriver"}'], true]);
+
+    m.tokenSvar = svar('B');
+    m.sockets[0].lukk(1006);
+    sjekk('lukket: send gir false, og ingen ny tilkobling eller henting før ventetiden er gått',
+        [k.send('x'), k.apen(), m.sockets.length, m.hentinger.length, m.timere.length], [false, false, 1, 0, 1]);
+    const v1 = await m.neste();
+    sjekk('...så hentes et nytt token (med informasjonskapslene), og den kobler til med DET, ikke det gamle',
+        [m.hentinger, m.siste().url], [[['/t/x/live/1/token', 'same-origin']], 'wss://x.test/ws/live?id=1&token=B']);
+
+    // Avvist (serveren svarer 401, nettleseren ser bare at den lukket seg): aldri åpen, og ventetiden øker.
+    const ventetider = [v1];
+    const tokener = [];
+    for (let i = 0; i < 12; i++) {
+        m.tokenSvar = svar('T' + i);
+        m.siste().lukk(1006);
+        ventetider.push(await m.neste());
+        tokener.push(m.siste().url.split('token=')[1]);
+    }
+    const grunner = ventetider.map((_, i) => 1000 * Math.pow(1.5, i + 1));
+    sjekk('avvist gang på gang: nytt token hver gang, og ventetiden øker (1,5 s, 2,25 s, …) til høyst 15 s',
+        [tokener, ventetider.map((ms, i) => iRom(ms, grunner[i])), Math.max(...ventetider) <= 15000],
+        [Array.from({ length: 12 }, (_, i) => 'T' + i), ventetider.map(() => true), true]);
+
+    const forNett = m.siste().url;
+    m.tokenSvar = 'nettfeil';
+    m.siste().lukk(1006);
+    await m.neste();
+    const etterNett = m.siste().url;
+    m.tokenSvar = { status: 503 };
+    m.siste().lukk(1006);
+    await m.neste();
+    const etter503 = m.siste().url;
+    m.tokenSvar = { status: 200, json: { wsUrl: '//ondt.example/ws/live' } };
+    m.siste().lukk(1006);
+    await m.neste();
+    sjekk('uten svar, med 503 eller med en adresse utenfor /ws/: den gamle adressen prøves igjen, og siden lastes ikke på nytt',
+        [etterNett, etter503, m.siste().url, m.lastet], [forNett, forNett, forNett, 0]);
+
+    m.siste().apne();
+    m.tokenSvar = svar('C');
+    m.siste().lukk(1012);
+    const etterApen = await m.neste();
+    sjekk('har den vært åpen, begynner ventetiden på nytt (en ny versjon av appen, 1012)', iRom(etterApen, 1500), true);
+
+    m.tokenSvar = { status: 200, redirected: true };
+    m.siste().lukk(1006);
+    const antall = m.sockets.length;
+    await m.neste();
+    sjekk('økta er borte (sendt til innloggingen): siden lastes på nytt, og den prøver ikke mer',
+        [m.lastet, m.sockets.length, m.timere.length], [1, antall, 0]);
+
+    const m404 = lagMiljo();
+    m404.kontekst.window.kobleSanntid({ wsUrl: '/ws/chat?token=A', tokenUrl: '/t/x/chat/token', melding() {} });
+    m404.tokenSvar = { status: 404 };
+    m404.sockets[0].lukk(1006);
+    await m404.neste();
+    sjekk('møtet finnes ikke lenger (404 fra tokenadressen): siden lastes på nytt', [m404.lastet, m404.timere.length], [1, 0]);
+
+    const nylig = lagMiljo({ sistLastet: Date.now() - 5000 });
+    nylig.kontekst.window.kobleSanntid({ wsUrl: '/ws/live?id=1&token=A', tokenUrl: '/t/x/live/1/token', melding() {} });
+    nylig.tokenSvar = { status: 200, redirected: true };
+    nylig.sockets[0].lukk(1006);
+    await nylig.neste();
+    sjekk('...men høyst én gang i minuttet: ellers prøver den videre med økende ventetid', [nylig.lastet, nylig.sockets.length], [0, 2]);
+
+    const ute = lagMiljo();
+    ute.kontekst.window.kobleSanntid({ wsUrl: '/ws/live?id=1&token=A', tokenUrl: '/t/x/live/1/token', melding() {} });
+    ute.sockets[0].apne();
+    ute.sockets[0].lukk(4001);
+    sjekk('4001 (personen er deaktivert): siden lastes på nytt med én gang', [ute.lastet, ute.timere.length], [1, 0]);
+}
+
 /** Testens egne dokumenter (v1.90, lagJussMappe i testhjelp): serveren får mappa i JUSS_MAPPE. */
 let jussMappe = null;
 
@@ -2534,6 +2711,133 @@ async function kjor(basis, org, annen, epostStub) {
         /for mange|prøv igjen om/i.test(etterFem.tekst));
     const [[rad]] = await pool.query('SELECT k.laast_ute_til FROM users u JOIN kontoer k ON k.id = u.konto_id WHERE u.epost = ?', [org.offerEpost]);
     sjekkSant('utestengelsen er lagret i databasen (overlever omstart)', rad && rad.laast_ute_til);
+
+    // ---------------------------------------------------------------
+    overskrift('Et avvist WebSocket-oppsett får et HTTP-svar, ikke bare en lukket tilkobling (v1.102.1)');
+    // ---------------------------------------------------------------
+    {
+        // nginx regner en tilkobling som lukkes uten svar som en feil på prosessen. Én nettleser med et utgått live-token
+        // fikk nginx til å ta ut begge prosessene: showflow.church svarte 502 i fem sekunder (29. nov 2026, også 22. nov).
+        const { lagLiveToken, lagChatToken, lagIntercomToken } = require('../src/liveAuth');
+        const gammelt = (lag) => {
+            const ekte = Date.now;
+            Date.now = () => ekte() - 7 * 3600 * 1000;
+            try { return lag(); } finally { Date.now = ekte; }
+        };
+        const live = (moteId, token) => `/ws/live?id=${moteId}&token=${encodeURIComponent(token)}`;
+        const INGEN = 2000000000;
+        const tilfeller = [
+            ['/ws/live uten møte-id', '/ws/live?token=x', '400'],
+            ['/ws/live med en møte-id som ikke er et tall', live('12abc', lagLiveToken(org.adminId, org.moteId)), '400'],
+            ['/ws/live med et ugyldig token', live(org.moteId, 'tull'), '401'],
+            ['/ws/live med et utgått token', live(org.moteId, gammelt(() => lagLiveToken(org.adminId, org.moteId))), '401'],
+            ['/ws/live med et token for et annet møte', live(org.moteId, lagLiveToken(org.adminId, annen.moteId)), '401'],
+            ['/ws/live for et møte som ikke finnes', live(INGEN, lagLiveToken(org.adminId, INGEN)), '404'],
+            ['/ws/live for en person som ikke finnes', live(org.moteId, lagLiveToken(INGEN, org.moteId)), '403'],
+            ['/ws/live for et møte i en annen organisasjon', live(annen.moteId, lagLiveToken(org.adminId, annen.moteId)), '403'],
+            ['/ws/chat med et ugyldig token', '/ws/chat?token=tull', '401'],
+            ['/ws/chat med et utgått token', `/ws/chat?token=${encodeURIComponent(gammelt(() => lagChatToken(org.adminId, org.tenantId)))}`, '401'],
+            ['/ws/intercom med et ugyldig token', '/ws/intercom?token=tull', '401'],
+            ['/ws/intercom for en person som ikke finnes', `/ws/intercom?token=${encodeURIComponent(lagIntercomToken(INGEN, org.tenantId, 'bruker'))}`, '403'],
+            ['en adresse under /ws som ikke finnes', '/ws/finnes-ikke', '404'],
+        ];
+        const fikk = [];
+        for (const [navn, sti] of tilfeller) {
+            const r = await wsOppkobling(basis, sti);
+            fikk.push([navn, r.status, r.lukk, r.lukket]);
+        }
+        sjekk('hvert avslag er et HTTP-svar med riktig kode og «Connection: close», og serveren lukker med én gang etterpå',
+            fikk, tilfeller.map(([navn, , kode]) => [navn, kode, true, true]));
+        const ok = [];
+        for (const sti of [live(org.moteId, lagLiveToken(org.adminId, org.moteId)), `/ws/chat?token=${encodeURIComponent(lagChatToken(org.adminId, org.tenantId))}`]) {
+            const r = await wsOppkobling(basis, sti);
+            ok.push([r.status, r.lukket]);
+        }
+        sjekk('...mens en gyldig oppkobling til live og chatten fortsatt får 101 og står åpen', ok, [['101', false], ['101', false]]);
+
+        // Tokenadressene sidene henter en ny adresse fra før hvert nytt forsøk (public/sanntid.js).
+        const fraRute = [];
+        for (const sti of [`/live/${org.moteId}/token`, `/live/${org.moteId}/scene/token`, '/chat/token']) {
+            const r = await okt.hent(B + sti);
+            const d = r.status === 200 ? JSON.parse(r.tekst) : {};
+            const forbindelse = d.wsUrl ? await wsOppkobling(basis, d.wsUrl) : {};
+            fraRute.push([sti, r.status, String(d.wsUrl || '').split('?')[0], forbindelse.status]);
+        }
+        sjekk('tokenadressene gir en ny adresse som virker (101), for live, sceneklokka og chatten', fraRute, [
+            [`/live/${org.moteId}/token`, 200, '/ws/live', '101'], [`/live/${org.moteId}/scene/token`, 200, '/ws/live', '101'], ['/chat/token', 200, '/ws/chat', '101']]);
+        const uten = lagOkt(basis);
+        sjekk('...uten innlogging til innloggingen, og et møte i en annen organisasjon gir 404', [
+            (await uten.hent(B + `/live/${org.moteId}/token`)).sted, (await uten.hent(B + '/chat/token')).sted,
+            (await okt.hent(B + `/live/${annen.moteId}/token`)).status,
+        ], [`${B}/logg-inn`, `${B}/logg-inn`, 404]);
+
+        // Databasen som ikke svarer, kan ikke framprovoseres i serverprosessen: samme kode i en liten server her, med repoet byttet ut.
+        const wsModul = require('../src/ws');
+        const intercomRepo = require('../src/repos/intercom');
+        const lokal = http.createServer();
+        wsModul.settOpp(lokal);
+        await new Promise((ok) => lokal.listen(0, '127.0.0.1', ok));
+        const lokalBasis = `http://127.0.0.1:${lokal.address().port}`;
+        // En klient som aldri lukker sin side (allowHalfOpen): http.Server lar socketen stå halvåpen etter svaret,
+        // så serveren må lukke den selv. En vanlig klient svarer på serverens FIN, og ser derfor ikke forskjellen.
+        const halv = net.connect({ port: lokal.address().port, host: '127.0.0.1', allowHalfOpen: true });
+        halv.on('error', () => {});
+        let halvSvar = '';
+        halv.setEncoding('latin1');
+        halv.on('data', (d) => { halvSvar += d; });
+        halv.write('GET /ws/live?token=x HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+            + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+        for (let i = 0; i < 40 && !halvSvar.includes('\r\n\r\n'); i++) await new Promise((r) => setTimeout(r, 25));
+        await new Promise((r) => setTimeout(r, 300));
+        const igjen = await new Promise((ok) => lokal.getConnections((f, n) => ok(n)));
+        halv.destroy();
+        sjekk('en klient som aldri lukker sin side, får svaret og holder ikke socketen åpen hos serveren',
+            [halvSvar.split('\r\n')[0], igjen], ['HTTP/1.1 400 Bad Request', 0]);
+        // Et uventet unntak etter at 101 er sendt (her: i `ws`-tilbakekallet): bare lukk, aldri et HTTP-svar inn i
+        // WebSocket-strømmen. Feilen logges (console.error er feilloggen i serveren).
+        // Og før oppgraderingen (her: intercomens behandler kaster): 500.
+        const samtidig = require('../src/samtidig');
+        const intercomModul = require('../src/intercom');
+        const [ekteKoble, ekteHaandter, ekteFeil] = [samtidig.koble, intercomModul.haandter, console.error];
+        const logget = [];
+        samtidig.koble = () => { throw new Error('uventet (test)'); };
+        intercomModul.haandter = async () => { throw new Error('uventet før (test)'); };
+        console.error = (...a) => logget.push(a.join(' '));
+        let etter101;
+        let for101;
+        try {
+            etter101 = await wsOppkobling(lokalBasis, live(org.moteId, lagLiveToken(org.adminId, org.moteId)));
+            for101 = await wsOppkobling(lokalBasis, '/ws/intercom?token=x');
+        } finally {
+            samtidig.koble = ekteKoble;
+            intercomModul.haandter = ekteHaandter;
+            console.error = ekteFeil;
+        }
+        sjekk('et unntak etter 101: tilkoblingen lukkes uten et HTTP-svar etter oppgraderingen, og feilen logges', [
+            etter101.status, etter101.lukket, (etter101.data.match(/HTTP\/1\.1 /g) || []).length,
+            logget.some((l) => l.includes('WebSocket: oppkoblingen feilet: uventet (test)')),
+        ], ['101', true, 1, true]);
+        sjekk('...og et unntak før oppgraderingen gir 500, og logges',
+            [for101.status, for101.lukk, for101.lukket, logget.some((l) => l.includes('uventet før (test)'))], ['500', true, true, true]);
+
+        const [ekteMote, ekteKanaler] = [meetingsRepo.hentForWs, intercomRepo.hentKanaler];
+        meetingsRepo.hentForWs = async () => { throw new Error('databasen er nede (test)'); };
+        intercomRepo.hentKanaler = async () => { throw new Error('databasen er nede (test)'); };
+        try {
+            const l = await wsOppkobling(lokalBasis, live(org.moteId, lagLiveToken(org.adminId, org.moteId)));
+            const ic = await wsOppkobling(lokalBasis, `/ws/intercom?token=${encodeURIComponent(lagIntercomToken(org.adminId, org.tenantId, 'bruker'))}`);
+            sjekk('databasen svarer ikke: 503 på live og intercomen', [[l.status, l.lukk, l.lukket], [ic.status, ic.lukk, ic.lukket]], [['503', true, true], ['503', true, true]]);
+        } finally {
+            meetingsRepo.hentForWs = ekteMote;
+            intercomRepo.hentKanaler = ekteKanaler;
+            lokal.close();
+        }
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Sanntidstilkoblingen i nettleseren (public/sanntid.js, v1.102.1): nytt token før hvert nytt forsøk');
+    // ---------------------------------------------------------------
+    await provSanntidSkriptet();
 
     // ---------------------------------------------------------------
     overskrift('En tilkobling som brytes midt i en WebSocket-oppkobling, velter ikke serveren');

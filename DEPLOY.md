@@ -18,6 +18,12 @@ Merknadene per versjon under gjelder fortsatt. Kommandoene for aaPanel (`unzip`,
 
 ## Flere prosesser med Redis (nytt i 1.95.0)
 
+**502 i noen sekunder (29. nov 2026, rettet i 1.102.1 og Nodedash 1.35.2):** Showflow lukket en avvist WebSocket-oppkobling
+(et utgått live-token) uten å svare, og nginx tok da ut begge prosessene («upstream prematurely closed connection», så
+«no live upstreams», også på /healthz). Fra 1.102.1 svarer appen med en kort HTTP-kode (400/401/403/404/503) før den lukker, og
+Nodedash 1.35.2 setter `max_fails=0` på prosessene. Ingenting å gjøre ved utrullingen. Etterpå skal feilloggen til nginx ikke lenger
+vise «upstream prematurely closed connection while reading response header» på `/ws/…`.
+
 Uten `REDIS_URL` er alt som før: appen kjører i én prosess, og det trengs ingenting. Vil du kjøre den i flere prosesser
 (plass til flere samtidig, og en ny versjon uten at appen er nede noen sekunder), trengs Redis og Nodedash med valget
 «Prosesser».

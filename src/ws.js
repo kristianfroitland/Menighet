@@ -13,6 +13,7 @@ const intercom = require('./intercom');
 const intercomRepo = require('./repos/intercom');
 const planUtkast = require('./planUtkast');
 const delt = require('./delt');
+const { avvis, oppgrader } = require('./wsAvslag');
 
 // Hvilke websocket-klienter som følger med på hvilket møte
 const klienterPerMote = new Map(); // moteId -> Set<ws>
@@ -40,168 +41,160 @@ function settOpp(server) {
         }
     }, Number(process.env.WS_HJERTESLAG_MS) || 30000).unref();
 
-    server.on('upgrade', async (req, socket, head) => {
+    server.on('upgrade', (req, socket, head) => {
         // Node tar bort sin egen feilbehandler fra socketen ved en oppgradering, og `ws` setter sin først i handleUpgrade,
         // etter at vi har ventet på databasen. Bryter klienten tilkoblingen i det hullet (en telefon som bytter nett, eller
         // noen som gjør det med vilje), blir feilen et ufanget unntak som tar ned HELE prosessen, for alle kundene (v1.70.1).
         socket.on('error', () => socket.destroy());
-        let url;
-        try {
-            url = new URL(req.url, 'http://localhost');
-        } catch {
-            socket.destroy();
-            return;
-        }
-        // Intercom (v1.81) har sin egen WebSocket-server med lav grense på meldingsstørrelsen, se src/intercom.js.
-        if (url.pathname === '/ws/intercom') {
-            intercom.haandter(req, socket, head, url).catch(() => socket.destroy());
-            return;
-        }
-        if (url.pathname === '/ws/chat') {
-            const verifisertChat = verifiserChatToken(url.searchParams.get('token') || '');
-            if (!verifisertChat) {
-                socket.destroy();
-                return;
-            }
-            wss.handleUpgrade(req, socket, head, (ws) => {
-                ws.userId = verifisertChat.userId;
-                ws.tenantId = verifisertChat.tenantId;
-                ws.chat = true;
-                if (!chatKlienter.has(ws.userId)) chatKlienter.set(ws.userId, new Set());
-                chatKlienter.get(ws.userId).add(ws);
-                // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
-                const frakoble = samtidig.koble(ws.tenantId);
-
-                ws.on('close', () => {
-                    frakoble();
-                    const settet = chatKlienter.get(ws.userId);
-                    if (settet) {
-                        settet.delete(ws);
-                        if (settet.size === 0) chatKlienter.delete(ws.userId);
-                    }
-                });
-                ws.on('error', () => ws.close());
-
-                // Eneste innkommende melding er «jeg skriver». Den lagres
-                // aldri, og videresendes bare til folk som faktisk er med i
-                // samtalen — deltakelsen sjekkes her, ikke i tokenet.
-                ws.on('message', async (raa) => {
-                    let data;
-                    try { data = JSON.parse(raa.toString()); } catch { return; }
-                    if (data.type !== 'skriver' || !data.samtaleId) return;
-                    try {
-                        if (!(await samtalerRepo.erDeltaker(data.samtaleId, ws.userId))) return;
-                        const andre = (await samtalerRepo.deltakerIder(data.samtaleId))
-                            .filter((u) => u !== ws.userId);
-                        tilBrukere(andre, {
-                            type: 'skriver',
-                            samtaleId: Number(data.samtaleId),
-                            userId: ws.userId,
-                            navn: String(data.navn || '').slice(0, 80),
-                        });
-                    } catch { /* en tapt skriveindikator er ikke verdt å krasje for */ }
-                });
-            });
-            return;
-        }
-        if (url.pathname !== '/ws/live') {
-            return; // la andre ev. upgrade-handlers ta den
-        }
-        const token = url.searchParams.get('token') || '';
-        const moteId = url.searchParams.get('id') || '';
-
-        if (!moteId) {
-            socket.destroy();
-            return;
-        }
-
-        // Tokenet er personlig og møte-spesifikt (se src/liveAuth.js) —
-        // erstatter den gamle delte nøkkelen, siden vi nå må vite HVEM som
-        // kobler til (for å vise deres egne private notater).
-        const verifisert = verifiserLiveToken(token, moteId);
-        if (!verifisert) {
-            socket.destroy();
-            return;
-        }
-
-        let moteMedTenant;
-        try {
-            moteMedTenant = await meetingsRepo.hentForWs(moteId);
-        } catch {
-            socket.destroy();
-            return;
-        }
-        if (!moteMedTenant) {
-            socket.destroy();
-            return;
-        }
-
-        // Tokenet beviser HVEM du er og HVILKET møte det gjelder, men ikke at
-        // de to hører sammen. Rutene som utsteder token er tenant-scopet, så
-        // et token på tvers av organisasjoner kan ikke skaffes gjennom appen
-        // i dag — men den garantien ligger et helt annet sted i koden enn
-        // her. Uten denne sjekken ville isolasjonen på live-visningen hvile
-        // på at ingen fremtidig rute noen gang utsteder token løsere.
-        // Slår samtidig opp brukerens språkvalg (sprak) — samme spørring som
-        // uansett måtte kjøres for medlemskapssjekken, se kommentaren over.
-        // Uten dette ble kjøreplan-typenavnene («Sang», «Tale» ...) som sendes
-        // over WS ALLTID på norsk, uavhengig av brukerens faktiske språk —
-        // i motsetning til resten av siden, som er korrekt oversatt.
-        let bruker = null;
-        try {
-            bruker = await usersRepo.finn(moteMedTenant.tenantId, verifisert.userId);
-        } catch {
-            socket.destroy();
-            return;
-        }
-        // Også statusen (v1.83.1): tokenet varer i seks timer, så en deaktivert person kunne ellers koblet til igjen.
-        if (!bruker || bruker.status !== 'active') {
-            socket.destroy();
-            return;
-        }
-
-        wss.handleUpgrade(req, socket, head, (ws) => {
-            ws.moteId = moteId;
-            ws.tenantId = moteMedTenant.tenantId;
-            ws.userId = verifisert.userId;
-            ws.sprak = bruker.sprak;
-            // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert.
-            ws.rolle = bruker.rolle;
-            if (!klienterPerMote.has(moteId)) {
-                klienterPerMote.set(moteId, new Set());
-            }
-            klienterPerMote.get(moteId).add(ws);
-            // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
-            const frakoble = samtidig.koble(moteMedTenant.tenantId);
-
-            ws.on('close', () => {
-                frakoble();
-                const settet = klienterPerMote.get(moteId);
-                if (settet) {
-                    settet.delete(ws);
-                    if (settet.size === 0) klienterPerMote.delete(moteId);
-                }
-                // Var denne fanen lederen for Notestativ-sidesynken, slippes
-                // ledelsen automatisk — ellers ville resten av bandet stått
-                // fast på siste side for alltid fordi ingen kan ta over.
-                const forVarSomLeder = standSync.hent(moteId);
-                if (forVarSomLeder && forVarSomLeder.lederUserId === ws.userId) {
-                    standSync.fjernHvisLeder(moteId, ws.userId);
-                    kringkastOppdatering(moteId).catch(() => {});
-                }
-            });
-            ws.on('error', () => ws.close());
-
-            // .catch() som i kringkastOppdatering — feiler DB-oppslaget av det
-            // private notatet her, skal klienten stå igjen med en åpen socket
-            // og få neste kringkasting, ikke gi en ufanget avvisning.
-            sendStatusTil(ws, moteMedTenant).catch((feil) => {
-                console.error('Klarte ikke sende første live-status:', feil.message);
-            });
+        oppkobling(wss, req, socket, head).catch((feil) => {
+            console.error('WebSocket: oppkoblingen feilet:', feil && feil.message);
+            avvis(socket, 500);
         });
     });
 
     return wss;
+}
+
+/**
+ * Én oppkobling til /ws/live, /ws/chat eller /ws/intercom. Hvert nei er et HTTP-svar (`avvis`, src/wsAvslag.js),
+ * aldri bare en lukket socket: nginx tok ut begge prosessene på det (v1.102.1).
+ */
+async function oppkobling(wss, req, socket, head) {
+    let url;
+    try {
+        url = new URL(req.url, 'http://localhost');
+    } catch {
+        return avvis(socket, 400);
+    }
+    // Intercom (v1.81) har sin egen WebSocket-server med lav grense på meldingsstørrelsen, se src/intercom.js.
+    if (url.pathname === '/ws/intercom') {
+        return intercom.haandter(req, socket, head, url);
+    }
+    if (url.pathname === '/ws/chat') {
+        const verifisertChat = verifiserChatToken(url.searchParams.get('token') || '');
+        if (!verifisertChat) return avvis(socket, 401);
+        oppgrader(wss, req, socket, head, (ws) => {
+            ws.userId = verifisertChat.userId;
+            ws.tenantId = verifisertChat.tenantId;
+            ws.chat = true;
+            if (!chatKlienter.has(ws.userId)) chatKlienter.set(ws.userId, new Set());
+            chatKlienter.get(ws.userId).add(ws);
+            // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
+            const frakoble = samtidig.koble(ws.tenantId);
+
+            ws.on('close', () => {
+                frakoble();
+                const settet = chatKlienter.get(ws.userId);
+                if (settet) {
+                    settet.delete(ws);
+                    if (settet.size === 0) chatKlienter.delete(ws.userId);
+                }
+            });
+            ws.on('error', () => ws.close());
+
+            // Eneste innkommende melding er «jeg skriver». Den lagres
+            // aldri, og videresendes bare til folk som faktisk er med i
+            // samtalen — deltakelsen sjekkes her, ikke i tokenet.
+            ws.on('message', async (raa) => {
+                let data;
+                try { data = JSON.parse(raa.toString()); } catch { return; }
+                if (data.type !== 'skriver' || !data.samtaleId) return;
+                try {
+                    if (!(await samtalerRepo.erDeltaker(data.samtaleId, ws.userId))) return;
+                    const andre = (await samtalerRepo.deltakerIder(data.samtaleId))
+                        .filter((u) => u !== ws.userId);
+                    tilBrukere(andre, {
+                        type: 'skriver',
+                        samtaleId: Number(data.samtaleId),
+                        userId: ws.userId,
+                        navn: String(data.navn || '').slice(0, 80),
+                    });
+                } catch { /* en tapt skriveindikator er ikke verdt å krasje for */ }
+            });
+        });
+        return;
+    }
+    // Det er ingen andre som tar imot oppkoblinger (før ble den stående åpen til nginx ga opp).
+    if (url.pathname !== '/ws/live') return avvis(socket, 404);
+    const token = url.searchParams.get('token') || '';
+    const moteId = url.searchParams.get('id') || '';
+
+    // Bare et vanlig tall: «012» ville passert tokenet (Number), men stått i en annen liste enn «12» og aldri fått oppdateringer.
+    if (!/^[1-9]\d{0,9}$/.test(moteId)) return avvis(socket, 400);
+
+    // Tokenet er personlig og møte-spesifikt (se src/liveAuth.js) —
+    // erstatter den gamle delte nøkkelen, siden vi nå må vite HVEM som
+    // kobler til (for å vise deres egne private notater).
+    const verifisert = verifiserLiveToken(token, moteId);
+    if (!verifisert) return avvis(socket, 401);
+
+    let moteMedTenant;
+    try {
+        moteMedTenant = await meetingsRepo.hentForWs(moteId);
+    } catch {
+        return avvis(socket, 503);
+    }
+    if (!moteMedTenant) return avvis(socket, 404);
+
+    // Tokenet beviser HVEM du er og HVILKET møte det gjelder, men ikke at
+    // de to hører sammen. Rutene som utsteder token er tenant-scopet, så
+    // et token på tvers av organisasjoner kan ikke skaffes gjennom appen
+    // i dag — men den garantien ligger et helt annet sted i koden enn
+    // her. Uten denne sjekken ville isolasjonen på live-visningen hvile
+    // på at ingen fremtidig rute noen gang utsteder token løsere.
+    // Slår samtidig opp brukerens språkvalg (sprak) — samme spørring som
+    // uansett måtte kjøres for medlemskapssjekken, se kommentaren over.
+    // Uten dette ble kjøreplan-typenavnene («Sang», «Tale» ...) som sendes
+    // over WS ALLTID på norsk, uavhengig av brukerens faktiske språk —
+    // i motsetning til resten av siden, som er korrekt oversatt.
+    let bruker = null;
+    try {
+        bruker = await usersRepo.finn(moteMedTenant.tenantId, verifisert.userId);
+    } catch {
+        return avvis(socket, 503);
+    }
+    // Også statusen (v1.83.1): tokenet varer i seks timer, så en deaktivert person kunne ellers koblet til igjen.
+    if (!bruker || bruker.status !== 'active') return avvis(socket, 403);
+
+    oppgrader(wss, req, socket, head, (ws) => {
+        ws.moteId = moteId;
+        ws.tenantId = moteMedTenant.tenantId;
+        ws.userId = verifisert.userId;
+        ws.sprak = bruker.sprak;
+        // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert.
+        ws.rolle = bruker.rolle;
+        if (!klienterPerMote.has(moteId)) {
+            klienterPerMote.set(moteId, new Set());
+        }
+        klienterPerMote.get(moteId).add(ws);
+        // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
+        const frakoble = samtidig.koble(moteMedTenant.tenantId);
+
+        ws.on('close', () => {
+            frakoble();
+            const settet = klienterPerMote.get(moteId);
+            if (settet) {
+                settet.delete(ws);
+                if (settet.size === 0) klienterPerMote.delete(moteId);
+            }
+            // Var denne fanen lederen for Notestativ-sidesynken, slippes
+            // ledelsen automatisk — ellers ville resten av bandet stått
+            // fast på siste side for alltid fordi ingen kan ta over.
+            const forVarSomLeder = standSync.hent(moteId);
+            if (forVarSomLeder && forVarSomLeder.lederUserId === ws.userId) {
+                standSync.fjernHvisLeder(moteId, ws.userId);
+                kringkastOppdatering(moteId).catch(() => {});
+            }
+        });
+        ws.on('error', () => ws.close());
+
+        // .catch() som i kringkastOppdatering — feiler DB-oppslaget av det
+        // private notatet her, skal klienten stå igjen med en åpen socket
+        // og få neste kringkasting, ikke gi en ufanget avvisning.
+        sendStatusTil(ws, moteMedTenant).catch((feil) => {
+            console.error('Klarte ikke sende første live-status:', feil.message);
+        });
+    });
 }
 
 /** Se setInterval i settOpp. Eksportert for testene. */
