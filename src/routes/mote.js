@@ -17,6 +17,7 @@ const { kringkastOppdatering } = require('../ws');
 const { lagProgramPdf } = require('../programPdf');
 const varsling = require('../varsling');
 const malerRepo = require('../repos/kjoreplanMaler');
+const bolker = require('../bolker');
 const serierRepo = require('../repos/moteserier');
 const { beskrivMonster } = require('../moteserie');
 const sangerRepo = require('../repos/sanger');
@@ -611,10 +612,14 @@ router.post('/:id/kopier-fra-mote', async (req, res) => {
     // `egen*` og ikke den oppløste verdien — ellers ville en kopiert sang få
     // kildemøtets arvede toneart låst inn som en fast overstyring. Se
     // tilPunktObjekt i src/repos/meetings.js.
-    const kildePunkter = meetingsRepo.allePunkter(kilde).map((p) => ({
+    // Bolkene (v1.104) følger med: `forelderIndeks` peker på bolken i den samme lista.
+    const alleIKilden = meetingsRepo.allePunkter(kilde);
+    const forelder = bolker.forelderIndekser(alleIKilden);
+    const kildePunkter = alleIKilden.map((p, i) => ({
         tittel: p.tittel, type: p.type, sangId: p.sangId,
         toneart: p.egenToneart, tempoBpm: p.egenTempoBpm, taktart: p.egenTaktart,
         notat: p.notat, varighetMin: p.varighetMin, rolleIder: p.rolleIder || [], erOvelse: p.erOvelse,
+        forelderIndeks: forelder[i], lovsangFyller: p.lovsangFyller,
     }));
     // Øvelsen følger med. Har dette møtet ingen ennå, får den samme klokkeslett og samme avstand til
     // møtet som i kilden (lørdagen før); har det en, legges punktene nederst i den, som for møteplanen.

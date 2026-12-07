@@ -1496,6 +1496,82 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Bolker: maler, «Kopier fra» og faste møter (v1.104)');
+    // ---------------------------------------------------------------
+    {
+        const T = A.tenantId;
+        const nyttMote = (dato, tittel) => meetingsRepo.opprett(T, { dato, tid: '11:00', tittel, notat: '' });
+        const leggTil = (moteId, felter) => meetingsRepo.leggTilPunkt(T, moteId, felter);
+        // Hvert punkt: [tittel, type, indeksen til bolken i samme liste, «Lovsang kan fylle», varighet].
+        const strukturAv = (liste) => liste.map((p) => [p.tittel, p.type, p.bolkId ? liste.findIndex((q) => q.id === p.bolkId) : null, p.lovsangFyller, p.varighetMin]);
+        const struktur = async (id) => strukturAv((await meetingsRepo.finn(T, id)).kjoreplan);
+        const tider = async (id) => { const m = await meetingsRepo.finn(T, id); return punktTider(m.tid, m.kjoreplan); };
+        const malId = async (navn) => (await pool.query('SELECT id FROM kjoreplan_maler WHERE tenant_id = ? AND navn = ? ORDER BY id DESC LIMIT 1', [T, navn]))[0][0].id;
+
+        const BM = await nyttMote('2099-10-04', 'Med bolk');
+        await leggTil(BM, { tittel: 'Velkommen', type: 'tale', varighetMin: 3 });
+        const bolk = await leggTil(BM, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, lovsangFyller: true });
+        await leggTil(BM, { tittel: 'Amazing Grace', type: 'sang', sangId: A.s1, varighetMin: 5, bolkId: bolk });
+        await leggTil(BM, { tittel: 'Hosianna', type: 'sang', varighetMin: 7, bolkId: bolk });
+        await leggTil(BM, { tittel: 'Tale', type: 'tale', varighetMin: 20 });
+        const forventet = [
+            ['Velkommen', 'tale', null, false, 3], ['Lovsang', 'bolk', null, true, 15],
+            ['Amazing Grace', 'sang', 1, false, 5], ['Hosianna', 'sang', 1, false, 7], ['Tale', 'tale', null, false, 20],
+        ];
+        sjekk('møtet med bolken står som ventet', [await struktur(BM), await tider(BM)],
+            [forventet, { starter: ['11:00', '11:03', '11:03', '11:08', '11:15'], slutt: '11:35' }]);
+
+        await admin.post(M(BM) + '/lagre-som-mal', { csrf: csrf.admin, malNavn: 'Med lovsangsbolk' });
+        const bolkMal = await malId('Med lovsangsbolk');
+        const [malRader] = await pool.query(
+            `SELECT i.tittel, b.tittel AS bolk, i.lovsang_fyller FROM kjoreplan_mal_items i LEFT JOIN kjoreplan_mal_items b ON b.id = i.forelder_id
+              WHERE i.mal_id = ? ORDER BY i.rekkefolge`, [bolkMal]);
+        sjekk('«Lagre som mal»: malen har bolken med punktene inni, og merket for Lovsang',
+            malRader.map((r) => [r.tittel, r.bolk, Number(r.lovsang_fyller)]),
+            [['Velkommen', null, 0], ['Lovsang', null, 1], ['Amazing Grace', 'Lovsang', 0], ['Hosianna', 'Lovsang', 0], ['Tale', null, 0]]);
+        const malLest = await malerRepo.finn(T, bolkMal);
+        sjekk('malpunktene har bolkId og lovsangFyller når de leses', [malLest.punkter[2].bolkId, malLest.punkter[1].lovsangFyller], [malLest.punkter[1].id, true]);
+
+        const fraMal = await nyttMote('2099-10-11', 'Fra malen');
+        await admin.post(M(fraMal) + '/importer-mal', { csrf: csrf.admin, malId: bolkMal });
+        sjekk('«Sett inn mal» gir samme bolk, merking og tider', [await struktur(fraMal), await tider(fraMal)], [forventet, await tider(BM)]);
+
+        const kopi = await nyttMote('2099-10-18', 'Kopi');
+        await admin.post(M(kopi) + '/kopier-fra-mote', { csrf: csrf.admin, kildeMoteId: BM });
+        sjekk('«Kopier fra» gir det samme', await struktur(kopi), forventet);
+        await admin.post(M(kopi) + '/kopier-fra-mote', { csrf: csrf.admin, kildeMoteId: BM });
+        sjekk('...og kopiert en gang til står den nye bolken bakerst med sine egne punkter',
+            await struktur(kopi), [...forventet, ...forventet.map(([a, b, f, l, v]) => [a, b, f === null ? null : f + 5, l, v])]);
+
+        const serier = require('../src/repos/moteserier');
+        const { lesMonster: monster } = require('../src/moteserie');
+        const bolkSerie = await serier.opprett(T, {
+            ...monster({ gjentas: 'uke1', startDato: '2099-11-01', sluttDato: '2099-11-08' }).serie,
+            tittel: 'Fast med bolk', tid: '11:00', kjoreplanMalId: bolkMal,
+        });
+        const bolkMoter = await serier.fyllFram(T, bolkSerie, { idag: '2099-10-20' });
+        sjekk('faste møter med malen får bolken', [bolkMoter.length, ...await Promise.all(bolkMoter.map(struktur))], [2, forventet, forventet]);
+
+        // Øvelsen: en bolk der også. Uten øvelse i møtet faller øvelsens punkter bort, og møtets bolk beholder punktene sine.
+        await meetingsRepo.settOvelse(T, BM, { dato: '2099-10-03', tid: '18:00' });
+        const ovB = await leggTil(BM, { tittel: 'Øvelse lovsang', type: 'bolk', varighetMin: 30, erOvelse: true });
+        await leggTil(BM, { tittel: 'Gjennomgang', type: 'sang', varighetMin: 10, bolkId: ovB, erOvelse: true });
+        await admin.post(M(BM) + '/lagre-som-mal', { csrf: csrf.admin, malNavn: 'Bolk med øvelse' });
+        const ovMal = await malId('Bolk med øvelse');
+        const medOv = await nyttMote('2099-10-25', 'Med øvelse');
+        await admin.post(M(medOv) + '/importer-mal', { csrf: csrf.admin, malId: ovMal });
+        const medOvNa = await meetingsRepo.finn(T, medOv);
+        sjekk('en mal med en bolk i øvelsen: begge listene får sin bolk',
+            [strukturAv(medOvNa.ovelse ? medOvNa.ovelse.punkter : []), strukturAv(medOvNa.kjoreplan)],
+            [[['Øvelse lovsang', 'bolk', null, false, 30], ['Gjennomgang', 'sang', 0, false, 10]], forventet]);
+        await pool.query('UPDATE kjoreplan_maler SET ovelse_tid = NULL WHERE id = ?', [ovMal]);
+        const utenOv = await nyttMote('2099-11-15', 'Uten øvelse');
+        await admin.post(M(utenOv) + '/importer-mal', { csrf: csrf.admin, malId: ovMal });
+        const utenOvNa = await meetingsRepo.finn(T, utenOv);
+        sjekk('...uten øvelse faller øvelsens bolk bort, og møtets bolk beholder punktene sine', [utenOvNa.ovelse, strukturAv(utenOvNa.kjoreplan)], [null, forventet]);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Rekkefølgen på møtesidene');
     // ---------------------------------------------------------------
     // Testdataene må få fram alle delene: ellers er en del bare borte, og sjekken kan ikke feile på den.
