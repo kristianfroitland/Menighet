@@ -2551,6 +2551,23 @@ async function kjor(basis, A, Bo) {
     overskrift('Sangbiblioteket: hvem som får, og CSRF');
     // ---------------------------------------------------------------
     const S = `${A.B}/admin-sanger`;
+
+    // Den åpne sangen står over lista (1.103.1): med over 1000 sanger lå redigeringen helt nederst (brukeren, 7. des 2026),
+    // og «Skjul» på den åpne sangen åpnet den samme sangen igjen.
+    {
+        const [[s1rad]] = await pool.query('SELECT tittel FROM sanger WHERE id = ?', [A.s1]);
+        const sok = s1rad.tittel.split(' ')[0];
+        const side = (await admin.hent(`${S}?vis=${A.s1}&sok=${encodeURIComponent(sok)}`)).tekst;
+        const skjema = side.indexOf(`action="${S}/${A.s1}/lagre"`);
+        sjekk('den åpne sangen står over lista', skjema !== -1 && skjema < side.indexOf('class="mote-liste"'), true);
+        const tilLista = `href="${S}?sok=${encodeURIComponent(sok)}"`;
+        sjekk('«Skjul» på den åpne sangen går til lista med søket, uten sangen',
+            side.includes(`${tilLista} class="knapp liten"`) && !side.includes(`?vis=${A.s1}&amp;sok=${encodeURIComponent(sok)}" class="knapp liten"`), true);
+        sjekk('den åpne sangen har en lukkelenke til lista', side.includes(`${tilLista} data-tilbake`), true);
+        sjekk('de andre sangene beholder søket når de åpnes', /\?vis=\d+&amp;sok=/.test(side), true);
+        sjekk('uten søk går lukkelenken til hele lista', (await admin.hent(`${S}?vis=${A.s1}`)).tekst.includes(`href="${S}" data-tilbake`), true);
+    }
+
     const filS1 = await leggFil(A.tenantId, { sangId: A.s1, navn: 'Amazing Grace æøå.pdf' });
     async function tilstandSanger() {
         const [s] = await pool.query('SELECT id, tittel, artist, arkivert, chordpro_tekst, standard_toneart FROM sanger WHERE tenant_id = ? ORDER BY id', [A.tenantId]);

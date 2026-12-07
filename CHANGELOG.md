@@ -2,6 +2,16 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.106.1 – 15. desember 2026
+
+**Sangbiblioteket med mange sanger.**
+
+- Når du trykker «Vis/endre» på en sang, står den nå øverst på siden. Før kom den under hele lista, så med over 1000 sanger
+  måtte du bla helt til bunnen (meldt av en bruker).
+- «Skjul» på sangen som er åpen, og den nye lenken «Lukk», går tilbake til lista. Før åpnet «Skjul» den samme sangen igjen.
+- Søket står når du åpner og lukker en sang.
+- Bekreftelsen før du sletter en sang hadde en skråstrek på slutten. Den er borte.
+
 ## 1.106.0 – 15. desember 2026
 
 **Bolker i kjøreplanen, og tilgangen Lovsang.**
