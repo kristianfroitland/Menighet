@@ -4,9 +4,11 @@ const { startsvarFor } = require('./tenants');
 const webhooks = require('../webhooks');
 const liveTider = require('./liveTider');
 const sceneBeskjed = require('../sceneBeskjed');
+const bolker = require('../bolker');
 
 // Kolonnen er en ENUM: en annen verdi ga «Data truncated» og en 500 (v1.62). Ukjent → «annet».
-const PUNKTTYPER = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet'];
+// 'bolk' (v1.104) er en boks med punkter inni, se src/bolker.js.
+const PUNKTTYPER = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet', 'bolk'];
 const punktType = (type) => (PUNKTTYPER.includes(type) ? type : 'annet');
 
 /**
@@ -56,6 +58,9 @@ function tilPunktObjekt(p) {
         notat: p.notat || '',
         varighetMin: p.varighet_min,
         erOvelse: !!p.er_ovelse,
+        // Bolken punktet står i (v1.104), og om den som har Lovsang får fylle bolken (bare på en bolk).
+        bolkId: p.forelder_id || null,
+        lovsangFyller: !!p.lovsang_fyller,
         // Hvilke bemanningsroller punktet angår. Tom liste = angår alle.
         rolleIder: p.rolleIder || [],
     };
@@ -87,9 +92,10 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         // Øvelsen før møtet (v1.67) er en egen liste. Alt som leser `kjoreplan` — live, styringen,
         // notestativet, EasyWorship, kalenderen — ser dermed bare selve møtet uten å vite om den.
         // Skal noe redigere et punkt uansett hvor det står, bruk `allePunkter`.
-        kjoreplan: egne.filter((p) => !p.erOvelse),
+        // Hele lista, med bolkene (v1.104): hver bolk har `innhold: { antall, minutter }`. Det som kjøres, er `livePunkter`.
+        kjoreplan: bolker.berik(egne.filter((p) => !p.erOvelse)),
         ovelse: m.ovelse_tid
-            ? { dato: m.ovelse_dato, tid: m.ovelse_tid.slice(0, 5), punkter: egne.filter((p) => p.erOvelse) }
+            ? { dato: m.ovelse_dato, tid: m.ovelse_tid.slice(0, 5), punkter: bolker.berik(egne.filter((p) => p.erOvelse)) }
             : null,
         // Hva som kjøres live (v1.75): øvelsen bare når det finnes en. Se `livePunkter`.
         liveOvelse: !!(m.live_ovelse && m.ovelse_tid),
@@ -109,7 +115,8 @@ function allePunkter(mote) {
  * sceneklokka og kontrollrommet bruker denne, så det aktive punktet alltid hører til lista som vises.
  */
 function livePunkter(mote) {
-    return mote.liveOvelse && mote.ovelse ? mote.ovelse.punkter : mote.kjoreplan;
+    // En bolk med innhold kjøres ikke selv: punktene inni gjør det, med `bolk: { id, tittel, nr, antall }` (v1.104).
+    return bolker.kjorbare(mote.liveOvelse && mote.ovelse ? mote.ovelse.punkter : mote.kjoreplan);
 }
 
 /** Når det som kjøres live, begynner: { del, dato, tid }. */
@@ -469,35 +476,63 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
     await webhooks.bemanning(tenantId, meetingId, bemanningFor);
 }
 
-async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin, erOvelse }) {
-    const mote = await finn(tenantId, meetingId);
-    if (!mote) return;
-    // MAX(rekkefolge) leses og brukes i SAMME transaksjon, med FOR UPDATE som
-    // låser møtets rader mens vi jobber. To samtidige innleggelser kunne
-    // ellers lese samme MAX og få identisk rekkefolge — og da blir
-    // sorteringen tvetydig, slik at flyttPunkt (som matcher posisjon mot
-    // posisjon) kan komme til å flytte feil punkt.
-    //
-    // Merk: den åpenbare "INSERT ... SELECT MAX+1 FROM samme tabell" ser
-    // enklere ut, men MariaDB feiler den med ER_AUTOINC_READ_FAILED når to
-    // forespørsler treffer samtidig (verifisert) — derfor eksplisitt lås.
+/**
+ * Holder bolkregelen ved like (v1.104, src/bolker.js), sist i transaksjonen som skrev: låser møtets punkter, tar bort
+ * forelderen fra et punkt som ikke står i en gyldig bolk i sin egen liste (en bolk som har blitt noe annet, en bolk i en
+ * bolk), og skriver `rekkefolge` 1..n i hver liste (møtet og øvelsen) slik at punktene i en bolk står rett etter den.
+ * Bare rader som endres, skrives. Da gir alle spørringene som sorterer på `rekkefolge`, riktig liste.
+ */
+async function ordneIMote(tilkobling, meetingId) {
+    const [rader] = await tilkobling.query(
+        'SELECT id, type, forelder_id, er_ovelse, rekkefolge FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge, id FOR UPDATE',
+        [meetingId]
+    );
+    for (const erOvelse of [false, true]) {
+        const liste = rader
+            .filter((r) => !!r.er_ovelse === erOvelse)
+            .map((r) => ({ id: r.id, type: r.type, bolkId: r.forelder_id, rekkefolge: r.rekkefolge }));
+        const foreldrelose = bolker.foreldreloseIder(liste);
+        if (foreldrelose.length > 0) {
+            await tilkobling.query('UPDATE kjoreplan_items SET forelder_id = NULL WHERE meeting_id = ? AND id IN (?)', [meetingId, foreldrelose]);
+        }
+        const naa = new Map(liste.map((r) => [r.id, r.rekkefolge]));
+        const ordnet = bolker.ordne(liste);
+        for (let i = 0; i < ordnet.length; i++) {
+            if (naa.get(ordnet[i]) !== i + 1) {
+                await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [i + 1, ordnet[i], meetingId]);
+            }
+        }
+    }
+}
+
+/** Én liste (møtet eller øvelsen), låst, i lagret rekkefølge: { id, type, bolkId }. Må være det første i transaksjonen. */
+async function lesListeLaast(tilkobling, meetingId, erOvelse) {
+    const [rader] = await tilkobling.query(
+        'SELECT id, type, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge, id FOR UPDATE',
+        [meetingId, !!erOvelse]
+    );
+    return rader.map((r) => ({ id: r.id, type: r.type, bolkId: r.forelder_id }));
+}
+
+/** En bolk øverst i lista, ellers null. Et punkt kan bare stå i en slik. */
+function gyldigBolk(liste, bolkId) {
+    const bolk = liste.find((p) => p.id === Number(bolkId));
+    return bolk && bolker.erBolk(bolk) && !bolk.bolkId ? bolk : null;
+}
+
+/** Kjører `arbeid(tilkobling)` i en transaksjon, og `ordneIMote` til slutt når arbeidet ikke ga null. */
+async function iTransaksjon(meetingId, arbeid) {
     const tilkobling = await pool.getConnection();
     try {
         await tilkobling.beginTransaction();
-        const [[{ storste }]] = await tilkobling.query(
-            'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE',
-            [meetingId]
-        );
-        const [rad] = await tilkobling.query(
-            'INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge, er_ovelse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [
-                meetingId, tittel, punktType(type), sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
-                tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
-                notat || null, varighetMin || null, storste + 1, !!erOvelse,
-            ]
-        );
+        const svar = await arbeid(tilkobling);
+        if (svar === null || svar === undefined) {
+            await tilkobling.rollback();
+            return svar;
+        }
+        await ordneIMote(tilkobling, meetingId);
         await tilkobling.commit();
-        return rad.insertId;
+        return svar;
     } catch (feil) {
         await tilkobling.rollback();
         throw feil;
@@ -507,20 +542,59 @@ async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrange
 }
 
 /**
+ * Nytt punkt bakerst i møtet eller øvelsen, eller bakerst i en bolk (`bolkId`, v1.104). Gir id-en, eller null når møtet
+ * ikke finnes eller `bolkId` ikke er en bolk øverst i SAMME liste i samme møte (da lages ingen rad). En bolk står alltid
+ * øverst, og «Lovsang kan fylle» (`lovsangFyller`) lagres bare på en bolk.
+ */
+async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin, erOvelse, bolkId, lovsangFyller }) {
+    const mote = await finn(tenantId, meetingId);
+    if (!mote) return null;
+    const typen = punktType(type);
+    const erBolk = typen === 'bolk';
+    // Låsen på lista er det første i transaksjonen: MAX(rekkefolge) leses og brukes mens møtets rader er låst, så to
+    // samtidige innleggelser aldri får samme plass. (Den åpenbare «INSERT … SELECT MAX+1 FROM samme tabell» feiler i
+    // MariaDB med ER_AUTOINC_READ_FAILED når to treffer samtidig, verifisert.)
+    return iTransaksjon(meetingId, async (tilkobling) => {
+        const [[{ storste }]] = await tilkobling.query(
+            'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE',
+            [meetingId]
+        );
+        let forelder = null;
+        if (!erBolk && bolkId !== undefined && bolkId !== null && bolkId !== '') {
+            const bolk = gyldigBolk(await lesListeLaast(tilkobling, meetingId, erOvelse), bolkId);
+            if (!bolk) return null;
+            forelder = bolk.id;
+        }
+        const [rad] = await tilkobling.query(
+            `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, arrangement_id, toneart, tempo_bpm, taktart, notat, varighet_min,
+                                          rekkefolge, er_ovelse, forelder_id, lovsang_fyller)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                meetingId, tittel, typen, (!erBolk && sangId) || null, (!erBolk && arrangementId) || null,
+                (toneart || '').trim().slice(0, 20) || null, tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
+                notat || null, varighetMin || null, storste + 1, !!erOvelse, forelder, erBolk && !!lovsangFyller,
+            ]
+        );
+        return rad.insertId;
+    });
+}
+
+/**
  * Legger et helt sett punkter BAKERST i møtets kjøreplan. Brukes både av
  * malimport og av «kopier fra et annet møte» — begge er «legg til», ikke
  * «erstatt», slik at man aldri mister det som allerede står der ved et uhell.
  *
  * Samme FOR UPDATE-lås som leggTilPunkt: rekkefølgen må være entydig, ellers
  * blir flytting av punkter tvetydig etterpå.
+ *
+ * Bolker (v1.104): `forelderIndeks` er indeksen til punktets bolk i den SAMME lista (se `bolker.forelderIndekser`), og
+ * gjelder bare når den peker på en bolk øverst i samme liste (møtet eller øvelsen). `lovsangFyller` bare på en bolk.
  */
 async function leggTilPunkter(tenantId, meetingId, punkter) {
     const mote = await finn(tenantId, meetingId);
     if (!mote || punkter.length === 0) return [];
 
-    const tilkobling = await pool.getConnection();
-    try {
-        await tilkobling.beginTransaction();
+    return iTransaksjon(meetingId, async (tilkobling) => {
         const [[{ storste }]] = await tilkobling.query(
             'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE',
             [meetingId]
@@ -531,33 +605,32 @@ async function leggTilPunkter(tenantId, meetingId, punkter) {
         const nyeIder = [];
         for (const p of punkter) {
             neste++;
+            const erBolk = punktType(p.type) === 'bolk';
             const [radRes] = await tilkobling.query(
-                `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge, er_ovelse)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO kjoreplan_items (meeting_id, tittel, type, sang_id, toneart, tempo_bpm, taktart, notat, varighet_min, rekkefolge, er_ovelse,
+                                              lovsang_fyller)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
-                    meetingId, p.tittel, punktType(p.type), p.sangId || null, p.toneart || null,
+                    meetingId, p.tittel, punktType(p.type), (!erBolk && p.sangId) || null, p.toneart || null,
                     p.tempoBpm || null, p.taktart || null,
-                    p.notat || null, p.varighetMin || null, neste, !!p.erOvelse,
+                    p.notat || null, p.varighetMin || null, neste, !!p.erOvelse, erBolk && !!p.lovsangFyller,
                 ]
             );
             nyeIder.push(radRes.insertId);
         }
-        await tilkobling.commit();
+        // Forelderen settes når alle radene finnes. En ugyldig peker gir et vanlig punkt.
+        for (let i = 0; i < punkter.length; i++) {
+            const f = punkter[i].forelderIndeks;
+            if (!Number.isInteger(f) || f < 0 || f >= punkter.length || f === i) continue;
+            const bolk = punkter[f];
+            if (punktType(punkter[i].type) === 'bolk' || punktType(bolk.type) !== 'bolk' || Number.isInteger(bolk.forelderIndeks)) continue;
+            if (!!bolk.erOvelse !== !!punkter[i].erOvelse) continue;
+            await tilkobling.query('UPDATE kjoreplan_items SET forelder_id = ? WHERE id = ? AND meeting_id = ?', [nyeIder[f], nyeIder[i], meetingId]);
+        }
         return nyeIder;
-    } catch (feil) {
-        await tilkobling.rollback();
-        throw feil;
-    } finally {
-        tilkobling.release();
-    }
+    });
 }
 
-/**
- * Setter rekkefølgen ut fra en komplett, ordnet liste med punkt-id-er
- * (dra-og-slipp). Id-er som ikke tilhører møtet ignoreres, og punkter som
- * mangler i lista beholder plassen sin bakerst — da kan en utdatert fane
- * ikke slette eller stokke om noe den ikke visste om.
- */
 /** Lista (møtet eller øvelsen) som det første kjente punktet står i. */
 function listeMed(mote, ider) {
     const lister = [mote.kjoreplan, mote.ovelse ? mote.ovelse.punkter : []];
@@ -568,43 +641,38 @@ function listeMed(mote, ider) {
     return null;
 }
 
+/**
+ * Setter rekkefølgen ut fra en ordnet liste med punkt-id-er (dra-og-slipp). Id-er som ikke tilhører møtet ignoreres, og
+ * punkter som mangler i lista beholder plassen sin bakerst — da kan en utdatert fane ikke slette eller stokke om noe den
+ * ikke visste om. Id-ene er søsken på ETT nivå (v1.104, `bolker.nyRekkefolge`): øverste nivå, der en bolk flyttes med
+ * innholdet, eller punktene i én bolk. Blandede nivåer eller bolker endrer ingenting. Gir { erOvelse } når noe endret seg.
+ */
 async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
     // Én liste om gangen, møtet eller øvelsen: et punkt kan ikke dras over i den andre.
     const ider = ordnedeIder.map(Number);
-    const liste = listeMed(mote, ider);
-    if (!liste) return;
-    const forrige = liste.map((p) => p.id);
-    const gyldige = new Set(forrige);
-    const sortert = new Set(ider.filter((id) => gyldige.has(id)));
-    const rekkefolge = [...sortert, ...forrige.filter((id) => !sortert.has(id))];
-    if (rekkefolge.every((id, i) => id === forrige[i])) return;
-
-    const tilkobling = await pool.getConnection();
-    try {
-        await tilkobling.beginTransaction();
-        let n = 0;
-        for (const id of rekkefolge) {
-            n++;
-            await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [
-                n,
-                id,
-                meetingId,
-            ]);
+    const funnet = listeMed(mote, ider);
+    if (!funnet) return;
+    const erOvelse = funnet[0].erOvelse;
+    const svar = await iTransaksjon(meetingId, async (tilkobling) => {
+        const liste = await lesListeLaast(tilkobling, meetingId, erOvelse);
+        const rekkefolge = bolker.nyRekkefolge(liste, ider);
+        if (!rekkefolge || rekkefolge.every((id, i) => id === liste[i].id)) return null;
+        for (let n = 0; n < rekkefolge.length; n++) {
+            await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [n + 1, rekkefolge[n], meetingId]);
         }
-        await tilkobling.commit();
-        return { erOvelse: liste[0].erOvelse };
-    } catch (feil) {
-        await tilkobling.rollback();
-        throw feil;
-    } finally {
-        tilkobling.release();
-    }
+        return { erOvelse };
+    });
+    return svar || undefined;
 }
 
-/** Endrer et eksisterende punkt. Rekkefølgen røres ikke. */
-async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin }) {
+/**
+ * Endrer et eksisterende punkt. Rekkefølgen røres ikke, bortsett fra bolken (v1.104): `bolkId` undefined = behold, null
+ * = ut av bolken (punktet står da rett etter den), en id = inn bakerst i den bolken. En bolk som ikke er en bolk øverst i
+ * samme liste, gir null og ingen endring. Blir en bolk noe annet, blir punktene inni vanlige punkter der de står.
+ */
+async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangId, arrangementId, toneart, tempoBpm, taktart, notat, varighetMin, bolkId, lovsangFyller }) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return null;
     // Punktet må tilhøre DETTE møtet — kjoreplan_items har ingen tenant_id
@@ -612,17 +680,42 @@ async function oppdaterPunkt(tenantId, meetingId, punktId, { tittel, type, sangI
     // annen kundes) endres herfra.
     const eksisterende = allePunkter(mote).find((p) => p.id === Number(punktId));
     if (!eksisterende) return null;
+    const typen = punktType(type);
+    const erBolk = typen === 'bolk';
 
-    const [resultat] = await pool.query(
-        `UPDATE kjoreplan_items SET tittel = ?, type = ?, sang_id = ?, arrangement_id = ?, toneart = ?, tempo_bpm = ?, taktart = ?, notat = ?, varighet_min = ?
-         WHERE id = ? AND meeting_id = ?`,
-        [
-            tittel, punktType(type), sangId || null, arrangementId || null, (toneart || '').trim().slice(0, 20) || null,
-            tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
-            notat || null, varighetMin || null, eksisterende.id, meetingId,
-        ]
-    );
-    return resultat.affectedRows ? { ...eksisterende, endret: resultat.changedRows > 0 } : null;
+    const svar = await iTransaksjon(meetingId, async (tilkobling) => {
+        const liste = await lesListeLaast(tilkobling, meetingId, eksisterende.erOvelse);
+        const naa = liste.find((p) => p.id === eksisterende.id);
+        if (!naa) return null;
+        let forelder = naa.bolkId;
+        if (erBolk || bolkId === null || bolkId === '') forelder = null;
+        else if (bolkId !== undefined) {
+            const bolk = gyldigBolk(liste, bolkId);
+            if (!bolk || bolk.id === eksisterende.id) return null;
+            forelder = bolk.id;
+        }
+        let rekkefolge = null;
+        // Inn i en annen bolk: bakerst i den (ordneIMote flytter punktet dit).
+        if (forelder && forelder !== naa.bolkId) {
+            const [[{ storste }]] = await tilkobling.query(
+                'SELECT COALESCE(MAX(rekkefolge), 0) AS storste FROM kjoreplan_items WHERE meeting_id = ? FOR UPDATE', [meetingId]);
+            rekkefolge = storste + 1;
+        }
+        // «Lovsang kan fylle»: undefined = behold. Bare en bolk kan ha det.
+        const lovsang = !erBolk ? false : lovsangFyller === undefined ? eksisterende.lovsangFyller : !!lovsangFyller;
+        const [resultat] = await tilkobling.query(
+            `UPDATE kjoreplan_items SET tittel = ?, type = ?, sang_id = ?, arrangement_id = ?, toneart = ?, tempo_bpm = ?, taktart = ?, notat = ?,
+                    varighet_min = ?, forelder_id = ?, lovsang_fyller = ?, rekkefolge = COALESCE(?, rekkefolge)
+             WHERE id = ? AND meeting_id = ?`,
+            [
+                tittel, typen, (!erBolk && sangId) || null, (!erBolk && arrangementId) || null, (toneart || '').trim().slice(0, 20) || null,
+                tempoBpm || null, (taktart || '').trim().slice(0, 10) || null,
+                notat || null, varighetMin || null, forelder, lovsang, rekkefolge, eksisterende.id, meetingId,
+            ]
+        );
+        return resultat.affectedRows ? { ...eksisterende, endret: resultat.changedRows > 0 } : null;
+    });
+    return svar || null;
 }
 
 /**
@@ -708,26 +801,23 @@ async function slettPunkt(tenantId, meetingId, punktId) {
     return resultat.affectedRows > 0;
 }
 
+/** Opp eller ned ett hakk blant søsknene (v1.104, `bolker.flytt`): en bolk flyttes med innholdet, et punkt i en bolk blir i den. */
 async function flyttPunkt(tenantId, meetingId, punktId, retning) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
     const liste = listeMed(mote, [Number(punktId)]);
     if (!liste) return;
     const punkt = liste.find((p) => p.id === Number(punktId));
-    const [punkter] = await pool.query(
-        'SELECT id, rekkefolge FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge',
-        [meetingId, punkt.erOvelse]
-    );
-    const indeks = punkter.findIndex((p) => p.id === punkt.id);
-    if (indeks === -1) return;
-    const a = punkter[indeks];
-    const b = punkter[retning === 'opp' ? indeks - 1 : indeks + 1];
-    if (!b) return;
-    const [resultat] = await pool.query(
-        'UPDATE kjoreplan_items SET rekkefolge = CASE id WHEN ? THEN ? ELSE ? END WHERE meeting_id = ? AND id IN (?, ?)',
-        [a.id, b.rekkefolge, a.rekkefolge, meetingId, a.id, b.id]
-    );
-    if (resultat.changedRows === 2) return punkt;
+    const svar = await iTransaksjon(meetingId, async (tilkobling) => {
+        const laast = await lesListeLaast(tilkobling, meetingId, punkt.erOvelse);
+        const rekkefolge = bolker.flytt(laast, punkt.id, retning);
+        if (!rekkefolge) return null;
+        for (let n = 0; n < rekkefolge.length; n++) {
+            await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [n + 1, rekkefolge[n], meetingId]);
+        }
+        return punkt;
+    });
+    return svar || undefined;
 }
 
 /** Setter aktivt punkt OG tidsstempler når det ble aktivt (grunnlag for nedtelling i live-visningen). */
@@ -789,15 +879,21 @@ async function hentForWs(meetingId) {
     const rad = rader[0];
     // Lista som kjøres live: øvelsen når styreren har valgt den (v1.75), ellers selve møtet.
     const ovelse = !!rad.kjorer_ovelse;
-    const [punkter] = await pool.query(
-        'SELECT id, tittel, type, notat, varighet_min FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge',
+    // Det som kjøres (v1.104): en bolk med innhold er tatt ut, og punktene inni har `bolk` (src/bolker.js).
+    const somPunkt = (r) => ({ id: r.id, tittel: r.tittel, type: r.type, notat: r.notat, varighetMin: r.varighet_min, bolkId: r.forelder_id || null });
+    const [punktRader] = await pool.query(
+        'SELECT id, tittel, type, notat, varighet_min, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge, id',
         [meetingId, ovelse]
     );
+    const punkter = bolker.kjorbare(punktRader.map(somPunkt));
     const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
-    // Under øvelsen: det første punktet i møtet, som «Neste» går over til etter det siste i øvelsen.
-    const [forsteIMotet] = ovelse
-        ? (await pool.query('SELECT tittel, type FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge LIMIT 1', [meetingId]))[0]
+    // Under øvelsen: det første som kjøres i møtet, som «Neste» går over til etter det siste i øvelsen.
+    const [forste] = ovelse
+        ? bolker.kjorbare((await pool.query(
+            'SELECT id, tittel, type, notat, varighet_min, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge, id',
+            [meetingId]))[0].map(somPunkt))
         : [];
+    const forsteIMotet = forste ? { tittel: forste.tittel, type: forste.type } : null;
 
     // Bemanningen trengs for at hver enkelt skal kunne filtrere til SINE
     // punkter i live-visningen — uten den vet klienten ikke hvilke roller
@@ -829,7 +925,8 @@ async function hentForWs(meetingId) {
         tildelinger: tildelinger.map((t) => ({ roleId: t.role_id, userId: t.user_id })),
         kjoreplan: punkter.map((p) => ({
             id: p.id, tittel: p.tittel, type: p.type, notat: p.notat,
-            varighetMin: p.varighet_min,
+            varighetMin: p.varighetMin,
+            ...(p.bolk ? { bolk: p.bolk } : {}),
             rolleIder: rollerPerPunkt[p.id] || [],
             rolleNavn: (rollerPerPunkt[p.id] || []).map((id) => rolleNavn[id]).filter(Boolean),
         })),

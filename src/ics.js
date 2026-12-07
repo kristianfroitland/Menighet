@@ -1,4 +1,5 @@
 const { kjoreplanTypeNavn, punktTider } = require('./helpers');
+const bolker = require('./bolker');
 
 // En øvelse uten varigheter må likevel ha en slutt i kalenderen.
 const OVELSE_UTEN_VARIGHET_MIN = 60;
@@ -10,7 +11,7 @@ const OVELSE_UTEN_VARIGHET_MIN = 60;
  */
 function moteMinutter(m, standardMin) {
     if (m.planPublisert === false || m.planSkjult) return standardMin;
-    const sum = (m.kjoreplan || []).reduce((s, p) => s + (p.varighetMin > 0 ? p.varighetMin : 0), 0);
+    const sum = bolker.minutter(m.kjoreplan || []);
     return sum > 0 ? sum : standardMin;
 }
 
@@ -169,7 +170,7 @@ function bygIcs({ moter, roller, personer, kalendernavn, tenantSlug, kalenderDom
 
         if (m.ovelse && ovelseTittel && ovelsenGjelder(m, personId)) {
             const tider = punktTider(m.ovelse.tid, m.ovelse.punkter);
-            const minutter = m.ovelse.punkter.reduce((sum, p) => sum + (p.varighetMin > 0 ? p.varighetMin : 0), 0);
+            const minutter = bolker.minutter(m.ovelse.punkter);
             const ovelseStart = tilUtcDato(m.ovelse.dato, m.ovelse.tid);
             const ovelseSlutt = new Date(ovelseStart.getTime() + (minutter || OVELSE_UTEN_VARIGHET_MIN) * 60000);
             push('BEGIN:VEVENT');

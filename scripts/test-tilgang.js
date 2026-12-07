@@ -3650,6 +3650,118 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Bolker i datalaget (v1.104): rekkefølgen, nivåene, det som kjøres og tiden');
+    {
+        const { punktTider, ovelseOverlapp } = require('../src/helpers');
+        const ics = require('../src/ics');
+        const O = await lagOrganisasjon('bolk');
+        const T = O.tenantId;
+        const M = O.moteId;
+        const M2 = await meetingsRepo.opprett(T, { dato: '2099-01-08', tid: '11:00', tittel: 'Andre møte', notat: '' });
+        const ider = (l) => l.map((p) => p.id);
+        const rad = async (id) => (await pool.query('SELECT forelder_id, lovsang_fyller, type FROM kjoreplan_items WHERE id = ?', [id]))[0][0] || null;
+        const antallRader = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_items WHERE meeting_id IN (?, ?)', [M, M2]))[0][0].n);
+        const plan = async (id = M) => (await meetingsRepo.finn(T, id)).kjoreplan;
+        const leggTil = (moteId, felter) => meetingsRepo.leggTilPunkt(T, moteId, felter);
+
+        const velkommen = await leggTil(M, { tittel: 'Velkommen', type: 'tale', varighetMin: 3 });
+        const bolk = await leggTil(M, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, lovsangFyller: true });
+        const tale = await leggTil(M, { tittel: 'Tale', type: 'tale', varighetMin: 20 });
+        const s1 = await leggTil(M, { tittel: 'Store Gud', type: 'sang', varighetMin: 5, bolkId: bolk });
+        const s2 = await leggTil(M, { tittel: 'Hosianna', type: 'sang', varighetMin: 7, bolkId: bolk });
+        let p = await plan();
+        sjekk('punktene lagt inn etter talen står likevel rett etter bolken, i den rekkefølgen de kom', ider(p), [velkommen, bolk, s1, s2, tale]);
+        sjekk('punktet vet hvilken bolk det står i, bolken står øverst og er merket for Lovsang',
+            [p[2].bolkId, p[3].bolkId, p[1].bolkId, p[1].lovsangFyller, p[0].lovsangFyller], [bolk, bolk, null, true, false]);
+        sjekk('bolken har antall og minutter', p[1].innhold, { antall: 2, minutter: 12 });
+
+        // Ugyldige bolker: ingen rad.
+        await meetingsRepo.settOvelse(T, M, { dato: '2099-01-01', tid: '09:00' });
+        const ovBolk = await leggTil(M, { tittel: 'Øvelse', type: 'bolk', varighetMin: 15, erOvelse: true });
+        const for0 = await antallRader();
+        sjekk('en bolk fra et annet møte, fra øvelsen, fra møtet inn i øvelsen, eller et punkt som ikke er en bolk, gir null og ingen rad', [
+            await leggTil(M2, { tittel: 'Fra et annet møte', type: 'sang', bolkId: bolk }),
+            await leggTil(M, { tittel: 'Fra øvelsen', type: 'sang', bolkId: ovBolk }),
+            await leggTil(M, { tittel: 'Inn i øvelsen', type: 'sang', bolkId: bolk, erOvelse: true }),
+            await leggTil(M, { tittel: 'I en tale', type: 'sang', bolkId: tale }),
+            await leggTil(M, { tittel: 'I et punkt i bolken', type: 'sang', bolkId: s1 }),
+            await antallRader() - for0,
+        ], [null, null, null, null, null, 0]);
+        const bolkM2 = await leggTil(M2, { tittel: 'Bolk', type: 'bolk', varighetMin: 10 });
+        const nestet = await leggTil(M2, { tittel: 'Bolk i bolk', type: 'bolk', bolkId: bolkM2 });
+        const merket = await leggTil(M2, { tittel: 'Kunngjøring', type: 'annonsering', lovsangFyller: true });
+        sjekk('en bolk lagt inn i en bolk står øverst, og «Lovsang kan fylle» lagres bare på en bolk',
+            [(await rad(nestet)).forelder_id, Number((await rad(merket)).lovsang_fyller)], [null, 0]);
+
+        // Ut og inn av bolken.
+        sjekk('ut av bolken: punktet står etter bolken', [
+            !!(await meetingsRepo.oppdaterPunkt(T, M, s1, { tittel: 'Store Gud', type: 'sang', varighetMin: 5, bolkId: null })),
+            ider(await plan()), (await plan())[3].bolkId,
+        ], [true, [velkommen, bolk, s2, s1, tale], null]);
+        await meetingsRepo.oppdaterPunkt(T, M, s1, { tittel: 'Store Gud', type: 'sang', varighetMin: 5, bolkId: bolk });
+        await meetingsRepo.oppdaterPunkt(T, M, s2, { tittel: 'Hosianna', type: 'sang', varighetMin: 7 });
+        sjekk('inn igjen havner bakerst i bolken, og uten bolkId står punktet der det står', [ider(await plan()), (await plan())[2].bolkId],
+            [[velkommen, bolk, s2, s1, tale], bolk]);
+        sjekk('oppdaterPunkt med en ugyldig bolk gir null og endrer ingenting', [
+            await meetingsRepo.oppdaterPunkt(T, M, s1, { tittel: 'Endret', type: 'sang', varighetMin: 5, bolkId: tale }),
+            await meetingsRepo.oppdaterPunkt(T, M, s1, { tittel: 'Endret', type: 'sang', varighetMin: 5, bolkId: ovBolk }),
+            (await plan())[3].tittel,
+        ], [null, null, 'Store Gud']);
+
+        // Dra og slipp, og opp/ned.
+        sjekk('dra innen bolken', [await meetingsRepo.settRekkefolge(T, M, [s1, s2]), ider(await plan())],
+            [{ erOvelse: false }, [velkommen, bolk, s1, s2, tale]]);
+        sjekk('dra med id-er fra to nivåer endrer ingenting', [await meetingsRepo.settRekkefolge(T, M, [tale, s2, velkommen]), ider(await plan())],
+            [undefined, [velkommen, bolk, s1, s2, tale]]);
+        sjekk('flytt bolken ned: innholdet følger med', [!!(await meetingsRepo.flyttPunkt(T, M, bolk, 'ned')), ider(await plan())],
+            [true, [velkommen, tale, bolk, s1, s2]]);
+        sjekk('første punkt i bolken kan ikke flyttes opp ut av den', [await meetingsRepo.flyttPunkt(T, M, s1, 'opp'), ider(await plan())],
+            [undefined, [velkommen, tale, bolk, s1, s2]]);
+        sjekk('dra øverste nivå: bolken tar med seg innholdet', [!!(await meetingsRepo.settRekkefolge(T, M, [bolk, velkommen, tale])), ider(await plan())],
+            [true, [bolk, s1, s2, velkommen, tale]]);
+
+        // Det som kjøres live, og øvelsen.
+        const ovSang = await leggTil(M, { tittel: 'Lang øvelse', type: 'sang', varighetMin: 150, bolkId: ovBolk, erOvelse: true });
+        let mote = await meetingsRepo.finn(T, M);
+        const live = meetingsRepo.livePunkter(mote);
+        sjekk('livePunkter: bolken med innhold er tatt ut, punktene inni vet hvor de står',
+            [ider(live), live[0].bolk, live[2].bolk], [[s1, s2, velkommen, tale], { id: bolk, tittel: 'Lovsang', nr: 1, antall: 2 }, undefined]);
+        let ws = await meetingsRepo.hentForWs(M);
+        sjekk('hentForWs: det samme, med bolken', [ider(ws.kjoreplan), ws.kjoreplan[1].bolk], [[s1, s2, velkommen, tale], { id: bolk, tittel: 'Lovsang', nr: 2, antall: 2 }]);
+        await meetingsRepo.settLiveDel(T, M, true);
+        ws = await meetingsRepo.hentForWs(M);
+        sjekk('under øvelsen: øvelsens punkt i bolken, og «først i møtet» er det første som kjøres (ikke bolken)',
+            [ws.del, ider(ws.kjoreplan), ws.forsteIMotet && ws.forsteIMotet.tittel], ['ovelse', [ovSang], 'Store Gud']);
+        await meetingsRepo.settLiveDel(T, M, false);
+        sjekk('øvelsen går 30 min inn i møtet: 150 min fra 09:00, bolkens egne 15 teller ikke', ovelseOverlapp(mote), 30);
+        sjekk('kalenderen: summen av det som kjøres (3 + 5 + 7 + 20), ikke bolkens egne 15', ics.moteMinutter(mote, 90), 35);
+
+        // Tiden i programmet.
+        const B = { id: 1, type: 'bolk', bolkId: null, varighetMin: 15 };
+        const sang5 = { id: 2, type: 'sang', bolkId: 1, varighetMin: 5 };
+        const sang7 = { id: 3, type: 'sang', bolkId: 1, varighetMin: 7 };
+        const taleP = { id: 4, type: 'tale', bolkId: null, varighetMin: 20 };
+        sjekk('punktTider: bolken har tiden til sitt første punkt, talen 10:12, ferdig 10:32',
+            punktTider('10:00', [B, sang5, sang7, taleP]), { starter: ['10:00', '10:00', '10:05', '10:12'], slutt: '10:32' });
+        sjekk('punktTider: en tom bolk teller sin egen tid', punktTider('10:00', [B, taleP]), { starter: ['10:00', '10:15'], slutt: '10:35' });
+        sjekk('punktTider: en bolk med innhold uten varigheter gir ingen tider', punktTider('10:00', [B, { ...sang5, varighetMin: null }]), null);
+
+        // Bytte type, to bolker, sletting.
+        const iBolk = await leggTil(M2, { tittel: 'I bolken', type: 'sang', varighetMin: 4, bolkId: bolkM2 });
+        const bolk2 = await leggTil(M2, { tittel: 'Bønn', type: 'bolk', varighetMin: 10, lovsangFyller: true });
+        const iBolk2 = await leggTil(M2, { tittel: 'Forbønn', type: 'bonn', varighetMin: 5, bolkId: bolk2 });
+        const forM2 = ider(await plan(M2));
+        sjekk('M2 står som ventet', forM2, [bolkM2, iBolk, nestet, merket, bolk2, iBolk2]);
+        sjekk('dra med id-er fra to bolker endrer ingenting', [await meetingsRepo.settRekkefolge(T, M2, [iBolk2, iBolk]), ider(await plan(M2))],
+            [undefined, forM2]);
+        await meetingsRepo.oppdaterPunkt(T, M2, bolk2, { tittel: 'Bønn', type: 'sang', varighetMin: 10 });
+        sjekk('en bolk som blir en sang: innholdet blir vanlige punkter på samme plass, og merket for Lovsang er borte',
+            [ider(await plan(M2)), (await rad(iBolk2)).forelder_id, Number((await rad(bolk2)).lovsang_fyller)], [forM2, null, 0]);
+        await meetingsRepo.slettPunkt(T, M2, bolkM2);
+        sjekk('sletting av bolken sletter punktene inni', [await rad(iBolk), ider(await plan(M2))], [null, [nestet, merket, bolk2, iBolk2]]);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Prøvegjenoppretting: bare kopien røres, bare vår database leses inn');
     // ---------------------------------------------------------------
     {

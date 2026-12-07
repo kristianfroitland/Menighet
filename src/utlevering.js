@@ -52,7 +52,7 @@ const DATASETT = [
     ['moteserier', `SELECT id, tittel, tid, notat, monster, intervall, uke_i_maaned, ukedag, start_dato, slutt_dato,
         kjoreplan_mal_id, opprettet FROM moteserier WHERE tenant_id = ? ORDER BY id`],
     ['moteplan', `SELECT k.id, k.meeting_id, k.rekkefolge, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart,
-        k.tempo_bpm, k.taktart, k.varighet_min, k.notat, k.er_ovelse FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
+        k.tempo_bpm, k.taktart, k.varighet_min, k.notat, k.er_ovelse, k.forelder_id, k.lovsang_fyller FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id
         WHERE m.tenant_id = ? ORDER BY k.meeting_id, k.rekkefolge, k.id`],
     ['moteplan_roller', `SELECT r.kjoreplan_item_id, r.role_id FROM kjoreplan_item_roller r
         JOIN kjoreplan_items k ON k.id = r.kjoreplan_item_id JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ?`],
@@ -62,7 +62,7 @@ const DATASETT = [
         lost_tidspunkt FROM bytteforesporsler WHERE tenant_id = ? ORDER BY id`],
     ['maler', 'SELECT id, navn, notat, ovelse_tid, ovelse_dager, opprettet FROM kjoreplan_maler WHERE tenant_id = ? ORDER BY id'],
     ['mal_punkter', `SELECT i.id, i.mal_id, i.rekkefolge, i.tittel, i.type, i.sang_id, i.toneart, i.tempo_bpm, i.taktart,
-        i.varighet_min, i.notat, i.er_ovelse FROM kjoreplan_mal_items i JOIN kjoreplan_maler m ON m.id = i.mal_id
+        i.varighet_min, i.notat, i.er_ovelse, i.forelder_id, i.lovsang_fyller FROM kjoreplan_mal_items i JOIN kjoreplan_maler m ON m.id = i.mal_id
         WHERE m.tenant_id = ? ORDER BY i.mal_id, i.rekkefolge, i.id`],
     ['mal_punkt_roller', `SELECT r.mal_item_id, r.role_id FROM kjoreplan_mal_item_roller r
         JOIN kjoreplan_mal_items i ON i.id = r.mal_item_id JOIN kjoreplan_maler m ON m.id = i.mal_id WHERE m.tenant_id = ?`],

@@ -1,4 +1,5 @@
 const { config } = require('./config');
+const bolker = require('./bolker');
 
 const DAGER = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
 const MAANEDER = ['', 'januar', 'februar', 'mars', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'desember'];
@@ -302,13 +303,16 @@ function gyldigTid(s) {
  * i live-visningen før møtet har begynt (views/moteLive.ejs: oppdaterSluttanslag) — hold reglene like.
  */
 function punktTider(tid, punkter) {
-    if (!gyldigTid(tid) || !punkter.some((p) => p.varighetMin > 0)) return null;
+    // Bolker (v1.104): det som kjøres, teller. En bolk med innhold legger ikke til tid selv (punktene inni gjør det), og
+    // får klokkeslettet til sitt første punkt. En tom bolk teller sin egen tid, som et vanlig punkt.
+    const kjores = new Set(bolker.kjorbare(punkter).map((p) => p.id));
+    if (!gyldigTid(tid) || !punkter.some((p) => kjores.has(p.id) && p.varighetMin > 0)) return null;
     const klokka = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
     const [timer, minutter] = tid.split(':').map(Number);
     let naa = timer * 60 + minutter;
     const starter = punkter.map((p) => {
         const start = klokka(naa);
-        if (p.varighetMin > 0) naa += p.varighetMin;
+        if (kjores.has(p.id) && p.varighetMin > 0) naa += p.varighetMin;
         return start;
     });
     return { starter, slutt: klokka(naa) };
@@ -318,7 +322,7 @@ function punktTider(tid, punkter) {
 function ovelseOverlapp(mote) {
     if (!mote.ovelse) return 0;
     const ms = (dato, tid) => Date.parse(`${dato}T${tid}:00Z`);
-    const varighet = mote.ovelse.punkter.reduce((sum, p) => sum + (p.varighetMin > 0 ? p.varighetMin : 0), 0);
+    const varighet = bolker.minutter(mote.ovelse.punkter);
     return Math.max(0, Math.round((ms(mote.ovelse.dato, mote.ovelse.tid) + varighet * 60000 - ms(mote.dato, mote.tid)) / 60000));
 }
 
