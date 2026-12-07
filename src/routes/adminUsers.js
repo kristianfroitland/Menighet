@@ -9,7 +9,7 @@ const staffingRolesRepo = require('../repos/staffingRoles');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverAnsattEllerHoyere } = require('../middleware/tenant');
 const { grunnUrlFraForesporsel } = require('../helpers');
-const { sendInvitasjon, sendPassordLenke, sendLagtTil } = require('../mailer');
+const { sendInvitasjon, sendPassordLenke, sendLagtTil, kanSende } = require('../mailer');
 
 
 /** E-post på mottakerens eget språk, eller på språket til admin som sender når mottakeren ikke har valgt. */
@@ -276,13 +276,25 @@ router.post('/nytt-passord', async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const mal = await hentMalOmTillatt(req, res);
     if (!mal) return res.redirect(`${tilbake}?feil=rolle`);
-    if (kontoErDelt(res, mal)) return res.redirect(`${tilbake}?feil=delt`);
+
+    // En delt konto (1.103): lenken går BARE på e-post og vises aldri for admin. Da er det personen selv som velger
+    // passordet, med samme bevis som «Glemt passord» (kontoen blir bekreftet), og admin kan ikke kjenne det. Før 1.103
+    // kunne admin ikke hjelpe en som er med flere steder i det hele tatt: bare MSP-adminen kunne. En sperret konto får
+    // ingen lenke (den slipper ikke inn), og en invitasjon er ikke dette: den går gjennom invitasjonen.
+    const delt = kontoErDelt(res, mal);
+    if (delt && (mal.status !== 'active' || mal.konto_sperret)) return res.redirect(`${tilbake}?feil=delt`);
+    if (delt && !kanSende(req.tenant)) return res.redirect(`${tilbake}?feil=epostFeilet`);
 
     const token = await usersRepo.lagPassordLenke(req.tenant.id, mal.id);
-    await aktivitet.logg(req, res, 'person.passordlenke', { navn: mal.navn });
     const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${token}`;
     const { sendt } = await sendPassordLenke(req.tenant, { til: mal.epost, mottakerNavn: mal.navn, lenke, t: mottakersSprak(res, mal) });
+    if (delt && !sendt) {
+        // Ingen lenke skal finnes som ikke gikk på e-post.
+        await usersRepo.fjernPassordLenke(req.tenant.id, mal.id);
+        return res.redirect(`${tilbake}?feil=epostFeilet`);
+    }
     await usersRepo.merkLenke(req.tenant.id, mal.id, sendt);
+    await aktivitet.logg(req, res, 'person.passordlenke', { navn: mal.navn });
     res.redirect(`${tilbake}?invitertId=${mal.id}${sendt ? '&epostSendt=1' : ''}`);
 });
 
@@ -375,10 +387,15 @@ router.get('/', async (req, res) => {
 
     let invitasjonsLenke = null;
     let sendtTilNavn = null;
+    let sendtPassordlenke = false;
     const invitertId = req.query.invitertId || '';
     if (invitertId) {
         const invitert = await usersRepo.finn(req.tenant.id, invitertId);
-        if (invitert && invitert.invite_token && invitert.lenke_kun_epost) sendtTilNavn = invitert.navn;
+        if (invitert && invitert.invite_token && invitert.lenke_kun_epost) {
+            sendtTilNavn = invitert.navn;
+            // En aktiv person fikk en lenke for nytt passord, ikke en invitasjon (1.103).
+            sendtPassordlenke = invitert.status === 'active';
+        }
         // En lenke som gikk på e-post, vises ikke (v1.64): den skal bevise at personen eier adressen.
         if (invitert && invitert.status === 'invited' && invitert.invite_token && !invitert.lenke_kun_epost) {
             const baseUrl = grunnUrlFraForesporsel(req);
@@ -411,8 +428,10 @@ router.get('/', async (req, res) => {
         rolleFeil: req.query.feil === 'rolle',
         passordFeil: req.query.feil === 'passordlengde',
         // Faste koder, aldri tekst fra adressen.
-        kontoFeil: ['finnes', 'epostOpptatt', 'epostDelt', 'delt'].includes(req.query.feil) ? req.query.feil : null,
+        kontoFeil: ['finnes', 'epostOpptatt', 'epostDelt', 'delt', 'epostFeilet'].includes(req.query.feil) ? req.query.feil : null,
         sendtTilNavn,
+        sendtPassordlenke,
+        kanSendeEpost: kanSende(req.tenant),
         lagtTilNavn: lagtTil ? lagtTil.navn : null,
         lagtTilSelv: req.query.lagtTilSelv === '1',
         erMaster: !!res.locals.session.masterAdmin,

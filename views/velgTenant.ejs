@@ -43,6 +43,7 @@
             <input type="password" id="passord" name="passord" required autocomplete="current-password">
             <button type="submit" class="knapp utvidet" style="margin-top:1.25rem;"><%= t('innlogging.loggInn') %></button>
         </form>
+        <p class="undertekst"><a href="/logg-inn/glemt"><%= t('glemt.lenke') %></a></p>
         <p class="hjelpetekst"><%= t('kontoinn.sso') %></p>
         <p class="hjelpetekst"><a href="/master"><%= t('kontoinn.master') %></a></p>
     <% } %>

@@ -19,7 +19,12 @@ const usersRepo = require('../repos/users');
 const sperre = require('../innloggingssperre');
 const masterInnlogging = require('../masterInnlogging');
 const tofaktor = require('../tofaktor');
+const tenantsRepo = require('../repos/tenants');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
+const { sendPassordLenke, kanSende } = require('../mailer');
+const { grunnUrlFraForesporsel } = require('../helpers');
+const { innenfor } = require('../ratelimit');
+const { lagOversetter } = require('../i18n');
 
 // Som på organisasjonens egen innlogging: et kort vindu mellom passord og kode.
 const TOFAKTOR_VINDU_MS = 5 * 60 * 1000;
@@ -152,6 +157,52 @@ router.post('/logg-inn/kode', async (req, res) => {
     if (resultat.viaReservekode) await usersRepo.settReservekoderKonto(konto.id, resultat.nyeReservekoder);
     req.session.tofaktorKonto = null;
     await fullfor(req, res, konto);
+});
+
+// ---------- Glemt passord (1.103) ----------
+
+// Som organisasjonens egen «Glemt passord»: nok til å prøve igjen etter en skrivefeil, for lite til å spamme noen.
+const GLEMT_PER_TIME = 5;
+
+function visGlemt(res, valg) {
+    res.render('glemtPassord', { sendt: false, feil: '', smtpMangler: false, epostUtfylt: '', handling: '/logg-inn/glemt', tilbake: '/logg-inn', ...valg });
+}
+
+router.get('/logg-inn/glemt', (req, res) => visGlemt(res, { smtpMangler: !kanSende(null) }));
+
+/**
+ * Før 1.103 hadde hovedinnloggingen ingen vei tilbake: den som hadde glemt passordet, måtte finne organisasjonens egen
+ * adresse, og en som er med flere steder, kunne bare få hjelp av MSP-adminen. Lenken går til én av personens aktive
+ * rader (passordet ligger på kontoen, så den gjelder alle), bare på e-post, og gjør kontoen bekreftet (`merkLenke`).
+ *
+ * Svaret er det samme uansett om adressen har en konto. En sperret konto får ingen lenke: den slipper ikke inn
+ * (`finnVedInviteToken`), og sperren skal ikke kunne løses ved å be om et nytt passord.
+ */
+router.post('/logg-inn/glemt', async (req, res) => {
+    const epost = String(req.body.epost || '').trim().slice(0, 255);
+    if (!kanSende(null)) return visGlemt(res, { smtpMangler: true, epostUtfylt: epost });
+    if (!epost || !await innenfor(`glemt:konto:${epost.toLowerCase()}`, GLEMT_PER_TIME, 3600000)) return visGlemt(res, { sendt: true });
+
+    const konto = await usersRepo.finnKontoVedEpost(epost);
+    const rader = konto && konto.passord_hash && !konto.sperret ? await usersRepo.medlemskap(konto.id) : [];
+    // Ikke en menighet der prøveperioden er ute: den er stengt, også lenken (proveSperre i middleware/tenant.js).
+    const stengt = await tenantsRepo.utlopteProver(rader.map((m) => m.tenant_id));
+    const rad = rader.find((m) => !stengt.has(m.tenant_id));
+    if (rad) {
+        try {
+            const tenant = await tenantsRepo.hentTenantVedId(rad.tenant_id);
+            const token = await usersRepo.lagPassordLenke(rad.tenant_id, rad.id);
+            const { sendt } = await sendPassordLenke(tenant, {
+                til: rad.epost, mottakerNavn: rad.navn, lenke: `${grunnUrlFraForesporsel(req)}/t/${rad.slug}/invite/${token}`, selv: true,
+                t: lagOversetter(rad.sprak || res.locals.t.sprak),
+            });
+            if (sendt) await usersRepo.merkLenke(rad.tenant_id, rad.id, true);
+        } catch (feil) {
+            // Vises ikke: en feil her ville røpe at adressen har en konto.
+            console.error('Klarte ikke sende passordlenke fra showflow.church:', feil.message);
+        }
+    }
+    visGlemt(res, { sendt: true });
 });
 
 // ---------- Velg organisasjon ----------

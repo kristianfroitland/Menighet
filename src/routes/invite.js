@@ -4,6 +4,7 @@ const { lagRouter } = require('../ruter');
 const router = lagRouter();
 
 const usersRepo = require('../repos/users');
+const tenantsRepo = require('../repos/tenants');
 const tofaktor = require('../tofaktor');
 const sperre = require('../innloggingssperre');
 const { innloggingsUrl } = require('../oauth');
@@ -22,24 +23,43 @@ const { loggInn } = require('./tenantAuth');
  *    som personen i en ANNEN organisasjon.
  *  - `bekreftNytt`: personen har en ubekreftet konto i bruk et annet sted, og velger et nytt
  *    passord én gang for å bekrefte den. Etter det legges de til med én gang.
+ *
+ * «Bli med» gjelder bare en invitasjon (1.103). En lenke til en rad som alt er aktiv, er «Glemt
+ * passord» eller «Send nytt passord», og der skal personen velge et nytt passord, ikke bli spurt
+ * om det de har glemt.
  */
 function modus(bruker) {
     const harPassord = !!bruker.passord_hash;
     const andreAktive = Number(bruker.andre_aktive) > 0;
     const bekreftet = !!bruker.konto_bekreftet;
     return {
-        eksisterende: harPassord && andreAktive && bekreftet,
+        eksisterende: bruker.status === 'invited' && harPassord && andreAktive && bekreftet,
         kanSetteNytt: !!bruker.lenke_kun_epost || !andreAktive,
         bekreftNytt: harPassord && andreAktive && !bekreftet,
     };
 }
 
-function vis(req, res, bruker, token, feil = '', status = 200) {
+/**
+ * Organisasjonene der et nytt passord fra denne lenken også gjelder (1.103), som tekst («A og B»), eller null.
+ * Passordet ligger på kontoen. Før sto det ikke på siden: en som ble med i en ny menighet, trodde passordet var
+ * for den alene, prøvde det gamle i den første, og ble sperret ute der (passordbyttet logger også ut de andre
+ * øktene, se oktSikkerhet.js).
+ */
+async function gjelderOgsa(bruker, t) {
+    if (!bruker.konto_id || !(Number(bruker.andre_aktive) > 0)) return null;
+    const navn = (await usersRepo.medlemskap(bruker.konto_id))
+        .filter((m) => m.id !== bruker.id)
+        .map((m) => tenantsRepo.organisasjonsnavn(m.site_navn, m.tenant_navn));
+    return navn.length ? new Intl.ListFormat(t.sprak || 'nb', { type: 'conjunction' }).format(navn) : null;
+}
+
+async function vis(req, res, bruker, token, feil = '', status = 200) {
     res.status(status).render('inviteAccept', {
         gyldig: true,
         bruker,
         token,
         feil,
+        gjelderOgsa: await gjelderOgsa(bruker, res.locals.t),
         ...modus(bruker),
         googleUrl: req.tenant.sso.google.aktivert ? innloggingsUrl(req, req.tenant, 'google') : null,
         msUrl: req.tenant.sso.microsoft.aktivert ? innloggingsUrl(req, req.tenant, 'microsoft') : null,
@@ -72,7 +92,7 @@ async function fullfor(req, res, userId) {
 
 router.get('/:token', async (req, res) => {
     const bruker = await hentGyldig(req, res);
-    if (bruker) vis(req, res, bruker, req.params.token);
+    if (bruker) await vis(req, res, bruker, req.params.token);
 });
 
 router.post('/:token', async (req, res) => {

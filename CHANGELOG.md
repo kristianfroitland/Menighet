@@ -2,6 +2,24 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.103.0 – 5. desember 2026
+
+**Enklere for dem som er med i flere menigheter.**
+
+- Noen som er med i flere menigheter, måtte få passordet nullstilt for å komme inn. Showflow har én konto per e-postadresse,
+  så passordet er det samme i alle menighetene. Ble de med i en ny menighet, og passordet de hadde, var satt av en
+  administrator, måtte de velge et nytt. Det nye erstattet det gamle overalt, men det sto ikke på siden. Prøvde de det gamle
+  i den første menigheten, ble kontoen sperret etter noen forsøk.
+- Siden der du velger et nytt passord, sier nå hvilke andre menigheter passordet også gjelder i, og at du blir logget ut der på
+  andre enheter.
+- «Glemt passord?» på showflow.church/logg-inn. Før fantes lenken bare på hver menighets egen innloggingsside.
+- En administrator kan sende «Send nytt passord» også til en som er med i flere menigheter. Lenken går bare på e-post og vises
+  aldri for administratoren, så det er personen selv som velger passordet. Går ikke e-posten ut, lages ingen lenke, og
+  administratoren får vite hvorfor. Å sette passordet selv, slå av tofaktor eller låse opp en sperret konto kan fortsatt bare
+  personen selv og Showflow gjøre for en slik konto.
+- En lenke fra «Glemt passord» spør ikke lenger om passordet du har (det du har glemt), men lar deg velge et nytt med én gang,
+  og siden sier at det er et nytt passord, ikke en invitasjon.
+
 ## 1.102.1 – 5. desember 2026
 
 **Ingen korte brudd når en gammel side kobler til.**

@@ -36,6 +36,8 @@ const teller = lagTeller();
 const sjekk = teller.sjekk.bind(teller);
 const overskrift = teller.overskrift;
 const nb = require('../locales/nb.json');
+// En tekst som mangler, gir en verdi som aldri står på en side: sjekken feiler, i stedet for at testen krasjer.
+const tekst = (nokkel) => nb[nokkel] || `\u0000mangler:${nokkel}`;
 
 // Demoer testen lager: «demo-»-adresser, så PREFIKS fanger dem ikke.
 const demoer = [];
@@ -288,6 +290,10 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     const veraSide = husk('invitasjon, bekreft med nytt passord', await vera.hent(`${A.B}/invite/${veraTokenA}`));
     sjekk('siden ber om et NYTT passord, ikke det gamle',
         [veraSide.tekst.includes('value="eksisterende"'), veraSide.tekst.includes('name="passordGjenta"')], [false, true]);
+    // 1.103: før sto det ikke HVOR det nye passordet gjelder. Personen trodde det var for den nye organisasjonen
+    // alene, prøvde det gamle i den første og ble sperret ute der.
+    sjekk('...og sier at det nye passordet også gjelder i den andre organisasjonen, med navnet',
+        veraSide.tekst.includes(tekst('inv.gjelderOgsa').replace('{organisasjoner}', C.navn)), true);
     const medGammelt = await vera.post(`${A.B}/invite/${veraTokenA}`, { handling: 'eksisterende', passord: 'Kjent-av-admin-1' });
     sjekk('«bli med med passordet du har» med det admin kjenner: avvist', [medGammelt.status, (await rad(A, veraEpost)).status], [200, 'invited']);
     const veraNytt = await vera.post(`${A.B}/invite/${veraTokenA}`, { passord: 'Veras-eget-1', passordGjenta: 'Veras-eget-1' });
@@ -361,11 +367,11 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     const handling = (sti, felt = {}) => adminB.post(`${B.B}/admin-personer/${sti}`, { csrf: adminB.csrf, id: perIB.id, ...felt });
     const lagre = (felt) => handling('lagre', { navn: 'Per i B', epost: perEpost, rolle: 'member', ...felt });
     const stengt = [
-        (await handling('nytt-passord')).sted, (await handling('las-opp')).sted, (await handling('tofaktor-av')).sted,
+        (await handling('las-opp')).sted, (await handling('tofaktor-av')).sted,
         (await lagre({ nyttPassord: 'Admin-velger-1' })).sted,
     ];
-    sjekk('organisasjonens admin: passordlenke, opplåsing, tofaktor av og nytt passord avvises',
-        stengt, [`${B.B}/admin-personer?feil=delt`, `${B.B}/admin-personer?feil=delt`, `${B.B}/admin-personer?feil=delt`, `${B.B}/admin-personer?rediger=${perIB.id}&feil=delt`]);
+    sjekk('organisasjonens admin: opplåsing, tofaktor av og nytt passord avvises',
+        stengt, [`${B.B}/admin-personer?feil=delt`, `${B.B}/admin-personer?feil=delt`, `${B.B}/admin-personer?rediger=${perIB.id}&feil=delt`]);
     sjekk('...passordet er urørt, og ingen lenke er laget',
         [await usersRepo.sjekkKontoPassord(perIB.konto_id, PASSORD), (await rad(B, perEpost)).invite_token], [true, null]);
     sjekk('e-posten kan ikke endres, heller ikke til en annens konto',
@@ -410,6 +416,117 @@ async function kjor(basis, port, stub, A, B, C, masterEpost) {
     sjekk('en sperret konto: avvist i organisasjonen og på showflow.church, også med riktig passord',
         [(await lagOkt(basis).post(B.B + '/logg-inn', { epost: sperretEpost, passord: PASSORD })).status, (await lagOkt(basis).post('/logg-inn', { epost: sperretEpost, passord: PASSORD })).status],
         [200, 200]);
+
+    // ---------------------------------------------------------------
+    overskrift('«Glemt passord?» på showflow.church (1.103)');
+    // ---------------------------------------------------------------
+    // Siri er med i A og C. Før 1.103 hadde hovedinnloggingen ingen vei tilbake, og organisasjonens admin kunne
+    // ikke hjelpe en som er med flere steder: bare MSP-adminen kunne.
+    const siriEpost = `siri-${r}@${A.slug}.local`;
+    const siriA = await usersRepo.opprettInvitasjon(A.T, { navn: 'Siri', epost: siriEpost, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(siriA.id, bcrypt.hashSync('Siris-gamle-1', 4), { bekreftet: true });
+    const siriC = await usersRepo.opprettInvitasjon(C.T, { navn: 'Siri', epost: siriEpost, rolle: 'member' });
+    await usersRepo.aktiverRad(siriC.id);
+    sjekk('innloggingen har en lenke til «Glemt passord?»', (await lagOkt(basis).hent('/logg-inn')).tekst.includes('href="/logg-inn/glemt"'), true);
+    const glemtSkjema = husk('glemt passord på showflow.church', await lagOkt(basis).hent('/logg-inn/glemt'));
+    sjekk('skjemaet: e-posten, sendt til /logg-inn/glemt, med vei tilbake',
+        [glemtSkjema.status, glemtSkjema.tekst.includes('action="/logg-inn/glemt"'), glemtSkjema.tekst.includes('name="epost"'), glemtSkjema.tekst.includes('href="/logg-inn"')],
+        [200, true, true, true]);
+    const forSiri = stub.meldinger.length;
+    const siriSvar = husk('glemt passord, sendt', await lagOkt(basis).post('/logg-inn/glemt', { epost: siriEpost.toUpperCase() }));
+    const ukjentSvar = await lagOkt(basis).post('/logg-inn/glemt', { epost: `ingen-${r}@${A.slug}.local` });
+    const siriLenke = /\/t\/([a-z0-9-]+)\/invite\/([a-f0-9]{64})/.exec(eposterTil(stub, siriEpost, forSiri)[0] || '');
+    sjekk('kjent og ukjent adresse får samme svar, og bare den kjente får e-post med lenke',
+        [siriSvar.status, siriSvar.tekst.includes(nb['glemt.sendt']), ukjentSvar.tekst.includes(nb['glemt.sendt']), stub.meldinger.length - forSiri, !!siriLenke],
+        [200, true, true, 1, true]);
+    const siriOrg = siriLenke ? [A, C].find((o) => o.slug === siriLenke[1]) : null;
+    const siriAnnen = siriOrg === A ? C : A;
+    const siriOkt = lagOkt(basis);
+    const resetSide = husk('nytt passord via «Glemt passord?»', await siriOkt.hent(siriLenke ? `/t/${siriLenke[1]}/invite/${siriLenke[2]}` : '/'));
+    sjekk('lenken: et nytt passord (ikke «bli med»), og den sier at det gjelder den andre organisasjonen også',
+        [!!siriOrg, resetSide.tekst.includes('name="passordGjenta"'), resetSide.tekst.includes('value="eksisterende"'), resetSide.tekst.includes(tekst('inv.gjelderOgsa').replace('{organisasjoner}', siriAnnen.navn))],
+        [true, true, false, true]);
+    sjekk('...og innledningen er for et nytt passord, ikke velkomsten til en invitasjon',
+        [resetSide.tekst.includes(tekst('inv.nyttPassord').replace('{navn}', 'Siri').replace('{epost}', siriEpost)), resetSide.tekst.includes(nb['inv.settPassord'])],
+        [true, false]);
+    const siriSatt = siriLenke ? await siriOkt.post(`/t/${siriLenke[1]}/invite/${siriLenke[2]}`, { passord: 'Siris-nye-1', passordGjenta: 'Siris-nye-1' }) : {};
+    sjekk('nytt passord: inne, bekreftet, det nye virker i den andre organisasjonen, og det gamle ingen steder',
+        [siriSatt.sted, !!(await konto(siriEpost)).bekreftet, (await lagOkt(basis).post(siriAnnen.B + '/logg-inn', { epost: siriEpost, passord: 'Siris-nye-1' })).sted, (await lagOkt(basis).post('/logg-inn', { epost: siriEpost, passord: 'Siris-gamle-1' })).status],
+        [siriOrg ? `${siriOrg.B}/` : 'mangler', true, `${siriAnnen.B}/`, 200]);
+    const forSperret = stub.meldinger.length;
+    await lagOkt(basis).post('/logg-inn/glemt', { epost: sperretEpost });
+    sjekk('en sperret konto får ingen lenke (den ville ikke virket)', stub.meldinger.length - forSperret, 0);
+    const forGrense = stub.meldinger.length;
+    for (let i = 0; i < 6; i++) await lagOkt(basis).post('/logg-inn/glemt', { epost: siriEpost });
+    sjekk('høyst fem lenker i timen til samme adresse', stub.meldinger.length - forGrense, 4);
+    // En menighet med prøveperioden ute er stengt, også /invite. Lenken skal gå til en menighet som slipper personen inn.
+    const groEpost = `gro-${r}@${A.slug}.local`;
+    const groA = await usersRepo.opprettInvitasjon(A.T, { navn: 'Gro', epost: groEpost, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(groA.id, bcrypt.hashSync('Gros-gamle-1', 4), { bekreftet: true });
+    const groC = await usersRepo.opprettInvitasjon(C.T, { navn: 'Gro', epost: groEpost, rolle: 'member' });
+    await usersRepo.aktiverRad(groC.id);
+    const forGro = stub.meldinger.length;
+    for (const o of [A, C]) {
+        await pool.query('UPDATE tenants SET prove_utloper = NOW() - INTERVAL 1 MINUTE WHERE id = ?', [o.T]);
+        await lagOkt(basis).post('/logg-inn/glemt', { epost: groEpost });
+        await pool.query('UPDATE tenants SET prove_utloper = NULL WHERE id = ?', [o.T]);
+    }
+    const groLenker = eposterTil(stub, groEpost, forGro).map((e) => (/\/t\/([a-z0-9-]+)\/invite\//.exec(e) || [])[1]);
+    sjekk('prøveperioden er ute i én menighet: lenken går til den andre', groLenker, [C.slug, A.slug]);
+
+    // ---------------------------------------------------------------
+    overskrift('Organisasjonens admin sender nytt passord på e-post, også til en delt konto (1.103)');
+    // ---------------------------------------------------------------
+    const torEpost = `tor-${r}@${A.slug}.local`;
+    const torA = await usersRepo.opprettInvitasjon(A.T, { navn: 'Tor', epost: torEpost, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(torA.id, bcrypt.hashSync('Tors-gamle-1', 4), { bekreftet: true });
+    const torC = await usersRepo.opprettInvitasjon(C.T, { navn: 'Tor', epost: torEpost, rolle: 'member' });
+    await usersRepo.aktiverRad(torC.id);
+    const listeC = (await adminC.hent(`${C.B}/admin-personer`)).tekst;
+    const torRadHtml = listeC.split('<li class="mote-rad">').find((del) => del.includes(`name="id" value="${torC.id}"`)) || '';
+    sjekk('knappen «Send nytt passord» står ved den delte kontoen (merket som brukt i flere organisasjoner)',
+        [torRadHtml.includes('admin-personer/nytt-passord'), torRadHtml.includes(nb['konto.flereOrg'])], [true, true]);
+    const forTor = stub.meldinger.length;
+    const torSendt = await adminC.post(`${C.B}/admin-personer/nytt-passord`, { csrf: adminC.csrf, id: torC.id });
+    const torSide = await adminC.hent(torSendt.sted || '/');
+    const torToken = tokenFra(eposterTil(stub, torEpost, forTor)[0], C);
+    sjekk('sendt på e-post, lenken står aldri på siden til admin, og meldingen sier hva som ble sendt',
+        [torSendt.sted, !!torToken, tokenFra(torSide.tekst, C), torSide.tekst.includes(tekst('konto.passordlenkeSendt').replace('{navn}', 'Tor'))],
+        [`${C.B}/admin-personer?invitertId=${torC.id}&epostSendt=1`, true, null, true]);
+    const torOkt = lagOkt(basis);
+    const torSatt = await torOkt.post(`${C.B}/invite/${torToken}`, { passord: 'Tors-nye-1', passordGjenta: 'Tors-nye-1' });
+    sjekk('Tor velger et nytt passord selv: inne, bekreftet, og det gjelder i A også',
+        [torSatt.sted, !!(await konto(torEpost)).bekreftet, (await lagOkt(basis).post(A.B + '/logg-inn', { epost: torEpost, passord: 'Tors-nye-1' })).sted],
+        [`${C.B}/`, true, `${A.B}/`]);
+    stub.feiler = true;
+    const torFeilet = await adminC.post(`${C.B}/admin-personer/nytt-passord`, { csrf: adminC.csrf, id: torC.id });
+    stub.feiler = false;
+    const torFeiletSide = await adminC.hent(torFeilet.sted || '/');
+    sjekk('e-posten går ikke ut: ingen lenke finnes, og admin får vite hvorfor',
+        [torFeilet.sted, (await rad(C, torEpost)).invite_token, tokenFra(torFeiletSide.tekst, C), feilboks(torFeiletSide.tekst)],
+        [`${C.B}/admin-personer?feil=epostFeilet`, null, null, tekst('konto.feilEpostFeilet')]);
+    // Den sperrede kontoen over er med i A og B: en lenke ville ikke sluppet henne inn, og sperren er ikke adminens å løse.
+    const forSperretAdmin = stub.meldinger.length;
+    const sperretListe = (await adminB.hent(`${B.B}/admin-personer`)).tekst;
+    const sperretRad = sperretListe.split('<li class="mote-rad">').find((del) => del.includes(`name="id" value="${sb.id}"`)) || '';
+    sjekk('en delt konto som er sperret: ingen knapp, og ruten avviser uten e-post eller lenke',
+        [sperretRad.includes('admin-personer/nytt-passord'), (await adminB.post(`${B.B}/admin-personer/nytt-passord`, { csrf: adminB.csrf, id: sb.id })).sted,
+            stub.meldinger.length - forSperretAdmin, (await rad(B, sperretEpost)).invite_token],
+        [false, `${B.B}/admin-personer?feil=delt`, 0, null]);
+    // En invitert rad med en konto som er aktiv et annet sted, går gjennom invitasjonen, ikke en passordlenke.
+    const unaEpost = `una-${r}@${A.slug}.local`;
+    const unaC = await usersRepo.opprettInvitasjon(C.T, { navn: 'Una', epost: unaEpost, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(unaC.id, bcrypt.hashSync('Unas-eget-1', 4), { bekreftet: true });
+    const unaA = await usersRepo.opprettInvitasjon(A.T, { navn: 'Una', epost: unaEpost, rolle: 'member' });
+    const forUna = stub.meldinger.length;
+    sjekk('en invitert delt rad: ruten avviser, uten e-post',
+        [(await adminA.post(`${A.B}/admin-personer/nytt-passord`, { csrf: adminA.csrf, id: unaA.id })).sted, stub.meldinger.length - forUna],
+        [`${A.B}/admin-personer?feil=delt`, 0]);
+    sjekk('admin kan fortsatt ikke sette passordet selv eller låse opp kontoen',
+        [(await adminC.post(`${C.B}/admin-personer/lagre`, { csrf: adminC.csrf, id: torC.id, navn: 'Tor', epost: torEpost, rolle: 'member', nyttPassord: 'Admin-velger-2' })).sted,
+            (await adminC.post(`${C.B}/admin-personer/las-opp`, { csrf: adminC.csrf, id: torC.id })).sted,
+            await usersRepo.sjekkKontoPassord((await konto(torEpost)).id, 'Tors-nye-1')],
+        [`${C.B}/admin-personer?rediger=${torC.id}&feil=delt`, `${C.B}/admin-personer?feil=delt`, true]);
 
     // ---------------------------------------------------------------
     overskrift('Eget domene: organisasjonen velges av adressen');

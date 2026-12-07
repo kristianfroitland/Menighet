@@ -29,6 +29,7 @@
         <% if (kanSetteNytt) { %>
         <details class="kort sammenlagt-kort">
             <summary><h2><%= t('inv.glemtSettNytt') %></h2></summary>
+            <% if (gjelderOgsa) { %><p class="hjelpetekst"><%= t('inv.gjelderOgsa', { organisasjoner: gjelderOgsa }) %></p><% } %>
             <form method="post" action="<%= tenant.basePath %>/invite/<%= token %>">
                 <label for="nyttPassord"><%= t('innlogging.passord') %></label>
                 <input type="password" id="nyttPassord" name="passord" required minlength="8" autocomplete="new-password">
@@ -39,12 +40,19 @@
         </details>
         <% } %>
     <% } else { %>
+        <%# En aktiv person med en lenke er «Glemt passord» eller «Send nytt passord» (1.103), ikke en invitasjon. %>
+        <% if (bruker.status === 'active' && kanSetteNytt) { %>
+        <p class="undertekst"><%= t('inv.nyttPassord', { navn: bruker.navn, epost: bruker.epost }) %></p>
+        <% } else { %>
         <p class="undertekst"><%= t('invitasjon.velkommen', { navn: bruker.navn }) %><% if (kanSetteNytt) { %><%= bekreftNytt ? t('inv.bekreftNytt', { epost: bruker.epost }) : t('inv.settPassord') %><% } %></p>
+        <% } %>
         <% if (feil) { %><div class="melding feil"><%= feil %></div><% } %>
 
         <%- include('partials/ssoButtons') %>
 
         <% if (kanSetteNytt) { %>
+        <%# Passordet ligger på kontoen (1.103): si hvor ellers det gjelder, før personen velger det. %>
+        <% if (gjelderOgsa) { %><p class="hjelpetekst"><%= t('inv.gjelderOgsa', { organisasjoner: gjelderOgsa }) %></p><% } %>
         <form method="post" action="<%= tenant.basePath %>/invite/<%= token %>" class="kort">
             <label for="passord"><%= t('innlogging.passord') %></label>
             <input type="password" id="passord" name="passord" required minlength="8" autocomplete="new-password">

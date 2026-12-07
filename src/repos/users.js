@@ -134,6 +134,14 @@ async function merkLenke(tenantId, id, kunEpost) {
     await pool.query('UPDATE users SET lenke_kun_epost = ? WHERE tenant_id = ? AND id = ?', [kunEpost ? 1 : 0, tenantId, id]);
 }
 
+/** Tar bort en lenke som ikke kom ut på e-post (1.103: en delt konto får aldri en lenke admin kan se). */
+async function fjernPassordLenke(tenantId, id) {
+    await pool.query(
+        'UPDATE users SET invite_token = NULL, invite_expires_at = NULL, lenke_kun_epost = FALSE WHERE tenant_id = ? AND id = ?',
+        [tenantId, id]
+    );
+}
+
 /** Riktig passord for kontoen? (Ved å godta en invitasjon med passordet man har.) */
 async function sjekkKontoPassord(kontoId, passord) {
     const konto = kontoId ? await finnKonto(kontoId) : null;
@@ -719,7 +727,7 @@ module.exports = {
     lagApiNokkel, slettApiNokkel, apiNokkelInfo, finnVedApiNokkel,
     finnVedSso, ssoKobling, kobleSso, hentSsoKoblinger, fjernSsoKoblinger,
     finnKontoVedEpost, finnKonto, sikreKonto, kontoForRad, kontoIdFor, medlemskap, leggTilEksisterende,
-    merkLenke, sjekkKontoPassord, ryddKontoer, aktiverRad, glemUbekreftetPassord, registrerFeiletKonto, nullstillKonto, settReservekoderKonto,
+    merkLenke, fjernPassordLenke, sjekkKontoPassord, ryddKontoer, aktiverRad, glemUbekreftetPassord, registrerFeiletKonto, nullstillKonto, settReservekoderKonto,
     hentEllerLagKalenderNokkel, byttKalenderNokkel, finnVedKalenderNokkel,
     settNavnPaaSkjultBruker,
     hentAlle,

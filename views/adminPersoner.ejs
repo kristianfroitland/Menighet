@@ -26,7 +26,7 @@
     <% } %>
     <%# Kontoen er felles for personens organisasjoner (v1.64, src/repos/users.js). %>
     <% if (kontoFeil) { %>
-        <div class="melding feil"><%= ({ finnes: t('konto.feilFinnes'), epostOpptatt: t('konto.feilEpostOpptatt'), epostDelt: t('konto.feilEpostDelt'), delt: t('konto.feilDelt') })[kontoFeil] %></div>
+        <div class="melding feil"><%= ({ finnes: t('konto.feilFinnes'), epostOpptatt: t('konto.feilEpostOpptatt'), epostDelt: t('konto.feilEpostDelt'), delt: t('konto.feilDelt'), epostFeilet: t('konto.feilEpostFeilet') })[kontoFeil] %></div>
     <% } %>
     <% if (lagtTilSelv) { %>
         <div class="melding"><%= t('konto.lagtTilSelv') %></div>
@@ -35,7 +35,7 @@
         <div class="melding"><%= t('konto.lagtTil', { navn: lagtTilNavn }) %></div>
     <% } %>
     <% if (sendtTilNavn) { %>
-        <div class="melding"><%= t('konto.invitasjonSendt', { navn: sendtTilNavn }) %></div>
+        <div class="melding"><%= sendtPassordlenke ? t('konto.passordlenkeSendt', { navn: sendtTilNavn }) : t('konto.invitasjonSendt', { navn: sendtTilNavn }) %></div>
     <% } %>
 
     <% if (invitasjonsLenke) { %>
@@ -254,7 +254,9 @@
                             <%# Passord, tofaktor og sperre er kontoens, felles for personens organisasjoner: er den
                                 med et annet sted, kan bare personen selv og master-admin endre dem (v1.64). %>
                             <% const kanKonto = !delt || erMaster; %>
-                            <% if (kanKonto && (p.status === 'active' || p.status === 'invited')) { %>
+                            <%# Unntaket (1.103): en lenke for nytt passord til en delt konto, bare på e-post (src/routes/adminUsers.js). %>
+                            <% const kanSendeDelt = delt && kanSendeEpost && p.status === 'active' && !p.konto_sperret; %>
+                            <% if ((kanKonto && (p.status === 'active' || p.status === 'invited')) || kanSendeDelt) { %>
                                 <form method="post" action="<%= tenant.basePath %>/admin-personer/nytt-passord" data-bekreft="<%= t('pers.bekreftNyttPassord') %>" style="margin:0;">
                                     <input type="hidden" name="csrf" value="<%= csrf %>">
                                     <input type="hidden" name="id" value="<%= p.id %>">
