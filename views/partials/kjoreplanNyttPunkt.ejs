@@ -1,20 +1,58 @@
-<%# Skjemaet for et nytt punkt. `delNavn` = 'ovelse' legger det i øvelsen, `prefiks` skiller feltene når begge står på siden. %>
-        <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/legg-til-punkt" style="margin-top:1.25rem; border-top:1px solid var(--papir-mork); padding-top:1.1rem;">
+<%# Skjemaet for et nytt punkt. `delNavn` = 'ovelse' legger det i øvelsen, `prefiks` skiller feltene når begge står på siden.
+    Inni en bolk (v1.104): `bolkId` legger punktet i bolken, `standardType` er typen som er valgt, og `medSangvelger` gir søket
+    i sangbiblioteket. Inni en bolk kan man ikke lage en bolk (bare ett nivå), og `begrenset` (siden for en bolk) heller ikke. %>
+<%
+    var iBolk = typeof bolkId !== 'undefined' && bolkId;
+    var valgtType = (typeof standardType !== 'undefined' && standardType) || 'annet';
+    var sangvelger = typeof medSangvelger !== 'undefined' && !!medSangvelger;
+    var kanBolk = !iBolk && !(typeof begrenset !== 'undefined' && begrenset);
+    var nyeTyper = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet'].concat(kanBolk ? ['bolk'] : []);
+    var nyLovsang = kanBolk && typeof harModul === 'function' && harModul(tenant, 'sanger');
+    var skjemaUrl = (typeof leggTilUrl !== 'undefined' && leggTilUrl) || (tenant.basePath + '/mote/' + mote.id + '/legg-til-punkt');
+%>
+        <form method="post" action="<%= skjemaUrl %>" class="<%= iBolk ? 'bolk-nytt-skjema' : 'kjoreplan-nytt-skjema' %>">
             <input type="hidden" name="csrf" value="<%= csrf %>">
             <% if (delNavn) { %><input type="hidden" name="del" value="<%= delNavn %>"><% } %>
+            <% if (iBolk) { %><input type="hidden" name="bolkId" value="<%= bolkId %>"><% } %>
             <label for="<%= prefiks %>punkt-tittel"><%= t('rediger.nyttPunkt') %></label>
             <input type="text" id="<%= prefiks %>punkt-tittel" name="tittel" placeholder="<%= t('red.punktTittelHint') %>">
             <label for="<%= prefiks %>type"><%= t('felles.type') %></label>
             <select id="<%= prefiks %>type" name="type" data-type-velger>
-                <option value="sang"><%= t('type.sang') %></option>
-                <option value="tale"><%= t('type.tale') %></option>
-                <option value="bonn"><%= t('type.bonn') %></option>
-                <option value="nadverd"><%= t('type.nadverd') %></option>
-                <option value="pause"><%= t('type.pause') %></option>
-                <option value="annonsering"><%= t('type.annonsering') %></option>
-                <option value="annet" selected><%= t('type.annet') %></option>
+                <% nyeTyper.forEach(function (tp) { %>
+                    <option value="<%= tp %>"<% if (tp === valgtType) { %> selected<% } %>><%= kjoreplanTypeNavn(tp, t) %></option>
+                <% }); %>
             </select>
+            <% if (kanBolk) { %>
+                <%# En bolk (v1.104): en boks med punkter inni, for eksempel «Lovsang, 15 min». %>
+                <div data-bolk-felt hidden>
+                    <p class="hjelpetekst"><%= t('red.bolkHjelp') %></p>
+                    <% if (nyLovsang) { %>
+                        <input type="hidden" name="lovsangSkjema" value="1">
+                        <label class="visning-valg">
+                            <input type="checkbox" name="lovsangFyller" value="1">
+                            <%= t('red.lovsangKanFylle') %>
+                        </label>
+                        <p class="hjelpetekst"><%= t('red.lovsangKanFylleHjelp') %></p>
+                    <% } %>
+                </div>
+            <% } %>
             <div data-musikk-felt hidden>
+                <% if (sangvelger) { %>
+                    <div class="sangvelger" data-sangvelger data-sok-url="<%= tenant.basePath %>/admin-sanger/sok">
+                        <input type="hidden" name="sangId" value="" data-sang-id>
+                        <label for="<%= prefiks %>sangsok"><%= t('red.sangFraBiblioteket') %></label>
+                        <div class="sangvelger-valgt" data-sang-valgt hidden>
+                            <span class="tag"><%= t('sang.koblet') %></span>
+                            <span data-sang-navn></span>
+                            <button type="button" class="knapp liten" data-sang-frikoble><%= t('sang.frikoble') %></button>
+                        </div>
+                        <div data-sang-sok>
+                            <input type="search" id="<%= prefiks %>sangsok" class="sangvelger-sok" data-sang-input
+                                   placeholder="<%= t('sang.velgFraBibliotek') %>" autocomplete="off">
+                            <ul class="sangvelger-treff" data-sang-treff hidden></ul>
+                        </div>
+                    </div>
+                <% } %>
                 <label for="<%= prefiks %>toneart"><%= t('rediger.toneartValgfritt') %></label>
                 <input type="text" id="<%= prefiks %>toneart" name="toneart" maxlength="20" placeholder="<%= t('sang.toneartHint') %>" style="max-width:8rem;">
                 <div class="felt-par">
@@ -33,5 +71,5 @@
             <label for="<%= prefiks %>punktNotat"><%= t('felles.notatValgfritt') %></label>
             <input type="text" id="<%= prefiks %>punktNotat" name="punktNotat" data-omtale data-personer="<%= omtalePersoner %>" placeholder="<%= t('rediger.fEksToneartHvemSom') %>">
             <p class="hjelpetekst"><%= t('mote.skrivOmtale') %> <strong><%= t('mote.omtaleEksempel') %></strong> <%= t('red.omtalePunkt') %></p>
-            <button type="submit" class="knapp utvidet" style="margin-top:1.1rem;"><%= t('red.leggTilPunkt') %></button>
+            <button type="submit" class="knapp<%= iBolk ? ' liten' : ' utvidet' %>" style="margin-top:1.1rem;"><%= t('red.leggTilPunkt') %></button>
         </form>

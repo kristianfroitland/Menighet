@@ -158,7 +158,8 @@ async function kjor(basis, A, Bo) {
     async function tilstandMoter() {
         const [m] = await pool.query('SELECT id, dato, tid, tittel, notat, aktivt_punkt_id, aktivt_punkt_startet_at, ovelse_dato, ovelse_tid, live_ovelse, plan_toppbilde, plan_logo, plan_publisert FROM meetings WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
         const [p] = await pool.query(
-            `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse, k.varighet_min
+            `SELECT k.id, k.meeting_id, k.tittel, k.type, k.sang_id, k.arrangement_id, k.toneart, k.rekkefolge, k.er_ovelse, k.varighet_min,
+                    k.forelder_id, k.lovsang_fyller
                FROM kjoreplan_items k JOIN meetings m ON m.id = k.meeting_id WHERE m.tenant_id = ? ORDER BY k.id`, [A.tenantId]);
         const [t] = await pool.query('SELECT t.meeting_id, t.role_id, t.user_id FROM tildelinger t JOIN meetings m ON m.id = t.meeting_id WHERE m.tenant_id = ? ORDER BY t.id', [A.tenantId]);
         const [v] = await pool.query('SELECT id, kjoreplan_item_id, sang_id, rekkefolge FROM kjoreplan_vedlegg WHERE tenant_id = ? ORDER BY id', [A.tenantId]);
@@ -179,11 +180,18 @@ async function kjor(basis, A, Bo) {
     const [p1, p2] = A.m1Punkter;
     // En kanal på møtet (v1.93), så «lagre» og «slett» har noe å endre.
     const motekanal = await require('../src/repos/intercom').opprettMoteKanal(A.tenantId, A.m1, 'Fra testen');
+    // En bolk på møtet under løkka (v1.104), så skjemaene har en å legge noe i. Slettes etter løkka.
+    const lokkeBolk = await meetingsRepo.leggTilPunkt(A.tenantId, A.m1, { tittel: 'Bolk', type: 'bolk' });
     const moteRuter = [
         ['/oppdater-detaljer', { dato: '2099-04-01', tid: '12:00', tittel: 'Endret', notat: 'x' }],
         ['/oppdater-bemanning', { [`rolle_${A.lyd}_personer`]: A.fri }],
         ['/foresla-bemanning', {}],
         ['/legg-til-punkt', { tittel: 'Nytt', type: 'annet' }],
+        // Bolker (v1.104): en ny bolk med Lovsang, et punkt inn i en bolk, og et punkt flyttet inn.
+        ['/legg-til-punkt', { tittel: 'Ny bolk', type: 'bolk', varighetMin: '15', lovsangFyller: '1', lovsangSkjema: '1' }],
+        ['/legg-til-punkt', { tittel: 'I bolken', type: 'sang', bolkId: String(lokkeBolk) }],
+        ['/oppdater-punkt', { punktId: p1, tittel: 'Åpning', type: 'annet', bolkId: String(lokkeBolk) }],
+        ['/oppdater-punkt', { punktId: lokkeBolk, tittel: 'Bolk', type: 'bolk', lovsangSkjema: '1', lovsangFyller: '1' }],
         ['/importer-mal', { malId: A.malId }],
         ['/kopier-fra-mote', { kildeMoteId: A.m2 }],
         ['/lagre-som-mal', { malNavn: 'Ny mal' }],
@@ -243,6 +251,7 @@ async function kjor(basis, A, Bo) {
     sjekk('admin med feil CSRF-token: ingenting endres', feilCsrfSlapp, []);
     await meetingsRepo.fjernOvelse(A.tenantId, A.m1);
     await meetingsRepo.settPlanbilde(A.tenantId, A.m1, 'logo', null);
+    await meetingsRepo.slettPunkt(A.tenantId, A.m1, lokkeBolk);
 
     // ---------------------------------------------------------------
     overskrift('Detaljer: dato, tid, tittel');
@@ -1493,6 +1502,81 @@ async function kjor(basis, A, Bo) {
             [403, 403, 404, 404]);
         const tomt = await lagTidsmote('Uten punkter', []);
         sjekk('et møte uten punkter: boksen sier det', boks((await admin.hent(`${M(tomt)}/rediger`)).tekst.replaceAll(`${M(tomt)}/`, `${PS}/`), 'kjoreplan').includes(nbTekst['planBoks.ingenPunkter']), true);
+    }
+
+    // ---------------------------------------------------------------
+    overskrift('Bolker på kjøreplanens side (v1.104): skjemaene, innrykket og slettingen');
+    // ---------------------------------------------------------------
+    {
+        const T = A.tenantId;
+        const BK = await meetingsRepo.opprett(T, { dato: '2099-10-01', tid: '11:00', tittel: 'Bolker i skjemaet', notat: '' });
+        const BK2 = await meetingsRepo.opprett(T, { dato: '2099-10-02', tid: '11:00', tittel: 'Et annet møte', notat: '' });
+        const fremmedBolk = await meetingsRepo.leggTilPunkt(T, BK2, { tittel: 'Annen bolk', type: 'bolk' });
+        const velk = await meetingsRepo.leggTilPunkt(T, BK, { tittel: 'Velkommen', type: 'tale', varighetMin: 3 });
+        const P = M(BK);
+        const leggTil = (felter) => admin.post(P + '/legg-til-punkt', { csrf: csrf.admin, ...felter });
+        const rader = async () => (await pool.query('SELECT id, tittel, type, forelder_id, lovsang_fyller FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge, id', [BK]))[0];
+        const finnId = async (tittel) => (await rader()).find((r) => r.tittel === tittel)?.id;
+
+        await leggTil({ tittel: 'Lovsang', type: 'bolk', varighetMin: '15', lovsangFyller: '1', lovsangSkjema: '1' });
+        const bolk = await finnId('Lovsang');
+        await leggTil({ tittel: 'Tale', type: 'tale', varighetMin: '20' });
+        const r1 = await leggTil({ tittel: 'Store Gud', type: 'sang', varighetMin: '5', bolkId: String(bolk) });
+        await leggTil({ tittel: 'Hosianna', type: 'sang', varighetMin: '7', bolkId: String(bolk) });
+        const [s1, s2, tale] = [await finnId('Store Gud'), await finnId('Hosianna'), await finnId('Tale')];
+        const antallFor = (await rader()).length;
+        await leggTil({ tittel: 'I en annens bolk', type: 'sang', bolkId: String(fremmedBolk) });
+        await leggTil({ tittel: 'I en tale', type: 'sang', bolkId: String(tale) });
+        await leggTil({ tittel: 'Med tull', type: 'sang', bolkId: 'abc' });
+        sjekk('«Legg til punkt»: en bolk med Lovsang, og to sanger inni som står rett etter den, også lagt til etter talen', [
+            r1.sted, (await rader()).map((r) => [r.tittel, r.type, r.forelder_id, Number(r.lovsang_fyller)]),
+        ], [`${P}/kjoreplan`, [['Velkommen', 'tale', null, 0], ['Lovsang', 'bolk', null, 1], ['Store Gud', 'sang', bolk, 0], ['Hosianna', 'sang', bolk, 0], ['Tale', 'tale', null, 0]]]);
+        sjekk('en bolk fra et annet møte, et punkt som ikke er en bolk, eller tull: ingen rad', (await rader()).length, antallFor);
+
+        let side = (await admin.hent(`${P}/kjoreplan`)).tekst;
+        const fra = side.indexOf(`data-punkt-id="${bolk}"`);
+        const bolkDel = fra === -1 ? '' : side.slice(fra, side.indexOf(`data-punkt-id="${tale}"`));
+        sjekk('siden: bolken er en rad med sin egen liste, sangene står i den, talen utenfor, og «12 av 15 min»', [
+            fra !== -1 && side.lastIndexOf('<li', fra) > side.lastIndexOf('</li>', fra) && side.slice(side.lastIndexOf('<li', fra), fra).includes('kjoreplan-bolk'),
+            bolkDel.includes('kjoreplan-bolk-innhold'), bolkDel.includes(`data-punkt-id="${s1}"`), bolkDel.includes(`data-punkt-id="${s2}"`),
+            bolkDel.includes(nbTekst['red.bolkBudsjett'].replace('{brukt}', 12).replace('{n}', 15)), bolkDel.includes('bolk-budsjett over'),
+        ], [true, true, true, true, true, false]);
+        sjekk('...og skjemaene inni bolken sender bolkens id, og «Lovsang kan fylle denne» står i skjemaet for nye punkter',
+            [bolkDel.includes(`name="bolkId" value="${bolk}"`), side.includes('name="lovsangFyller"')], [true, true]);
+
+        // Endre: over budsjettet, ut og inn av bolken, merket.
+        const endre = (id, felter) => admin.post(P + '/oppdater-punkt', { csrf: csrf.admin, punktId: String(id), ...felter });
+        await endre(s2, { tittel: 'Hosianna', type: 'sang', varighetMin: '11' });
+        side = (await admin.hent(`${P}/kjoreplan`)).tekst;
+        sjekk('over budsjettet: «16 av 15 min» i rødt', side.includes(`bolk-budsjett over">${nbTekst['red.bolkBudsjett'].replace('{brukt}', 16).replace('{n}', 15)}`), true);
+        await endre(s1, { tittel: 'Store Gud', type: 'sang', varighetMin: '5', bolkId: '' });
+        sjekk('«Bolk: ikke i en bolk» flytter punktet ut, rett etter bolken', (await rader()).map((r) => [r.tittel, r.forelder_id]),
+            [['Velkommen', null], ['Lovsang', null], ['Hosianna', bolk], ['Store Gud', null], ['Tale', null]]);
+        await endre(s1, { tittel: 'Store Gud', type: 'sang', varighetMin: '5', bolkId: String(bolk) });
+        await endre(s1, { tittel: 'Ikke lagret', type: 'sang', varighetMin: '5', bolkId: String(tale) });
+        sjekk('...og inn igjen bakerst; en bolk som ikke er en bolk, lagrer ingenting', (await rader()).map((r) => [r.tittel, r.forelder_id]),
+            [['Velkommen', null], ['Lovsang', null], ['Hosianna', bolk], ['Store Gud', bolk], ['Tale', null]]);
+        await endre(bolk, { tittel: 'Lovsang', type: 'bolk', varighetMin: '15' });
+        const utenMerke = Number((await rader()).find((r) => r.id === bolk).lovsang_fyller);
+        await endre(bolk, { tittel: 'Lovsang', type: 'bolk', varighetMin: '15', lovsangSkjema: '1' });
+        sjekk('«Lovsang kan fylle» røres bare når skjemaet viste valget', [utenMerke, Number((await rader()).find((r) => r.id === bolk).lovsang_fyller)], [1, 0]);
+        await endre(bolk, { tittel: 'Lovsang', type: 'bolk', varighetMin: '15', lovsangSkjema: '1', lovsangFyller: '1' });
+
+        // Dra-og-slipp: svaret har id-ene, så siden kan sette klokkeslettene på riktig rad.
+        const sortert = await admin.post(P + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: `${s1},${s2}` });
+        sjekk('sortering innen bolken: svaret har hele lista og klokkeslettene', (() => { try { const j = JSON.parse(sortert.tekst); return [j.ider, j.tider.starter]; } catch { return [sortert.status]; } })(),
+            [[velk, bolk, s1, s2, tale], ['11:00', '11:03', '11:03', '11:08', '11:19']]);
+
+        // Slette bolken: punktene inni og filene deres, ingen andre filer.
+        const filInni = await leggFil(T, { punktId: s1, navn: 'inni.pdf' });
+        const filUtenfor = await leggFil(T, { punktId: velk, navn: 'utenfor.pdf' });
+        side = (await admin.hent(`${P}/kjoreplan`)).tekst;
+        sjekk('«Slett» på bolken sier hvor mange punkter som går med',
+            side.includes(nbTekst['bolk.slettBekreft'].replace('{tittel}', 'Lovsang').replace('{n}', 2)), true);
+        await admin.post(P + '/slett-punkt', { csrf: csrf.admin, punktId: String(bolk) });
+        sjekk('slettet bolk: punktene inni og fila deres er borte, fila på et annet punkt står',
+            [(await rader()).map((r) => r.tittel), fs.existsSync(filInni.sti), fs.existsSync(filUtenfor.sti), fs.existsSync(filM2.sti)],
+            [['Velkommen', 'Tale'], false, true, true]);
     }
 
     // ---------------------------------------------------------------

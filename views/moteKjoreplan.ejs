@@ -147,8 +147,12 @@ var REDIGER_TEKST = {
  */
 (function () {
     function oppdater(velger) {
-        var felt = velger.closest('form').querySelector('[data-musikk-felt]');
+        var skjema = velger.closest('form');
+        var felt = skjema.querySelector('[data-musikk-felt]');
         if (felt) felt.hidden = velger.value !== 'sang';
+        // «Lovsang kan fylle denne» gjelder bare en bolk (v1.104).
+        var bolkFelt = skjema.querySelector('[data-bolk-felt]');
+        if (bolkFelt) bolkFelt.hidden = velger.value !== 'bolk';
     }
     document.querySelectorAll('[data-type-velger]').forEach(function (velger) {
         oppdater(velger);
@@ -238,6 +242,10 @@ var REDIGER_TEKST = {
  * på berøringsskjermer, og halvparten av brukerne planlegger møtet på mobil.
  * Opp/ned-knappene står igjen som fullverdig alternativ — dra-og-slipp er en
  * snarvei, ikke eneste vei.
+ *
+ * Bolker (v1.104): punktene i en bolk står i en egen liste inni bolkens rad. Hver liste sorterer bare sine egne rader
+ * (direkte barn), så en bolk flyttes med innholdet, og et punkt dras ikke ut av bolken her (det gjøres med «Bolk» i
+ * punktets skjema). Svaret har hele planens rekkefølge (`ider`), så klokkeslettene settes på hver rad etter id.
  */
 document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
     var url = liste.dataset.sorterUrl;
@@ -247,7 +255,7 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
     var flyttet = false;
 
     function rader() {
-        return Array.prototype.slice.call(liste.querySelectorAll('.kjoreplan-rad'));
+        return Array.prototype.slice.call(liste.querySelectorAll(':scope > .kjoreplan-rad'));
     }
 
     function radUnder(y) {
@@ -261,8 +269,10 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
     liste.addEventListener('pointerdown', function (e) {
         var handtak = e.target.closest('.kjoreplan-rad > .dra-handtak');
         if (!handtak) return;
-        drar = handtak.closest('.kjoreplan-rad');
-        if (!drar) return;
+        var rad = handtak.closest('.kjoreplan-rad');
+        // En rad i en bolk tilhører den indre lista: den ytre skal ikke ta den.
+        if (!rad || rad.parentElement !== liste) return;
+        drar = rad;
         startY = e.clientY;
         flyttet = false;
         drar.classList.add('drar');
@@ -312,7 +322,7 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
             }
             oppdaterPilKnapper();
             return svar.json().then(function (data) {
-                if (data && data.tider) oppdaterKlokker(data.tider.starter);
+                if (data && data.tider && data.ider) oppdaterKlokker(data.ider, data.tider.starter);
             });
         }).catch(function () {
             liste.classList.remove('lagrer');
@@ -325,17 +335,20 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
     function oppdaterPilKnapper() {
         var alle = rader();
         alle.forEach(function (rad, i) {
-            var knapper = rad.querySelectorAll('.rad-knapper button');
+            var knapper = rad.querySelectorAll(':scope > .rad-knapper button');
             if (knapper[0]) knapper[0].disabled = i === 0;
             if (knapper[1]) knapper[1].disabled = i === alle.length - 1;
         });
     }
 
-    // Klokkeslettene følger også rekkefølgen. Serveren har regnet dem ut.
-    function oppdaterKlokker(starter) {
-        rader().forEach(function (rad, i) {
-            var klokke = rad.querySelector('.punkt-klokke');
-            if (klokke && starter[i]) klokke.textContent = starter[i];
+    // Klokkeslettene følger også rekkefølgen. Serveren har regnet dem ut, i planens rekkefølge (`ider`), også for
+    // radene i bolkene og i den ytre lista når en bolk ble flyttet.
+    function oppdaterKlokker(ider, starter) {
+        var plan = liste.closest('.kjoreplan-topp') || liste;
+        plan.querySelectorAll('.kjoreplan-rad').forEach(function (rad) {
+            var i = ider.indexOf(Number(rad.dataset.punktId));
+            var klokke = rad.querySelector(':scope > .punkt-innhold > .punkt-klokke');
+            if (klokke && i !== -1 && starter[i]) klokke.textContent = starter[i];
         });
     }
 });

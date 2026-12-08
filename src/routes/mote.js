@@ -18,6 +18,7 @@ const { lagProgramPdf } = require('../programPdf');
 const varsling = require('../varsling');
 const malerRepo = require('../repos/kjoreplanMaler');
 const bolker = require('../bolker');
+const { lesSangId, lesArrangementId, lesPunktFelter, lesBolkId, lesLovsangFyller, slettMedFiler } = require('../punktSkjema');
 const serierRepo = require('../repos/moteserier');
 const { beskrivMonster } = require('../moteserie');
 const sangerRepo = require('../repos/sanger');
@@ -68,32 +69,7 @@ for (const [sti, modul] of [
     ['/:id/intercom', 'intercom'],
 ]) router.use(sti, kreverModul(modul));
 
-/**
- * Sang-id fra skjemaet, men KUN hvis sangen finnes i denne organisasjonen.
- *
- * Fremmednøkkelen i databasen godtar et hvilket som helst gyldig sang-id, også
- * en annen kundes — så uten dette oppslaget kunne en manipulert skjemaverdi
- * koblet et punkt til en fremmed organisasjons sang, og dermed eksponert
- * akkordarkene deres gjennom møtets egen vedlegg-rute.
- */
-async function lesSangId(req) {
-    const raa = parseInt(req.body.sangId, 10);
-    if (!Number.isInteger(raa) || raa <= 0) return null;
-    const sang = await sangerRepo.finn(req.tenant.id, raa);
-    return sang ? sang.id : null;
-}
-
-/**
- * Arrangement fra skjemaet — kun hvis det finnes i denne organisasjonen OG
- * hører til sangen punktet faktisk er koblet til. Uten sangsjekken kunne et
- * punkt havnet på en helt annen sangs arrangement.
- */
-async function lesArrangementId(req, sangId) {
-    const raa = parseInt(req.body.arrangementId, 10);
-    if (!Number.isInteger(raa) || raa <= 0 || !sangId) return null;
-    const arr = await arrRepo.finn(req.tenant.id, raa);
-    return arr && arr.sang_id === sangId ? arr.id : null;
-}
+// lesSangId og lesArrangementId står i src/punktSkjema.js (v1.104), brukt også av siden for en bolk.
 
 /** Rollemerkingen fra skjemaet, silt mot organisasjonens egne roller. */
 function lesPunktRoller(req) {
@@ -434,26 +410,21 @@ router.post('/:id/legg-til-punkt', async (req, res) => {
     const mote = await hentMoteEllerSendTilAdmin(req, res);
     if (!mote) return;
 
-    const tittel = (req.body.tittel || '').trim();
-    const type = (req.body.type || 'annet').trim();
-    const toneart = (req.body.toneart || '').trim();
-    const tempoRaw = parseInt(req.body.tempoBpm, 10);
-    const tempoBpm = Number.isInteger(tempoRaw) && tempoRaw > 0 && tempoRaw <= 400 ? tempoRaw : null;
-    const taktart = (req.body.taktart || '').trim();
-    const notat = (req.body.punktNotat || '').trim();
-    const varighetRaw = parseInt(req.body.varighetMin, 10);
-    const varighetMin = Number.isInteger(varighetRaw) && varighetRaw > 0 ? varighetRaw : null;
+    const { tittel, type, toneart, tempoBpm, taktart, notat, varighetMin } = lesPunktFelter(req);
     // Øvelsen fjernet i en annen fane: punktet skal ikke havne i selve møtet i stedet.
     const erOvelse = req.body.del === 'ovelse';
     if (erOvelse && !mote.ovelse) return res.redirect(tilbake);
     if (tittel) {
         const sangId = await lesSangId(req);
+        // I en bolk (v1.104): `bolkId` må være en bolk øverst i samme liste, ellers lages ingenting.
         const id = await meetingsRepo.leggTilPunkt(req.tenant.id, mote.id, {
             tittel, type, sangId,
             arrangementId: await lesArrangementId(req, sangId),
             toneart, tempoBpm, taktart, notat, varighetMin, erOvelse,
+            bolkId: lesBolkId(req), lovsangFyller: req.body.lovsangFyller === '1',
         });
-        if (id) await aktivitet.logg(req, res, 'plan.punktLagtTil', { mote: aktivitet.moteVerdi(mote), punkt: tittel, erOvelse });
+        if (!id) return res.redirect(tilbake);
+        await aktivitet.logg(req, res, 'plan.punktLagtTil', { mote: aktivitet.moteVerdi(mote), punkt: tittel, erOvelse });
         await varsling.varsleOmOmtaler(req.tenant, mote, res.locals.session.user.id, {
             nyTekst: notat,
             gammelTekst: '',
@@ -674,7 +645,8 @@ router.post('/:id/sorter-punkter', async (req, res) => {
     // De nye klokkeslettene, så siden slipper å regne ut det samme en gang til.
     const etter = await meetingsRepo.finn(req.tenant.id, mote.id);
     const liste = meetingsRepo.listeMed(etter, ider.map(Number));
-    res.json({ ok: true, tider: liste && punktTider(liste[0].erOvelse ? etter.ovelse.tid : etter.tid, liste) });
+    // Med id-ene (v1.104): med bolker er lista som ble sortert, bare en del av raden med klokkeslett.
+    res.json({ ok: true, tider: liste && punktTider(liste[0].erOvelse ? etter.ovelse.tid : etter.tid, liste), ider: liste ? liste.map((p) => p.id) : [] });
 });
 
 /**
@@ -688,26 +660,18 @@ router.post('/:id/oppdater-punkt', async (req, res) => {
     if (!mote) return;
     const tilbake = plansideFor(req, mote, req.body.punktId);
 
-    const tittel = (req.body.tittel || '').trim();
+    const felter = lesPunktFelter(req);
+    const { tittel, notat } = felter;
     if (!tittel) return res.redirect(tilbake);
-    const notat = (req.body.punktNotat || '').trim();
-    const toneart = (req.body.toneart || '').trim();
-    const tempoRaw2 = parseInt(req.body.tempoBpm, 10);
-    const tempoBpm = Number.isInteger(tempoRaw2) && tempoRaw2 > 0 && tempoRaw2 <= 400 ? tempoRaw2 : null;
-    const taktart = (req.body.taktart || '').trim();
-    const varighetRaw = parseInt(req.body.varighetMin, 10);
 
     const valgtSangId = await lesSangId(req);
+    // Bolken (v1.104): «Bolk» i skjemaet flytter punktet inn eller ut, og «Lovsang kan fylle» bare når valget ble vist.
     const for_ = await meetingsRepo.oppdaterPunkt(req.tenant.id, mote.id, req.body.punktId, {
-        tittel,
-        type: (req.body.type || 'annet').trim(),
+        ...felter,
         sangId: valgtSangId,
         arrangementId: await lesArrangementId(req, valgtSangId),
-        toneart,
-        tempoBpm,
-        taktart,
-        notat,
-        varighetMin: Number.isInteger(varighetRaw) && varighetRaw > 0 ? varighetRaw : null,
+        bolkId: lesBolkId(req),
+        lovsangFyller: lesLovsangFyller(req),
     });
     if (!for_) return res.redirect(tilbake);
 
@@ -831,14 +795,11 @@ router.post('/:id/slett-punkt', async (req, res) => {
     // disk for alltid, siden ingenting i appen kan referere til dem lenger.
     // Punktet MÅ høre til dette møtet FØR filene slettes: før v1.62 slettet en id fra et
     // annet møte filene der, mens punktet (og radene) ble stående — «Fant ikke filen».
+    // En bolk tar med seg punktene inni og filene deres (v1.104, src/punktSkjema.js).
     const punktId = Number(req.body.punktId);
     const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
     if (!punkt) return res.redirect(tilbake);
-    for (const fil of await vedleggRepo.hentForPunkt(req.tenant.id, punktId)) {
-        await vedlegg.slettFraDisk(req.tenant.id, punktId, fil.lagret_filnavn);
-    }
-
-    if (await meetingsRepo.slettPunkt(req.tenant.id, mote.id, punktId)) {
+    if (await slettMedFiler(req, mote, punkt)) {
         await aktivitet.logg(req, res, 'plan.punktSlettet', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
     }
     await kringkastOppdatering(mote.id);

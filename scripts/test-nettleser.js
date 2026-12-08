@@ -236,6 +236,57 @@ async function kjor(chromium, o) {
         await side.reload();
         sjekk('ny rekkefølge er synlig etter ny innlasting', await radTitler(), ['Sang', 'Åpning', 'Avslutning']);
 
+        // Bolker (v1.104): en bolk flyttes med innholdet, og punktene i den sorteres for seg.
+        overskrift('Kjøreplan: dra en bolk, og et punkt inni bolken');
+        const bolkMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Bolker', notat: '' });
+        await meetingsRepo.leggTilPunkt(o.tenantId, bolkMote, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
+        const lovsangBolk = await meetingsRepo.leggTilPunkt(o.tenantId, bolkMote, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15 });
+        for (const tittel of ['Store Gud', 'Hosianna']) {
+            await meetingsRepo.leggTilPunkt(o.tenantId, bolkMote, { tittel, type: 'sang', varighetMin: 5, bolkId: lovsangBolk });
+        }
+        await meetingsRepo.leggTilPunkt(o.tenantId, bolkMote, { tittel: 'Tale', type: 'tale', varighetMin: 10 });
+        await side.goto(`${basis}${o.B}/mote/${bolkMote}/kjoreplan`);
+        const toppRader = side.locator('#kjoreplan-liste > .kjoreplan-rad');
+        const bolkRader = side.locator('.kjoreplan-bolk-innhold > .kjoreplan-rad');
+        const titlerI = (rader) => rader.locator(':scope > .punkt-innhold > .mote-dato').allTextContents();
+        const klokker = () => side.locator('#kjoreplan-liste .kjoreplan-rad > .punkt-innhold > .punkt-klokke').allTextContents();
+        const lagretBolk = () => meetingsRepo.finn(o.tenantId, bolkMote).then((m) => m.kjoreplan.map((p) => p.tittel));
+        sjekk('bolken med innholdet inni', [await titlerI(toppRader), await titlerI(bolkRader)],
+            [['Velkommen', 'Lovsang', 'Tale'], ['Store Gud', 'Hosianna']]);
+        async function draTil(handtak, maalRad, del) {
+            await handtak.scrollIntoViewIfNeeded();
+            const fra = await handtak.boundingBox();
+            const til = await maalRad.boundingBox();
+            const hx = fra.x + fra.width / 2;
+            await side.mouse.move(hx, fra.y + fra.height / 2);
+            await side.mouse.down();
+            await side.mouse.move(hx, til.y + til.height * del);
+            const svar = side.waitForResponse((r) =>
+                r.request().method() === 'POST' && r.url() === `${basis}${o.B}/mote/${bolkMote}/sorter-punkter`,
+            { timeout: 8000 }).catch(() => null);
+            await side.mouse.up();
+            const s = await svar;
+            await s?.finished();
+            return s?.status();
+        }
+        const bolkStatus = await draTil(toppRader.nth(1).locator(':scope > .dra-handtak'), toppRader.nth(2), 0.75);
+        await side.waitForFunction(() => [...document.querySelectorAll('#kjoreplan-liste .kjoreplan-rad > .punkt-innhold > .punkt-klokke')]
+            .map((k) => k.textContent).join(',') === '11:00,11:05,11:15,11:15,11:20', null, { timeout: 5000 }).catch(() => null);
+        sjekk('dra bolken under talen: innholdet følger med, og klokkeslettene settes på riktig rad',
+            [bolkStatus, await titlerI(toppRader), await titlerI(bolkRader), await klokker(), await lagretBolk()],
+            [200, ['Velkommen', 'Tale', 'Lovsang'], ['Store Gud', 'Hosianna'], ['11:00', '11:05', '11:15', '11:15', '11:20'],
+                ['Velkommen', 'Tale', 'Lovsang', 'Store Gud', 'Hosianna']]);
+        const innStatus = await draTil(bolkRader.nth(1).locator(':scope > .dra-handtak'), bolkRader.nth(0), 0.25);
+        await side.waitForFunction(() => [...document.querySelectorAll('.kjoreplan-bolk-innhold .punkt-klokke')]
+            .map((k) => k.textContent).join(',') === '11:15,11:20', null, { timeout: 5000 }).catch(() => null);
+        sjekk('dra et punkt innenfor bolken: bare bolken endres',
+            [innStatus, await titlerI(toppRader), await titlerI(bolkRader), await klokker(), await lagretBolk()],
+            [200, ['Velkommen', 'Tale', 'Lovsang'], ['Hosianna', 'Store Gud'], ['11:00', '11:05', '11:15', '11:15', '11:20'],
+                ['Velkommen', 'Tale', 'Lovsang', 'Hosianna', 'Store Gud']]);
+        await bilde(side, 'kjoreplan-bolk');
+        // Tilbake til det første møtet: notearkene under bruker siden slik den sto.
+        await side.goto(`${basis}${o.B}/mote/${draMote}/kjoreplan`);
+
         overskrift('Noteark: flytt sider med berøring, tastatur og dra-og-slipp');
         const noterPunkt = (await meetingsRepo.finn(o.tenantId, draMote)).kjoreplan[0].id;
         const noterSang = await sangerRepo.opprett(o.tenantId, { tittel: 'Noteark' }, o.admin);

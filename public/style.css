@@ -2024,6 +2024,21 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     .kjoreplan-rad .rad-knapper .knapp { padding-inline: 0.55rem; }
 }
 
+/* Bolker i kjøreplanen (v1.104): en boks med punktene inni, rykket inn og med en strek til venstre. Tiden bolken har fått,
+   står mot det punktene tar («12 av 15 min»), i rødt når de tar mer. */
+.kjoreplan-nytt-skjema { margin-top: 1.25rem; border-top: 1px solid var(--skille); padding-top: 1.1rem; }
+.kjoreplan-bolk > .punkt-innhold > .mote-dato { font-weight: 700; }
+/* Håndtaket og pilene står ved bolkens tittel, ikke midt på boksen. */
+.kjoreplan-bolk > .dra-handtak { align-self: flex-start; margin-top: 0.15rem; }
+.kjoreplan-bolk-innhold { margin: 0.6rem 0 0; padding: 0 0 0 0.85rem; border-left: 3px solid var(--skille); }
+.kjoreplan-bolk-innhold > .kjoreplan-rad { padding: 0.6rem 0; }
+.tag.bolk-budsjett.over { background: var(--feil-bg); color: var(--feil-tekst); }
+.kjoreplan-bolk > .punkt-innhold > .hjelpetekst { margin: 0.5rem 0 0 0.85rem; }
+.bolk-legg-til { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; margin: 0.6rem 0 0 0.85rem; }
+.bolk-nytt[open] { flex: 1 1 100%; }
+.bolk-nytt > summary { cursor: pointer; color: var(--lenke); font-weight: 600; font-size: 0.92rem; }
+.bolk-nytt-skjema { margin: 0.4rem 0 0; }
+
 /* Klokkeslett og sluttid i en plan (v1.67). */
 .punkt-klokke { font-weight: 700; color: var(--overskrift); font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
 .kjoreplan-slutt { margin: 0.6rem 0 0; color: var(--tekst-lys); }
