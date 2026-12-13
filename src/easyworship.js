@@ -148,8 +148,9 @@ function lagRtf({ etikett, linjer }) {
  * mangler.
  */
 function sangerFraMote(mote) {
+    // En bolk (v1.104) er ingen sang: den hoppes over, og sangene i den står i rekkefølge.
     return mote.kjoreplan
-        .filter((p) => p.type === 'sang' || p.chordproTekst)
+        .filter((p) => p.type !== 'bolk' && (p.type === 'sang' || p.chordproTekst))
         .map((p) => {
             const lysbilder = p.chordproTekst ? lagLysbilder(p.chordproTekst, p.arrangementSekvens) : [];
             return {

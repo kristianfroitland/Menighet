@@ -193,11 +193,12 @@
         <% } else { %>
             <ul class="mote-liste plan-punkter">
                 <% mote.ovelse.punkter.forEach(function (punkt, i) { %>
-                    <li class="mote-rad" style="flex-direction:column; align-items:stretch;">
+                    <% var _bolk = !!(punkt.innhold && punkt.innhold.antall); %>
+                    <li class="mote-rad<% if (_bolk) { %> punkt-bolk<% } else if (punkt.bolkId) { %> punkt-i-bolk<% } %>" style="flex-direction:column; align-items:stretch;">
                         <div>
                             <% if (ovelseTider) { %><span class="punkt-klokke"><%= ovelseTider.starter[i] %></span><% } %>
-                            <% if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
-                            <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                            <% if (punkt.varighetMin && !_bolk) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
+                            <% if (!_bolk) { %><span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
                         </div>
@@ -217,11 +218,14 @@
         <% } else { %>
             <ul class="mote-liste plan-punkter">
                 <% mote.kjoreplan.forEach(function(punkt, i) { %>
-                    <li class="mote-rad" id="punkt-<%= punkt.id %>" style="flex-direction:column; align-items:stretch;">
+                    <%# Bolker (v1.104): en bolk med innhold er en overskrift med klokkeslettet til første punkt, uten egen varighet;
+                        punktene i den er rykket inn. En tom bolk står som et vanlig punkt (den kjøres selv). %>
+                    <% var _bolk = !!(punkt.innhold && punkt.innhold.antall); %>
+                    <li class="mote-rad<% if (_bolk) { %> punkt-bolk<% } else if (punkt.bolkId) { %> punkt-i-bolk<% } %>" id="punkt-<%= punkt.id %>" style="flex-direction:column; align-items:stretch;">
                         <div>
                             <% if (tider) { %><span class="punkt-klokke"><%= tider.starter[i] %></span><% } %>
-                            <% if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
-                            <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                            <% if (punkt.varighetMin && !_bolk) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
+                            <% if (!_bolk) { %><span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
                         </div>

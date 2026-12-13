@@ -267,6 +267,13 @@ sjekk('sangpunkter og punkter med akkordark, i kjøreplanens rekkefølge',
     ewSanger.map((s) => s.tittel), ['Med tekst', 'Spesialnummer', 'Uten tekst']);
 sjekk('artist og CCLI følger med', [ewSanger[0].artist, ewSanger[0].ccli], ['Ærlig Ørn', '7654321']);
 sjekk('en sang uten tekst får ett lysbilde med tittelen', ewSanger[2].lysbilder, [{ etikett: '', linjer: ['Uten tekst'] }]);
+// Bolker (v1.104): bolken selv er ingen sang og hoppes over, sangene i den står i rekkefølge.
+sjekk('en bolk hoppes over, sangene i den er med', ew.sangerFraMote({ kjoreplan: [
+    { type: 'bolk', tittel: 'Lovsang', chordproTekst: '', innhold: { antall: 2, minutter: 12 } },
+    { type: 'sang', tittel: 'Store Gud', chordproTekst: 'a', bolkId: 1 },
+    { type: 'sang', tittel: 'Hosianna', chordproTekst: '', bolkId: 1 },
+    { type: 'bolk', tittel: 'Tom bolk med tekst', chordproTekst: 'skal ikke med' },
+] }).map((s) => s.tittel), ['Store Gud', 'Hosianna']);
 
 /** Pakker ut én oppføring fra en zip (lokale hoder, slik zip.js skriver dem). */
 function fraZip(buffer) {

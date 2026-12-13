@@ -43,6 +43,10 @@
     .program-punkt-tittel { font-weight: 600; }
     .program-punkt-type { font-size: 0.76rem; color: var(--tekst-lys); text-transform: uppercase; letter-spacing: 0.04em; }
     .program-punkt-notat { font-size: 0.86rem; color: var(--tekst-lys); margin-top: 0.15rem; font-style: italic; }
+    /* Bolker (v1.104): overskriften, og punktene i den rykket inn med en strek. */
+    .program-punkt.punkt-bolk { border-bottom: none; padding-bottom: 0.2rem; }
+    .program-punkt.punkt-bolk .program-punkt-tittel { font-family: var(--skrift-display); color: var(--overskrift); font-size: 1.05rem; }
+    .program-punkt.punkt-i-bolk > div:last-child { padding-left: 0.85rem; border-left: 3px solid var(--skille); }
     @media print {
         .skjul-ved-utskrift { display: none !important; }
         body { background: #fff !important; }
@@ -125,7 +129,8 @@
     <% if (delene.some(([punkter, listeTider]) => punkter.length > 0 && !listeTider)) { %>
         <p class="hjelpetekst"><%= t('prog.ingenVarighet') %></p>
     <% } %>
-    <% if (delene.some(([punkter, listeTider]) => listeTider && punkter.some((p) => !p.varighetMin))) { %>
+    <%# En bolk med innhold kjøres gjennom punktene sine (v1.104): dens egen varighet teller ikke. %>
+    <% if (delene.some(([punkter, listeTider]) => listeTider && punkter.some((p) => !p.varighetMin && !(p.innhold && p.innhold.antall)))) { %>
         <p class="hjelpetekst"><%= t('prog.nullVarighet') %></p>
     <% } %>
     <% if (harSanger) { %>

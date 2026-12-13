@@ -253,6 +253,8 @@ function logoPaHverSide(doc, sti) {
 const NR_BREDDE = 26;
 const TID_BREDDE = 42;
 const VARIGHET_BREDDE = 46;
+// Punktene i en bolk (v1.104) er rykket inn så mye.
+const INNRYKK = 14;
 
 function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTypeNavn, t }, sluttTekst = null) {
     if (punkter.length === 0) {
@@ -263,6 +265,9 @@ function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTy
     const varighetX = tidX + TID_BREDDE;
     const tekstX = tider ? varighetX + VARIGHET_BREDDE : tidX;
     const tekstBredde = doc.options.margin + bredde - tekstX;
+    // Bolker (v1.104): en bolk med innhold er en overskrift uten nummer og egen varighet, med klokkeslettet til første punkt
+    // (helpers.punktTider gir det). Punktene i den er rykket inn. Bare det som kjøres, får nummer, som i kontrollrommet.
+    let nr = 0;
 
     punkter.forEach((punkt, i) => {
         // Nytt ark hvis punktet ikke får plass — unngår at et punkt
@@ -270,35 +275,52 @@ function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTy
         if (doc.y > doc.page.height - 110) doc.addPage();
 
         const topp = doc.y;
+        const erBolk = !!(punkt.innhold && punkt.innhold.antall);
+        const innrykk = punkt.bolkId ? INNRYKK : 0;
+        const x = tekstX + innrykk;
+        const tekstB = tekstBredde - innrykk;
 
-        doc.fillColor(aksent).font('fet').fontSize(12);
-        doc.text(String(i + 1), doc.options.margin, topp + 7, { width: NR_BREDDE });
+        if (!erBolk) {
+            nr += 1;
+            doc.fillColor(aksent).font('fet').fontSize(12);
+            doc.text(String(nr), doc.options.margin, topp + 7, { width: NR_BREDDE });
+        }
 
         if (tider) {
             doc.fillColor(primaer).font('fet').fontSize(12);
             doc.text(tider.starter[i], tidX, topp + 7, { width: TID_BREDDE, lineBreak: false });
-            if (punkt.varighetMin) {
+            if (punkt.varighetMin && !erBolk) {
                 doc.fillColor(GRA).font('vanlig').fontSize(10);
                 doc.text(t('felles.antallMinutter', { n: punkt.varighetMin }), varighetX, topp + 8, { width: VARIGHET_BREDDE, lineBreak: false });
             }
         }
 
-        doc.fillColor(GRA).font('vanlig').fontSize(7.5);
-        doc.text(kjoreplanTypeNavn(punkt.type, t).toUpperCase(), tekstX, topp + 6, {
-            width: tekstBredde,
-            characterSpacing: 0.5,
-        });
+        if (erBolk) {
+            doc.fillColor(primaer).font('fet').fontSize(12.5);
+            doc.text(punkt.tittel, x, topp + 7, { width: tekstB });
+        } else {
+            doc.fillColor(GRA).font('vanlig').fontSize(7.5);
+            doc.text(kjoreplanTypeNavn(punkt.type, t).toUpperCase(), x, topp + 6, {
+                width: tekstB,
+                characterSpacing: 0.5,
+            });
 
-        doc.fillColor('#24221d').font('fet').fontSize(11.5);
-        doc.text(punkt.tittel, tekstX, doc.y + 1, { width: tekstBredde });
+            doc.fillColor('#24221d').font('fet').fontSize(11.5);
+            doc.text(punkt.tittel, x, doc.y + 1, { width: tekstB });
+        }
 
         if (punkt.notat) {
             doc.fillColor(GRA).font('kursiv').fontSize(9.5);
-            doc.text(punkt.notat, tekstX, doc.y + 1, { width: tekstBredde });
+            doc.text(punkt.notat, x, doc.y + 1, { width: tekstB });
+        }
+        // Streken til venstre for punktene i en bolk.
+        if (innrykk) {
+            doc.strokeColor(LYSGRA).lineWidth(1.5).moveTo(tekstX + 2, topp + 4).lineTo(tekstX + 2, doc.y + 2).stroke();
         }
 
         doc.moveDown(0.5);
-        if (i < punkter.length - 1) {
+        // Ingen strek mellom bolken og dens første punkt: overskriften hører til punktene under.
+        if (i < punkter.length - 1 && !erBolk) {
             doc.strokeColor(LYSGRA).lineWidth(0.5)
                 .moveTo(doc.options.margin, doc.y).lineTo(doc.options.margin + bredde, doc.y).stroke();
             doc.moveDown(0.5);

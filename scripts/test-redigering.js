@@ -1738,6 +1738,82 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Bolker i visningen (v1.104): møtesiden, programmet, PDF-en, planboksen, møtelista og kalenderen');
+    // ---------------------------------------------------------------
+    {
+        const T = A.tenantId;
+        const VM = await meetingsRepo.opprett(T, { dato: '2098-12-30', tid: '11:00', tittel: 'Bolk vist', notat: '' });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Velkommen', type: 'tale', varighetMin: 3 });
+        const lov = await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, notat: 'Leder velger sangene' });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Store Gud', type: 'sang', varighetMin: 5, bolkId: lov });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Hosianna', type: 'sang', varighetMin: 7, bolkId: lov });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Bønn', type: 'bolk', varighetMin: 4 });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Tale', type: 'tale', varighetMin: 20 });
+        const min = (n) => nbTekst['felles.antallMinutter'].replace('{n}', n);
+
+        // Møtesiden: [klasse, klokkeslett, varighet, tittel] for hver rad i kjøreplanen.
+        const moteRader = (html) => [...html.matchAll(/<li class="mote-rad([^"]*)" id="punkt-\d+"[^>]*>([\s\S]*?)<div class="mote-dato[^"]*"[^>]*>([^<]*)</g)].map((m) => [
+            m[1].trim(), (m[2].match(/punkt-klokke">([^<]*)</) || [])[1] || null, (m[2].match(/class="tag">(\d+ min)</) || [])[1] || null, m[3],
+        ]);
+        sjekk('møtesiden: bolken som overskrift med klokkeslettet til første sang og uten egen varighet, og sangene rykket inn',
+            moteRader((await admin.hent(M(VM))).tekst), [
+                ['', '11:00', min(3), 'Velkommen'], ['punkt-bolk', '11:03', null, 'Lovsang'], ['punkt-i-bolk', '11:03', min(5), 'Store Gud'],
+                ['punkt-i-bolk', '11:08', min(7), 'Hosianna'], ['', '11:15', min(4), 'Bønn'], ['', '11:19', min(20), 'Tale'],
+            ]);
+
+        // Programsiden: [klasse, tid, varighet, tittel], og bare det som kjøres, har nummer.
+        const prog = (await admin.hent(M(VM) + '/program')).tekst;
+        const progRader = [...prog.matchAll(/<li class="program-punkt( [^"]*)?">([\s\S]*?)<\/li>/g)].filter((m) => !(m[1] || '').includes('program-slutt')).map((m) => [
+            (m[1] || '').trim(), (m[2].match(/program-punkt-tid">([^<]*)</) || [])[1] || null,
+            ((m[2].match(/program-punkt-varighet">([^<]*)</) || [])[1] || '').trim() || null, (m[2].match(/program-punkt-tittel">([^<]*)</) || [])[1],
+        ]);
+        sjekk('programsiden: bolken som overskrift, sangene rykket inn', progRader, [
+            ['', '11:00', min(3), 'Velkommen'], ['punkt-bolk', '11:03', null, 'Lovsang'], ['punkt-i-bolk', '11:03', min(5), 'Store Gud'],
+            ['punkt-i-bolk', '11:08', min(7), 'Hosianna'], ['', '11:15', min(4), 'Bønn'], ['', '11:19', min(20), 'Tale'],
+        ]);
+        sjekk('...bare de fem som kjøres, har nummer, og slutten er 11:39', [(prog.match(/class="program-punkt-nr"/g) || []).length, prog.includes('program-punkt-tid">11:39<')], [5, true]);
+
+        // PDF-en: klokkeslett, varighet og titler i rekkefølge, og numrene.
+        const pdf = pdfLinjer((await admin.hent(M(VM) + '/program.pdf', { binaer: true })).data);
+        const titler = ['Velkommen', 'Lovsang', 'Store Gud', 'Hosianna', 'Bønn', 'Tale'];
+        sjekk('PDF-en: «Lovsang» på bolkens linje med klokkeslettet til første sang og ingen egen varighet',
+            pdf.filter((l) => /^\d\d:\d\d$/.test(l) || /^\d+ min$/.test(l) || [...titler, nbTekst['live.ferdigCa']].includes(l)),
+            ['11:00', min(3), 'Velkommen', '11:03', 'Lovsang', '11:03', min(5), 'Store Gud', '11:08', min(7), 'Hosianna',
+                '11:15', min(4), 'Bønn', '11:19', min(20), 'Tale', '11:39', nbTekst['live.ferdigCa']]);
+        sjekk('...bolkens notat står, og bare det som kjøres, har nummer', [pdf.includes('Leder velger sangene'), pdf.filter((l) => /^\d$/.test(l))], [true, ['1', '2', '3', '4', '5']]);
+
+        // Planboksen på redigeringen og møtelista: antallet er det som kjøres; boksen viser øverste nivå.
+        const red = (await admin.hent(M(VM) + '/rediger')).tekst;
+        sjekk('planboksen: antallet som kjøres, og bolken med antallet sanger i parentes',
+            [red.includes(`>${nbTekst['planBoks.punkter'].replace('{n}', 5)}`), (red.match(/class="plan-boks-punkter">([^<]*)</) || [])[1]],
+            [true, 'Velkommen · Lovsang (2) · Bønn · Tale']);
+        const liste = (await admin.hent(A.B + '/admin')).tekst;
+        const iLista = liste.indexOf('>Bolk vist<');
+        sjekk('møtelista: antallet som kjøres', iLista !== -1 && liste.slice(iLista, iLista + 4000).split('rad-knapper')[0].includes(nbTekst['moter.antallPunkter'].replace('{n}', 5)), true);
+
+        // Kalenderen: bolken som et punkt, innholdet med «– » foran; i øvelsen med klokkeslettet.
+        await meetingsRepo.settOvelse(T, VM, { dato: '2098-12-29', tid: '18:00' });
+        const ovLov = await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Gjennomgang', type: 'bolk', varighetMin: 30, erOvelse: true });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Store Gud', type: 'sang', varighetMin: 10, erOvelse: true, bolkId: ovLov });
+        await meetingsRepo.leggTilPunkt(T, VM, { tittel: 'Kaffe', type: 'annet', varighetMin: 15, erOvelse: true });
+        const ics = require('../src/ics').bygIcs({
+            moter: [await meetingsRepo.finn(T, VM)], roller: [], personer: [], kalendernavn: 'Test', tenantSlug: 'zz-red', kalenderDomene: 'test.invalid',
+            moteVarighetMin: 90, baseUrl: 'https://test.invalid', tenantBasePath: '/t/zz-red', ovelseTittel: (n) => `Øvelse – ${n}`,
+        }).replace(/\r\n[ \t]/g, '');
+        const beskrivelser = [...ics.matchAll(/^DESCRIPTION:(.*)\r?$/gm)].map((m) => m[1]);
+        sjekk('kalenderen: bolken som et punkt, sangene med «– » foran',
+            beskrivelser.some((b) => b.includes('\\n- Velkommen\\n- Lovsang\\n  – Store Gud\\n  – Hosianna\\n- Bønn\\n- Tale')), true);
+        sjekk('...og i øvelsen med klokkeslettet', beskrivelser.includes('18:00 Gjennomgang\\n18:00 – Store Gud\\n18:10 Kaffe'), true);
+
+        // Uten egen varighet på en bolk med innhold: ingen beskjed om punkter uten varighet (sangene har).
+        await meetingsRepo.oppdaterPunkt(T, VM, lov, { tittel: 'Lovsang', type: 'bolk', varighetMin: null, notat: 'Leder velger sangene' });
+        const prog2 = (await admin.hent(M(VM) + '/program')).tekst;
+        sjekk('en bolk med innhold og uten egen varighet gir ingen beskjed om punkter uten varighet', prog2.includes(nbTekst['prog.nullVarighet']), false);
+        await meetingsRepo.oppdaterPunkt(T, VM, (await meetingsRepo.finn(T, VM)).kjoreplan.find((p) => p.tittel === 'Bønn').id, { tittel: 'Bønn', type: 'bolk', varighetMin: null });
+        sjekk('...men en tom bolk uten varighet gir den', (await admin.hent(M(VM) + '/program')).tekst.includes(nbTekst['prog.nullVarighet']), true);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Rekkefølgen på møtesidene');
     // ---------------------------------------------------------------
     // Testdataene må få fram alle delene: ellers er en del bare borte, og sjekken kan ikke feile på den.

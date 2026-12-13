@@ -1,8 +1,13 @@
 <%# Kjøreplanen og øvelsen som hver sin boks (v1.94). Redigeringen viser begge; siden for den ene viser den andre. Hele boksen
     er en lenke til siden for den delen. `vis`: ['mote', 'ovelse']. Trenger `mote`, `tider` og `ovelseTider` (helpers.punktTider). %>
 <%
+    // Bolker (v1.104): boksen viser øverste nivå, en bolk med antallet punkter i den i parentes; antallet er det som kjøres
+    // (en bolk med innhold kjøres gjennom punktene sine).
+    var _medInnhold = function (p) { return !!(p.innhold && p.innhold.antall); };
+    var _antall = function (punkter) { return punkter.filter(function (p) { return !_medInnhold(p); }).length; };
     var _forhand = function (punkter) {
-        return punkter.slice(0, 4).map(function (p) { return p.tittel; }).join(' · ') + (punkter.length > 4 ? ' …' : '');
+        var topp = punkter.filter(function (p) { return !p.bolkId; });
+        return topp.slice(0, 4).map(function (p) { return p.tittel + (_medInnhold(p) ? ' (' + p.innhold.antall + ')' : ''); }).join(' · ') + (topp.length > 4 ? ' …' : '');
     };
 %>
 <div class="plan-bokser" id="plan">
@@ -11,7 +16,7 @@
         <span class="plan-boks-tekst">
             <span class="plan-boks-tittel"><%= t('mote.kjoreplan') %><% if (mote.planPublisert === false) { %> <span class="tag plan-utkast-merke"><%= t('utkast.merke') %></span><% } %></span>
             <% if (mote.kjoreplan.length > 0) { %>
-                <span class="plan-boks-info"><%= t('planBoks.punkter', { n: mote.kjoreplan.length }) %><% if (tider) { %> · <%= t('planBoks.ferdig', { tid: tider.slutt }) %><% } %></span>
+                <span class="plan-boks-info"><%= t('planBoks.punkter', { n: _antall(mote.kjoreplan) }) %><% if (tider) { %> · <%= t('planBoks.ferdig', { tid: tider.slutt }) %><% } %></span>
                 <span class="plan-boks-punkter"><%= _forhand(mote.kjoreplan) %></span>
             <% } else { %>
                 <span class="plan-boks-info"><%= t('planBoks.ingenPunkter') %></span>
@@ -26,7 +31,7 @@
             <span class="plan-boks-tittel"><%= t('ovelse.tittel') %></span>
             <% if (mote.ovelse) { %>
                 <span class="plan-boks-info"><%= formaterDato(mote.ovelse.dato, t) %> <%= mote.ovelse.tid %></span>
-                <span class="plan-boks-info"><% if (mote.ovelse.punkter.length > 0) { %><%= t('planBoks.punkter', { n: mote.ovelse.punkter.length }) %><% if (ovelseTider) { %> · <%= t('planBoks.ferdig', { tid: ovelseTider.slutt }) %><% } %><% } else { %><%= t('planBoks.ingenPunkter') %><% } %></span>
+                <span class="plan-boks-info"><% if (mote.ovelse.punkter.length > 0) { %><%= t('planBoks.punkter', { n: _antall(mote.ovelse.punkter) }) %><% if (ovelseTider) { %> · <%= t('planBoks.ferdig', { tid: ovelseTider.slutt }) %><% } %><% } else { %><%= t('planBoks.ingenPunkter') %><% } %></span>
                 <% if (mote.ovelse.punkter.length > 0) { %><span class="plan-boks-punkter"><%= _forhand(mote.ovelse.punkter) %></span><% } %>
             <% } else { %>
                 <span class="plan-boks-info"><%= t('planBoks.ingenOvelse') %></span>

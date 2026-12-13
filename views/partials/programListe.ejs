@@ -1,14 +1,17 @@
-<%# Punktene på utskriftssiden: klokkeslett, varighet og tittel. Brukes for møtet og for øvelsen. %>
+<%# Punktene på utskriftssiden: klokkeslett, varighet og tittel. Brukes for møtet og for øvelsen.
+    Bolker (v1.104): en bolk med innhold er en overskrift uten nummer og egen varighet, med klokkeslettet til første punkt;
+    punktene i den er rykket inn og nummerert. En tom bolk står som et vanlig punkt. %>
 <ul class="program-liste">
     <% punkter.forEach(function (punkt, i) { %>
-        <li class="program-punkt">
-            <span class="program-punkt-nr"></span>
+        <% var _bolk = !!(punkt.innhold && punkt.innhold.antall); %>
+        <li class="program-punkt<% if (_bolk) { %> punkt-bolk<% } else if (punkt.bolkId) { %> punkt-i-bolk<% } %>">
+            <% if (_bolk) { %><span class="program-slutt-plass"></span><% } else { %><span class="program-punkt-nr"></span><% } %>
             <% if (listeTider) { %>
                 <span class="program-punkt-tid"><%= listeTider.starter[i] %></span>
-                <span class="program-punkt-varighet"><%= punkt.varighetMin ? t('felles.antallMinutter', { n: punkt.varighetMin }) : '' %></span>
+                <span class="program-punkt-varighet"><%= punkt.varighetMin && !_bolk ? t('felles.antallMinutter', { n: punkt.varighetMin }) : '' %></span>
             <% } %>
             <div>
-                <span class="program-punkt-type"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
+                <% if (!_bolk) { %><span class="program-punkt-type"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                 <div class="program-punkt-tittel"><%= punkt.tittel %></div>
                 <% if (punkt.notat) { %>
                     <div class="program-punkt-notat"><%= punkt.notat %></div>

@@ -802,6 +802,11 @@ h1 {
 }
 /* Etter lagring kommer siden tilbake til punktet (#punkt-<id>), ikke til toppen. */
 .plan-punkter .mote-rad { scroll-margin-top: 4.5rem; }
+/* Bolker på møtesiden (v1.104): bolken som overskrift, punktene i den rykket inn med en strek til venstre. Fargene er
+   variabler, så utskriften får de lyse verdiene fra utskriftsblokken nederst. */
+.plan-punkter .mote-rad.punkt-bolk { border-bottom: none; padding-bottom: 0.25rem; }
+.plan-punkter .mote-rad.punkt-bolk .mote-dato { font-family: var(--skrift-display); font-weight: 700; color: var(--overskrift); }
+.plan-punkter .mote-rad.punkt-i-bolk { margin-left: 0.85rem; padding-left: 0.85rem; border-left: 3px solid var(--skille); }
 
 /* Delte notater (v1.88): det andre har delt med meg, og hvem jeg deler mitt med. */
 .delte-notater { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
