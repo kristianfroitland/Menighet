@@ -2,6 +2,24 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.105.0 – 13. desember 2026
+
+**Hent sanger med akkorder fra lovsang.no.**
+
+- Sangbiblioteket har fått «Hent sanger fra sangbibliotek». Der søker du blant sangene på lovsang.no, velger tema og
+  huker av sangene dere vil ha, eller trykker «Velg alle».
+- Nye sanger kommer inn med akkorder, toneart, tempo og taktart. Notatet sier hvem som skrev sangen, hvem som har
+  opphavsretten, hvilket album den er fra og hvor den er hentet.
+- Sanger dere har fra før, får bare det som mangler. Har sangen akkorder, blir teksten deres stående. Har den bare tekst,
+  får den akkordarket fra lovsang.no. Felt og notat dere har fylt ut, blir ikke endret.
+- Hver sang på lista sier hva som skjer med den. Har biblioteket flere sanger med samme navn, hoppes sangen over, så dere
+  kan legge den inn selv. To sanger med samme navn og forskjellig artist regnes som to sanger.
+- Å hente de samme sangene en gang til lager ingen kopier.
+- Showflow henter sangene fra lovsang.no én gang for alle menighetene, rolig og i bakgrunnen. Første gang tar det omtrent
+  en halvtime. Etterpå hentes bare sanger som er nye eller endret på lovsang.no.
+- Bare administratorer og ansatte kan hente sanger, og det går ikke i demoene. Aktivitetsloggen viser hvem som hentet
+  sanger, og hvor mange.
+
 ## 1.103.0 – 5. desember 2026
 
 **Enklere for dem som er med i flere menigheter.**

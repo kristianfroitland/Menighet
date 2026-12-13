@@ -53,7 +53,8 @@ router.get('/', async (req, res) => {
         temaer,
         sok,
         valgtTema,
-        sistSjekket: status.sistSjekket,
+        // «YYYY-MM-DD HH:MM:SS» fra databasen (dateStrings); formaterDato vil ha datoen alene.
+        sistSjekket: status.sistSjekket ? String(status.sistSjekket).slice(0, 10) : null,
         resultat: req.query.ny !== undefined ? { ny: tall(req.query.ny), akkorder: tall(req.query.akkorder), felt: tall(req.query.felt), hoppet: tall(req.query.hoppet) } : null,
         ingenValgt: req.query.ingen === '1',
         opptatt: req.query.opptatt === '1',

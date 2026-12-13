@@ -22,6 +22,7 @@ const tenantsRepo = require('../src/repos/tenants');
 const sangerRepo = require('../src/repos/sanger');
 const katalogRepo = require('../src/repos/sangkatalog');
 const nb = require('../locales/nb.json');
+const { formaterDato } = require('../src/helpers');
 const lovsang = require('../src/sangkilder/lovsang');
 const felles = require('../src/sangkilder/felles');
 const kilder = require('../src/sangkilder');
@@ -389,6 +390,9 @@ async function importen() {
     const fraFor = {};
     for (const [navn, id] of Object.entries(S)) fraFor[navn] = await radFor(id);
 
+    // Siden viser når lovsang.no sist ble sjekket. Har den lokale databasen ingen status, lages en og fjernes etterpå.
+    const [[hadde]] = await pool.query('SELECT COUNT(*) AS n FROM sangkilder WHERE kilde = ?', ['lovsang']);
+    if (!hadde.n) await katalogRepo.settStatus('lovsang', { sjekket: true, feil: null });
     let server = await startServer({ SANGKILDER_AV: '' });
     try {
         const { basis } = server;
@@ -406,6 +410,9 @@ async function importen() {
             [K.annenArtist]: 'ny', [K.arkivert]: 'akkorder', [K.samtidig]: 'ny' }]);
         sjekk('det som ikke kan legges inn, kan ikke velges', rader.stengt.sort(), [K.komplett, K.tvetydig].sort());
         sjekk('teksten om opphavsrett står på siden', r.tekst.includes(nb['sangkilde.opphavsrett']), true);
+        const [[sjekket]] = await pool.query('SELECT sist_sjekket FROM sangkilder WHERE kilde = ?', ['lovsang']);
+        sjekk('når katalogen sist ble oppdatert, står som en dato', [r.tekst.includes('NaN'),
+            r.tekst.includes(formaterDato(String(sjekket.sist_sjekket).slice(0, 10), (n) => n))], [false, true]);
         r = await ansatt.hent(`${SIDE}?sok=${ORD}&tema=Jul`);
         sjekk('filter på tema', Object.keys(lesRader(r.tekst).status), [K.ny]);
         sjekk('medlem og ikke innlogget kommer ikke inn', [(await medlem.hent(SIDE)).status, (await lagOkt(basis).hent(SIDE)).status], [403, 302]);
@@ -490,6 +497,7 @@ async function importen() {
             [200, false, 404, 404]);
     } finally {
         await server.stopp();
+        if (!hadde.n) await pool.query('DELETE FROM sangkilder WHERE kilde = ?', ['lovsang']);
     }
 }
 
