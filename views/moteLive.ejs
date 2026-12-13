@@ -151,6 +151,7 @@ const TEKST = {
     ingenPunkter: <%- jsonForScript(t('live.ingenPunkter')) %>,
     mittNotatPunkt: <%- jsonForScript(t('live.mittNotatPunkt')) %>,
     neste: <%- jsonForScript(t('live.neste')) %>,
+    bolkPlass: <%- jsonForScript(t('bolk.plass')) %>,
     naEtikett: <%- jsonForScript(t('live.naEtikett')) %>,
     kunMine: <%- jsonForScript(t('live.kunMine')) %>,
     allePunkter: <%- jsonForScript(t('live.alleePunkter')) %>,
@@ -262,6 +263,11 @@ function typeIkon(typeKey) {
     return ikoner[typeKey] || '•';
 }
 
+// Bolken et punkt står i (v1.104): «Lovsang · 2 av 4».
+function bolkTekst(bolk) {
+    return TEKST.bolkPlass.replace('{bolk}', bolk.tittel).replace('{nr}', bolk.nr).replace('{antall}', bolk.antall);
+}
+
 function escapeHtml(tekst) {
     const div = document.createElement('div');
     div.textContent = tekst;
@@ -338,7 +344,18 @@ function byggListe(kjoreplanFull) {
 
     const ul = document.getElementById('live-liste-ul');
     ul.innerHTML = '';
+    let forrigeBolk = null;
     for (const punkt of kjoreplan) {
+        // Bolken som overskrift over punktene i den (v1.104). Ikke et punkt: telles ikke i markeringen under.
+        const bolkId = punkt.bolk ? punkt.bolk.id : null;
+        if (bolkId !== null && bolkId !== forrigeBolk) {
+            const overskrift = document.createElement('li');
+            overskrift.className = 'live-liste-bolk';
+            overskrift.dataset.bolkId = bolkId;
+            overskrift.textContent = punkt.bolk.tittel;
+            ul.appendChild(overskrift);
+        }
+        forrigeBolk = bolkId;
         const li = document.createElement('li');
         li.className = 'live-liste-item';
         li.dataset.punktId = punkt.id;
@@ -375,13 +392,23 @@ function oppdaterListeMarkering() {
     const rader = Array.from(listeEl.querySelectorAll('.live-liste-item'));
     const aktivIndeks = aktivtPunktId === null ? -1 : rader.findIndex((el) => el.dataset.punktId === String(aktivtPunktId));
     let aktivtElement = null;
+    // En bolk som går (den fikk innhold mens den gikk, v1.104): overskriften er markert, og det som står før, er ferdig.
+    let ferdigeFor = aktivIndeks;
+    listeEl.querySelectorAll('.live-liste-bolk').forEach((el) => {
+        const gar = aktivIndeks === -1 && aktivtPunktId !== null && el.dataset.bolkId === String(aktivtPunktId);
+        el.classList.toggle('aktiv', gar);
+        if (gar) {
+            aktivtElement = el;
+            ferdigeFor = rader.filter((rad) => el.compareDocumentPosition(rad) & Node.DOCUMENT_POSITION_PRECEDING).length;
+        }
+    });
     rader.forEach((el, i) => {
         el.classList.remove('aktiv', 'fullfort');
-        if (aktivIndeks === -1) return;
+        if (ferdigeFor === -1) return;
         if (i === aktivIndeks) {
             el.classList.add('aktiv');
             aktivtElement = el;
-        } else if (i < aktivIndeks) {
+        } else if (i < ferdigeFor) {
             el.classList.add('fullfort');
         }
     });
@@ -392,7 +419,7 @@ function oppdaterListeMarkering() {
 
     const fremdriftBar = document.getElementById('live-fremdrift-bar');
     if (fremdriftBar && rader.length > 0) {
-        const andel = aktivIndeks === -1 ? 0 : ((aktivIndeks + 1) / rader.length) * 100;
+        const andel = ferdigeFor === -1 ? 0 : ((aktivIndeks === -1 ? ferdigeFor : aktivIndeks + 1) / rader.length) * 100;
         fremdriftBar.style.width = andel + '%';
     }
 }
@@ -429,12 +456,14 @@ function visStatus(data) {
         oppdaterListeMarkering();
         return;
     }
-    if (data.aktivt.tittel === sisteVisteTittel) {
+    // Bolken over punktet hører med (v1.104): et punkt som legges til i bolken, endrer «2 av 4».
+    const visning = data.aktivt.tittel + (data.aktivt.bolk ? '\n' + bolkTekst(data.aktivt.bolk) : '');
+    if (visning === sisteVisteTittel) {
         tegnDelte(data.aktivt);
         oppdaterListeMarkering();
         return;
     }
-    sisteVisteTittel = data.aktivt.tittel;
+    sisteVisteTittel = visning;
     aktivtPunktId = data.aktivt.id;
 
     if (data.aktivt.varighetMin && data.aktivt.startetAt) {
@@ -448,6 +477,7 @@ function visStatus(data) {
     }
 
     let html = '<div class="live-na-etikett">' + typeIkon(data.aktivt.typeKey) + ' ' + escapeHtml(data.aktivt.type) + ' ' + escapeHtml(TEKST.naEtikett) + '</div>';
+    if (data.aktivt.bolk) html += '<div class="live-bolk">' + escapeHtml(bolkTekst(data.aktivt.bolk)) + '</div>';
     html += '<div class="live-tittel">' + escapeHtml(data.aktivt.tittel) + '</div>';
     if (data.aktivt.notat) {
         html += '<div class="live-notat">' + escapeHtml(data.aktivt.notat) + '</div>';

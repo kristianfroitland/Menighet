@@ -947,6 +947,7 @@
   "bolk.tom": "Aún no hay nada en el bloque.",
   "bolk.velg": "Bloque",
   "bolk.ingen": "Fuera de un bloque",
+  "bolk.plass": "{bolk} · {nr} de {antall}",
   "bolk.slettBekreft": "¿Eliminar «{tittel}» y los {n} puntos que contiene?",
   "bolk.slettBekreftEn": "¿Eliminar «{tittel}» y el {n} punto que contiene?",
   "red.lagreSomMalKnapp": "Guardar como plantilla",

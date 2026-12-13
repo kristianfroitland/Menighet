@@ -299,8 +299,10 @@ document.querySelectorAll('.kjoreplan-sorterbar').forEach(function (liste) {
         if (!flyttet) return;
         lagreRekkefolge();
     }
-    liste.addEventListener('pointerup', avslutt);
-    liste.addEventListener('pointercancel', avslutt);
+    // På dokumentet, ikke lista: raden flyttes i siden mens den dras, og da slipper nettleseren pekerfangsten. Slippes
+    // knappen utenfor lista (under kanten av skjermen), skal dragingen likevel avsluttes og lagres.
+    document.addEventListener('pointerup', avslutt);
+    document.addEventListener('pointercancel', avslutt);
 
     function lagreRekkefolge() {
         var ider = rader().map(function (rad) { return rad.dataset.punktId; });

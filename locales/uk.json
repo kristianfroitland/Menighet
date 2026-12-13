@@ -952,6 +952,7 @@
   "bolk.tom": "У блоці ще нічого немає.",
   "bolk.velg": "Блок",
   "bolk.ingen": "Не в блоці",
+  "bolk.plass": "{bolk} · {nr} з {antall}",
   "bolk.slettBekreft": "Видалити «{tittel}» і {n} пунктів у ньому?",
   "bolk.slettBekreftEn": "Видалити «{tittel}» і {n} пункт у ньому?",
   "bolk.slettBekreftFaa": "Видалити «{tittel}» і {n} пункти в ньому?",

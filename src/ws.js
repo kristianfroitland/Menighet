@@ -296,9 +296,13 @@ async function byggStatus(mote, userId, sprak, rolle) {
         };
     }
     const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
-    const aktivt = indeks !== -1 ? mote.kjoreplan[indeks] : null;
+    // En bolk som fikk innhold mens den gikk (v1.104): den vises, og står foran sitt første punkt.
+    const bolkIGang = indeks === -1 && mote.aktivBolk ? mote.aktivBolk : null;
+    const aktivt = indeks !== -1 ? mote.kjoreplan[indeks] : bolkIGang;
     let neste = null;
-    if (aktivt) {
+    if (bolkIGang) {
+        neste = mote.kjoreplan.find((k) => k.id === bolkIGang.forsteId) || null;
+    } else if (aktivt) {
         if (mote.kjoreplan[indeks + 1]) neste = mote.kjoreplan[indeks + 1];
         // Det siste punktet i øvelsen: møtet kommer etter (v1.75).
         else if (mote.forsteIMotet) neste = mote.forsteIMotet;
@@ -349,6 +353,8 @@ async function byggStatus(mote, userId, sprak, rolle) {
             rolleNavn: k.rolleNavn || [],
             mittNotat: mineNotater[k.id] || null,
             delteNotater: delte[k.id] || [],
+            // Bolken punktet står i (v1.104): { id, tittel, nr, antall }, vist over punktet.
+            bolk: k.bolk || null,
         })),
         aktivt: aktivt
             ? {
@@ -362,6 +368,7 @@ async function byggStatus(mote, userId, sprak, rolle) {
                   mittNotat: mittNotat || null,
                   delteNotater: delte[aktivt.id] || [],
                   minDeling: { alle: minDeling.alle, roller: minDeling.rolleNavn },
+                  bolk: aktivt.bolk || null,
               }
             : null,
         // typeKey er den rå DB-verdien ('sang','tale',...), uavhengig av
@@ -369,7 +376,7 @@ async function byggStatus(mote, userId, sprak, rolle) {
         // typeIkon()/typeIkonStand()), som IKKE kan gjøres ved å matche mot
         // den oversatte visningsteksten i `type` når den kan komme i hvilket
         // som helst av appens 8 språk.
-        neste: neste ? { tittel: neste.tittel, type: kjoreplanTypeNavn(neste.type, t), typeKey: neste.type } : null,
+        neste: neste ? { tittel: neste.tittel, type: kjoreplanTypeNavn(neste.type, t), typeKey: neste.type, bolk: neste.bolk || null } : null,
         // Notestativ sin leder/følger-sidetilstand — se src/standSync.js.
         // Tas med i SAMME statusmelding som alt annet (i stedet for en egen
         // kanal), slik at både live-visningen (som bare ignorerer feltet) og

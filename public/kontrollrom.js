@@ -75,7 +75,7 @@
     const el = {
         nett: $('kr-nett'), utkast: $('kr-utkast'), tom: $('kr-tom'), kontroll: $('kr-kontroll'),
         klokke: $('kr-klokke'), igjen: $('kr-igjen'), igjenEtikett: $('kr-igjen-etikett'), ferdig: $('kr-ferdig'),
-        naaEtikett: $('kr-naa-etikett'), naaTittel: $('kr-naa-tittel'), naaNeste: $('kr-naa-neste'), notat: $('kr-notat'),
+        naaEtikett: $('kr-naa-etikett'), naaBolk: $('kr-naa-bolk'), naaTittel: $('kr-naa-tittel'), naaNeste: $('kr-naa-neste'), notat: $('kr-notat'),
         juster: $('kr-juster'), liste: $('kr-liste'), stopp: $('kr-stopp'), scene: $('kr-scene'), del: $('kr-del'), neste: $('kr-neste'),
         nytt: $('kr-nytt-skjema'), nyttTittel: $('kr-nytt-tittel'), nyttMin: $('kr-nytt-min'),
         endre: $('kr-endre'), endreSkjema: $('kr-endre-skjema'), endreNavn: $('kr-endre-navn'), endreSang: $('kr-endre-sang'),
@@ -116,6 +116,14 @@
 
     const punkter = () => (data ? data.punkter : []);
     const indeks = () => (lokal ? punkter().findIndex((p) => p.id === lokal.punktId) : -1);
+    // En bolk som fikk innhold mens den gikk (v1.104, `aktivBolk` fra serveren) står foran sitt første punkt: «Neste» går
+    // dit, «Forrige» til punktet før. Indeksen til det første punktet, ellers -1. Samme regel i src/styringHandling.js.
+    const forBolk = () => {
+        const b = data && data.aktivBolk;
+        if (!b || !lokal || lokal.punktId !== b.id || indeks() !== -1) return -1;
+        return punkter().findIndex((p) => p.id === b.forsteId);
+    };
+    const bolkTekst = (b) => sett(TEKST.bolkPlass, { bolk: b.tittel, nr: b.nr, antall: b.antall });
     const kanStyre = () => !!data && punkter().length > 0 && (min || !nett || utlogget);
 
     function fraServer(d) {
@@ -138,9 +146,12 @@
 
         const p = punkter();
         const i = indeks();
+        const f = forBolk();
         const aktivt = i === -1 ? null : p[i];
-        el.naaEtikett.textContent = aktivt ? sett(TEKST.naaPunkt, { i: i + 1, n: p.length }) : TEKST.ikkeStartet;
-        el.naaTittel.textContent = aktivt ? aktivt.tittel : TEKST.trykkNeste;
+        el.naaEtikett.textContent = aktivt ? sett(TEKST.naaPunkt, { i: i + 1, n: p.length }) : f !== -1 ? '' : TEKST.ikkeStartet;
+        el.naaTittel.textContent = aktivt ? aktivt.tittel : f !== -1 ? data.aktivBolk.tittel : TEKST.trykkNeste;
+        el.naaBolk.hidden = !(aktivt && aktivt.bolk);
+        el.naaBolk.textContent = aktivt && aktivt.bolk ? bolkTekst(aktivt.bolk) : '';
         const etterOvelsen = data.videre && data.videre.punkter[0];
         // På det siste punktet i øvelsen starter «Neste» møtet, og knappen sier det (v1.75).
         const startMote = !!(aktivt && !p[i + 1] && etterOvelsen);
@@ -149,18 +160,29 @@
             : nesteTekst;
         el.naaNeste.textContent = aktivt
             ? (p[i + 1] ? sett(TEKST.neste, { tittel: p[i + 1].tittel }) : etterOvelsen ? sett(TEKST.nesteMotet, { tittel: etterOvelsen.tittel }) : TEKST.sistePunkt)
-            : '';
+            : f !== -1 ? sett(TEKST.neste, { tittel: p[f].tittel }) : '';
         el.notat.textContent = aktivt ? aktivt.notat : '';
         el.notat.hidden = !(aktivt && aktivt.notat);
         el.juster.hidden = !aktivt;
-        el.stopp.hidden = !aktivt;
+        el.stopp.hidden = !aktivt && f === -1;
 
         el.liste.textContent = '';
+        const ferdigFor = i !== -1 ? i : f;
+        let forrigeBolk = null;
         p.forEach((punkt, n) => {
+            // Bolken som overskrift over punktene i den (v1.104). Ikke en knapp: bolken kjøres gjennom punktene.
+            const bolkId = punkt.bolk ? punkt.bolk.id : null;
+            if (bolkId !== null && bolkId !== forrigeBolk) {
+                const overskrift = document.createElement('li');
+                overskrift.className = 'styring-bolk';
+                overskrift.textContent = punkt.bolk.tittel;
+                el.liste.appendChild(overskrift);
+            }
+            forrigeBolk = bolkId;
             const li = document.createElement('li');
             const knapp = document.createElement('button');
             knapp.type = 'button';
-            knapp.className = 'styring-punkt' + (n === i ? ' aktiv' : '') + (i !== -1 && n < i ? ' ferdig' : '');
+            knapp.className = 'styring-punkt' + (n === i ? ' aktiv' : '') + (ferdigFor !== -1 && n < ferdigFor ? ' ferdig' : '');
             if (n === i) knapp.setAttribute('aria-current', 'step');
             const del = (klasse, tekst) => {
                 const span = document.createElement('span');
@@ -486,8 +508,9 @@
             endret();
             return;
         }
-        if (hva === 'neste') ny = i === -1 ? p[0].id : (i < p.length - 1 ? p[i + 1].id : ny);
-        else if (hva === 'forrige') ny = i > 0 ? p[i - 1].id : ny;
+        const f = forBolk();
+        if (hva === 'neste') ny = f !== -1 ? p[f].id : i === -1 ? p[0].id : (i < p.length - 1 ? p[i + 1].id : ny);
+        else if (hva === 'forrige') ny = f > 0 ? p[f - 1].id : i > 0 ? p[i - 1].id : ny;
         else if (hva === 'sett') ny = punktId;
         else if (hva === 'stopp') ny = null;
         // Neste på siste punkt og forrige på første gjør ingenting (klokka startes ikke på nytt). Et trykk på punktet
@@ -683,9 +706,12 @@
         if (!kanal || !data || !lokal) return;
         const p = punkter();
         const i = indeks();
-        const aktivt = i === -1 ? null : { tittel: p[i].tittel, varighetMin: p[i].varighetMin || null, startetAt: tilUtc(lokal.startet) };
+        const f = forBolk();
+        // Bolken over punktet (v1.104), og en bolk som går selv (den fikk innhold mens den gikk).
+        const aktivt = i !== -1 ? { tittel: p[i].tittel, varighetMin: p[i].varighetMin || null, startetAt: tilUtc(lokal.startet), bolk: p[i].bolk || null }
+            : f !== -1 ? { tittel: data.aktivBolk.tittel, varighetMin: null, startetAt: tilUtc(lokal.startet), bolk: null } : null;
         // Etter det siste punktet i øvelsen kommer møtet (v1.75).
-        const neste = i === -1 ? (p[0] || null) : (p[i + 1] || (data.videre && data.videre.punkter[0]) || null);
+        const neste = f !== -1 ? p[f] : i === -1 ? (p[0] || null) : (p[i + 1] || (data.videre && data.videre.punkter[0]) || null);
         // `lokal`: noe herfra er ikke hos serveren, så sceneklokka skal bruke dette og ikke det den får over nettet.
         // `beskjedLokal` (v1.97): beskjeden herfra er ikke hos serveren ennå, så sceneklokka skal vise denne.
         kanal.postMessage({

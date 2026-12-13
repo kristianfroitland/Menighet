@@ -166,6 +166,16 @@ function medInnhold(punkter, id) {
 }
 
 /**
+ * Det aktive punktet er en bolk med innhold (den fikk innhold mens den gikk): `{ bolk, forsteId }`, ellers null. Den står
+ * foran sitt første punkt, så «Neste» går dit. `punkter` er hele lista, i riktig orden.
+ */
+function aktivBolk(punkter, id) {
+    if (id === null || id === undefined) return null;
+    const [bolk, forste] = medInnhold(punkter, id);
+    return erBolk(bolk) && forste ? { bolk, forsteId: forste.id } : null;
+}
+
+/**
  * ÉN regel for hvem som kan endre en bolk eller punktene i den: admin, ansatt og møteleder alt; den som har tilgangen
  * Lovsang, bare innholdet i en bolk merket «Lovsang kan fylle denne». Brukt av både rutene og malene.
  */
@@ -175,5 +185,5 @@ function kanEndre({ rolle, lovsang } = {}, bolk) {
 }
 
 module.exports = {
-    REDIGERERE, erBolk, ordne, foreldreloseIder, kjorbare, berik, minutter, nyRekkefolge, flytt, forelderIndekser, medInnhold, kanEndre,
+    REDIGERERE, erBolk, ordne, foreldreloseIder, kjorbare, berik, minutter, nyRekkefolge, flytt, forelderIndekser, medInnhold, aktivBolk, kanEndre,
 };

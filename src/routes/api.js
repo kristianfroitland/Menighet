@@ -24,6 +24,7 @@ const { pool } = require('../db');
 const usersRepo = require('../repos/users');
 const { innenfor } = require('../ratelimit');
 const meetingsRepo = require('../repos/meetings');
+const bolker = require('../bolker');
 const styringRepo = require('../repos/styring');
 const styringHandling = require('../styringHandling');
 const aktivitet = require('../aktivitet');
@@ -118,13 +119,18 @@ async function status(req, mote) {
     const start = meetingsRepo.liveStart(mote);
     const liste = meetingsRepo.livePunkter(mote);
     const i = liste.findIndex((p) => p.id === mote.aktivtPunktId);
-    const aktivt = i === -1 ? null : liste[i];
-    const neste = aktivt ? liste[i + 1] || (start.del === 'ovelse' ? mote.kjoreplan[0] : null) || null : liste[0] || null;
+    // En bolk som fikk innhold mens den gikk (v1.104): den er det som går, og «neste» er det første punktet inni.
+    const iGang = i === -1 ? bolker.aktivBolk(meetingsRepo.liveListe(mote), mote.aktivtPunktId) : null;
+    const forBolk = iGang ? liste.findIndex((p) => p.id === iGang.forsteId) : -1;
+    const aktivt = i !== -1 ? liste[i] : forBolk !== -1 ? iGang.bolk : null;
+    const etter = forBolk !== -1 ? liste.slice(forBolk) : liste.slice(i + 1);
+    // Etter øvelsen: det første som kjøres i møtet.
+    const neste = aktivt ? etter[0] || (start.del === 'ovelse' ? bolker.kjorbare(mote.kjoreplan)[0] : null) || null : liste[0] || null;
     const startet = aktivt && mote.aktivtPunktStartetAt ? Date.parse(String(mote.aktivtPunktStartetAt).replace(' ', 'T') + 'Z') : null;
     const igjenSek = aktivt && aktivt.varighetMin && startet ? Math.round((startet + aktivt.varighetMin * 60000 - naa) / 1000) : null;
     // Hvor lenge punktet har gått (v1.96): det eneste tallet for et punkt uten varighet, som en tale uten fast lengde.
     const bruktSek = aktivt && startet ? Math.max(0, Math.round((naa - startet) / 1000)) : null;
-    const etterMin = aktivt ? liste.slice(i + 1).reduce((sum, p) => sum + (p.varighetMin || 0), 0) : 0;
+    const etterMin = aktivt ? etter.reduce((sum, p) => sum + (p.varighetMin || 0), 0) : 0;
     let ferdig = '';
     if (aktivt && startet) {
         ferdig = osloKlokke(Math.max(naa, startet + (aktivt.varighetMin || 0) * 60000) + etterMin * 60000).slice(0, 5);

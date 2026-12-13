@@ -48,6 +48,12 @@ overskrift('Det som kjøres live');
     sjekk('en tom bolk kjøres som ett punkt', ider(kjTom), [1, 10, 4]);
     sjekk('en tom bolk har ingen bolk over seg', kjTom[1].bolk, undefined);
     sjekk('kjorbare muterer ikke', C.bolk, undefined);
+    // Det aktive punktet er en bolk som har fått innhold mens den gikk (Review Focus 2): den står foran sitt første punkt.
+    const ordnet = [A, B, C, E, D];
+    sjekk('aktivBolk: en bolk med innhold gir bolken og id-en til det første punktet inni', bolker.aktivBolk(ordnet, 2), { bolk: B, forsteId: 3 });
+    sjekk('aktivBolk: også når id-en er tekst', bolker.aktivBolk(ordnet, '2'), { bolk: B, forsteId: 3 });
+    sjekk('aktivBolk: et vanlig punkt, en tom bolk, en ukjent id og ingen gir null',
+        [bolker.aktivBolk(ordnet, 3), bolker.aktivBolk([A, tom, D], 10), bolker.aktivBolk(ordnet, 77), bolker.aktivBolk(ordnet, null)], [null, null, null, null]);
 }
 
 overskrift('Tiden');

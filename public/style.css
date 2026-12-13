@@ -575,6 +575,10 @@ h1 {
     font-weight: 700;
 }
 .styring-naa-tittel { font-family: var(--skrift-display); font-size: 1.9rem; line-height: 1.15; }
+.styring-naa-bolk { font-size: 0.9rem; font-weight: 600; color: var(--live-tekst-75); }
+.styring-naa-bolk[hidden] { display: none; }
+/* Bolken som overskrift over punktene i den (v1.104). */
+.styring-liste li.styring-bolk { display: block; margin: 0.8rem 0 0.3rem; padding: 0 0.3rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--live-tekst-55); }
 .styring-naa-neste { font-size: 0.9rem; color: var(--live-tekst-55); }
 
 .styring-hurtigknapper {
@@ -1256,6 +1260,14 @@ h1 {
     margin-bottom: 0.75rem;
     font-weight: 600;
 }
+.live-bolk {
+    /* Bolken over punktet som går (v1.104): «Lovsang · 2 av 4». */
+    font-size: 1.05rem;
+    letter-spacing: 0.04em;
+    color: var(--live-tekst-75);
+    margin: -0.4rem 0 0.4rem;
+    font-weight: 600;
+}
 .live-tittel {
     font-family: var(--skrift-display);
     font-weight: 700;
@@ -1294,6 +1306,17 @@ h1 {
     text-align: left;
 }
 .live-liste-ul { list-style: none; margin: 0; padding: 0; }
+/* Bolken som overskrift i lista (v1.104). Markert når bolken selv går. */
+.live-liste-bolk {
+    margin: 0.9rem 0 0.2rem;
+    padding: 0 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--live-tekst-60);
+}
+.live-liste-bolk.aktiv { color: var(--live-aksent); }
 .live-liste-item {
     display: flex;
     align-items: flex-start;
@@ -2057,6 +2080,8 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .scene-tid.snart { color: #f5c451; }
 .scene-tid.over { color: #ff5a4a; }
 .scene-punkt { margin: 1vh 0 0; font-size: clamp(1.6rem, 6vw, 5.5rem); font-weight: 700; line-height: 1.1; }
+.scene-bolk { margin: 1vh 0 0; font-size: clamp(1rem, 3vw, 2.4rem); color: rgba(255, 255, 255, 0.75); }
+.scene-bolk[hidden] { display: none; }
 .scene-neste { position: absolute; bottom: 2vh; left: 3vw; right: 3vw; margin: 0; font-size: clamp(1rem, 3vw, 2.6rem); color: rgba(255, 255, 255, 0.75); }
 .scene-kontakt { position: absolute; top: 10vh; left: 3vw; right: 3vw; margin: 0; font-size: clamp(0.9rem, 2vw, 1.5rem); color: #ffb3a8; }
 .scene-kontakt[hidden] { display: none; }
@@ -2074,6 +2099,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .scene-med-video .scene-tid { font-size: min(13vw, 40vh); }
 .scene-med-video .scene-tid.lang { font-size: min(9vw, 30vh); }
 .scene-med-video .scene-punkt { font-size: clamp(1.2rem, 2.8vw, 3rem); }
+.scene-med-video .scene-bolk { font-size: clamp(0.8rem, 1.4vw, 1.4rem); }
 .scene-med-video .scene-etikett { font-size: clamp(0.8rem, 1.4vw, 1.4rem); }
 .scene-med-video .scene-neste { left: 66vw; right: 2vw; font-size: clamp(0.9rem, 1.6vw, 1.8rem); }
 .scene-med-video .scene-kontakt { left: 66vw; right: 2vw; }

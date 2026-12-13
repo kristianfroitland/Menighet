@@ -947,6 +947,7 @@
   "bolk.tom": "Noch nichts im Block.",
   "bolk.velg": "Block",
   "bolk.ingen": "In keinem Block",
+  "bolk.plass": "{bolk} · {nr} von {antall}",
   "bolk.slettBekreft": "„{tittel}“ und die {n} Punkte darin löschen?",
   "bolk.slettBekreftEn": "„{tittel}“ und {n} Punkt darin löschen?",
   "red.lagreSomMalKnapp": "Als Vorlage speichern",

@@ -947,6 +947,7 @@
   "bolk.tom": "Ingenting i bolken ennå.",
   "bolk.velg": "Bolk",
   "bolk.ingen": "Ikke i en bolk",
+  "bolk.plass": "{bolk} · {nr} av {antall}",
   "bolk.slettBekreft": "Slette «{tittel}» og de {n} punktene i den?",
   "bolk.slettBekreftEn": "Slette «{tittel}» og {n} punkt i den?",
   "red.lagreSomMalKnapp": "Lagre som mal",

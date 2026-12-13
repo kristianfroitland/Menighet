@@ -947,6 +947,7 @@
   "bolk.tom": "Intet i blokken endnu.",
   "bolk.velg": "Blok",
   "bolk.ingen": "Ikke i en blok",
+  "bolk.plass": "{bolk} · {nr} af {antall}",
   "bolk.slettBekreft": "Slette »{tittel}« og de {n} punkter i den?",
   "bolk.slettBekreftEn": "Slette »{tittel}« og {n} punkt i den?",
   "red.lagreSomMalKnapp": "Gem som skabelon",

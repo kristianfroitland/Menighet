@@ -1656,6 +1656,88 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
+    overskrift('Bolker under møtet (v1.104): kontrollrommet, «Neste», live-statusen, «Nytt punkt» og tidsbruken');
+    // ---------------------------------------------------------------
+    {
+        const T = A.tenantId;
+        const LM = await meetingsRepo.opprett(T, { dato: '2099-10-06', tid: '11:00', tittel: 'Bolk live', notat: '' });
+        const P = M(LM);
+        const leggTil = (felter) => meetingsRepo.leggTilPunkt(T, LM, felter);
+        const velk = await leggTil({ tittel: 'Velkommen', type: 'tale', varighetMin: 3 });
+        const lovsang = await leggTil({ tittel: 'Lovsang', type: 'bolk', varighetMin: 15 });
+        const s1 = await leggTil({ tittel: 'Store Gud', type: 'sang', varighetMin: 5, bolkId: lovsang });
+        const s2 = await leggTil({ tittel: 'Hosianna', type: 'sang', varighetMin: 5, bolkId: lovsang });
+        const bonn = await leggTil({ tittel: 'Bønn', type: 'bolk', varighetMin: 4 });
+        const tale = await leggTil({ tittel: 'Tale', type: 'tale', varighetMin: 20 });
+        const aktivNa = async () => (await pool.query('SELECT aktivt_punkt_id AS a FROM meetings WHERE id = ?', [LM]))[0][0].a;
+        const handling = require('../src/styringHandling');
+        const trykk = async (h) => handling.utfor(T, await meetingsRepo.finn(T, LM), h);
+        const synk = (punktId) => admin.post(P + '/styring/synk', { csrf: csrf.admin, punktId: punktId === null ? '' : punktId, startet: '' });
+        const styringsdata = async () => { try { return JSON.parse((await admin.hent(P + '/styring/data')).tekst); } catch { return {}; } };
+        const status = async () => require('../src/ws').byggStatus(await meetingsRepo.hentForWs(LM), A.admin, 'nb');
+        const medBolk = (p) => (p && p.bolk ? [p.bolk.tittel, p.bolk.nr, p.bolk.antall] : null);
+
+        await synk(null);
+        const data = await styringsdata();
+        sjekk('kontrollrommet får det som kjøres: bolken med innhold er tatt ut, punktene inni har bolken, den tomme står',
+            (data.punkter || []).map((p) => [p.tittel, medBolk(p)]),
+            [['Velkommen', null], ['Store Gud', ['Lovsang', 1, 2]], ['Hosianna', ['Lovsang', 2, 2]], ['Bønn', null], ['Tale', null]]);
+        sjekk('...med klokkeslettene for dem, og ingen bolk som går', [data.tider && data.tider.starter, data.aktivBolk], [['11:00', '11:03', '11:08', '11:13', '11:17'], null]);
+
+        const forlop = [];
+        for (let n = 0; n < 5; n++) { await trykk('neste'); forlop.push(await aktivNa()); }
+        sjekk('«Neste» går gjennom bolken punkt for punkt, og den tomme bolken er ett punkt', forlop, [velk, s1, s2, bonn, tale]);
+        const rapport = require('../src/tidsbruk').lagRapport(await require('../src/repos/liveTider').hentForMote(T, LM), await meetingsRepo.finn(T, LM));
+        sjekk('tidsbruken: planen er det som kjøres, uten bolken med innhold, og slutten er summen av det',
+            [rapport.deler[0] && rapport.deler[0].punkter.map((p) => p.tittel), rapport.deler[0] && rapport.deler[0].slutt.plan],
+            [['Velkommen', 'Store Gud', 'Hosianna', 'Bønn', 'Tale'], '11:37']);
+
+        const tilBolken = await synk(lovsang);
+        const tilSangen = await synk(s2);
+        sjekk('synk: en bolk med innhold kan ikke settes aktiv (400), et punkt i den kan', [tilBolken.status, tilSangen.status, await aktivNa()], [400, 200, s2]);
+        let st = await status();
+        sjekk('live-statusen: det aktive punktet og lista har bolken, og «Neste» er det som kommer etter',
+            [medBolk(st.aktivt), medBolk(st.kjoreplan.find((k) => k.id === s1)), st.kjoreplan.find((k) => k.id === velk).bolk, st.neste && st.neste.tittel, medBolk(st.neste)],
+            [['Lovsang', 2, 2], ['Lovsang', 1, 2], null, 'Bønn', null]);
+
+        // «Nytt punkt» i kontrollrommet: i bolken når det som går, står i en bolk.
+        const rekke = async () => (await pool.query('SELECT tittel, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge, id', [LM]))[0].map((r) => [r.tittel, r.forelder_id]);
+        await synk(s1);
+        await admin.post(P + '/styring/nytt-punkt', { csrf: csrf.admin, tittel: 'Ekstra sang', varighetMin: 4 });
+        sjekk('«Nytt punkt» mens et punkt i bolken går: det nye står i bolken, rett etter', (await rekke()).slice(1, 5),
+            [['Lovsang', null], ['Store Gud', lovsang], ['Ekstra sang', lovsang], ['Hosianna', lovsang]]);
+        await synk(velk);
+        await admin.post(P + '/styring/nytt-punkt', { csrf: csrf.admin, tittel: 'Kunngjøring', varighetMin: 2 });
+        sjekk('...og mens et punkt utenfor går: rett etter det, utenfor bolken', (await rekke()).slice(0, 3),
+            [['Velkommen', null], ['Kunngjøring', null], ['Lovsang', null]]);
+
+        // Review Focus 2: den tomme bolken går, og får sitt første punkt.
+        await synk(bonn);
+        const fadervar = await leggTil({ tittel: 'Fadervår', type: 'annet', varighetMin: 2, bolkId: bonn });
+        st = await status();
+        sjekk('en bolk som går, får sitt første punkt: live viser bolken, og «Neste» er det nye punktet',
+            [st.aktivt && st.aktivt.id, st.aktivt && st.aktivt.tittel, st.neste && st.neste.tittel, medBolk(st.neste)], [bonn, 'Bønn', 'Fadervår', ['Bønn', 1, 1]]);
+        const dataB = await styringsdata();
+        sjekk('...kontrollrommet får vite hvilken bolk som går', dataB.aktivBolk, { id: bonn, tittel: 'Bønn', forsteId: fadervar });
+        const igjen = await synk(bonn);
+        sjekk('...og kan sende den samme tilstanden igjen uten å få 400', [igjen.status, await aktivNa()], [200, bonn]);
+        await trykk('neste');
+        sjekk('...«Neste» går til det nye punktet', await aktivNa(), fadervar);
+        await meetingsRepo.settAktivtPunkt(T, LM, bonn);
+        await trykk('forrige');
+        sjekk('...og «Forrige» fra bolken går til punktet før den', await aktivNa(), s2);
+        await synk(null);
+
+        // Kontrollrommet henter på nytt når signaturen endres: et punkt flyttet inn i en bolk endrer ikke rekkefølgen av det som
+        // kjøres (Tale står rett etter bolken), men bolken over det.
+        const forFlytt = (await styringsdata()).signatur;
+        await meetingsRepo.oppdaterPunkt(T, LM, tale, { tittel: 'Tale', type: 'tale', varighetMin: 20, bolkId: bonn });
+        const etterFlytt = await styringsdata();
+        sjekk('signaturen til kontrollrommet endres når et punkt flyttes inn i en bolk',
+            [etterFlytt.signatur !== forFlytt, medBolk((etterFlytt.punkter || []).find((p) => p.id === tale))], [true, ['Bønn', 2, 2]]);
+    }
+
+    // ---------------------------------------------------------------
     overskrift('Rekkefølgen på møtesidene');
     // ---------------------------------------------------------------
     // Testdataene må få fram alle delene: ellers er en del bare borte, og sjekken kan ikke feile på den.

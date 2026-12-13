@@ -947,6 +947,7 @@
   "bolk.tom": "Inget i blocket än.",
   "bolk.velg": "Block",
   "bolk.ingen": "Inte i ett block",
+  "bolk.plass": "{bolk} · {nr} av {antall}",
   "bolk.slettBekreft": "Ta bort ”{tittel}” och de {n} punkterna i det?",
   "bolk.slettBekreftEn": "Ta bort ”{tittel}” och {n} punkt i det?",
   "red.lagreSomMalKnapp": "Spara som mall",

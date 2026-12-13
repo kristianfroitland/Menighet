@@ -950,6 +950,7 @@
   "bolk.tom": "W bloku nic jeszcze nie ma.",
   "bolk.velg": "Blok",
   "bolk.ingen": "Poza blokiem",
+  "bolk.plass": "{bolk} · {nr} z {antall}",
   "bolk.slettBekreft": "Usunąć „{tittel}” i {n} pozycji w nim?",
   "bolk.slettBekreftEn": "Usunąć „{tittel}” i {n} pozycję w nim?",
   "bolk.slettBekreftFaa": "Usunąć „{tittel}” i {n} pozycje w nim?",

@@ -580,6 +580,56 @@ async function kjor(chromium, o) {
         sjekk('serveren tilbake: sendt', await ventPa(async () => (await aktivt()) === p3, 15000), true);
 
         // ---------------------------------------------------------------
+        overskrift('Bolker under møtet (v1.104): live, sceneklokka og kontrollrommet, også uten nett');
+        // ---------------------------------------------------------------
+        {
+            const bl = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Bolk live', notat: '' });
+            await meetingsRepo.leggTilPunkt(o.tenantId, bl, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
+            const bolk = await meetingsRepo.leggTilPunkt(o.tenantId, bl, { tittel: 'Lovsang', type: 'bolk', varighetMin: 20 });
+            const sanger = [];
+            for (const tittel of ['Sang 1', 'Sang 2', 'Sang 3', 'Sang 4']) sanger.push(await meetingsRepo.leggTilPunkt(o.tenantId, bl, { tittel, type: 'sang', varighetMin: 5, bolkId: bolk }));
+            const taleBl = await meetingsRepo.leggTilPunkt(o.tenantId, bl, { tittel: 'Tale', type: 'tale', varighetMin: 10 });
+            const aktivBl = async () => (await pool.query('SELECT aktivt_punkt_id AS a FROM meetings WHERE id = ?', [bl]))[0][0].a;
+            const plass = (nr) => nb['bolk.plass'].replace('{bolk}', 'Lovsang').replace('{nr}', nr).replace('{antall}', 4);
+            const kr = await kontekst.newPage();
+            kr.on('pageerror', (f) => konsollfeil.push(f.message));
+            await kr.goto(`${basis}${o.B}/kontrollrom/${bl}`);
+            await kr.waitForFunction(() => { const k = document.getElementById('kr-kontroll'); return k && !k.hidden && !k.disabled; }, null, { timeout: 10000 }).catch(() => null);
+            sjekk('kontrollrommet: bolken står som overskrift over sangene, og bolken selv er ingen knapp',
+                [await kr.locator('#kr-liste .styring-bolk').allTextContents(), await kr.locator('#kr-liste .styring-punkt-tittel').allTextContents()],
+                [['Lovsang'], ['Velkommen', 'Sang 1', 'Sang 2', 'Sang 3', 'Sang 4', 'Tale']]);
+            for (let n = 0; n < 3; n++) await kr.click('#kr-neste');
+            const iBolken = await ventPa(async () => (await aktivBl()) === sanger[1]);
+            sjekk('«Neste» tre ganger: den andre sangen, med bolken over', [iBolken, await kr.textContent('#kr-naa-tittel'), await kr.textContent('#kr-naa-bolk')], [true, 'Sang 2', plass(2)]);
+            const live = await kontekst.newPage();
+            live.on('pageerror', (f) => konsollfeil.push(f.message));
+            await live.goto(`${basis}${o.B}/live/${bl}`);
+            const liveBolk = await live.waitForFunction((t) => { const e = document.querySelector('#live-innhold .live-bolk'); return !!e && e.textContent === t; }, plass(2), { timeout: 8000 }).then(() => true, () => false);
+            sjekk('live viser «Lovsang · 2 av 4» over sangen, og bolken som overskrift i lista',
+                [liveBolk, await live.textContent('#live-innhold .live-tittel').catch(() => null), await live.locator('#live-liste-ul .live-liste-bolk').allTextContents()],
+                [true, 'Sang 2', ['Lovsang']]);
+            const sc = await kontekst.newPage();
+            sc.on('pageerror', (f) => konsollfeil.push(f.message));
+            await sc.goto(`${basis}${o.B}/live/${bl}/scene`);
+            const bolkPaScenen = (t) => sc.waitForFunction((x) => { const e = document.getElementById('scene-bolk'); return !!e && !e.hidden && e.textContent === x; }, t, { timeout: 8000 }).then(() => true, () => false);
+            sjekk('sceneklokka viser bolken over sangen', await bolkPaScenen(plass(2)), true);
+
+            await kontekst.setOffline(true);
+            await kr.waitForFunction((t) => { const el = document.getElementById('kr-nett'); return !el.hidden && el.textContent.startsWith(t); }, nb['kontrollrom.utenNett'], { timeout: 10000 }).catch(() => null);
+            await kr.click('#kr-neste');
+            await kr.click('#kr-neste');
+            sjekk('uten nett: kontrollrommet går videre i bolken', [await kr.textContent('#kr-naa-tittel'), await kr.textContent('#kr-naa-bolk')], ['Sang 4', plass(4)]);
+            sjekk('...og sceneklokka på maskinen følger med, med bolken', await bolkPaScenen(plass(4)), true);
+            await kr.click('#kr-neste');
+            sjekk('...og ut av den: talen, uten bolk over', [await kr.textContent('#kr-naa-tittel'), await kr.$eval('#kr-naa-bolk', (e) => e.hidden)], ['Tale', true]);
+            await kontekst.setOffline(false);
+            sjekk('nettet tilbake: talen er sendt', await ventPa(async () => (await aktivBl()) === taleBl, 15000), true);
+            await kr.close();
+            await live.close();
+            await sc.close();
+        }
+
+        // ---------------------------------------------------------------
         overskrift('Styringen går over til en annen');
         // ---------------------------------------------------------------
         const leder = await nettleser.newContext();

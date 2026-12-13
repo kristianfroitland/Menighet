@@ -116,7 +116,12 @@ function allePunkter(mote) {
  */
 function livePunkter(mote) {
     // En bolk med innhold kjøres ikke selv: punktene inni gjør det, med `bolk: { id, tittel, nr, antall }` (v1.104).
-    return bolker.kjorbare(mote.liveOvelse && mote.ovelse ? mote.ovelse.punkter : mote.kjoreplan);
+    return bolker.kjorbare(liveListe(mote));
+}
+
+/** Hele lista for det som kjøres live (møtet eller øvelsen), med bolkene: den livePunkter lages av. */
+function liveListe(mote) {
+    return mote.liveOvelse && mote.ovelse ? mote.ovelse.punkter : mote.kjoreplan;
 }
 
 /** Når det som kjøres live, begynner: { del, dato, tid }. */
@@ -738,13 +743,17 @@ async function oppdaterPunktKjapt(tenantId, meetingId, punktId, { tittel, varigh
 async function leggTilEtterAktivt(tenantId, meetingId, felter) {
     const forst = await finn(tenantId, meetingId);
     if (!forst) return;
-    // I lista som kjøres live: i øvelsen når den kjøres (v1.75).
-    const id = await leggTilPunkt(tenantId, meetingId, { ...felter, erOvelse: forst.liveOvelse });
+    // I lista som kjøres live: i øvelsen når den kjøres (v1.75). Går et punkt i en bolk, havner det nye i samme bolk,
+    // rett etter (v1.104); ellers rett etter det som går, på samme nivå (en bolk som går, får det nye etter seg).
+    const aktivt = liveListe(forst).find((p) => p.id === forst.aktivtPunktId);
+    const iBolk = aktivt && !bolker.erBolk(aktivt) ? aktivt.bolkId || null : null;
+    const id = await leggTilPunkt(tenantId, meetingId, { ...felter, erOvelse: forst.liveOvelse, ...(iBolk ? { bolkId: iBolk } : {}) });
     if (!id) return;
     const nyttPunkt = { id, erOvelse: forst.liveOvelse };
     const mote = await finn(tenantId, meetingId);
     if (!mote || mote.liveOvelse !== forst.liveOvelse) return nyttPunkt;
-    const ider = livePunkter(mote).map((p) => p.id).filter((punktId) => punktId !== id);
+    // Søsknene: dra-og-slipp-regelen i src/bolker.js flytter bare innenfor ett nivå.
+    const ider = liveListe(mote).filter((p) => (p.bolkId || null) === iBolk && p.id !== id).map((p) => p.id);
     const aktiv = ider.indexOf(mote.aktivtPunktId);
     if (aktiv !== -1) {
         ider.splice(aktiv + 1, 0, id);
@@ -885,7 +894,10 @@ async function hentForWs(meetingId) {
         'SELECT id, tittel, type, notat, varighet_min, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge, id',
         [meetingId, ovelse]
     );
-    const punkter = bolker.kjorbare(punktRader.map(somPunkt));
+    const alle = punktRader.map(somPunkt);
+    const punkter = bolker.kjorbare(alle);
+    // Det aktive punktet er en bolk som fikk innhold mens den gikk: live viser bolken, og «Neste» er det første inni.
+    const iGang = bolker.aktivBolk(alle, rad.aktivt_punkt_id);
     const rollerPerPunkt = await punktRoller.hentForPunkter(punkter.map((p) => p.id));
     // Under øvelsen: det første som kjøres i møtet, som «Neste» går over til etter det siste i øvelsen.
     const [forste] = ovelse
@@ -893,7 +905,7 @@ async function hentForWs(meetingId) {
             'SELECT id, tittel, type, notat, varighet_min, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = FALSE ORDER BY rekkefolge, id',
             [meetingId]))[0].map(somPunkt))
         : [];
-    const forsteIMotet = forste ? { tittel: forste.tittel, type: forste.type } : null;
+    const forsteIMotet = forste ? { tittel: forste.tittel, type: forste.type, bolk: forste.bolk || null } : null;
 
     // Bemanningen trengs for at hver enkelt skal kunne filtrere til SINE
     // punkter i live-visningen — uten den vet klienten ikke hvilke roller
@@ -921,6 +933,7 @@ async function hentForWs(meetingId) {
         // Hva som kjøres, og når det begynner (for «Ferdig ca.» i live-visningen).
         del: ovelse ? 'ovelse' : 'mote',
         forsteIMotet: forsteIMotet || null,
+        aktivBolk: iGang ? { id: iGang.bolk.id, tittel: iGang.bolk.tittel, type: 'bolk', notat: iGang.bolk.notat, varighetMin: iGang.bolk.varighetMin, forsteId: iGang.forsteId } : null,
         start: ovelse ? { dato: rad.ovelse_dato, tid: String(rad.ovelse_tid).slice(0, 5) } : { dato: rad.dato, tid: String(rad.tid || '').slice(0, 5) },
         tildelinger: tildelinger.map((t) => ({ roleId: t.role_id, userId: t.user_id })),
         kjoreplan: punkter.map((p) => ({
@@ -969,6 +982,7 @@ module.exports = {
     hentKopierbare,
     settOvelse,
     livePunkter,
+    liveListe,
     liveStart,
     settLiveDel,
     fjernOvelse,

@@ -7,10 +7,15 @@
  * hører til lista som kjøres). Lagrer selv; kallstedet kringkaster.
  */
 const meetingsRepo = require('./repos/meetings');
+const bolker = require('./bolker');
 
 async function utfor(tenantId, mote, handling, punktId) {
     const punktIder = meetingsRepo.livePunkter(mote).map((k) => k.id);
     const naavaerendeIndeks = punktIder.indexOf(mote.aktivtPunktId);
+    // En bolk som fikk innhold mens den gikk (v1.104), står foran sitt første punkt: «Neste» går dit, «Forrige» til
+    // punktet før bolken. Samme regel i public/kontrollrom.js.
+    const iGang = naavaerendeIndeks === -1 ? bolker.aktivBolk(meetingsRepo.liveListe(mote), mote.aktivtPunktId) : null;
+    const forBolk = iGang ? punktIder.indexOf(iGang.forsteId) : -1;
     let ny = mote.aktivtPunktId;
     if (handling === 'sett-aktiv') {
         // Punktet MÅ tilhøre lista som kjøres. Uten sjekken kunne en id fra et annet møte (også en annen tenants)
@@ -19,17 +24,21 @@ async function utfor(tenantId, mote, handling, punktId) {
         if (!Number.isInteger(onsket) || !punktIder.includes(onsket)) return undefined;
         ny = onsket;
     } else if (handling === 'neste') {
-        if (naavaerendeIndeks === -1 && punktIder.length > 0) {
+        const forsteIMotet = bolker.kjorbare(mote.kjoreplan)[0];
+        if (forBolk !== -1) {
+            ny = punktIder[forBolk];
+        } else if (naavaerendeIndeks === -1 && punktIder.length > 0) {
             ny = punktIder[0];
         } else if (naavaerendeIndeks !== -1 && naavaerendeIndeks < punktIder.length - 1) {
             ny = punktIder[naavaerendeIndeks + 1];
-        } else if (mote.liveOvelse && mote.kjoreplan.length > 0) {
-            // Etter det siste punktet i øvelsen går «Neste» rett over til møtet og starter det første punktet (v1.76).
+        } else if (mote.liveOvelse && forsteIMotet) {
+            // Etter det siste punktet i øvelsen går «Neste» rett over til møtet og starter det første som kjøres (v1.76).
             await meetingsRepo.settLiveDel(tenantId, mote.id, false);
-            ny = mote.kjoreplan[0].id;
+            ny = forsteIMotet.id;
         }
     } else if (handling === 'forrige') {
-        if (naavaerendeIndeks > 0) ny = punktIder[naavaerendeIndeks - 1];
+        if (forBolk > 0) ny = punktIder[forBolk - 1];
+        else if (naavaerendeIndeks > 0) ny = punktIder[naavaerendeIndeks - 1];
     } else if (handling === 'stopp') {
         ny = null;
     } else {

@@ -828,7 +828,9 @@ router.get('/:id/styring', (req, res) => {
 function styringSignatur(mote) {
     // Med beskjeden på sceneklokka (v1.97): sendt fra et annet kontrollrom, henter dette den på nytt.
     return crypto.createHash('sha1').update(JSON.stringify([mote.aktivtPunktId, mote.aktivtPunktStartetAt, mote.liveOvelse,
-        meetingsRepo.livePunkter(mote).map((p) => [p.id, p.tittel, p.varighetMin, p.notat]), mote.sceneBeskjed ? mote.sceneBeskjed.id : null])).digest('hex');
+        // Bolken over hvert punkt (v1.104): et punkt flyttet inn i en bolk endrer ikke rekkefølgen, men det som vises.
+        meetingsRepo.livePunkter(mote).map((p) => [p.id, p.tittel, p.varighetMin, p.notat, p.bolk ? [p.bolk.id, p.bolk.tittel] : null]),
+        mote.sceneBeskjed ? mote.sceneBeskjed.id : null])).digest('hex');
 }
 
 // Hvert andre sekund eller så fra siden: «jeg er her», og hvem som styrer. Se src/repos/styring.js.
@@ -862,6 +864,10 @@ function styringData(req, res, mote) {
     const t = res.locals.t;
     const start = meetingsRepo.liveStart(mote);
     const liste = meetingsRepo.livePunkter(mote);
+    // Bolkene (v1.104): `liste` er det som kjøres, og punktene i en bolk har `bolk`. En bolk som fikk innhold mens den
+    // gikk, står foran sitt første punkt (`aktivBolk`), som i src/styringHandling.js.
+    const iGang = bolker.aktivBolk(meetingsRepo.liveListe(mote), mote.aktivtPunktId);
+    const motetsPunkter = bolker.kjorbare(mote.kjoreplan);
     return {
         ok: true,
         mote: { id: mote.id, navn: mote.tittel || formaterDato(mote.dato, t), tittel: mote.tittel || '', dato: mote.dato, tid: mote.tid },
@@ -875,18 +881,21 @@ function styringData(req, res, mote) {
             id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
             // En sang fra biblioteket har tittelen derfra; den endres i biblioteket, ikke her.
             sang: !!p.sangId,
+            bolk: p.bolk || null,
         })),
         tider: punktTider(start.tid, liste),
         // Når øvelsen kjøres: møtet som kommer etter, så «Neste» på det siste punktet kan gå rett over, også uten nett.
         videre: start.del === 'ovelse' ? {
             del: 'mote',
             start: { dato: mote.dato, tid: mote.tid },
-            punkter: mote.kjoreplan.map((p) => ({
+            punkter: motetsPunkter.map((p) => ({
                 id: p.id, tittel: p.tittel, type: kjoreplanTypeNavn(p.type, t), varighetMin: p.varighetMin || null, notat: p.notat || '',
+                bolk: p.bolk || null,
             })),
-            tider: punktTider(mote.tid, mote.kjoreplan),
+            tider: punktTider(mote.tid, motetsPunkter),
         } : null,
         aktivtPunktId: mote.aktivtPunktId,
+        aktivBolk: iGang ? { id: iGang.bolk.id, tittel: iGang.bolk.tittel, forsteId: iGang.forsteId } : null,
         startet: mote.aktivtPunktId === null ? null : mote.aktivtPunktStartetAt,
         // Beskjeden som står på sceneklokka nå (v1.97).
         sceneBeskjed: mote.sceneBeskjed || null,
@@ -948,13 +957,16 @@ router.post('/:id/styring/synk', async (req, res) => {
     // Møtet eller øvelsen (v1.75): også en del av tilstanden. Uten `del` gjelder den som kjøres nå.
     const onsketDel = req.body.del === 'ovelse' ? true : req.body.del === 'mote' ? false : mote.liveOvelse;
     if (onsketDel && !mote.ovelse) return res.status(400).json({ ok: false });
-    const liste = onsketDel ? mote.ovelse.punkter : mote.kjoreplan;
+    // Det som kjøres (v1.104): en bolk med innhold er ikke med, punktene inni er det.
+    const liste = bolker.kjorbare(onsketDel ? mote.ovelse.punkter : mote.kjoreplan);
     const raa = req.body.punktId;
     let punktId = null;
     if (raa !== undefined && raa !== null && raa !== '') {
         punktId = Number(raa);
-        // Bare et punkt i lista som kjøres, som «sett aktiv» i styringen.
-        if (!Number.isInteger(punktId) || !liste.some((p) => p.id === punktId)) return res.status(400).json({ ok: false });
+        // Bare et punkt i lista som kjøres, som «sett aktiv» i styringen. Unntak: punktet som går nå, sendt på nytt (en bolk
+        // som har fått innhold mens den gikk); da er det ingen endring.
+        const somFor = punktId === mote.aktivtPunktId && onsketDel === mote.liveOvelse;
+        if (!Number.isInteger(punktId) || !(somFor || liste.some((p) => p.id === punktId))) return res.status(400).json({ ok: false });
     }
     if (onsketDel !== mote.liveOvelse) {
         await meetingsRepo.settLiveDel(req.tenant.id, mote.id, onsketDel);

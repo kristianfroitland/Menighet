@@ -947,6 +947,7 @@
   "bolk.tom": "Nothing in this section yet.",
   "bolk.velg": "Section",
   "bolk.ingen": "Not in a section",
+  "bolk.plass": "{bolk} · {nr} of {antall}",
   "bolk.slettBekreft": "Delete “{tittel}” and the {n} items in it?",
   "bolk.slettBekreftEn": "Delete “{tittel}” and the {n} item in it?",
   "red.lagreSomMalKnapp": "Save as template",

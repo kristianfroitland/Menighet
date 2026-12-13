@@ -196,6 +196,30 @@ async function main() {
         sjekk('...og «neste» på det siste går rett over til møtet', [r.json.del, r.json.punkt, await tilstand()], ['mote', 'Velkommen', { punkt: p1, ovelse: 0 }]);
         await api(A, 'live/stopp', { nokkel, metode: 'POST' });
 
+        overskrift('Bolker (v1.104): det som kjøres');
+        {
+            const bm = await meetingsRepo.opprett(A.tenantId, { dato: leggTilDager(idag, 2), tid: '11:00', tittel: 'Med bolk', notat: '' });
+            const lovsang = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15 });
+            const s1 = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Store Gud', type: 'sang', varighetMin: 5, bolkId: lovsang });
+            await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Hosianna', type: 'sang', varighetMin: 5, bolkId: lovsang });
+            await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Tale', type: 'tale', varighetMin: 20 });
+            await meetingsRepo.settOvelse(A.tenantId, bm, { dato: leggTilDager(idag, 2), tid: '09:00' });
+            await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
+            await meetingsRepo.settLiveDel(A.tenantId, bm, true);
+            const aktivBm = async () => (await pool.query('SELECT aktivt_punkt_id AS a FROM meetings WHERE id = ?', [bm]))[0][0].a;
+            r = await api(A, `live/neste?mote=${bm}`, { nokkel, metode: 'POST' });
+            sjekk('i øvelsen: «neste» etter det siste er det første som kjøres i møtet, ikke bolken', [r.json && r.json.punkt, r.json && r.json.neste], ['Lydsjekk', 'Store Gud']);
+            r = await api(A, `live/neste?mote=${bm}`, { nokkel, metode: 'POST' });
+            sjekk('...og går over til det', [r.json && r.json.del, r.json && r.json.punkt, r.json && r.json.antall, await aktivBm()], ['mote', 'Store Gud', 3, s1]);
+            // Bolken går og får innhold mens den går (Review Focus 2).
+            await meetingsRepo.settAktivtPunkt(A.tenantId, bm, lovsang);
+            r = await api(A, `live?mote=${bm}`, { nokkel });
+            sjekk('en bolk med innhold som går: statusen viser bolken, og «neste» er det første punktet inni', [r.json && r.json.punkt, r.json && r.json.neste], ['Lovsang', 'Store Gud']);
+            r = await api(A, `live/neste?mote=${bm}`, { nokkel, metode: 'POST' });
+            sjekk('...og «neste» går dit', [r.json && r.json.punkt, await aktivBm()], ['Store Gud', s1]);
+            await api(A, `live/stopp?mote=${bm}`, { nokkel, metode: 'POST' });
+        }
+
         overskrift('Valg av møte');
         r = await api(A, `live?mote=${imorgen}`, { nokkel });
         sjekk('?mote= velger et annet møte i organisasjonen', [r.status, r.json.mote.tittel], [200, 'I morgen']);
