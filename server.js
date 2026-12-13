@@ -568,6 +568,21 @@ function ryddBesok() {
 setTimeout(somLeder(ryddBesok), 6 * 60 * 1000).unref();
 setInterval(somLeder(ryddBesok), SYNK_INTERVALL_MS).unref();
 
+// Sangkatalogen (v1.105, src/sangkilder/katalog.js): henter sangbibliotek som lovsang.no rolig, én gang for alle
+// organisasjonene. Sjekkes hver time, men gjør noe bare når kilden ikke er sjekket de siste 20 timene.
+function kjorSangkatalog() {
+    require('./src/sangkilder/katalog')
+        .oppdaterAlle()
+        .then((runder) => {
+            for (const r of runder) {
+                console.log(`Sangkatalogen ${r.kilde}: ${r.hentet} hentet, ${r.feil} feilet, ${r.borte} borte${r.stoppet ? ` (stoppet: ${r.stoppet})` : ''}.`);
+            }
+        })
+        .catch((feil) => console.error('Sangkatalogen feilet:', feil.message));
+}
+setTimeout(somLeder(kjorSangkatalog), 7 * 60 * 1000).unref();
+setInterval(somLeder(kjorSangkatalog), SYNK_INTERVALL_MS).unref();
+
 /**
  * Sier fra hvis skjemaet ikke er oppdatert.
  *

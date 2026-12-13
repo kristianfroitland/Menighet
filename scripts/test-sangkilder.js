@@ -14,8 +14,13 @@
  * med «zz-sk-», og organisasjonene slug som begynner med «zz-sk-»; begge slettes etterpå.
  */
 require('dotenv').config();
+const crypto = require('crypto');
+const { pool } = require('../src/db');
+const usersRepo = require('../src/repos/users');
 const lovsang = require('../src/sangkilder/lovsang');
 const felles = require('../src/sangkilder/felles');
+const kilder = require('../src/sangkilder');
+const katalog = require('../src/sangkilder/katalog');
 const { lagTeller } = require('./testhjelp');
 
 const teller = lagTeller();
@@ -168,9 +173,152 @@ async function hentSangen() {
     sjekk('tekstfil på et annet nettsted hentes ikke', [feil !== null, kall.includes('https://ondsinnet.example/sang.txt')], [true, false]);
 }
 
+const PREFIKS = 'zz-sk-';
+const MERKE = crypto.randomBytes(3).toString('hex');
+
+async function ryddBort() {
+    await pool.query('DELETE FROM sangkatalog WHERE kilde LIKE ? OR kilde_id LIKE ?', [PREFIKS + '%', PREFIKS + '%']);
+    await pool.query('DELETE FROM sangkilder WHERE kilde LIKE ?', [PREFIKS + '%']);
+    const [rader] = await pool.query('SELECT id FROM tenants WHERE slug LIKE ?', [PREFIKS + '%']);
+    for (const r of rader) {
+        await pool.query('DELETE FROM feillogg WHERE siste_tenant_id = ?', [r.id]);
+        await pool.query('DELETE FROM tenants WHERE id = ?', [r.id]);
+    }
+    const [kontoer] = await pool.query('SELECT id FROM kontoer WHERE epost LIKE ?', [`%@${PREFIKS}%`]);
+    await usersRepo.ryddKontoer({ bare: kontoer.map((k) => k.id) });
+}
+
+/** Et oppdiktet lovsang.no: sitemap, sider og tekstfiler som kan endres underveis, og hver adresse som ble hentet. */
+function falsktNettsted() {
+    const n = {
+        sanger: {}, // kildeId -> { endret, tittel, tekst, feil }
+        kall: [],
+        stoppVed: null,
+        async hent(adresse) {
+            n.kall.push(adresse);
+            if (n.stoppVed && adresse.includes(n.stoppVed)) {
+                const f = new Error('svarte 429');
+                f.stopp = true;
+                throw f;
+            }
+            if (adresse.endsWith('/sitemap.xml')) {
+                return '<urlset>' + Object.entries(n.sanger).map(([id, s]) =>
+                    `<url><loc>https://www.lovsang.no/sang/${id}</loc>${s.endret ? `<lastmod>${s.endret}</lastmod>` : ''}</url>`).join('') + '</urlset>';
+            }
+            const side = adresse.match(/\/sang\/(.+)$/);
+            if (side && n.sanger[side[1]]) {
+                if (n.sanger[side[1]].feil) throw new Error('svarte 500');
+                return `<h1 class="dm-page-title">${n.sanger[side[1]].tittel}</h1><div>Tema:</div><a href="/sanger/jul">Jul</a>`
+                    + `<script>initializeSongPage("https://cdn.prod.website-files.com/x/${side[1]}.txt")</script>`;
+            }
+            const fil = adresse.match(/\/x\/(.+)\.txt$/);
+            if (fil && n.sanger[fil[1]]) return n.sanger[fil[1]].tekst;
+            throw new Error('ukjent adresse ' + adresse);
+        },
+        sang(id, tittel, endret, ekstra = '') {
+            n.sanger[id] = { tittel, endret, tekst: `${tittel}\nPrøvebandet\nKey: D\nT/m: Ola Nordmann\n${ekstra ? ekstra + '\n' : ''}\nVers 1:\n[D]Oppdiktet ${tittel}` };
+        },
+    };
+    return n;
+}
+
+async function katalogen() {
+    overskrift('Katalogen');
+    const kilde = { ...lovsang, navn: `${PREFIKS}${MERKE}` };
+    const nett = falsktNettsted();
+    let pauser = 0;
+    const valg = { hent: nett.hent, vent: async () => { pauser++; } };
+    const rader = async () => (await pool.query('SELECT * FROM sangkatalog WHERE kilde = ? ORDER BY kilde_id', [kilde.navn]))[0];
+    const kjor = async () => {
+        nett.kall = [];
+        return katalog.oppdaterKilde(kilde, valg);
+    };
+
+    nett.sang('a-sang', 'Alfa', '2024-01-01T00:00:00Z', 'Tempo: 72\nTime: 6/8');
+    nett.sang('b-sang', 'Beta', '2024-01-01T00:00:00Z');
+    let r = await kjor();
+    let alle = await rader();
+    sjekk('to nye sanger hentes', [r.hentet, r.feil, r.stoppet, alle.map((x) => x.kilde_id)], [2, 0, null, ['a-sang', 'b-sang']]);
+    sjekk('feltene og akkordarket lagres', [alle[0].tittel, alle[0].artist, alle[0].toneart, alle[0].tempo_bpm, alle[0].taktart, alle[0].laatskriver,
+        JSON.parse(alle[0].tema), alle[0].chordpro, alle[0].lenke, alle[0].endret_hos_kilde],
+    ['Alfa', 'Prøvebandet', 'D', 72, '6/8', 'Ola Nordmann', ['Jul'], '{key: D}\n\n{comment: Vers 1}\n[D]Oppdiktet Alfa\n',
+        'https://www.lovsang.no/sang/a-sang', '2024-01-01T00:00:00Z']);
+    sjekk('en pause etter hver forespørsel', pauser, 5);
+
+    r = await kjor();
+    sjekk('uendret i sitemap: bare sitemap hentes', [r.hentet, nett.kall.length], [0, 1]);
+
+    nett.sang('b-sang', 'Beta ny', '2025-02-02T00:00:00Z');
+    r = await kjor();
+    alle = await rader();
+    sjekk('endret i sitemap: bare den hentes igjen', [r.hentet, nett.kall.filter((k) => k.includes('/sang/')), alle[1].tittel],
+        [1, ['https://www.lovsang.no/sang/b-sang'], 'Beta ny']);
+
+    nett.sanger['a-sang'].endret = '2025-03-03T00:00:00Z';
+    nett.sanger['a-sang'].feil = true;
+    r = await kjor();
+    alle = await rader();
+    sjekk('en sang som feiler, beholder den gamle dataen og får feilen', [r.hentet, r.feil, alle[0].tittel, alle[0].endret_hos_kilde, Boolean(alle[0].feil)],
+        [0, 1, 'Alfa', '2024-01-01T00:00:00Z', true]);
+    nett.sanger['a-sang'].feil = false;
+    r = await kjor();
+    alle = await rader();
+    sjekk('neste gang prøves den igjen, og feilen er borte', [r.hentet, alle[0].endret_hos_kilde, alle[0].feil], [1, '2025-03-03T00:00:00Z', null]);
+
+    nett.sang('c-sang', 'Gamma', '2024-01-01T00:00:00Z');
+    await kjor();
+    const sitemap = nett.sanger;
+    nett.sanger = {};
+    r = await kjor();
+    sjekk('tomt sitemap: ingenting merkes borte', [r.borte, Boolean(r.stoppet), (await rader()).filter((x) => x.borte).length], [0, true, 0]);
+    nett.sanger = { 'a-sang': sitemap['a-sang'] };
+    r = await kjor();
+    sjekk('sitemap med under halvparten: ingenting merkes borte', [r.borte, Boolean(r.stoppet)], [0, true]);
+    nett.sanger = { 'a-sang': sitemap['a-sang'], 'b-sang': sitemap['b-sang'] };
+    r = await kjor();
+    alle = await rader();
+    sjekk('en sang som er borte fra sitemap, merkes borte', [r.borte, alle.map((x) => Boolean(x.borte))], [1, [false, false, true]]);
+    nett.sanger = sitemap;
+    r = await kjor();
+    alle = await rader();
+    sjekk('kommer den tilbake, hentes den igjen', [r.hentet, alle.map((x) => Boolean(x.borte))], [1, [false, false, false]]);
+
+    nett.sang('d-sang', 'Delta', '2024-01-01T00:00:00Z');
+    nett.sang('e-sang', 'Epsilon', '2024-01-01T00:00:00Z');
+    nett.stoppVed = '/sang/d-sang';
+    r = await kjor();
+    sjekk('429 stopper runden', [r.hentet, Boolean(r.stoppet), nett.kall.some((k) => k.includes('e-sang'))], [0, true, false]);
+    nett.stoppVed = null;
+
+    overskrift('Bakgrunnsjobben');
+    await pool.query('DELETE FROM sangkilder WHERE kilde = ?', [kilde.navn]);
+    let runder = await katalog.oppdaterAlle({ ...valg, kilder: [kilde] });
+    sjekk('første gang hentes det som mangler', runder.map((x) => [x.kilde, x.hentet]), [[kilde.navn, 2]]);
+    runder = await katalog.oppdaterAlle({ ...valg, kilder: [kilde] });
+    sjekk('innen 20 timer gjør den ingenting', runder, []);
+    const [[status]] = await pool.query('SELECT sist_sjekket IS NOT NULL AS sjekket, sist_feil FROM sangkilder WHERE kilde = ?', [kilde.navn]);
+    sjekk('når kilden sist ble sjekket, står i databasen', [status.sjekket, status.sist_feil], [1, null]);
+
+    const forrige = process.env.SANGKILDER_AV;
+    process.env.SANGKILDER_AV = 'alle';
+    sjekk('SANGKILDER_AV=alle slår av alle kildene', kilder.aktive().length, 0);
+    process.env.SANGKILDER_AV = 'lovsang';
+    sjekk('SANGKILDER_AV=lovsang slår av lovsang.no', [kilder.aktive().some((k) => k.navn === 'lovsang'), kilder.finn('lovsang')], [false, null]);
+    process.env.SANGKILDER_AV = '';
+    sjekk('uten SANGKILDER_AV er lovsang.no på', kilder.finn('lovsang') && kilder.finn('lovsang').navn, 'lovsang');
+    if (forrige === undefined) delete process.env.SANGKILDER_AV;
+    else process.env.SANGKILDER_AV = forrige;
+}
+
 async function main() {
     leseren();
     await hentSangen();
+    await ryddBort();
+    try {
+        await katalogen();
+    } finally {
+        await ryddBort();
+    }
     return oppsummer();
 }
 

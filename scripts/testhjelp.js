@@ -135,7 +135,8 @@ async function startServer(env = {}) {
     const logg = process.env.TEST_SERVERLOGG;
     const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
         // LYS_UTGAVER_URL tom (v1.100): en test skal aldri hente utgavene av Lys fra lys.wlg.no, med mindre den peker til sin egen.
-        env: Object.assign({}, process.env, { PORT: String(port), FEILLOGG_FLUSH_MS: '100', LYS_UTGAVER_URL: '' }, env),
+        // SANGKILDER_AV=alle (v1.105): en test skal aldri hente fra lovsang.no; test-sangkilder slår kildene på selv.
+        env: Object.assign({}, process.env, { PORT: String(port), FEILLOGG_FLUSH_MS: '100', LYS_UTGAVER_URL: '', SANGKILDER_AV: 'alle' }, env),
         stdio: logg ? ['ignore', fs.openSync(logg, 'w'), fs.openSync(logg, 'a')] : 'ignore',
     });
     if (!(await ventPaaServer(basis))) {
