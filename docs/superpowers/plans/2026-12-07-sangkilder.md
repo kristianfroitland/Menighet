@@ -18,7 +18,7 @@ importside under `/admin-sanger/hent` som bare leser katalogen og fyller inn det
 - Ingen bokstavelig tekst i maler eller serverkode: alt i `locales/*.json` (åtte språk, samme nøkler og plassholdere).
 - En ny tidsjobb pakkes i `somLeder`. En ny side får `kreverModul('sanger')`, `<main id="innhold">` og hopplenken.
 - Stengt i demoene (`DEMO_SPERRET`) og skjult i menyen der.
-- Ingen test henter fra lovsang.no (`SANGKILDER_AV=alle` i `startServer`). Testene bruker bare oppdiktet tekst.
+- Ingen test henter fra lovsang.no (`SANGKATALOG_HENTING=av` i `startServer`). Testene bruker bare oppdiktet tekst.
 - Henting bare til `www.lovsang.no`, `lovsang.no` og `cdn.prod.website-files.com`, via `tryggHenting.hentTrygt`.
 
 ## Review Focus
@@ -57,7 +57,7 @@ importside under `/admin-sanger/hent` som bare leser katalogen og fyller inn det
 
 - [ ] Testene (DB, i prosessen, falsk `hent`): nye sanger lagres; samme `endret` henter ingenting; ny `endret` henter
       igjen; borte merkes; tomt eller halvt sitemap merker ingenting; 429 stopper; feil lagres og gammel data står.
-- [ ] Migrering, repo og jobb. `somLeder` i server.js, `SANGKILDER_AV: 'alle'` i `startServer`.
+- [ ] Migrering, repo og jobb. `somLeder` i server.js, `SANGKATALOG_HENTING: 'av'` i `startServer`.
 - [ ] Commit.
 
 ### Task 3: Importsiden

@@ -58,6 +58,7 @@
         <p class="forklaring"><%= t('sang.forklaring') %></p>
 
         <p class="undertekst" style="margin-bottom:1rem;">
+            <% if (kanHenteSanger) { %><a href="<%= tenant.basePath %>/admin-sanger/hent"><%= t('sangkilde.tittel') %> →</a> · <% } %>
             <a href="<%= tenant.basePath %>/admin-sanger/rapport"><%= t('rapport.tittel') %> →</a>
         </p>
 

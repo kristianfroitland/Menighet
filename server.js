@@ -278,6 +278,8 @@ tenantRouter.use('/admin-merkevare', require('./src/routes/adminMerkevare'));
 tenantRouter.use('/admin-url', require('./src/routes/adminUrl'));
 tenantRouter.use('/admin-kalender', kreverModul('moter'), require('./src/routes/adminKalender'));
 tenantRouter.use('/admin-maler', kreverModul('kjoreplan'), require('./src/routes/adminMaler'));
+// Før /admin-sanger (v1.105): «Hent sanger fra sangbibliotek», se src/sangkilder/.
+tenantRouter.use('/admin-sanger/hent', kreverModul('sanger'), require('./src/routes/adminSangkilder'));
 tenantRouter.use('/admin-sanger', kreverModul('sanger'), require('./src/routes/adminSanger'));
 tenantRouter.use('/notestativ', kreverModul('sanger'), require('./src/routes/notestativ'));
 tenantRouter.use('/design', kreverModul('design'), require('./src/routes/design'));
@@ -570,7 +572,9 @@ setInterval(somLeder(ryddBesok), SYNK_INTERVALL_MS).unref();
 
 // Sangkatalogen (v1.105, src/sangkilder/katalog.js): henter sangbibliotek som lovsang.no rolig, én gang for alle
 // organisasjonene. Sjekkes hver time, men gjør noe bare når kilden ikke er sjekket de siste 20 timene.
+// SANGKATALOG_HENTING=av (testene, scripts/testhjelp.js) slår av hentingen; SANGKILDER_AV skjuler også kilden.
 function kjorSangkatalog() {
+    if (process.env.SANGKATALOG_HENTING === 'av') return;
     require('./src/sangkilder/katalog')
         .oppdaterAlle()
         .then((runder) => {

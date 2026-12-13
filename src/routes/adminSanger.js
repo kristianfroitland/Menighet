@@ -11,6 +11,7 @@ const { formaterDato } = require('../helpers');
 const { tilCsv } = require('../eksport');
 const arrRepo = require('../repos/arrangementer');
 const { visFeil } = require('../feilside');
+const sangkilder = require('../sangkilder');
 
 router.use(kreverAnsattEllerHoyere);
 
@@ -313,6 +314,8 @@ router.get('/', async (req, res) => {
         lagret: req.query.lagret === '1',
         formaterDato,
         maksMb: vedlegg.MAKS_MB,
+        // «Hent sanger fra sangbibliotek» (v1.105): ikke i en demo, og bare når en kilde er på.
+        kanHenteSanger: !req.tenant.demo && sangkilder.aktive().length > 0,
         csrf: sikreCsrf(req),
         aktivFane: 'sanger',
     });

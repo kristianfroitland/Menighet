@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('sangkilde.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('sangkilde.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/admin-sanger"><%= t('sang.tittelSide') %></a></p>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <% if (resultat) { %>
+        <div class="melding"><%= t('sangkilde.resultat', { ny: resultat.ny, akkorder: resultat.akkorder, felt: resultat.felt }) %><% if (resultat.hoppet > 0) { %> <%= t('sangkilde.hoppetOver', { antall: resultat.hoppet }) %><% } %></div>
+    <% } %>
+    <% if (ingenValgt) { %><div class="melding feil"><%= t('sangkilde.ingenValgt') %></div><% } %>
+    <% if (opptatt) { %><div class="melding feil"><%= t('sangkilde.opptatt') %></div><% } %>
+
+    <div class="kort">
+        <h2><%= t('sangkilde.fra', { kilde: kilde.visningsnavn }) %></h2>
+        <p class="forklaring"><%= t('sangkilde.forklaring') %></p>
+        <p class="hjelpetekst"><%= t('sangkilde.opphavsrett') %></p>
+        <% if (sistSjekket) { %>
+            <p class="hjelpetekst"><%= t('sangkilde.sistSjekket', { dato: formaterDato(sistSjekket, t) }) %> · <a href="<%= kilde.nettsted %>" target="_blank" rel="noopener"><%= kilde.visningsnavn %></a></p>
+        <% } %>
+
+        <form method="get" action="<%= tenant.basePath %>/admin-sanger/hent" class="sang-sok-skjema sangkilde-filter">
+            <% if (kilder.length > 1) { %>
+                <select name="kilde" aria-label="<%= t('sangkilde.velgKilde') %>">
+                    <% kilder.forEach(function (k) { %>
+                        <option value="<%= k.navn %>"<% if (k.navn === kilde.navn) { %> selected<% } %>><%= k.visningsnavn %></option>
+                    <% }); %>
+                </select>
+            <% } else { %>
+                <input type="hidden" name="kilde" value="<%= kilde.navn %>">
+            <% } %>
+            <input type="search" name="sok" value="<%= sok %>" placeholder="<%= t('sang.sok') %>" aria-label="<%= t('sang.sok') %>">
+            <% if (temaer.length) { %>
+                <select name="tema" aria-label="<%= t('sangkilde.tema') %>">
+                    <option value=""><%= t('sangkilde.alleTema') %></option>
+                    <% temaer.forEach(function (navn) { %>
+                        <option value="<%= navn %>"<% if (navn === valgtTema) { %> selected<% } %>><%= navn %></option>
+                    <% }); %>
+                </select>
+            <% } %>
+            <button type="submit" class="knapp liten"><%= t('sang.sokKnapp') %></button>
+        </form>
+
+        <% if (antallIKatalogen === 0) { %>
+            <div class="tom-tilstand"><%= t('sangkilde.tom', { kilde: kilde.visningsnavn }) %></div>
+        <% } else if (planer.length === 0) { %>
+            <div class="tom-tilstand"><%= t('sang.ingenTreff') %></div>
+        <% } else { %>
+            <form method="post" action="<%= tenant.basePath %>/admin-sanger/hent">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="kilde" value="<%= kilde.navn %>">
+                <input type="hidden" name="sok" value="<%= sok %>">
+                <input type="hidden" name="tema" value="<%= valgtTema %>">
+
+                <label class="sangkilde-velg-alle"><input type="checkbox" id="velgAlle"> <%= t('sangkilde.velgAlle') %></label>
+
+                <% var STATUS = { ny: t('sangkilde.statusNy'), akkorder: t('sangkilde.statusAkkorder'), felt: t('sangkilde.statusFelt'),
+                                  har: t('sangkilde.statusHar'), tvetydig: t('sangkilde.statusTvetydig') }; %>
+                <ul class="mote-liste sangkilde-liste">
+                    <% planer.forEach(function (p) { var s = p.sang; var kan = p.status !== 'har' && p.status !== 'tvetydig'; %>
+                        <li class="mote-rad" data-katalog="<%= s.id %>" data-status="<%= p.status %>">
+                            <label class="sangkilde-rad">
+                                <% if (kan) { %>
+                                    <input type="checkbox" name="valgt" value="<%= s.id %>">
+                                <% } else { %>
+                                    <input type="checkbox" name="valgt" value="<%= s.id %>" disabled>
+                                <% } %>
+                                <span>
+                                    <span class="mote-tittel"><%= s.tittel %></span>
+                                    <span class="mote-dato-liten">
+                                        <% if (s.artist) { %><%= s.artist %><% } %><% if (s.toneart) { %> · <%= s.toneart %><% } %><% if (s.tempoBpm) { %> · ♩ <%= s.tempoBpm %><% } %><% if (s.taktart) { %> · <%= s.taktart %><% } %>
+                                    </span>
+                                </span>
+                            </label>
+                            <div class="rad-knapper">
+                                <span class="tag sangkilde-<%= p.status %>"><%= STATUS[p.status] %></span>
+                                <a href="<%= s.lenke %>" target="_blank" rel="noopener" class="hjelpetekst"><%= kilde.visningsnavn %> ↗</a>
+                            </div>
+                        </li>
+                    <% }); %>
+                </ul>
+
+                <button type="submit" class="knapp utvidet"><%= t('sangkilde.leggInn') %></button>
+            </form>
+        <% } %>
+    </div>
+
+</main>
+    </div>
+<script nonce="<%= locals.nonce %>">
+(function () {
+    var alle = document.getElementById('velgAlle');
+    if (!alle) return;
+    var bokser = function () { return document.querySelectorAll('input[name="valgt"]:not(:disabled)'); };
+    alle.addEventListener('change', function () {
+        bokser().forEach(function (b) { b.checked = alle.checked; });
+    });
+    document.querySelectorAll('input[name="valgt"]').forEach(function (b) {
+        b.addEventListener('change', function () {
+            var liste = Array.prototype.slice.call(bokser());
+            alle.checked = liste.length > 0 && liste.every(function (x) { return x.checked; });
+        });
+    });
+})();
+</script>
+</body>
+</html>

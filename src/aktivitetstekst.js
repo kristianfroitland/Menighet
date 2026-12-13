@@ -53,6 +53,8 @@ const HANDLINGER = {
     'sang.slettet': { nokkel: 'aktivitet.sangSlettet', kategori: 'innhold' },
     // Sanger lagt inn eller endret gjennom skrive-API-et (v1.98): én linje per forespørsel, ikke per sang.
     'sang.api': { nokkel: 'aktivitet.sangApi', kategori: 'innhold' },
+    // Sanger hentet fra et sangbibliotek som lovsang.no (v1.105): én linje per import.
+    'sang.importert': { nokkel: 'aktivitet.sangImportert', kategori: 'innhold' },
     'mal.slettet': { nokkel: 'aktivitet.malSlettet', kategori: 'innhold' },
     'innstillinger.sso': { nokkel: 'aktivitet.innstSso', kategori: 'innstillinger' },
     'innstillinger.smtp': { nokkel: 'aktivitet.innstSmtp', kategori: 'innstillinger' },

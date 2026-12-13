@@ -107,7 +107,7 @@ async function kjor(basis, o) {
             ['POST', `/mote/${o.M}/styring/beskjed`], ['GET', `/mote/${o.M}/tidsbruk`],
             // API-et for Stream Deck/Companion (v1.77): uten nøkkel 401 når modulen er på, 404 når den er av.
             ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste']],
-        sanger: [['GET', '/admin-sanger'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
+        sanger: [['GET', '/admin-sanger'], ['GET', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
             ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`]],
         chat: [['GET', '/chat'], ['GET', '/chat/token'], ['GET', `/mote/${o.M}/chat/meldinger`]],
         sondagsskole: [['GET', '/sondagsskole'], ['POST', '/admin-oppsett/sondagsskole-etiketter']],

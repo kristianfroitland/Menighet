@@ -65,7 +65,7 @@ Tre tilnærminger ble vurdert:
   låtskriveren på lovsang.no. Flere treff er tvetydig og hoppes over. Alt skjer under `sangerRepo.medSynkLaas`.
 - **Tilgang**: admin og ansatt (som Sangbiblioteket), modulen Sanger. Stengt i demoene (`DEMO_SPERRET`, knappen skjult).
 - **Nødbryter**: `SANGKILDER_AV` (kildenavn med komma, eller `alle`) stopper hentingen og skjuler kilden. Testene
-  starter serveren med `alle`, så ingen test henter fra lovsang.no.
+  starter serveren med `SANGKATALOG_HENTING=av`, så ingen test henter fra lovsang.no.
 - **Aktivitetsloggen**: én linje per import (`sang.importert`, { kilde, ny, endret }).
 - **Tekstene** på alle åtte språk. Teksten om opphavsrett står på importsiden.
 

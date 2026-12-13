@@ -75,13 +75,15 @@ function somSang(r) {
         toneart: r.toneart || '', tempoBpm: r.tempo_bpm || null, taktart: r.taktart || '', ccliNummer: r.ccli_nummer || '',
         album: r.album || '', aar: r.aar || '', opphavsrett: r.opphavsrett || '', laatskriver: r.laatskriver || '',
         tema: tilListe(r.tema), chordpro: r.chordpro === undefined ? undefined : r.chordpro || '',
+        harChordpro: r.chordpro === undefined ? Boolean(r.har_chordpro) : Boolean(r.chordpro),
     };
 }
 
 /** Sangene til en kilde som ikke er borte, uten akkordarkene (lista på importsiden). */
 async function hentListe(kilde) {
     const [rader] = await pool.query(
-        `SELECT id, kilde, kilde_id, lenke, tittel, artist, toneart, tempo_bpm, taktart, ccli_nummer, album, aar, opphavsrett, laatskriver, tema
+        `SELECT id, kilde, kilde_id, lenke, tittel, artist, toneart, tempo_bpm, taktart, ccli_nummer, album, aar, opphavsrett, laatskriver, tema,
+                (chordpro IS NOT NULL AND chordpro <> '') AS har_chordpro
            FROM sangkatalog WHERE kilde = ? AND borte = FALSE`, [kilde]);
     return rader.map(somSang).sort((a, b) => a.tittel.localeCompare(b.tittel, 'nb') || a.artist.localeCompare(b.artist, 'nb'));
 }

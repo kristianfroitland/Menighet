@@ -4,8 +4,8 @@
  *
  * Nødbryteren `SANGKILDER_AV` (miljøvariabel, kildenavn med komma eller «alle») stopper hentingen fra en kilde og
  * skjuler den for menighetene, for eksempel hvis nettstedet ber oss stoppe. Katalogen står i databasen og kommer
- * tilbake når bryteren tas bort. Testene starter serveren med «alle» (scripts/testhjelp.js), så ingen test henter
- * fra et ekte nettsted. Leses ved hvert kall, så en test kan sette den.
+ * tilbake når bryteren tas bort. Leses ved hvert kall, så en test kan sette den. Testene starter serveren med
+ * `SANGKATALOG_HENTING=av` (scripts/testhjelp.js): sidene virker, men bakgrunnsjobben henter aldri fra et ekte nettsted.
  */
 const KILDER = [require('./lovsang')];
 
