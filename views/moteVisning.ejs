@@ -201,6 +201,8 @@
                             <% if (!_bolk) { %><span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
+                            <%# «Velg sanger» (v1.104): til siden for bolken, for den som får fylle den (bolker.kanEndre). %>
+                            <% if (velgSanger(punkt)) { %><a class="knapp liten" style="margin-top:0.4rem;" href="<%= tenant.basePath %>/mote/<%= mote.id %>/bolk/<%= punkt.id %>"><%= t('bolk.velgSanger') %></a><% } %>
                         </div>
                     </li>
                 <% }); %>
@@ -228,6 +230,8 @@
                             <% if (!_bolk) { %><span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
+                            <%# «Velg sanger» (v1.104): til siden for bolken, for den som får fylle den (bolker.kanEndre). %>
+                            <% if (velgSanger(punkt)) { %><a class="knapp liten" style="margin-top:0.4rem;" href="<%= tenant.basePath %>/mote/<%= mote.id %>/bolk/<%= punkt.id %>"><%= t('bolk.velgSanger') %></a><% } %>
                         </div>
                         <%# Notater andre har delt med meg (v1.88): hvem som får se dem, avgjøres i repos/punktNotater.js. %>
                         <% if ((delteNotater[punkt.id] || []).length > 0) { %>

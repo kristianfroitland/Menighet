@@ -179,6 +179,11 @@ async function tilstand(o) {
         design: await q('SELECT id, bestilt_av, meeting_id, type, tittel, beskrivelse, frist, status FROM design_bestillinger WHERE tenant_id = ? ORDER BY id'),
         designKommentarer: await q('SELECT id, bestilling_id, user_id, hendelse, tekst FROM design_kommentarer WHERE tenant_id = ? ORDER BY id'),
         designFiler: await q('SELECT id, bestilling_id, rolle, opprinnelig_navn FROM design_filer WHERE tenant_id = ? ORDER BY id'),
+        // Kjøreplanene (v1.104, siden for en bolk).
+        punkter: await q(`SELECT i.id, i.meeting_id, i.tittel, i.type, i.forelder_id, i.lovsang_fyller, i.rekkefolge, i.toneart, i.tempo_bpm, i.taktart,
+                                 i.varighet_min, i.notat, i.sang_id, i.arrangement_id, i.er_ovelse
+                            FROM kjoreplan_items i JOIN meetings m ON m.id = i.meeting_id WHERE m.tenant_id = ? ORDER BY i.id`),
+        punktRoller: await q('SELECT r.kjoreplan_item_id, r.role_id FROM kjoreplan_item_roller r JOIN staffing_roles s ON s.id = r.role_id WHERE s.tenant_id = ? ORDER BY 1, 2'),
     });
 }
 
@@ -709,7 +714,7 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
     // Det som sletter eller deaktiverer, går sist, så det ikke tar bort det de andre skjemaene trenger.
     const LANG = 'æ'.repeat(5000);
     const erTekst = /^(navn|tekst|notat|tittel|beskrivelse|begrunnelse|meny|telefon|tema_eldre|tema_yngre|mat|eldre|yngre|toneart|nyttPassord|data|retning|handling|type|rolle|gruppe)$/;
-    const erTall = /^(antall|besok_\d+|paaminnelseDager|side|sideIndex|frist)$/;
+    const erTall = /^(antall|besok_\d+|paaminnelseDager|side|sideIndex|frist|varighetMin|tempoBpm)$/;
     const erId = /^(id|moteId|roleId|punktId|userIder|meetingId|sangId)$/;
     const sist = (rute) => (/slett|deaktiver/.test(rute.sti) ? 1 : 0);
     const alle = ALLE_RUTER.flatMap(({ rot, ruter }) => ruter.map((rute) => ({ ...rute, rot }))).sort((a, b) => sist(a) - sist(b));
@@ -732,6 +737,155 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
         }
     }
     sjekk(`${sendt} innsendinger med for lange tekster, for store tall og id-er som ikke er tall: ingen feilside`, feilsider, []);
+}
+
+/**
+ * Siden for en bolk (v1.104): den som har Lovsang, fyller en lovsangsbolk med sanger og punkter. Bare innholdet i bolken,
+ * aldri bolken selv eller noe utenfor, og Lovsang leses fra databasen ved hver forespørsel.
+ */
+async function kjorBolk(basis, A, Bo, okter, csrf) {
+    const u = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Lars Lovsang', epost: `lovsang@${A.slug}.local`, rolle: 'member' });
+    await usersRepo.settPassordOgAktiver(u.id, bcrypt.hashSync(PASSORD, 4));
+    await usersRepo.settEkstraTilganger(A.tenantId, u.id, ['lovsang']);
+    A.lovsang = u.id;
+    okter.lovsang = await loggInn(basis, A, 'lovsang');
+    csrf.lovsang = csrfFra((await okter.lovsang.hent(`${A.B}/mote/${A.m1}`)).tekst);
+    if (!csrf.lovsang) throw new Error('fant ikke csrf-tokenet for lovsang');
+
+    const mb = await meetingsRepo.opprett(A.tenantId, { dato: '2099-05-17', tid: '11:00', tittel: 'Bolkmøte', notat: '' });
+    const lp = (moteId, felter, tenantId = A.tenantId) => meetingsRepo.leggTilPunkt(tenantId, moteId, felter);
+    await lp(mb, { tittel: 'Velkommen', type: 'annet', varighetMin: 3 });
+    const lov = await lp(mb, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, lovsangFyller: true, notat: 'Lederen velger' });
+    const c1 = await lp(mb, { tittel: 'Store Gud', type: 'sang', bolkId: lov, varighetMin: 5 });
+    const c2 = await lp(mb, { tittel: 'Bønn', type: 'annet', bolkId: lov, varighetMin: 2 });
+    const natt = await lp(mb, { tittel: 'Nattverd', type: 'bolk', varighetMin: 10 });
+    const n1 = await lp(mb, { tittel: 'Brødet', type: 'annet', bolkId: natt });
+    const tale = await lp(mb, { tittel: 'Tale', type: 'tale', varighetMin: 20 });
+    // En lovsangsbolk på et annet møte, og i en annen organisasjon.
+    const mAnnet = await meetingsRepo.opprett(A.tenantId, { dato: '2099-05-24', tid: '11:00', tittel: 'Annet bolkmøte', notat: '' });
+    const annen = await lp(mAnnet, { tittel: 'Lovsang', type: 'bolk', lovsangFyller: true });
+    const bMote = await meetingsRepo.opprett(Bo.tenantId, { dato: '2099-05-17', tid: '11:00', tittel: 'Bolkmøte', notat: '' });
+    const bBolk = await lp(bMote, { tittel: 'Lovsang', type: 'bolk', lovsangFyller: true }, Bo.tenantId);
+    if (![lov, c1, c2, natt, n1, tale, annen, bBolk].every(Boolean)) throw new Error('klarte ikke lage bolkene');
+
+    // ---------------------------------------------------------------
+    overskrift('Siden for en bolk (v1.104): hvem som får, og CSRF');
+    // ---------------------------------------------------------------
+    const R = `${A.B}/mote/${mb}/bolk/${lov}`;
+    const N = `${A.B}/mote/${mb}/bolk/${natt}`;
+    const bolkRuter = [
+        { sti: '/legg-til', felter: { tittel: 'Hosianna', type: 'sang', sangId: String(A.s1), varighetMin: '4', punktNotat: '' }, avvist: ['medlem', 'kokk'], far: 'lovsang' },
+        { sti: '/oppdater', felter: { punktId: String(c1), tittel: 'Store Gud', type: 'sang', toneart: 'A', varighetMin: '6', punktNotat: 'Rolig' }, avvist: ['medlem'], far: 'lovsang' },
+        { sti: '/flytt', felter: { punktId: String(c2), retning: 'opp' }, avvist: ['medlem'], far: 'lovsang' },
+        { sti: '/sorter', felter: { rekkefolge: `${c2},${c1}` }, avvist: ['medlem'], far: 'lovsang' },
+        { sti: '/slett', felter: { punktId: String(c2) }, avvist: ['medlem'], far: 'lovsang' },
+    ];
+    sjekk('en lovsangsbolk: et medlem, ikke innlogget og uten eller med feil CSRF endrer ingenting',
+        await avvisningsloype(basis, A, bolkRuter, okter, csrf, R), []);
+    const vanligRuter = [
+        { sti: '/legg-til', felter: { tittel: 'Vinen', type: 'annet' }, avvist: ['lovsang', 'medlem'], far: 'moteleder' },
+        { sti: '/oppdater', felter: { punktId: String(n1), tittel: 'Kapret', type: 'annet' }, avvist: ['lovsang', 'medlem'], far: 'moteleder' },
+        { sti: '/flytt', felter: { punktId: String(n1), retning: 'ned' }, avvist: ['lovsang', 'medlem'], far: 'moteleder' },
+        { sti: '/slett', felter: { punktId: String(n1) }, avvist: ['lovsang', 'medlem'], far: 'moteleder' },
+    ];
+    sjekk('en vanlig bolk: heller ikke Lovsang', await avvisningsloype(basis, A, vanligRuter, okter, csrf, N), []);
+    const status = async (okt, url) => (await okt.hent(url)).status;
+    sjekk('siden: 404 for et medlem, Lovsang på en vanlig bolk, et annet møtes bolk, et punkt og en annen organisasjon; 200 for møtelederen',
+        [await status(okter.medlem, R), await status(okter.lovsang, N), await status(okter.lovsang, `${A.B}/mote/${mb}/bolk/${annen}`),
+            await status(okter.lovsang, `${A.B}/mote/${mb}/bolk/${c1}`), await status(okter.lovsang, `${A.B}/mote/${bMote}/bolk/${bBolk}`),
+            await status(okter.moteleder, N), await status(okter.moteleder, R)],
+        [404, 404, 404, 404, 404, 200, 200]);
+
+    // ---------------------------------------------------------------
+    overskrift('Siden for en bolk: hva skjemaene gjør');
+    // ---------------------------------------------------------------
+    const L = okter.lovsang;
+    const cs = csrf.lovsang;
+    const punkt = async (id) => (await pool.query('SELECT tittel, type, forelder_id AS forelder, toneart, varighet_min AS varighet, notat, sang_id AS sang FROM kjoreplan_items WHERE id = ?', [id]))[0][0] || null;
+    const plan = async () => (await meetingsRepo.finn(A.tenantId, mb)).kjoreplan.map((p) => p.tittel);
+    const loggTall = async () => Number((await pool.query("SELECT COUNT(*) AS n FROM aktivitetslogg WHERE tenant_id = ? AND handling = 'plan.bolkFylt'", [A.tenantId]))[0][0].n);
+    let side = (await L.hent(R)).tekst;
+    sjekk('Lovsang åpner siden: bolken med notatet, punktene, sangsøket og skjemaet, ikke den andre bolken',
+        [side.includes('Lederen velger'), side.includes('Store Gud'), side.includes('Bønn'), side.includes('data-sangvelger'), side.includes(`action="${R}/legg-til"`), side.includes('Brødet')],
+        [true, true, true, true, true, false]);
+    sjekk('...uten bolktypen, flytting ut av bolken, roller, vedlegg eller «Lovsang kan fylle»',
+        [side.includes('value="bolk"'), /<select[^>]*name="bolkId"/.test(side), side.includes('name="punktRoller"'), side.includes('/vedlegg"'), side.includes('name="lovsangFyller"')],
+        [false, false, false, false, false]);
+    const logg0 = await loggTall();
+    // Koblet til en sang i biblioteket har punktet sangens tittel.
+    let r = await L.post(R + '/legg-til', { csrf: cs, tittel: 'Amazing Grace', type: 'sang', sangId: String(A.s1), varighetMin: '4', punktNotat: '' });
+    const ny = (await meetingsRepo.finn(A.tenantId, mb)).kjoreplan.find((p) => p.sangId === A.s1);
+    sjekk('legg til en sang: sist i bolken, koblet til sangen, og tilbake til siden',
+        [(r.sted || '').includes(`/mote/${mb}/bolk/${lov}`), await plan(), ny && ny.bolkId, ny && ny.sangId],
+        [true, ['Velkommen', 'Lovsang', 'Store Gud', 'Bønn', 'Amazing Grace', 'Nattverd', 'Brødet', 'Tale'], lov, A.s1]);
+    const rollerPa = async (id) => (await pool.query('SELECT role_id FROM kjoreplan_item_roller WHERE kjoreplan_item_id = ?', [id]))[0].map((x) => x.role_id);
+    await L.post(R + '/oppdater', { csrf: cs, punktId: String(c1), tittel: 'Store Gud', type: 'sang', toneart: 'A', varighetMin: '6', punktNotat: 'Rolig', bolkId: '', punktRoller: String(A.lyd) });
+    const p1 = await punkt(c1);
+    sjekk('endre toneart, varighet og notat: lagret; bolken og rollene fra skjemaet leses ikke', [p1.toneart, p1.varighet, p1.notat, p1.forelder, await rollerPa(c1)], ['A', 6, 'Rolig', lov, []]);
+    await L.post(R + '/flytt', { csrf: cs, punktId: String(ny ? ny.id : 0), retning: 'opp' });
+    sjekk('flytt opp: innenfor bolken', (await plan()).slice(2, 5), ['Store Gud', 'Amazing Grace', 'Bønn']);
+    r = await L.post(R + '/sorter', { csrf: cs, rekkefolge: `${c2},${ny ? ny.id : 0},${c1}` });
+    let svar = null;
+    try { svar = JSON.parse(r.tekst); } catch { /* ikke JSON */ }
+    sjekk('dra-og-slipp: ny rekkefølge i bolken, med klokkeslettene i svaret', [(await plan()).slice(2, 5), svar && svar.ok, svar && Array.isArray(svar.ider) && svar.ider.length, svar && svar.tider && svar.tider.starter[svar.ider.indexOf(tale)]],
+        [['Bønn', 'Amazing Grace', 'Store Gud'], true, 8, '11:15']);
+    await L.post(R + '/slett', { csrf: cs, punktId: String(c2) });
+    sjekk('slett: punktet er borte, resten står', [await punkt(c2), (await plan()).slice(2, 4)], [null, ['Amazing Grace', 'Store Gud']]);
+    sjekk('aktivitetsloggen: én linje per endring', (await loggTall()) - logg0, 5);
+
+    const for0 = await tilstand(A);
+    const forsok = [
+        [R + '/oppdater', { punktId: String(n1), tittel: 'Kapret', type: 'annet' }],
+        [R + '/oppdater', { punktId: String(tale), tittel: 'Kapret', type: 'annet' }],
+        [R + '/oppdater', { punktId: String(lov), tittel: 'Kapret', type: 'bolk', varighetMin: '30' }],
+        [R + '/oppdater', { punktId: String(c1), tittel: 'Store Gud', type: 'bolk' }],
+        [R + '/legg-til', { tittel: 'Ny bolk', type: 'bolk' }],
+        [R + '/slett', { punktId: String(lov) }],
+        [R + '/slett', { punktId: String(tale) }],
+        [R + '/flytt', { punktId: String(lov), retning: 'ned' }],
+        [R + '/flytt', { punktId: String(tale), retning: 'opp' }],
+        [R + '/sorter', { rekkefolge: `${c1},${tale}` }],
+        [R + '/sorter', { rekkefolge: `${lov},${c1},${ny ? ny.id : 0}` }],
+        [`${A.B}/mote/${mb}/bolk/${natt}/legg-til`, { tittel: 'Kapret', type: 'annet' }],
+        [`${A.B}/mote/${mb}/bolk/${annen}/legg-til`, { tittel: 'Kapret', type: 'annet' }],
+        [`${A.B}/mote/${mAnnet}/bolk/${lov}/legg-til`, { tittel: 'Kapret', type: 'annet' }],
+        [`${A.B}/mote/${mb}/bolk/${c1}/legg-til`, { tittel: 'Kapret', type: 'annet' }],
+        [`${A.B}/mote/${bMote}/bolk/${bBolk}/legg-til`, { tittel: 'Kapret', type: 'annet' }],
+    ];
+    const slapp = [];
+    for (const [url, felter] of forsok) {
+        await L.post(url, { ...felter, csrf: cs });
+        if ((await tilstand(A)) !== for0) slapp.push(`${url.replace(A.B, '')} ${JSON.stringify(felter)}`);
+    }
+    sjekk('Lovsang: et punkt i en annen bolk eller utenfor, bolken selv, typen «bolk», en vanlig bolk, et annet møte, et punkt som bolk og en annen organisasjon: ingenting endres', slapp, []);
+    sjekk('...og ingenting i den andre organisasjonen', (await pool.query('SELECT COUNT(*) AS n FROM kjoreplan_items WHERE meeting_id = ?', [bMote]))[0][0].n, 1);
+
+    const lenke = `/mote/${mb}/bolk/${lov}"`;
+    const visning = async (okt) => (await okt.hent(`${A.B}/mote/${mb}`)).tekst;
+    sjekk('«Velg sanger» på møtesiden for Lovsang og planleggeren, ikke på en vanlig bolk eller for et medlem; og på kjøreplanens side',
+        [(await visning(L)).includes(lenke), (await visning(L)).includes(`/bolk/${natt}"`), (await visning(okter.medlem)).includes('/bolk/'),
+            (await visning(okter.admin)).includes(lenke), (await okter.admin.hent(`${A.B}/mote/${mb}/kjoreplan`)).tekst.includes(lenke)],
+        [true, false, false, true, true]);
+
+    // @omtaler varsler som i kjøreplanen, men ikke mens planen er et utkast.
+    const varsler = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM varsler WHERE user_id = ?', [A.medlem]))[0][0].n);
+    let v0 = await varsler();
+    await L.post(R + '/legg-til', { csrf: cs, tittel: 'Takk', type: 'annet', punktNotat: 'Spør @Medlem' });
+    const varsletPublisert = (await varsler()) - v0;
+    await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [mb]);
+    v0 = await varsler();
+    r = await L.post(R + '/legg-til', { csrf: cs, tittel: 'Utkast', type: 'annet', punktNotat: 'Spør @Medlem' });
+    sjekk('@omtale: varsler når planen er publisert, ikke når den er et utkast (og Lovsang fyller bolken i utkastet)',
+        [varsletPublisert, (await varsler()) - v0, (await plan()).includes('Utkast'), await status(L, R)], [1, 0, true, 200]);
+    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [mb]);
+
+    // Review Focus 4: tilgangen tas bort mens siden er åpen.
+    await L.hent(R);
+    await usersRepo.settEkstraTilganger(A.tenantId, A.lovsang, []);
+    const for1 = await tilstand(A);
+    await L.post(R + '/legg-til', { csrf: cs, tittel: 'Etterpå', type: 'annet' });
+    sjekk('Lovsang tatt bort mens siden er åpen: neste skjema avvises og endrer ingenting, og siden gir 404', [(await tilstand(A)) === for1, await status(L, R)], [true, 404]);
+    await usersRepo.settEkstraTilganger(A.tenantId, A.lovsang, ['lovsang']);
 }
 
 async function kjor(basis, A, Bo) {
@@ -1127,6 +1281,7 @@ async function kjor(basis, A, Bo) {
             [feed.status, side.includes('data-skjulbar="kalenderkort"'), side.includes('id="din-lenke"')], [200, false, true]);
     }
 
+    await kjorBolk(basis, A, Bo, okter, csrf);
     await kjorFlere(basis, A, Bo, okter, csrf);
 
     // Express 5 (v1.73) lar req.body være undefined når ingen parser tok imot forespørselen; rutene leser req.body.x.

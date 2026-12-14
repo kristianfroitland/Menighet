@@ -298,6 +298,8 @@ tenantRouter.use('/push', require('./src/routes/push'));
 tenantRouter.use('/sondagsskole', kreverModul('sondagsskole'), require('./src/routes/sondagsskole'));
 tenantRouter.use('/mote/:moteId/chat', kreverModul('chat'), require('./src/routes/moteChat'));
 tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/moteVisning'));
+// Siden for en bolk (v1.104): før mote.js, som slipper inn bare møteredigerere. Lovsang fyller lovsangsbolkene her.
+tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/bolk'));
 tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/mote'));
 tenantRouter.use('/feed.ics', kreverModul('bemanning'), require('./src/routes/feed'));
 tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLive'));

@@ -37,19 +37,25 @@ async function lesArrangementId(req, sangId) {
     return arr && arr.sang_id === sangId ? arr.id : null;
 }
 
-/** De vanlige feltene, slik både «Legg til punkt» og «Lagre punkt» leser dem. */
+// Høyst ett døgn: et større tall er en feil, og over kolonnens INT ga MariaDB en feilside (500).
+const MAKS_VARIGHET_MIN = 24 * 60;
+
+/**
+ * De vanlige feltene, slik både «Legg til punkt» og «Lagre punkt» leser dem. Tekstene kortes til kolonnens lengde
+ * (tittel 255, toneart 20, taktart 10): MariaDB gir «Data too long», altså en feilside, for noe lengre.
+ */
 function lesPunktFelter(req) {
     const b = req.body;
     const tempo = parseInt(b.tempoBpm, 10);
     const varighet = parseInt(b.varighetMin, 10);
     return {
-        tittel: String(b.tittel || '').trim(),
+        tittel: String(b.tittel || '').trim().slice(0, 255),
         type: String(b.type || 'annet').trim(),
-        toneart: String(b.toneart || '').trim(),
+        toneart: String(b.toneart || '').trim().slice(0, 20),
         tempoBpm: Number.isInteger(tempo) && tempo > 0 && tempo <= 400 ? tempo : null,
-        taktart: String(b.taktart || '').trim(),
+        taktart: String(b.taktart || '').trim().slice(0, 10),
         notat: String(b.punktNotat || '').trim(),
-        varighetMin: Number.isInteger(varighet) && varighet > 0 ? varighet : null,
+        varighetMin: Number.isInteger(varighet) && varighet > 0 && varighet <= MAKS_VARIGHET_MIN ? varighet : null,
     };
 }
 

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: bolk.tittel + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<%
+    /* Siden for en bolk (v1.104, «Velg sanger», src/routes/bolk.js): punktene i bolken med de samme skjemaene som kjøreplanen,
+       men `begrenset` (ingen bolktype, ingen flytting ut, ingen roller eller vedlegg) og med bolkens egne adresser.
+       Navnene som kan @-tagges, deklareres FØR første bruk (se moteRediger.ejs). */
+    const omtalePersoner = jsonForScript(personer.map(function (p) { return { navn: p.navn }; }));
+    const base = tenant.basePath + '/mote/' + mote.id + '/bolk/' + bolk.id;
+    const url = { leggTil: base + '/legg-til', oppdater: base + '/oppdater', slett: base + '/slett', flytt: base + '/flytt', sorter: base + '/sorter' };
+    const brukt = innhold.reduce(function (sum, p) { return sum + (p.varighetMin || 0); }, 0);
+%>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <%- include('partials/moteNav', { mote: mote, aktiv: '' }) %>
+
+    <p class="plan-side-mote"><% if (mote.tittel) { %><strong><%= mote.tittel %></strong> · <% } %><%= formaterDato(bolk.erOvelse && mote.ovelse ? mote.ovelse.dato : mote.dato, t) %> <%= bolk.erOvelse && mote.ovelse ? mote.ovelse.tid : mote.tid %><% if (bolk.erOvelse) { %> · <%= t('ovelse.tittel') %><% } %></p>
+
+    <div class="kort" id="bolk">
+        <h2><%= bolk.tittel %></h2>
+        <p>
+            <% if (tider) { %><span class="punkt-klokke"><%= tider.starter[punkter.indexOf(bolk)] %></span><% } %>
+            <%# Det punktene tar, mot bolkens tid. Rødt over budsjettet (som i kjøreplanen). %>
+            <% if (bolk.varighetMin) { %><span class="tag bolk-budsjett<%= brukt > bolk.varighetMin ? ' over' : '' %>"><%= t('red.bolkBudsjett', { brukt: brukt, n: bolk.varighetMin }) %></span><% } else if (brukt) { %><span class="tag"><%= t('felles.antallMinutter', { n: brukt }) %></span><% } %>
+        </p>
+        <% if (bolk.notat) { %><p class="forklaring"><%= bolk.notat %></p><% } %>
+        <p class="hjelpetekst"><%= t('bolk.sideForklaring') %></p>
+
+        <ul class="mote-liste kjoreplan-sorterbar kjoreplan-bolk-innhold" data-sorter-url="<%= url.sorter %>" data-csrf="<%= csrf %>">
+            <% innhold.forEach(function (punkt, n) { %>
+                <%- include('partials/kjoreplanPunkt', { punkt: punkt, i: punkter.indexOf(punkt), listeTider: tider, punkter: punkter, forste: n === 0, siste: n === innhold.length - 1, omtalePersoner: omtalePersoner, begrenset: true, handlinger: url }) %>
+            <% }); %>
+        </ul>
+        <% if (innhold.length === 0) { %><p class="hjelpetekst"><%= t('bolk.tom') %></p><% } %>
+
+        <div class="bolk-legg-til">
+            <% [['sang', 'bolk.leggTilSang'], ['annet', 'bolk.leggTilPunkt']].forEach(function (valg) { %>
+                <details class="bolk-nytt"<% if (valg[0] === 'sang' && innhold.length === 0) { %> open<% } %>>
+                    <summary>+ <%= t(valg[1]) %></summary>
+                    <%- include('partials/kjoreplanNyttPunkt', { delNavn: '', prefiks: 'bolk-' + valg[0] + '-', omtalePersoner: omtalePersoner, bolkId: bolk.id, standardType: valg[0], medSangvelger: valg[0] === 'sang', begrenset: true, leggTilUrl: url.leggTil }) %>
+                </details>
+            <% }); %>
+        </div>
+
+        <% if (kanRedigereHele) { %>
+            <p class="undertekst" style="margin-top:1rem;"><a href="<%= tenant.basePath %>/mote/<%= mote.id %>/<%= bolk.erOvelse ? 'ovelse' : 'kjoreplan' %>"><%= t('bolk.helePlanen') %></a></p>
+        <% } %>
+    </div>
+
+<script nonce="<%= locals.nonce %>">
+/* Tekster som skrives ut av skriptene under. Må ligge FØR dem — de leser den ved innlasting. */
+var REDIGER_TEKST = {
+    rekkefolgeFeilet: <%- jsonForScript(t('rediger.rekkefolgeFeilet')) %>,
+    mistetKontakt: <%- jsonForScript(t('rediger.mistetKontakt')) %>
+};
+</script>
+<script src="<%= eiendel('/kjoreplan.js') %>" defer></script>
+<script src="<%= eiendel('/omtale.js') %>" defer></script>
+</main>
+    <%- include('partials/footer') %>
+</div>
+</body>
+</html>

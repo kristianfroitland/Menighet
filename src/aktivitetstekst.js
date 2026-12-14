@@ -28,6 +28,8 @@ const HANDLINGER = {
     'plan.punktFlyttet': { nokkel: 'aktivitet.planPunktFlyttet', kategori: 'kjoreplaner' },
     'plan.punktSlettet': { nokkel: 'aktivitet.planPunktSlettet', kategori: 'kjoreplaner' },
     'plan.sortert': { nokkel: 'aktivitet.planSortert', kategori: 'kjoreplaner' },
+    // Siden for en bolk (v1.104): én handling for alt Lovsang gjør i bolken.
+    'plan.bolkFylt': { nokkel: 'aktivitet.planBolkFylt', kategori: 'kjoreplaner' },
     'plan.malImportert': { nokkel: 'aktivitet.planMalImportert', kategori: 'kjoreplaner' },
     'plan.kopiert': { nokkel: 'aktivitet.planKopiert', kategori: 'kjoreplaner' },
     'plan.ovelseFjernet': { nokkel: 'aktivitet.planOvelseFjernet', kategori: 'kjoreplaner' },

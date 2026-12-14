@@ -37,6 +37,10 @@
         <% if (punkt.notat) { %>
             <div class="hjelpetekst"><%= punkt.notat %></div>
         <% } %>
+        <%# «Velg sanger» (v1.104): siden for bolken, den samme Lovsang bruker. Bare der Lovsang kan fylle, og ikke på den siden selv. %>
+        <% if (erBolk && punkt.lovsangFyller && !erBegrenset && typeof harModul === 'function' && harModul(tenant, 'sanger')) { %>
+            <a class="knapp liten" style="margin-top:0.4rem;" href="<%= base %>/bolk/<%= punkt.id %>"><%= t('bolk.velgSanger') %></a>
+        <% } %>
 
         <details class="punkt-rediger">
             <summary><%= t('felles.endre') %></summary>

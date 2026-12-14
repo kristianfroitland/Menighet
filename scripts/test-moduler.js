@@ -66,11 +66,13 @@ async function lagOrganisasjon() {
     const M = await meetingsRepo.opprett(T, { dato: '2099-05-04', tid: '11:00', tittel: 'Modulmøtet', notat: '' });
     await meetingsRepo.leggTilPunkt(T, M, { tittel: 'Modulsalme', type: 'sang', sangId: sang });
     const P = (await meetingsRepo.finn(T, M)).kjoreplan[0].id;
+    // En lovsangsbolk (v1.104): siden for den krever både Kjøreplan og Sanger.
+    const BOLK = await meetingsRepo.leggTilPunkt(T, M, { tittel: 'Modulbolk', type: 'bolk', lovsangFyller: true });
     // Bare «annen» står på møtet: da skiller forsiden «mine» (tom for medlem) fra «alle».
     await meetingsRepo.settTildelinger(T, M, [{ roleId: lyd, userId: b.annen }]);
     await samtalerRepo.send(T, M, b.annen, 'Hemmelig modulmelding');
     await designRepo.opprett(T, { bestiltAv: b.admin, meetingId: M, type: 'plakat', tittel: 'Modulplakat', beskrivelse: '', frist: '' });
-    return { T, slug, B: `/t/${slug}`, b, lyd, sang, M, P };
+    return { T, slug, B: `/t/${slug}`, b, lyd, sang, M, P, BOLK };
 }
 
 async function kjor(basis, o) {
@@ -106,9 +108,12 @@ async function kjor(basis, o) {
             // Beskjed til sceneklokka og tidsbruken (v1.97).
             ['POST', `/mote/${o.M}/styring/beskjed`], ['GET', `/mote/${o.M}/tidsbruk`],
             // API-et for Stream Deck/Companion (v1.77): uten nøkkel 401 når modulen er på, 404 når den er av.
-            ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste']],
+            ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste'],
+            // Siden for en bolk (v1.104): Kjøreplan og Sanger.
+            ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`]],
         sanger: [['GET', '/admin-sanger'], ['GET', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
-            ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`]],
+            ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`],
+            ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/sorter`]],
         chat: [['GET', '/chat'], ['GET', '/chat/token'], ['GET', `/mote/${o.M}/chat/meldinger`]],
         sondagsskole: [['GET', '/sondagsskole'], ['POST', '/admin-oppsett/sondagsskole-etiketter']],
         besok: [['GET', '/admin-besok'], ['POST', `/mote/${o.M}/besokstall`], ['POST', '/admin-oppsett/besok-kategori']],
@@ -272,7 +277,7 @@ async function kjor(basis, o) {
     const meldinger = await admin.hent(`${M}/chat/meldinger`);
     side = (await admin.hent(M)).tekst;
     sjekk('av og på igjen: meldingen, punktet og bestillingen er der, og vises igjen',
-        [mensAv, meldinger.tekst.includes('Hemmelig modulmelding'), side.includes('Modulsalme'), side.includes('Modulplakat')], [[1, 1, 1], true, true, true]);
+        [mensAv, meldinger.tekst.includes('Hemmelig modulmelding'), side.includes('Modulsalme'), side.includes('Modulplakat')], [[1, 2, 1], true, true, true]);
 
     await pool.query('UPDATE tenant_settings SET vis_merknader = TRUE, vis_live_notater = TRUE WHERE tenant_id = ?', [o.T]);
     await sett(['sanger']);

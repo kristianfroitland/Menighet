@@ -284,6 +284,60 @@ async function kjor(chromium, o) {
             [200, ['Velkommen', 'Tale', 'Lovsang'], ['Hosianna', 'Store Gud'], ['11:00', '11:05', '11:15', '11:15', '11:20'],
                 ['Velkommen', 'Tale', 'Lovsang', 'Hosianna', 'Store Gud']]);
         await bilde(side, 'kjoreplan-bolk');
+
+        overskrift('Siden for en bolk (v1.104): Lovsang velger sanger');
+        {
+            const u = await usersRepo.opprettInvitasjon(o.tenantId, { navn: 'Lars Lovsang', epost: `lovsang@${o.slug}.local`, rolle: 'member' });
+            await usersRepo.settPassordOgAktiver(u.id, bcrypt.hashSync(PASSORD, 4));
+            await usersRepo.settEkstraTilganger(o.tenantId, u.id, ['lovsang']);
+            const salme = await sangerRepo.opprett(o.tenantId, { tittel: 'Bolksalmen', artist: 'Ola', standardToneart: 'D' }, o.admin);
+            const bm = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Bolkside', notat: '' });
+            await meetingsRepo.leggTilPunkt(o.tenantId, bm, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
+            const lb = await meetingsRepo.leggTilPunkt(o.tenantId, bm, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, lovsangFyller: true });
+            await meetingsRepo.leggTilPunkt(o.tenantId, bm, { tittel: 'Første', type: 'annet', varighetMin: 3, bolkId: lb });
+            await meetingsRepo.leggTilPunkt(o.tenantId, bm, { tittel: 'Andre', type: 'annet', varighetMin: 4, bolkId: lb });
+            const { k, side: ls } = await kontekstFor('lovsang');
+            await ls.goto(`${basis}${o.B}/mote/${bm}`);
+            await Promise.all([ls.waitForNavigation(), ls.click(`a[href$="/mote/${bm}/bolk/${lb}"]`)]);
+            const rader = ls.locator('.kjoreplan-bolk-innhold > .kjoreplan-rad');
+            const titler = () => rader.locator(':scope > .punkt-innhold > .mote-dato').allTextContents();
+            const klokker = () => rader.locator(':scope > .punkt-innhold > .punkt-klokke').allTextContents();
+            const lagret = async () => (await meetingsRepo.finn(o.tenantId, bm)).kjoreplan.map((p) => p.tittel);
+            sjekk('møtesiden → «Velg sanger» → siden for bolken, med punktene og klokkeslettene',
+                [new URL(ls.url()).pathname, await titler(), await klokker()], [`${o.B}/mote/${bm}/bolk/${lb}`, ['Første', 'Andre'], ['11:05', '11:08']]);
+            const skjema = ls.locator('details.bolk-nytt').first();
+            await skjema.locator('summary').click();
+            await skjema.locator('[data-sang-input]').fill('Bolksal');
+            const treff = skjema.locator('.sangvelger-treff-knapp');
+            await treff.first().waitFor({ timeout: 5000 }).catch(() => null);
+            const fantTreff = (await treff.count()) > 0;
+            if (fantTreff) await treff.first().click();
+            sjekk('sangsøket finner sangen i biblioteket og fyller inn tittelen', [fantTreff, await skjema.locator('input[name="tittel"]').inputValue()], [true, 'Bolksalmen']);
+            await Promise.all([ls.waitForNavigation(), skjema.locator('button[type="submit"]').click()]);
+            const etter = (await meetingsRepo.finn(o.tenantId, bm)).kjoreplan.find((p) => p.tittel === 'Bolksalmen');
+            sjekk('lagt til: sist i bolken, på siden og i databasen, koblet til sangen',
+                [await titler(), await lagret(), etter && etter.sangId === salme, etter && etter.bolkId === lb],
+                [['Første', 'Andre', 'Bolksalmen'], ['Velkommen', 'Lovsang', 'Første', 'Andre', 'Bolksalmen'], true, true]);
+            // Dra den nye sangen øverst i bolken.
+            const handtak = rader.nth(2).locator(':scope > .dra-handtak');
+            await handtak.scrollIntoViewIfNeeded();
+            const fra = await handtak.boundingBox();
+            const til = await rader.nth(0).boundingBox();
+            await ls.mouse.move(fra.x + fra.width / 2, fra.y + fra.height / 2);
+            await ls.mouse.down();
+            await ls.mouse.move(fra.x + fra.width / 2, til.y + til.height * 0.25);
+            const svar = ls.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${basis}${o.B}/mote/${bm}/bolk/${lb}/sorter`, { timeout: 8000 }).catch(() => null);
+            await ls.mouse.up();
+            const s = await svar;
+            await s?.finished();
+            await ls.waitForFunction(() => [...document.querySelectorAll('.kjoreplan-bolk-innhold .punkt-klokke')].map((x) => x.textContent).join(',') === '11:05,11:05,11:08', null, { timeout: 5000 }).catch(() => null);
+            sjekk('dra sangen øverst: lagret, og klokkeslettene følger med',
+                [s?.status(), await titler(), await klokker(), await lagret()],
+                [200, ['Bolksalmen', 'Første', 'Andre'], ['11:05', '11:05', '11:08'], ['Velkommen', 'Lovsang', 'Bolksalmen', 'Første', 'Andre']]);
+            await bilde(ls, 'bolkside');
+            await k.close();
+        }
+
         // Tilbake til det første møtet: notearkene under bruker siden slik den sto.
         await side.goto(`${basis}${o.B}/mote/${draMote}/kjoreplan`);
 
