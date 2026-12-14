@@ -37,8 +37,7 @@ const utilgjengelighetRepo = require('../repos/utilgjengelighet');
 const sangerRepo = require('../repos/sanger');
 const matRepo = require('../repos/mat');
 const punktRollerRepo = require('../repos/punktRoller');
-const vedleggRepo = require('../repos/kjoreplanVedlegg');
-const vedlegg = require('../vedlegg');
+const { slettMedFiler } = require('../punktSkjema');
 const bemanning = require('../bemanning');
 const varsling = require('../varsling');
 const aktivitet = require('../aktivitet');
@@ -281,10 +280,13 @@ async function lesPunktRoller(req, mote) {
     return { ider, gyldige, ukjent: ider.find((id) => !gyldige.includes(id)) };
 }
 
-/** Legger punktet etter `etter` (0 = først) i samme liste. Gir false når `etter` ikke står der. */
+/**
+ * Legger punktet etter `etter` (0 = først) i samme liste. Gir false når `etter` ikke står der. Bare øverste nivå (v1.104):
+ * etter en bolk betyr etter alt bolken har, og `settRekkefolge` endrer ingenting når id-ene er fra to nivåer.
+ */
 async function plasser(req, mote, nyId, erOvelse, etter) {
     if (etter === undefined || etter === null) return true;
-    const liste = (erOvelse ? mote.ovelse.punkter : mote.kjoreplan).map((p) => p.id).filter((id) => id !== nyId);
+    const liste = (erOvelse ? mote.ovelse.punkter : mote.kjoreplan).filter((p) => !p.bolkId).map((p) => p.id).filter((id) => id !== nyId);
     const plass = etter === 0 ? 0 : liste.indexOf(etter) + 1;
     if (plass === 0 && etter !== 0) return false;
     liste.splice(plass, 0, nyId);
@@ -307,14 +309,15 @@ router.post('/moter/:id/kjoreplan', ...skriv('moter-skriv', ['kjoreplan'], async
         tempoBpm: heltall(k, 'tempoBpm', 1, 400),
         taktart: tekst(k, 'taktart', 10),
     };
-    if (!meetingsRepo.PUNKTTYPER.includes(felter.type)) ugyldig('type');
+    // En bolk lages bare i appen (v1.104): skrive-API-et lager ingen, og flytter ingenting inn eller ut av en.
+    if (!meetingsRepo.PUNKTTYPER.includes(felter.type) || felter.type === 'bolk') ugyldig('type');
     const erOvelse = sannUsann(k, 'ovelse') === true;
     if (erOvelse && !mote.ovelse) ugyldig('ovelse');
     const etter = heltall(k, 'etter', 0, Number.MAX_SAFE_INTEGER);
     const roller = await lesPunktRoller(req, mote);
     if (roller.ukjent !== undefined) return feil(res, 400, 'rolle', { rolle: roller.ukjent });
     const liste = erOvelse ? mote.ovelse.punkter : mote.kjoreplan;
-    if (etter && !liste.some((p) => p.id === etter)) return feil(res, 400, 'punkt', { punkt: etter });
+    if (etter && !liste.some((p) => p.id === etter && !p.bolkId)) return feil(res, 400, 'punkt', { punkt: etter });
 
     const id = await meetingsRepo.leggTilPunkt(req.tenant.id, mote.id, { ...felter, sangId: sang ? sang.id : null, erOvelse });
     if (roller.ider && roller.ider.length) await punktRollerRepo.sett(id, roller.ider, roller.gyldige);
@@ -336,6 +339,10 @@ router.put('/moter/:id/kjoreplan/rekkefolge', ...skriv('moter-skriv', ['kjorepla
     const liste = meetingsRepo.listeMed(mote, ider);
     const fremmed = liste ? ider.find((id) => !liste.some((p) => p.id === id)) : ider[0];
     if (fremmed !== undefined) return feil(res, 400, 'punkt', { punkt: fremmed });
+    // Ett nivå (v1.104): punktene øverst (en bolk flyttes med innholdet) eller punktene i én bolk.
+    const nivaa = (id) => liste.find((p) => p.id === id).bolkId || 0;
+    const annetNivaa = ider.find((id) => nivaa(id) !== nivaa(ider[0]));
+    if (annetNivaa !== undefined) return feil(res, 400, 'punkt', { punkt: annetNivaa });
     const endret = await meetingsRepo.settRekkefolge(req.tenant.id, mote.id, ider);
     if (endret) {
         await aktivitet.logg(req, res, 'plan.sortert', { mote: aktivitet.moteVerdi(mote), erOvelse: endret.erOvelse });
@@ -355,6 +362,8 @@ router.patch('/moter/:id/kjoreplan/:punktId', ...skriv('moter-skriv', ['kjorepla
     if (sang === false) return feil(res, 400, 'sang');
     const type = tekst(k, 'type', 20, { pakrevd: k.type !== undefined });
     if (type !== undefined && !meetingsRepo.PUNKTTYPER.includes(type)) ugyldig('type');
+    // En bolk forblir en bolk, og ingenting blir en (v1.104). `bolkId` sendes ikke til repoet: punktet står der det står.
+    if (type !== undefined && (type === 'bolk') !== (punkt.type === 'bolk')) ugyldig('type');
     const tittel = tekst(k, 'tittel', 255, { pakrevd: k.tittel !== undefined });
     const roller = await lesPunktRoller(req, mote);
     if (roller.ukjent !== undefined) return feil(res, 400, 'rolle', { rolle: roller.ukjent });
@@ -397,11 +406,9 @@ router.delete('/moter/:id/kjoreplan/:punktId', ...skriv('moter-skriv', ['kjorepl
     if (!mote) return feil(res, 404, 'finnes-ikke');
     const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === Number(req.params.punktId));
     if (!punkt) return feil(res, 404, 'finnes-ikke');
-    // Som «Slett punktet» i appen: filene på disk først (radene går med punktet, filene gjør ikke det).
-    for (const fil of await vedleggRepo.hentForPunkt(req.tenant.id, punkt.id)) {
-        await vedlegg.slettFraDisk(req.tenant.id, punkt.id, fil.lagret_filnavn);
-    }
-    if (await meetingsRepo.slettPunkt(req.tenant.id, mote.id, punkt.id)) {
+    // Som «Slett punktet» i appen: filene på disk først (radene går med punktet, filene gjør ikke det), og er det en
+    // bolk, også filene til punktene inni (v1.104).
+    if (await slettMedFiler(req, mote, punkt)) {
         await aktivitet.logg(req, res, 'plan.punktSlettet', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
     }
     await kringkastOppdatering(mote.id);

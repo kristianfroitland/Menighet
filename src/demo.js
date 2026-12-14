@@ -108,10 +108,14 @@ async function lagDemo({ dataSprak, uiSprak, persona }) {
                 dato: sondag(uke), tid: '11:00', tittel: uke === 2 ? tekst.familie : tekst.gudstjeneste, notat: '',
             });
             const sanger = [0, 1, 2].map((n) => sangRekke[(i + n) % sangRekke.length]);
+            const forsteSanger = [0, 1].map((n) => ({ tittel: SANGER.find((s) => s.key === sanger[n]).tittel, type: 'sang', sangId: sangId[sanger[n]], varighetMin: 4 }));
             const punkter = [
                 { tittel: tekst.velkommen, type: 'annonsering', varighetMin: 5, notat: tekst.velkommenNotat },
-                { tittel: SANGER.find((s) => s.key === sanger[0]).tittel, type: 'sang', sangId: sangId[sanger[0]], varighetMin: 4 },
-                { tittel: SANGER.find((s) => s.key === sanger[1]).tittel, type: 'sang', sangId: sangId[sanger[1]], varighetMin: 4 },
+                // Førstkommende søndag har lovsangen som en bolk (v1.104) som lovsangslederen kan fylle, med de to første sangene inni.
+                ...(uke === 0
+                    ? [{ tittel: tekst.lovsang, type: 'bolk', varighetMin: 10, lovsangFyller: true, notat: tekst.lovsangNotat },
+                        ...forsteSanger.map((p) => ({ ...p, forelderIndeks: 1 }))]
+                    : forsteSanger),
                 { tittel: tekst.bonn, type: 'bonn', varighetMin: 5 },
                 { tittel: `${tekst.tale}: ${tekst.taler[i]}`, type: 'tale', varighetMin: 30, notat: tekst.taleNotat },
             ];

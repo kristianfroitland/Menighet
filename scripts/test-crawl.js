@@ -342,13 +342,15 @@ async function lagOrganisasjon() {
 
     const brukere = {};
     for (const [nokkel, rolle] of [['admin', 'admin'], ['ansatt', 'ansatt'], ['moteleder', 'moteleder'],
-        ['sondagsskoleleder', 'sondagsskoleleder'], ['medlem', 'member'], ['kokk', 'member'], ['designer', 'member'], ['bestiller', 'member']]) {
+        ['sondagsskoleleder', 'sondagsskoleleder'], ['medlem', 'member'], ['kokk', 'member'], ['designer', 'member'], ['bestiller', 'member'], ['lovsang', 'member']]) {
         const u = await usersRepo.opprettInvitasjon(T, { navn: `Crawl ${nokkel} Æøå`, epost: `${nokkel}@${slug}.test`, rolle });
         await usersRepo.settPassordOgAktiver(u.id, hash);
         brukere[nokkel] = u.id;
     }
     await usersRepo.settDesignTilgang(T, brukere.designer, { kanBestille: false, erDesigner: true });
     await usersRepo.settDesignTilgang(T, brukere.bestiller, { kanBestille: true, erDesigner: false });
+    // Lovsang (v1.104): en medlem som fyller lovsangsbolkene og bruker sangbiblioteket.
+    await usersRepo.settEkstraTilganger(T, brukere.lovsang, ['lovsang']);
 
     const sang = await sangerRepo.opprett(T, {
         tittel: 'Blåbærsang', artist: 'Ærlig Ørn', standardToneart: 'G', standardTempoBpm: 72, standardTaktart: '4/4',
@@ -375,6 +377,11 @@ async function lagOrganisasjon() {
     await meetingsRepo.leggTilPunkter(T, kommende, [
         { tittel: 'Blåbærsang', type: 'sang', sangId: sang },
         { tittel: 'Tale om håp', type: 'tale', varighetMin: 20 },
+    ]);
+    // En lovsangsbolk med en sang inni (v1.104): bolken, siden for den og forsidens liste tegnes.
+    await meetingsRepo.leggTilPunkter(T, kommende, [
+        { tittel: 'Lovsang æøå', type: 'bolk', varighetMin: 15, lovsangFyller: true },
+        { tittel: 'Blåbærsang i bolken', type: 'sang', sangId: sang, varighetMin: 5, forelderIndeks: 0 },
     ]);
     // Øvelse og bilder: ellers tegnes aldri feltene og bildene, og ingen sjekk kunne feilet på dem.
     await meetingsRepo.settOvelse(T, kommende, { dato: leggTilDager(idag, 6), tid: '18:00' });
@@ -605,7 +612,7 @@ async function kjor(basis, org, serverlogg) {
     };
 
     console.log('\nHver rolle, på norsk');
-    for (const rolle of ['admin', 'ansatt', 'moteleder', 'sondagsskoleleder', 'medlem', 'kokk', 'designer', 'bestiller']) {
+    for (const rolle of ['admin', 'ansatt', 'moteleder', 'sondagsskoleleder', 'medlem', 'kokk', 'designer', 'bestiller', 'lovsang']) {
         const antall = await gjennomga(await logginn(rolle), starter, { rolle, sprak: 'nb', innenfor: iOrg, basis });
         sjekk(`${rolle}: gjennomgangen kom forbi forsiden`, antall > 10, true);
     }
@@ -711,6 +718,11 @@ async function kjor(basis, org, serverlogg) {
             const [[ic]] = await pool.query("SELECT COUNT(*) AS n, SUM(tilgang = 'medlemmer') AS lukket FROM intercom_kanaler WHERE tenant_id = ?", [demoOrg.id]);
             const [[utkast]] = await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE tenant_id = ? AND plan_publisert = FALSE', [demoOrg.id]);
             sjekk('demoen har intercomen (tre kanaler, to lukkede) og én kjøreplan som utkast', [Number(ic.n), Number(ic.lukket), Number(utkast.n)], [3, 2, 1]);
+            // Én lovsangsbolk (v1.104) med to salmer fra biblioteket inni.
+            const [demoBolker] = await pool.query(
+                `SELECT b.id, b.lovsang_fyller AS lovsang, (SELECT COUNT(*) FROM kjoreplan_items c WHERE c.forelder_id = b.id AND c.sang_id IS NOT NULL) AS sanger
+                   FROM kjoreplan_items b JOIN meetings m ON m.id = b.meeting_id WHERE m.tenant_id = ? AND b.type = 'bolk'`, [demoOrg.id]);
+            sjekk('demoen har én lovsangsbolk med to sanger inni', demoBolker.map((b) => [!!b.lovsang, Number(b.sanger)]), [[true, 2]]);
             sjekk('...og den frivillige ser den åpne kanalen og Lyd, ikke Lys', kanalerFor((await demoOkt.hent(DB + '/intercom')).tekst), ['Produksjon', 'Lyd']);
         } finally {
             await pool.query("DELETE FROM tenants WHERE slug = ? AND slug LIKE 'demo-%'", [demoSlug]);

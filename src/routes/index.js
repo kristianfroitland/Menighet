@@ -84,7 +84,13 @@ router.get('/', kreverInnlogget, async (req, res) => {
         ? await designRepo.hentSammendrag(req.tenant.id, { id: bruker.id, erDesigner: designTilgang.erDesigner }, iDag())
         : null;
 
+    // Lovsangsbolkene de neste fire ukene (v1.104), bare for den med Lovsang (lest fra databasen i revaliderBruker).
+    const lovsangsbolker = res.locals.harLovsang
+        ? await meetingsRepo.hentLovsangsbolker(req.tenant.id, idag, new Date(Date.parse(`${idag}T12:00:00Z`) + 27 * 86400000).toISOString().slice(0, 10))
+        : null;
+
     res.render('index', {
+        lovsangsbolker,
         designSammendrag,
         moter: visAlle ? kommende : mine,
         antallVentende,

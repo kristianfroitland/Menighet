@@ -112,6 +112,9 @@ function punkter(liste, starttid) {
         notat: p.notat || '',
         sang: p.sangId ? { id: p.sangId, tittel: p.tittel, artist: p.artist, ccli: p.ccliNummer || '', toneart: p.toneart || '', tempoBpm: p.tempoBpm || null, taktart: p.taktart || '' } : null,
         roller: p.rolleIder,
+        // Bolker (v1.104): punktene inni en bolk står rett etter den, med bolkens id.
+        bolkId: p.bolkId || null,
+        lovsangFyller: !!p.lovsangFyller,
     }));
 }
 

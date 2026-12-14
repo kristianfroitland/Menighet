@@ -781,6 +781,76 @@ async function main() {
         sjekk('slette et punkt, og en gang til: 404', [r.status, (await planI()).some((p) => p.id === forstId),
             (await api(A, `moter/${lysId}/kjoreplan/${forstId}`, { nokkel: lys, metode: 'DELETE' })).status, (await sistLogget('plan.punktSlettet')).bruker_navn], [200, false, 404, 'Lys (API)']);
 
+        // ---------------------------------------------------------------
+        overskrift('Bolker (v1.104): lese-API-et viser dem, skrive-API-et lager eller flytter ingenting inn eller ut');
+        // ---------------------------------------------------------------
+        {
+            const bm = await meetingsRepo.opprett(A.tenantId, { dato: nyDato, tid: '11:00', tittel: 'Bolkmøtet', notat: '' });
+            const velkommen = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
+            const bolk = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, lovsangFyller: true });
+            const barn1 = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Barn 1', type: 'annet', varighetMin: 5, bolkId: bolk });
+            const barn2 = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Barn 2', type: 'annet', varighetMin: 4, bolkId: bolk });
+            const tale = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Tale', type: 'tale', varighetMin: 20 });
+            const rader = async () => (await pool.query('SELECT id, tittel, type, forelder_id AS bolk, varighet_min AS min FROM kjoreplan_items WHERE meeting_id = ? ORDER BY rekkefolge', [bm]))[0].map((x) => ({ ...x }));
+            const titler = async () => (await rader()).map((x) => x.tittel);
+            r = await api(A, `moter/${bm}`, { nokkel: bareLes });
+            const plan = (r.json && r.json.mote && r.json.mote.kjoreplan) || [];
+            sjekk('lese-API-et: bolken med type, «Lovsang kan fylle» og punktene inni med bolkId, og klokkeslettene',
+                plan.map((p) => [p.tittel, p.type, p.bolkId, p.lovsangFyller, p.start]),
+                [['Velkommen', 'annet', null, false, '11:00'], ['Lovsang', 'bolk', null, true, '11:05'], ['Barn 1', 'annet', bolk, false, '11:05'],
+                    ['Barn 2', 'annet', bolk, false, '11:10'], ['Tale', 'tale', null, false, '11:14']]);
+            // Eksempelet i dokumentasjonen har hvert felt et punkt har i svaret, på begge språk.
+            const nokler = Object.keys(plan[0] || {});
+            const manglerI = (sprak) => {
+                const tekst = require('fs').readFileSync(require('path').join(__dirname, '..', 'juss', sprak, 'api.md'), 'utf8');
+                const eksempel = (tekst.match(/"kjoreplan": \[[\s\S]*?\n {4}\],/) || [''])[0];
+                return nokler.filter((n) => !eksempel.includes(`"${n}"`)).concat(['bolkId', 'lovsangFyller', '`bolk`'].filter((n) => !tekst.includes(n)));
+            };
+            sjekk('API-dokumentasjonens eksempel og tekst har feltene for bolker, på begge språk', [nokler.includes('bolkId'), manglerI('nb'), manglerI('en')], [true, [], []]);
+
+            const nytt = (kropp) => api(A, `moter/${bm}/kjoreplan`, { nokkel: lys, metode: 'POST', kropp });
+            const endre = (id, kropp) => api(A, `moter/${bm}/kjoreplan/${id}`, { nokkel: lys, metode: 'PATCH', kropp });
+            const rekke = (punkter) => api(A, `moter/${bm}/kjoreplan/rekkefolge`, { nokkel: lys, metode: 'PUT', kropp: { punkter } });
+            const for_ = await rader();
+            sjekk('skrive-API-et lager ingen bolk, gjør ingen bolk om til noe annet og ingenting om til en bolk', [
+                (await nytt({ tittel: 'Ny bolk', type: 'bolk' })).json.felt, (await endre(bolk, { type: 'sang' })).json.felt,
+                (await endre(velkommen, { type: 'bolk' })).json.felt, await rader(),
+            ], ['type', 'type', 'type', for_]);
+            r = await endre(barn1, { varighetMin: 6, tittel: 'Barn én' });
+            sjekk('et punkt inni bolken endres og blir stående i bolken', [r.status, r.json.punkt && r.json.punkt.bolkId, (await rader()).find((x) => x.id === barn1)],
+                [200, bolk, { id: barn1, tittel: 'Barn én', type: 'annet', bolk, min: 6 }]);
+            r = await nytt({ tittel: 'Etter bolken', varighetMin: 2, etter: bolk });
+            const etterBolken = (r.json && r.json.punkt && r.json.punkt.id) || 0;
+            sjekk('et nytt punkt «etter» bolken: etter alt bolken har, og ikke inni den', [r.status, await titler(), (await rader()).find((x) => x.id === etterBolken)?.bolk],
+                [201, ['Velkommen', 'Lovsang', 'Barn én', 'Barn 2', 'Etter bolken', 'Tale'], null]);
+            sjekk('«etter» et punkt inni bolken: 400 `punkt`, og ingenting lagt til', [(await nytt({ tittel: 'Inni', etter: barn2 })).json, (await rader()).length],
+                [{ ok: false, feil: 'punkt', punkt: barn2 }, 6]);
+            r = await rekke([tale, bolk, velkommen]);
+            sjekk('ny rekkefølge øverst: bolken flyttes med innholdet', [r.status, await titler(), r.json.kjoreplan && r.json.kjoreplan.map((p) => p.tittel)],
+                [200, ['Tale', 'Lovsang', 'Barn én', 'Barn 2', 'Velkommen', 'Etter bolken'], ['Tale', 'Lovsang', 'Barn én', 'Barn 2', 'Velkommen', 'Etter bolken']]);
+            r = await rekke([barn2, barn1]);
+            sjekk('ny rekkefølge inni bolken', [r.status, await titler()], [200, ['Tale', 'Lovsang', 'Barn 2', 'Barn én', 'Velkommen', 'Etter bolken']]);
+            const forBlandet = await titler();
+            sjekk('en rekkefølge med punkter fra to nivåer: 400 `punkt` med det første som ikke hører til, og ingenting flyttet', [
+                (await rekke([velkommen, barn1])).json, (await rekke([barn1, tale])).json, await titler(),
+            ], [{ ok: false, feil: 'punkt', punkt: barn1 }, { ok: false, feil: 'punkt', punkt: tale }, forBlandet]);
+            // Slettes bolken, slettes punktene inni, og filene deres på disken. En fil på et annet punkt står.
+            const fs = require('fs');
+            const vedlegg = require('../src/vedlegg');
+            const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
+            const fil = async (punktId) => {
+                const lagret = await vedlegg.lagre(A.tenantId, punktId, { originalname: 'noter.pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+                await vedleggRepo.opprett(A.tenantId, punktId, { type: 'node', etikett: '', opprinneligNavn: 'noter.pdf', lagretFilnavn: lagret, mimetype: 'application/pdf', storrelseBytes: 15, lastetOppAv: null });
+                return vedlegg.stiTil(A.tenantId, punktId, lagret);
+            };
+            const barnFil = await fil(barn1);
+            const taleFil = await fil(tale);
+            r = await api(A, `moter/${bm}/kjoreplan/${bolk}`, { nokkel: lys, metode: 'DELETE' });
+            sjekk('slette bolken: punktene inni og filene deres er borte, et annet punkts fil står', [r.status, await titler(), fs.existsSync(barnFil), fs.existsSync(taleFil)],
+                [200, ['Tale', 'Velkommen', 'Etter bolken'], false, true]);
+            await api(A, `moter/${bm}/kjoreplan/${tale}`, { nokkel: lys, metode: 'DELETE' });
+        }
+
         await pool.query("INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, 'kjoreplan', 'master'), (?, 'sanger', 'master')", [A.tenantId, A.tenantId]);
         sjekk('uten Kjøreplan og Sanger: 404 for punktene og sangene, og møtene virker', [
             (await nyttPunkt({ tittel: 'X' })).json.feil, (await api(A, 'sanger', { nokkel: lys, metode: 'POST', kropp: { tittel: 'X' } })).json.feil,

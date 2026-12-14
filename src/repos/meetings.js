@@ -202,6 +202,31 @@ async function hentForPerson(tenantId, userId) {
     return moter.map((m) => tilMoteObjekt(m, punkter, tildelinger));
 }
 
+/**
+ * Lovsangsbolkene i en periode (v1.104), til forsiden for den med Lovsang: bolker merket «Lovsang kan fylle», også i et
+ * utkast (Lovsang ser utkastene) og i øvelsen, ikke på møter kalenderen har avlyst. `antall`/`minutter` er punktene inni.
+ */
+async function hentLovsangsbolker(tenantId, fraDato, tilDato) {
+    const [rader] = await pool.query(
+        `SELECT m.id AS moteId, m.dato, TIME_FORMAT(m.tid, '%H:%i') AS tid, m.tittel AS moteTittel,
+                b.id AS bolkId, b.tittel AS bolkTittel, b.varighet_min AS budsjett, b.er_ovelse AS erOvelse,
+                COUNT(c.id) AS antall, COALESCE(SUM(c.varighet_min), 0) AS minutter
+           FROM kjoreplan_items b
+           JOIN meetings m ON m.id = b.meeting_id
+           LEFT JOIN kjoreplan_items c ON c.forelder_id = b.id
+          WHERE m.tenant_id = ? AND b.type = 'bolk' AND b.lovsang_fyller = TRUE
+            AND m.dato BETWEEN ? AND ? AND m.kalender_avlyst = FALSE
+          GROUP BY b.id
+          ORDER BY m.dato, m.tid, m.id, b.er_ovelse DESC, b.rekkefolge`,
+        [tenantId, fraDato, tilDato]
+    );
+    // COUNT/SUM kommer som tekst fra mysql2 (se matplanleggingen i CLAUDE.md).
+    return rader.map((r) => ({
+        moteId: r.moteId, dato: r.dato, tid: r.tid, moteTittel: r.moteTittel || '', bolkId: r.bolkId, bolkTittel: r.bolkTittel,
+        budsjett: r.budsjett || null, erOvelse: !!r.erOvelse, antall: Number(r.antall), minutter: Number(r.minutter),
+    }));
+}
+
 /** Egne kommende vakter med roller, til Fravær. Henter bare det lista viser. */
 async function hentKommendeVakter(tenantId, userId, fraDato) {
     const [rader] = await pool.query(
@@ -948,6 +973,7 @@ async function hentForWs(meetingId) {
 
 module.exports = {
     PUNKTTYPER,
+    hentLovsangsbolker,
     settSceneBeskjed,
     settPlanPublisert,
     erPlanPublisert,

@@ -88,9 +88,11 @@ A service from `GET /moter/{id}` looks like this (shortened):
     "url": "https://showflow.church/t/your-church/mote/42",
     "kjoreplan": [
       { "id": 301, "tittel": "Welcome", "type": "annet", "start": "11:00", "varighetMin": 5,
-        "notat": "", "sang": null, "roller": [] },
+        "notat": "", "sang": null, "roller": [], "bolkId": null, "lovsangFyller": false },
+      { "id": 303, "tittel": "Worship", "type": "bolk", "start": "11:05", "varighetMin": 15,
+        "notat": "", "sang": null, "roller": [], "bolkId": null, "lovsangFyller": true },
       { "id": 302, "tittel": "How Great Thou Art", "type": "sang", "start": "11:05", "varighetMin": 4,
-        "notat": "", "roller": [3],
+        "notat": "", "roller": [3], "bolkId": 303, "lovsangFyller": false,
         "sang": { "id": 9, "tittel": "How Great Thou Art", "artist": "", "ccli": "", "toneart": "A", "tempoBpm": 72, "taktart": "3/4" } }
     ],
     "ovelse": { "dato": "2026-12-06", "tid": "09:30", "punkter": [] },
@@ -105,6 +107,7 @@ A service from `GET /moter/{id}` looks like this (shortened):
 - `svar` is `venter` (waiting), `bekreftet` (confirmed) or `avslatt` (declined).
 - `kjoreplan` and `ovelse.punkter` are `null` when the church does not use run sheets, and `bemanning` is `null` without scheduling.
 - `start` is when the item begins, calculated from the durations. It is `null` when no items have a duration.
+- A section (`type` is `bolk`) is a box with items inside, for example the worship. The items inside come right after the section and have the section's id in `bolkId` (otherwise `null`). The section's `varighetMin` is the time set aside for it. When the section has items, they are what count in the times, and the section has the first item's `start`. `lovsangFyller` is `true` on a section that people with the Worship access can fill.
 - `planPublisert` is `false` when the run sheet is a draft. The key sees the draft, as an administrator does.
 
 ## Writing
@@ -164,13 +167,14 @@ PUT /moter/42/bemanning
 
 An item has the fields `tittel`, `type`, `sang`, `varighetMin`, `notat`, `toneart`, `tempoBpm`, `taktart` and `roller`. A new item can also have `ovelse` and `etter`.
 
-- `type` is `sang`, `tale`, `bonn`, `nadverd`, `pause`, `annonsering` or `annet`.
+- `type` is `sang`, `tale`, `bonn`, `nadverd`, `pause`, `annonsering` or `annet`. A section (`bolk`) is only created in the app, and a section cannot be given another type.
+- The writing API never puts an item into a section or takes it out. An item inside a section stays there when it is changed, and when a section is deleted, the items inside are deleted with it.
 - `sang` is the id of a song in the song library. If `tittel` is missing, the song's is used, and the type becomes `sang`. `null` unlinks the item from the song.
 - `toneart`, `tempoBpm` and `taktart` on an item with a song only apply to this service. Without them, the song's apply.
 - `roller` are the roles the item concerns. An empty list means everyone.
 - `ovelse: true` puts the item in the rehearsal. The service must have a rehearsal.
-- `etter` is the id of the item the new one should follow, or `0` for first. Without `etter` the item comes last.
-- The order is sent as `{ "punkter": [302, 301] }`, with the items from one list: the service or the rehearsal. Items that are not included come last.
+- `etter` is the id of the item the new one should follow, or `0` for first. Without `etter` the item comes last. `etter` a section puts the item after everything in the section; an item inside a section gives 400 `punkt`.
+- The order is sent as `{ "punkter": [302, 301] }`, with the items from one list: the service or the rehearsal. Items that are not included come last. The items must be from one level: the top-level items (a section moves with its contents) or the items in one section. Otherwise 400 `punkt`.
 
 ### Songs
 

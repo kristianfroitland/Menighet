@@ -88,9 +88,11 @@ Et møte fra `GET /moter/{id}` ser slik ut (forkortet):
     "url": "https://showflow.church/t/menigheten/mote/42",
     "kjoreplan": [
       { "id": 301, "tittel": "Velkommen", "type": "annet", "start": "11:00", "varighetMin": 5,
-        "notat": "", "sang": null, "roller": [] },
+        "notat": "", "sang": null, "roller": [], "bolkId": null, "lovsangFyller": false },
+      { "id": 303, "tittel": "Lovsang", "type": "bolk", "start": "11:05", "varighetMin": 15,
+        "notat": "", "sang": null, "roller": [], "bolkId": null, "lovsangFyller": true },
       { "id": 302, "tittel": "Store Gud", "type": "sang", "start": "11:05", "varighetMin": 4,
-        "notat": "", "roller": [3],
+        "notat": "", "roller": [3], "bolkId": 303, "lovsangFyller": false,
         "sang": { "id": 9, "tittel": "Store Gud", "artist": "", "ccli": "", "toneart": "A", "tempoBpm": 72, "taktart": "3/4" } }
     ],
     "ovelse": { "dato": "2026-12-06", "tid": "09:30", "punkter": [] },
@@ -105,6 +107,7 @@ Et møte fra `GET /moter/{id}` ser slik ut (forkortet):
 - `svar` er `venter`, `bekreftet` eller `avslatt`.
 - `kjoreplan` og `ovelse.punkter` er `null` når menigheten ikke bruker kjøreplaner, og `bemanning` er `null` uten bemanning.
 - `start` er når punktet begynner, regnet fra varighetene. Den er `null` når ingen punkter har varighet.
+- En bolk (`type` er `bolk`) er en boks med punkter inni, for eksempel lovsangen. Punktene inni står rett etter bolken og har bolkens id i `bolkId` (ellers `null`). Bolkens `varighetMin` er tiden satt av til den. Har bolken punkter, er det de som teller i klokkeslettene, og bolken har det første punktets `start`. `lovsangFyller` er `true` på en bolk de med tilgangen Lovsang kan fylle.
 - `planPublisert` er `false` når kjøreplanen er et utkast. Nøkkelen ser utkastet, som en administrator gjør.
 
 ## Skrive
@@ -164,13 +167,14 @@ PUT /moter/42/bemanning
 
 Et punkt har feltene `tittel`, `type`, `sang`, `varighetMin`, `notat`, `toneart`, `tempoBpm`, `taktart` og `roller`. Et nytt punkt kan også ha `ovelse` og `etter`.
 
-- `type` er `sang`, `tale`, `bonn`, `nadverd`, `pause`, `annonsering` eller `annet`.
+- `type` er `sang`, `tale`, `bonn`, `nadverd`, `pause`, `annonsering` eller `annet`. En bolk (`bolk`) lages bare i appen, og en bolk kan ikke få en annen type.
+- Skrive-API-et legger aldri et punkt inn i en bolk eller tar det ut. Et punkt inni en bolk blir stående der når det endres, og slettes en bolk, slettes punktene inni med den.
 - `sang` er id-en til en sang i sangbiblioteket. Mangler `tittel`, brukes sangens, og typen blir `sang`. `null` kobler punktet fra sangen.
 - `toneart`, `tempoBpm` og `taktart` på et punkt med sang gjelder bare dette møtet. Uten dem gjelder sangens.
 - `roller` er rollene punktet angår. En tom liste betyr alle.
 - `ovelse: true` legger punktet i øvelsen. Møtet må ha en øvelse.
-- `etter` er id-en til punktet det nye skal stå etter, eller `0` for først. Uten `etter` kommer punktet sist.
-- Rekkefølgen sendes som `{ "punkter": [302, 301] }`, med punktene fra én liste: møtet eller øvelsen. Punkter som ikke er med, kommer sist.
+- `etter` er id-en til punktet det nye skal stå etter, eller `0` for først. Uten `etter` kommer punktet sist. `etter` en bolk legger punktet etter alt bolken har; et punkt inni en bolk gir 400 `punkt`.
+- Rekkefølgen sendes som `{ "punkter": [302, 301] }`, med punktene fra én liste: møtet eller øvelsen. Punkter som ikke er med, kommer sist. Punktene må være fra ett nivå: punktene øverst (en bolk flyttes med innholdet) eller punktene i én bolk. Ellers 400 `punkt`.
 
 ### Sanger
 

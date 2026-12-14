@@ -879,6 +879,37 @@ async function kjorBolk(basis, A, Bo, okter, csrf) {
         [varsletPublisert, (await varsler()) - v0, (await plan()).includes('Utkast'), await status(L, R)], [1, 0, true, 200]);
     await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [mb]);
 
+    // Forsiden (v1.104): lovsangsbolkene de neste fire ukene, bare for den med Lovsang.
+    {
+        const { iDag } = require('../src/helpers');
+        const om = (d) => new Date(Date.parse(`${iDag()}T12:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
+        const fylt = await meetingsRepo.opprett(A.tenantId, { dato: om(3), tid: '11:00', tittel: 'Forsidemøtet', notat: '' });
+        const fyltBolk = await lp(fylt, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15, lovsangFyller: true });
+        await lp(fylt, { tittel: 'Sang A', type: 'annet', bolkId: fyltBolk, varighetMin: 5 });
+        await lp(fylt, { tittel: 'Sang B', type: 'annet', bolkId: fyltBolk, varighetMin: 7 });
+        await lp(fylt, { tittel: 'Vanlig bolk', type: 'bolk', varighetMin: 10 });
+        const tomt = await meetingsRepo.opprett(A.tenantId, { dato: om(10), tid: '18:00', tittel: 'Kveldsmøtet', notat: '' });
+        const tomBolk = await lp(tomt, { tittel: 'Lovsang kveld', type: 'bolk', varighetMin: 20, lovsangFyller: true });
+        await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [tomt]);
+        const langt = await meetingsRepo.opprett(A.tenantId, { dato: om(40), tid: '11:00', tittel: 'Langt fram', notat: '' });
+        await lp(langt, { tittel: 'Lovsang langt', type: 'bolk', lovsangFyller: true });
+        const avlyst = await meetingsRepo.opprett(A.tenantId, { dato: om(5), tid: '11:00', tittel: 'Avlyst møte', notat: '' });
+        await lp(avlyst, { tittel: 'Lovsang avlyst', type: 'bolk', lovsangFyller: true });
+        await pool.query('UPDATE meetings SET kalender_avlyst = 1 WHERE id = ?', [avlyst]);
+        const bNaer = await meetingsRepo.opprett(Bo.tenantId, { dato: om(3), tid: '11:00', tittel: 'B-møtet', notat: '' });
+        await lp(bNaer, { tittel: 'Lovsang B', type: 'bolk', lovsangFyller: true }, Bo.tenantId);
+        const forside = (await L.hent(`${A.B}/`)).tekst;
+        const kort = (forside.match(/<section class="kort lovsang-forside"[\s\S]*?<\/section>/) || [''])[0];
+        sjekk('forsiden for Lovsang: lovsangsbolkene de neste fire ukene med lenke, «12 av 15 min» og «Ikke fylt», også i et utkast', [
+            kort.includes(`/mote/${fylt}/bolk/${fyltBolk}`), kort.includes(`/mote/${tomt}/bolk/${tomBolk}`),
+            kort.includes(nb['red.bolkBudsjett'].replace('{brukt}', '12').replace('{n}', '15')), kort.includes(nb['bolk.ikkeFylt']),
+            kort.indexOf('Forsidemøtet') !== -1 && kort.indexOf('Forsidemøtet') < kort.indexOf('Kveldsmøtet'),
+            ['Vanlig bolk', 'Langt fram', 'Avlyst møte', 'B-møtet', 'Bolkmøte'].filter((x) => kort.includes(x)),
+        ], [true, true, true, true, true, []]);
+        sjekk('et medlem og admin uten Lovsang ser ikke lista',
+            [(await okter.medlem.hent(`${A.B}/`)).tekst.includes('lovsang-forside'), (await okter.admin.hent(`${A.B}/`)).tekst.includes('lovsang-forside')], [false, false]);
+    }
+
     // Review Focus 4: tilgangen tas bort mens siden er åpen.
     await L.hent(R);
     await usersRepo.settEkstraTilganger(A.tenantId, A.lovsang, []);

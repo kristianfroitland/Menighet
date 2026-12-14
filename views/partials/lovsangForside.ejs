@@ -1,0 +1,36 @@
+<%
+/**
+ * Lovsangsbolkene de neste fire ukene (v1.104), på forsiden for den med tilgangen Lovsang: ett trykk til siden der
+ * bolken fylles, og hva som mangler («Ikke fylt» eller «12 av 15 min»). Ruten sender `lovsangsbolker` bare til dem.
+ */
+const lb = typeof lovsangsbolker !== 'undefined' ? lovsangsbolker : null;
+%>
+<% if (lb) { %>
+    <section class="kort lovsang-forside" aria-labelledby="lovsang-forside-tittel">
+        <h2 id="lovsang-forside-tittel"><%= t('bolk.forsideTittel') %></h2>
+        <% if (lb.length === 0) { %>
+            <p class="tom-tilstand"><%= t('bolk.forsideTom') %></p>
+        <% } else { %>
+            <ul class="mote-liste">
+                <% lb.forEach(function (b) { %>
+                    <li class="mote-rad">
+                        <div>
+                            <div class="mote-tittel"><a href="<%= tenant.basePath %>/mote/<%= b.moteId %>/bolk/<%= b.bolkId %>"><%= b.bolkTittel %></a></div>
+                            <div class="mote-dato-liten"><%= b.moteTittel ? b.moteTittel + ' · ' : '' %><%= formaterDato(b.dato, t) %> <span class="mote-tid"><%= b.tid %></span></div>
+                            <div class="mote-mine">
+                                <% if (b.erOvelse) { %><span class="tag"><%= t('styring.delOvelse') %></span><% } %>
+                                <% if (b.antall === 0) { %>
+                                    <span class="tag svar-venter"><%= t('bolk.ikkeFylt') %></span>
+                                <% } else if (b.budsjett) { %>
+                                    <span class="tag bolk-budsjett<%= b.minutter > b.budsjett ? ' over' : '' %>"><%= t('red.bolkBudsjett', { brukt: b.minutter, n: b.budsjett }) %></span>
+                                <% } else { %>
+                                    <span class="tag"><%= t('felles.antallMinutter', { n: b.minutter }) %></span>
+                                <% } %>
+                            </div>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        <% } %>
+    </section>
+<% } %>
