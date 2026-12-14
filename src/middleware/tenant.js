@@ -12,6 +12,7 @@ const { lagOversetter, tilgjengeligeSprak } = require('../i18n');
 const { visFeil } = require('../feilside');
 const { PERSONAS } = require('../demodata');
 const { harModul } = require('../moduler');
+const { harLovsang } = require('../tilganger');
 const { datoISetning } = require('../helpers');
 const { SLETT_ETTER_DAGER } = require('../proveperiode');
 
@@ -220,6 +221,8 @@ function settSprak(req, res) {
 
 async function lastVarsler(req, res) {
     settSprak(req, res);
+    // Til malene og planUtkast.leser (v1.104). Satt av revaliderBruker fra databasen; master-adminen ser alt uansett.
+    res.locals.harLovsang = !!req.harLovsang;
     const bruker = res.locals.session && res.locals.session.user;
     if (!bruker || !bruker.id) return;
     try {
@@ -347,6 +350,8 @@ async function revaliderBruker(req) {
     req.session.user.rolle = rad.rolle;
     req.session.user.navn = rad.navn;
     req.session.user.epost = rad.epost;
+    // Lovsang (v1.104, src/tilganger.js) ligger utenfor kjeden og aldri i økta: fra raden, ved hver forespørsel.
+    req.harLovsang = harLovsang(rad, req.tenant);
     return true;
 }
 
@@ -391,7 +396,8 @@ async function kreverInnlogget(req, res, next) {
  * krever at innlogget bruker har én av de oppgitte rollene (eller er
  * master-admin, som alltid slipper gjennom som "admin").
  */
-function kreverRolle(tillatteRoller) {
+/** `lovsang: true` (v1.104): slipper også inn den som har Lovsang (src/tilganger.js), som ikke står i `rolle`. */
+function kreverRolle(tillatteRoller, { lovsang = false } = {}) {
     return async function (req, res, next) {
         if (req.session.masterAdmin && await revaliderMasterAdmin(req)) {
             await settEffektivMasterAdminBruker(req, res);
@@ -407,7 +413,7 @@ function kreverRolle(tillatteRoller) {
         }
         // Sjekkes ETTER revalidering — mot den nåværende rollen, ikke en
         // rolle sesjonskaken husker fra innloggingsøyeblikket.
-        if (!tillatteRoller.includes(req.session.user.rolle)) {
+        if (!tillatteRoller.includes(req.session.user.rolle) && !(lovsang && req.harLovsang)) {
             return visFeil(res, 403);
         }
         await lastVarsler(req, res);
@@ -424,6 +430,10 @@ const kreverAnsattEllerHoyere = kreverRolle(['admin', 'ansatt']);
 // Kun møteinnhold: se møteliste, redigere program/bemanning/styring på et
 // eksisterende møte — IKKE opprette/slette møter, roller, personer, SSO, merkevare.
 const kreverMoteRedigering = kreverRolle(['admin', 'ansatt', 'moteleder']);
+
+// Sangbiblioteket (v1.104): admin og ansatt, og den som har Lovsang. Det Lovsang ikke får der (arkiver, slett, rapporten),
+// stenger adminSanger.js selv.
+const kreverSangbibliotek = kreverRolle(['admin', 'ansatt'], { lovsang: true });
 
 /**
  * Søndagsskolesiden.
@@ -475,6 +485,7 @@ module.exports = {
     kreverAdmin,
     kreverAnsattEllerHoyere,
     kreverMoteRedigering,
+    kreverSangbibliotek,
     kreverSondagsskole,
     kreverDesignTilgang,
     kreverIntercomBase,

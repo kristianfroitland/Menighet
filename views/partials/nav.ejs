@@ -68,7 +68,7 @@ const punkter = [
     { key: 'chat',        url: `${tenant.basePath}/chat`,           tekst: t('nav.chat'),         ikon: 'chat',    bunn: true,  vis: har('chat'), merke: uleste },
     { key: 'admin-moter', url: `${tenant.basePath}/admin`,          tekst: t('nav.planleggMote'), kort: t('nav.kortPlanlegg'),     ikon: 'plan',    bunn: true,  vis: erMoteredigererEllerHoyere && harMoter },
     { key: 'matrise',     url: `${tenant.basePath}/admin/matrise`,  tekst: t('nav.matrise'),      ikon: 'matrise', bunn: false, vis: erMoteredigererEllerHoyere && har('bemanning') },
-    { key: 'sanger',      url: `${tenant.basePath}/admin-sanger`,   tekst: t('nav.sanger'),       ikon: 'sanger',  bunn: false, vis: erAnsattEllerHoyere && har('sanger') },
+    { key: 'sanger',      url: `${tenant.basePath}/admin-sanger`,   tekst: t('nav.sanger'),       ikon: 'sanger',  bunn: false, vis: (erAnsattEllerHoyere || !!locals.harLovsang) && har('sanger') },
     // Åpen for ALLE innloggede, i motsetning til «Sanger» over: den redigerer
     // biblioteket, denne leser bare fra det. En musiker som skal øve på et
     // akkordark er ofte bare «Bruker», og har ingen grunn til å måtte gå via

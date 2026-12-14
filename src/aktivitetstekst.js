@@ -87,7 +87,7 @@ const KATEGORIER = {
 
 const NIVA = {
     admin: 'niva.admin', ansatt: 'niva.ansatt', moteleder: 'niva.moteleder',
-    sondagsskoleleder: 'niva.sondagsskoleleder', member: 'niva.member',
+    sondagsskoleleder: 'niva.sondagsskoleleder', lovsang: 'niva.lovsang', member: 'niva.member',
 };
 
 const EKSPORTNAVN = {

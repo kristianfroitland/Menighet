@@ -9,21 +9,24 @@
  */
 const REDIGERERE = ['admin', 'ansatt', 'moteleder'];
 
-/** Ser denne personen kjøreplaner som ikke er publisert? (Rollen er den sterkeste tilgangen, se src/tilganger.js.) */
-function kanSeUtkast(rolle, erMasterAdmin = false) {
-    return !!erMasterAdmin || REDIGERERE.includes(rolle);
+/**
+ * Ser denne personen kjøreplaner som ikke er publisert? (Rollen er den sterkeste tilgangen, se src/tilganger.js.)
+ * `lovsang` (v1.104): personen har Lovsang (`tilganger.harLovsang`), og fyller lovsangsbolkene før planen publiseres.
+ */
+function kanSeUtkast(rolle, erMasterAdmin = false, lovsang = false) {
+    return !!erMasterAdmin || !!lovsang || REDIGERERE.includes(rolle);
 }
 
 /** Er planen skjult for denne leseren? */
-function erSkjult(mote, rolle, erMasterAdmin = false) {
-    return !!mote && mote.planPublisert === false && !kanSeUtkast(rolle, erMasterAdmin);
+function erSkjult(mote, rolle, erMasterAdmin = false, lovsang = false) {
+    return !!mote && mote.planPublisert === false && !kanSeUtkast(rolle, erMasterAdmin, lovsang);
 }
 
 /**
  * Møtet slik leseren skal se det: uendret, eller uten punktene (`planSkjult: true`). Lager en kopi; originalen røres ikke.
  */
-function forLeser(mote, rolle, erMasterAdmin = false) {
-    if (!erSkjult(mote, rolle, erMasterAdmin)) return mote;
+function forLeser(mote, rolle, erMasterAdmin = false, lovsang = false) {
+    if (!erSkjult(mote, rolle, erMasterAdmin, lovsang)) return mote;
     return {
         ...mote,
         kjoreplan: [],
@@ -33,10 +36,10 @@ function forLeser(mote, rolle, erMasterAdmin = false) {
     };
 }
 
-/** Rollen og master-flagget fra økten (res.locals.session). */
+/** Rollen og master-flagget fra økten (res.locals.session), og Lovsang (res.locals.harLovsang, fra databasen, v1.104). */
 function leser(res) {
     const okt = res.locals.session || {};
-    return [okt.user ? okt.user.rolle : null, !!okt.masterAdmin];
+    return [okt.user ? okt.user.rolle : null, !!okt.masterAdmin, !!res.locals.harLovsang];
 }
 
 module.exports = { REDIGERERE, kanSeUtkast, erSkjult, forLeser, leser };

@@ -287,7 +287,7 @@ async function flyttKanal(tenantId, id, retning) {
 async function hentPersoner(tenantId, brukerIder) {
     if (!brukerIder.length) return new Map();
     const [rader] = await pool.query(
-        'SELECT id, navn, rolle, status, intercom_base FROM users WHERE tenant_id = ? AND id IN (?)',
+        'SELECT id, navn, rolle, status, intercom_base, ekstra_tilganger FROM users WHERE tenant_id = ? AND id IN (?)',
         [tenantId, brukerIder]
     );
     return new Map(rader.map((r) => [r.id, r]));

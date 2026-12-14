@@ -12,6 +12,8 @@ const samtidig = require('./samtidig');
 const intercom = require('./intercom');
 const intercomRepo = require('./repos/intercom');
 const planUtkast = require('./planUtkast');
+const { harLovsang } = require('./tilganger');
+const tenantsRepo = require('./repos/tenants');
 const delt = require('./delt');
 const { avvis, oppgrader } = require('./wsAvslag');
 
@@ -148,8 +150,11 @@ async function oppkobling(wss, req, socket, head) {
     // over WS ALLTID på norsk, uavhengig av brukerens faktiske språk —
     // i motsetning til resten av siden, som er korrekt oversatt.
     let bruker = null;
+    let tenant = null;
     try {
         bruker = await usersRepo.finn(moteMedTenant.tenantId, verifisert.userId);
+        // Modulene, for Lovsang (v1.104).
+        tenant = await tenantsRepo.hentTenantVedId(moteMedTenant.tenantId);
     } catch {
         return avvis(socket, 503);
     }
@@ -161,8 +166,9 @@ async function oppkobling(wss, req, socket, head) {
         ws.tenantId = moteMedTenant.tenantId;
         ws.userId = verifisert.userId;
         ws.sprak = bruker.sprak;
-        // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert.
+        // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert, og Lovsang (v1.104).
         ws.rolle = bruker.rolle;
+        ws.lovsang = harLovsang(bruker, tenant);
         if (!klienterPerMote.has(moteId)) {
             klienterPerMote.set(moteId, new Set());
         }
@@ -211,13 +217,16 @@ async function sjekkTilkoblede() {
     const endrede = new Set();
     for (const [tenantId, ider] of perTenant) {
         const personer = await intercomRepo.hentPersoner(tenantId, [...ider]);
+        // Lovsang (v1.104) avhenger også av modulene.
+        const tenant = await tenantsRepo.hentTenantVedId(tenantId);
         for (const ws of alle) {
             if (ws.tenantId !== tenantId) continue;
             const p = personer.get(ws.userId);
             if (!p || p.status !== 'active') {
                 try { ws.close(4001); } catch { /* lukket */ }
-            } else if (!ws.chat && p.rolle !== ws.rolle) {
+            } else if (!ws.chat && (p.rolle !== ws.rolle || harLovsang(p, tenant) !== ws.lovsang)) {
                 ws.rolle = p.rolle;
+                ws.lovsang = harLovsang(p, tenant);
                 endrede.add(ws);
             }
         }
@@ -232,7 +241,7 @@ async function sjekkTilkoblede() {
 
 async function sendStatusTil(ws, moteMedTenant) {
     if (ws.readyState !== 1 /* OPEN */) return;
-    const status = await byggStatus(moteMedTenant, ws.userId, ws.sprak, ws.rolle);
+    const status = await byggStatus(moteMedTenant, ws.userId, ws.sprak, ws.rolle, ws.lovsang);
     ws.send(JSON.stringify(status));
 }
 
@@ -281,13 +290,13 @@ async function oppdateringHer(moteId) {
     }
 }
 
-async function byggStatus(mote, userId, sprak, rolle) {
+async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
     const t = lagOversetter(sprak);
     if (!mote) {
         return { feil: t('feilside.mote') };
     }
     // Ikke publisert (v1.82, src/planUtkast.js): ingen punkter, bare beskjeden. Live-visningen og sceneklokka viser den.
-    if (planUtkast.erSkjult(mote, rolle)) {
+    if (planUtkast.erSkjult(mote, rolle, false, lovsang)) {
         return {
             planSkjult: true, aktivtPunktId: null, del: mote.del || 'mote', start: mote.start || null, mineRolleIder: [],
             kjoreplan: [], aktivt: null, neste: null, standSide: null,

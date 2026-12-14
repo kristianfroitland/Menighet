@@ -57,10 +57,12 @@
         <h2><%= t('sang.tittelSide') %></h2>
         <p class="forklaring"><%= t('sang.forklaring') %></p>
 
+        <% if (kanAdministrere) { %>
         <p class="undertekst" style="margin-bottom:1rem;">
             <% if (kanHenteSanger) { %><a href="<%= tenant.basePath %>/admin-sanger/hent"><%= t('sangkilde.tittel') %> →</a> · <% } %>
             <a href="<%= tenant.basePath %>/admin-sanger/rapport"><%= t('rapport.tittel') %> →</a>
         </p>
+        <% } %>
 
         <form method="get" action="<%= tenant.basePath %>/admin-sanger" class="sang-sok-skjema">
             <input type="search" name="sok" value="<%= sok %>" placeholder="<%= t('sang.sok') %>" aria-label="<%= t('sang.sok') %>">
@@ -97,10 +99,12 @@
                             <a href="<%= tenant.basePath %>/admin-sanger?vis=<%= s.id %>" class="knapp liten">
                                 <%= t(apen && apen.id === s.id ? 'felles.skjul' : 'felles.visEndre') %>
                             </a>
+                            <% if (kanAdministrere) { %>
                             <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= s.id %>/arkiver" style="margin:0;">
                                 <input type="hidden" name="csrf" value="<%= csrf %>">
                                 <button type="submit" class="knapp liten"><%= s.arkivert ? t('sang.hentFrem') : t('sang.arkiver') %></button>
                             </form>
+                            <% } %>
                         </div>
                     </li>
                 <% }); %>
@@ -306,12 +310,14 @@
                 </div>
             <% } %>
 
+            <% if (kanAdministrere) { %>
             <form method="post" action="<%= tenant.basePath %>/admin-sanger/<%= apen.id %>/slett"
                   data-bekreft="<%= t('sang.bekreftSlett') %>\"
                   style="margin-top:1.5rem; border-top:1px solid var(--papir-mork); padding-top:1rem;">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
                 <button type="submit" class="knapp liten faresone"><%= t('sang.slett') %></button>
             </form>
+            <% } %>
         </div>
     <% } %>
 

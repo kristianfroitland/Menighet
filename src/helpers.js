@@ -175,10 +175,10 @@ function formaterVarselTid(tidspunkt, t) {
  */
 function rolleEtikett(rolle, t) {
     const nokkel = { admin: 'niva.admin', ansatt: 'niva.ansatt', moteleder: 'niva.moteleder',
-                     sondagsskoleleder: 'niva.sondagsskoleleder', member: 'niva.member' }[rolle] || 'niva.member';
+                     sondagsskoleleder: 'niva.sondagsskoleleder', lovsang: 'niva.lovsang', member: 'niva.member' }[rolle] || 'niva.member';
     if (typeof t === 'function') return t(nokkel);
     return { admin: 'Admin', ansatt: 'Ansatt', moteleder: 'Møteleder',
-             sondagsskoleleder: 'Søndagsskoleleder', member: 'Bruker' }[rolle] || 'Bruker';
+             sondagsskoleleder: 'Søndagsskoleleder', lovsang: 'Lovsang', member: 'Bruker' }[rolle] || 'Bruker';
 }
 
 /**

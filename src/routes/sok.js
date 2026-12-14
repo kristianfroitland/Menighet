@@ -59,7 +59,8 @@ router.get('/', async (req, res) => {
         personer: avkort(personer),
         sanger: avkort(sanger),
         // Sangbiblioteket er for ansatte; andre får sangens siste møte i stedet.
-        kanSeSangbibliotek: ['admin', 'ansatt'].includes(rolle) || !!res.locals.session.masterAdmin,
+        // Lovsang (v1.104) har biblioteket også.
+        kanSeSangbibliotek: ['admin', 'ansatt'].includes(rolle) || !!res.locals.session.masterAdmin || !!res.locals.harLovsang,
         markerTreff,
         formaterDato,
         aktivFane: 'sok',

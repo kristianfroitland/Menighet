@@ -13,4 +13,5 @@
     </div>
     <p class="hjelpetekst"><%= t('pers.flereTilganger') %></p>
     <p class="hjelpetekst"><%= t('pers.nivaHjelp') %></p>
+    <% if (tildelbareRoller.includes('lovsang')) { %><p class="hjelpetekst"><%= t('pers.lovsangHjelp') %></p><% } %>
 </fieldset>

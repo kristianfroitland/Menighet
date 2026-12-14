@@ -6,14 +6,18 @@ const sangerRepo = require('../repos/sanger');
 const vedleggRepo = require('../repos/kjoreplanVedlegg');
 const vedlegg = require('../vedlegg');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
-const { kreverAnsattEllerHoyere } = require('../middleware/tenant');
+const { kreverSangbibliotek } = require('../middleware/tenant');
 const { formaterDato } = require('../helpers');
 const { tilCsv } = require('../eksport');
 const arrRepo = require('../repos/arrangementer');
 const { visFeil } = require('../feilside');
 const sangkilder = require('../sangkilder');
 
-router.use(kreverAnsattEllerHoyere);
+// Admin, ansatt og den som har Lovsang (v1.104). Lovsang får se, søke, lage og lagre sanger, arrangementer og filer, men
+// ikke arkivere, slette eller se rapporten (`bareAnsatt`). Rollen er alt lest fra databasen av kreverSangbibliotek.
+router.use(kreverSangbibliotek);
+const kanAdministrere = (res) => ['admin', 'ansatt'].includes(res.locals.session.user.rolle);
+const bareAnsatt = (req, res, next) => (kanAdministrere(res) ? next() : visFeil(res, 403));
 
 const BASE = (req) => `${req.tenant.basePath}/admin-sanger`;
 
@@ -54,7 +58,7 @@ router.post('/:id/lagre', async (req, res) => {
     res.redirect(`${BASE(req)}?vis=${sang.id}&lagret=1`);
 });
 
-router.post('/:id/arkiver', async (req, res) => {
+router.post('/:id/arkiver', bareAnsatt, async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(BASE(req));
     const sang = await sangerRepo.finn(req.tenant.id, req.params.id);
     if (!sang) return res.redirect(BASE(req));
@@ -70,7 +74,7 @@ router.post('/:id/arkiver', async (req, res) => {
  * vedleggsradene forsvinner med sangen (ON DELETE CASCADE) og vi da ikke lenger
  * ville visst hvilke filnavn som skulle fjernes.
  */
-router.post('/:id/slett', async (req, res) => {
+router.post('/:id/slett', bareAnsatt, async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(BASE(req));
     const sang = await sangerRepo.finn(req.tenant.id, req.params.id);
     if (!sang) return res.redirect(BASE(req));
@@ -245,7 +249,7 @@ function lesPeriode(req) {
     return fra <= til ? { fra, til } : { fra: til, til: fra };
 }
 
-router.get('/rapport', async (req, res) => {
+router.get('/rapport', bareAnsatt, async (req, res) => {
     const { fra, til } = lesPeriode(req);
     const { linjer, ukoblede } = await sangerRepo.hentBruksrapport(req.tenant.id, fra, til);
     res.render('adminSangRapport', {
@@ -255,7 +259,7 @@ router.get('/rapport', async (req, res) => {
     });
 });
 
-router.get('/rapport.csv', async (req, res) => {
+router.get('/rapport.csv', bareAnsatt, async (req, res) => {
     const { fra, til } = lesPeriode(req);
     const { linjer } = await sangerRepo.hentBruksrapport(req.tenant.id, fra, til);
 
@@ -318,6 +322,8 @@ router.get('/', async (req, res) => {
         kanHenteSanger: !req.tenant.demo && sangkilder.aktive().length > 0,
         csrf: sikreCsrf(req),
         aktivFane: 'sanger',
+        // Arkiver, slett og rapporten (v1.104): ikke for Lovsang.
+        kanAdministrere: kanAdministrere(res),
     });
 });
 

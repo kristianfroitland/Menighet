@@ -28,14 +28,29 @@ const MIN_PASSORDLENGDE = 8;
 // rørte nedtrekket. Malen setter i tillegg 'member' eksplisitt selected.
 const { lesTilganger, alleTilganger } = require('../tilganger');
 
-const GYLDIGE_ROLLER = ['member', 'moteleder', 'sondagsskoleleder', 'ansatt', 'admin'];
+const GYLDIGE_ROLLER = ['member', 'moteleder', 'sondagsskoleleder', 'ansatt', 'admin', 'lovsang'];
 
 // Hvor mye makt hver rolle har. Brukes til å hindre at man tildeler — eller
 // endrer på — en rolle som er sterkere enn sin egen.
 //
 // Søndagsskolelederen ligger på samme nivå som møtelederen: de styrer hver sin
 // del av søndagen, og ingen av dem skal kunne endre hverandres folk.
-const ROLLE_NIVA = { member: 1, moteleder: 2, sondagsskoleleder: 2, ansatt: 3, admin: 4 };
+// Lovsang (v1.104) står utenfor kjeden (src/tilganger.js), men gis på møteledernivå: admin og ansatt kan krysse den av.
+const ROLLE_NIVA = { member: 1, moteleder: 2, sondagsskoleleder: 2, lovsang: 2, ansatt: 3, admin: 4 };
+
+// Lovsang vises på personsiden bare med modulene Kjøreplan og Sanger (v1.104).
+const visLovsang = (tenant) => harModul(tenant, 'kjoreplan') && harModul(tenant, 'sanger');
+
+/**
+ * Tilgangene fra skjemaet, med Lovsang slik den var når skjemaet ikke viste den (modulen av): et skjema lagrer bare det
+ * det viste. `mal` er raden som endres (null for en ny person).
+ */
+function tilgangerFraSkjema(req, mal) {
+    const { rolle, ekstra } = lesTilganger(req.body.rolle);
+    if (visLovsang(req.tenant)) return { rolle, ekstra };
+    const uten = ekstra.filter((r) => r !== 'lovsang');
+    return { rolle, ekstra: mal && alleTilganger(mal).includes('lovsang') ? [...uten, 'lovsang'] : uten };
+}
 
 function nivaFor(rolle) {
     return ROLLE_NIVA[rolle] || 0;
@@ -133,9 +148,9 @@ router.post('/inviter', async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
 
     const { navn, epost, telefon, notat } = lesPersonfelt(req);
-    const { rolle, ekstra } = lesTilganger(req.body.rolle);
+    const { rolle, ekstra } = tilgangerFraSkjema(req, null);
     if (!navn || !epost) return res.redirect(tilbake);
-    if (!kanTildeleRolle(res, rolle)) return res.redirect(`${tilbake}?feil=rolle`);
+    if (![rolle, ...ekstra].every((r) => kanTildeleRolle(res, r))) return res.redirect(`${tilbake}?feil=rolle`);
     // Samme person to ganger i samme organisasjon ville gitt to rader for samme konto.
     if (await usersRepo.finnVedEpost(req.tenant.id, epost)) return res.redirect(`${tilbake}?feil=finnes`);
 
@@ -210,14 +225,14 @@ router.post('/lagre', async (req, res) => {
 
     const id = String(req.body.id || '').trim();
     const { navn, epost, telefon, notat } = lesPersonfelt(req);
-    const { rolle, ekstra } = lesTilganger(req.body.rolle);
     if (!id || !navn || !epost) return res.redirect(tilbake);
 
     const mal = await usersRepo.finn(req.tenant.id, id);
     if (!mal) return res.redirect(tilbake);
+    const { rolle, ekstra } = tilgangerFraSkjema(req, mal);
     // Både den EKSISTERENDE rollen (kan du røre denne brukeren i det hele
     // tatt?) og den ØNSKEDE (har du lov å gi bort dette nivået?) må sjekkes.
-    if (!kanEndreBruker(res, mal) || !kanTildeleRolle(res, rolle)) {
+    if (!kanEndreBruker(res, mal) || ![rolle, ...ekstra].every((r) => kanTildeleRolle(res, r))) {
         return res.redirect(`${tilbake}?feil=rolle`);
     }
     // Et passord satt her gjelder kontoen i alle organisasjonene — se kontoErDelt.
@@ -439,7 +454,7 @@ router.get('/', async (req, res) => {
         minPassordlengde: MIN_PASSORDLENGDE,
         // Skjemaet skal ikke tilby roller brukeren uansett ikke får lov å
         // tildele — serveren avviser dem, men det er dårlig UI å vise dem.
-        tildelbareRoller: GYLDIGE_ROLLER.filter((r) => kanTildeleRolle(res, r)),
+        tildelbareRoller: GYLDIGE_ROLLER.filter((r) => kanTildeleRolle(res, r) && (r !== 'lovsang' || visLovsang(req.tenant))),
         alleTilganger,
         csrf: sikreCsrf(req),
         aktivFane: 'personer',

@@ -84,7 +84,8 @@ async function main() {
     const ryddet = await ryddBort();
     if (ryddet) console.log(`(ryddet bort ${ryddet} gammel testorganisasjon(er))`);
     const A = await lagOrganisasjon('a', [['admin', 'Admin', 'admin'], ['ansatt', 'Arne Ansatt', 'ansatt'], ['leder', 'Lise Leder', 'moteleder'],
-        ['medlem', 'Mona Medlem', 'member'], ['annen', 'Anders Annen', 'member']]);
+        ['medlem', 'Mona Medlem', 'member'], ['annen', 'Anders Annen', 'member'], ['lovsang', 'Lars Lovsang', 'member']]);
+    await usersRepo.settEkstraTilganger(A.tenantId, A.lovsang, ['lovsang']);
     const Bo = await lagOrganisasjon('b', [['admin', 'Admin B', 'admin']]);
     await staffingRepo.opprett(A.tenantId, 'Lyd');
     const lyd = (await staffingRepo.hentAlle(A.tenantId)).find((r) => r.navn === 'Lyd').id;
@@ -93,7 +94,7 @@ async function main() {
     await meetingsRepo.leggTilPunkt(A.tenantId, M, { tittel: HEMMELIG, type: 'sang', varighetMin: 4 });
     await meetingsRepo.settOvelse(A.tenantId, M, { dato: '2099-12-20', tid: '16:00' });
     await meetingsRepo.leggTilPunkt(A.tenantId, M, { tittel: HEMMELIG_OVELSE, type: 'annet', varighetMin: 20, erOvelse: true });
-    await meetingsRepo.settTildelinger(A.tenantId, M, [{ roleId: lyd, userId: A.medlem }, { roleId: lyd, userId: A.leder }]);
+    await meetingsRepo.settTildelinger(A.tenantId, M, [{ roleId: lyd, userId: A.medlem }, { roleId: lyd, userId: A.leder }, { roleId: lyd, userId: A.lovsang }]);
     const punkt = (await meetingsRepo.finn(A.tenantId, M)).kjoreplan[0].id;
     const publisert = async () => (await pool.query('SELECT plan_publisert AS p FROM meetings WHERE id = ?', [M]))[0][0].p;
     const varsler = async (userId) => (await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND nokkel = 'varseltekst.planPublisert'", [userId]))[0][0].n;
@@ -109,6 +110,7 @@ async function main() {
         const leder = await loggInn(basis, A, 'leder');
         const ansatt = await loggInn(basis, A, 'ansatt');
         const medlem = await loggInn(basis, A, 'medlem');
+        const lovsang = await loggInn(basis, A, 'lovsang');
         const adminB = await loggInn(basis, Bo, 'admin');
         const csrfAdmin = csrfFra((await admin.hent(`${A.B}/mote/${M}/rediger`)).tekst);
         const csrfLeder = csrfFra((await leder.hent(`${A.B}/mote/${M}/rediger`)).tekst);
@@ -162,7 +164,8 @@ async function main() {
         sjekk('live over WebSocket: et medlem får beskjeden og ingen punkter, møtelederen får planen',
             [liveM.siste().planSkjult, liveM.siste().kjoreplan.length, liveL.siste().planSkjult, liveL.siste().kjoreplan.map((p) => p.tittel)], [true, 0, undefined, [HEMMELIG]]);
         sjekk('...og live-siden har teksten til beskjeden', (await medlem.hent(`${A.B}/live/${M}`)).tekst.includes(nb['utkast.ikkePublisert']), true);
-        const feed = async (id) => (await lagOkt(basis).hent(`${A.B}/feed.ics?k=${encodeURIComponent(await usersRepo.hentEllerLagKalenderNokkel(A.tenantId, id))}`)).tekst;
+        // Linjene brettes etter 75 byte (RFC 5545): foldes ut før søket, ellers avgjør lengden på bemanningen om en tittel blir funnet.
+        const feed = async (id) => (await lagOkt(basis).hent(`${A.B}/feed.ics?k=${encodeURIComponent(await usersRepo.hentEllerLagKalenderNokkel(A.tenantId, id))}`)).tekst.replace(/\r\n[ \t]/g, '');
         const feedM = await feed(A.medlem);
         const feedL = await feed(A.leder);
         sjekk('kalenderen: et medlem får møtet og øvelsen, men ingen punkter; møtelederen får dem',
@@ -189,6 +192,33 @@ async function main() {
         await pool.query('DELETE FROM meetings WHERE id = ? AND tenant_id = ?', [iDagMote, A.tenantId]);
         const data = JSON.parse((await leder.hent(`${A.B}/mote/${M}/styring/data`)).tekst);
         sjekk('kontrollrommet får vite at planen er utkast', data.planPublisert, false);
+        // Lovsang (v1.104): ser utkastet overalt der en møteredigerer gjør det, men kan ikke publisere; uten modulen Sanger ikke.
+        const lovsangSer = async () => {
+            const side = (await lovsang.hent(`${A.B}/mote/${M}`)).tekst;
+            const k = liveKlient(wsBasis, A.lovsang, M);
+            klienter.push(k);
+            await k.apen;
+            await ventPaa(() => k.siste());
+            const svar = [side.includes(HEMMELIG), side.includes(HEMMELIG_OVELSE), (await lovsang.hent(`${A.B}/mote/${M}/stand`)).tekst.includes(HEMMELIG),
+                !!k.siste() && k.siste().kjoreplan.length === 1, (await feed(A.lovsang)).includes(HEMMELIG), (await sok(lovsang)).includes(`/mote/${M}`)];
+            k.ws.terminate();
+            return svar;
+        };
+        sjekk('Lovsang ser utkastet: møtesiden (også øvelsen), notestativet, live, kalenderen og søket', await lovsangSer(), [true, true, true, true, true, true]);
+        sjekk('...men får ikke «Publiser»', (await lovsang.hent(`${A.B}/mote/${M}`)).tekst.includes('/publiser"'), false);
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', ['sanger']);
+        sjekk('...uten modulen Sanger: ingenting av det', await lovsangSer(), [false, false, false, false, false, false]);
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', []);
+        const liveLov = liveKlient(wsBasis, A.lovsang, M);
+        klienter.push(liveLov);
+        await liveLov.apen;
+        await ventPaa(() => liveLov.siste() && liveLov.siste().kjoreplan.length === 1);
+        await usersRepo.settEkstraTilganger(A.tenantId, A.lovsang, []);
+        const mistet = await ventPaa(() => liveLov.siste() && liveLov.siste().planSkjult === true);
+        sjekk('...og Lovsang tatt bort mens live er åpen: planen forsvinner uten å laste siden på nytt', mistet, true);
+        sjekk('...og møtesiden ved neste forespørsel', (await lovsang.hent(`${A.B}/mote/${M}`)).tekst.includes(HEMMELIG), false);
+        await usersRepo.settEkstraTilganger(A.tenantId, A.lovsang, ['lovsang']);
+
         await leder.post(`${A.B}/mote/${M}/oppdater-punkt`, { csrf: csrfLeder, punktId: punkt, tittel: HEMMELIG, type: 'annet', punktNotat: 'Husk @Mona Medlem' });
         const omtaler = async () => (await pool.query("SELECT COUNT(*) AS n FROM varsler WHERE user_id = ? AND type = 'omtale'", [A.medlem]))[0][0].n;
         sjekk('en omtale i et punkt mens planen er utkast, varsler ikke', await omtaler(), 0);

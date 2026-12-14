@@ -2432,6 +2432,40 @@ async function kjor(basis, A, Bo) {
     const [[invitert]] = await pool.query('SELECT rolle, ekstra_tilganger FROM users WHERE tenant_id = ? AND epost = ?', [A.tenantId, `emilie@${A.slug}.local`]);
     sjekk('en ny person kan inviteres med flere tilganger', [invitert.rolle, invitert.ekstra_tilganger], ['moteleder', 'sondagsskoleleder']);
 
+    // Lovsang (v1.104): utenfor kjeden (gir sangbiblioteket, som møteleder ikke har), bare i ekstra_tilganger.
+    const { harLovsang } = require('../src/tilganger');
+    sjekk('Lovsang er aldri tilgangen, bare ekstra, og alleTilganger leser den',
+        [lesTilganger(['lovsang']), lesTilganger(['lovsang', 'moteleder']), alleTilganger({ rolle: 'member', ekstra_tilganger: 'lovsang' })],
+        [{ rolle: 'member', ekstra: ['lovsang'] }, { rolle: 'moteleder', ekstra: ['lovsang'] }, ['member', 'lovsang']]);
+    const moduler = (...m) => ({ moduler: new Set(m) });
+    sjekk('harLovsang: avkrysset OG modulene Kjøreplan og Sanger',
+        [harLovsang({ rolle: 'member', ekstra_tilganger: 'lovsang' }, moduler('kjoreplan', 'sanger')), harLovsang({ rolle: 'member', ekstra_tilganger: 'lovsang' }, moduler('kjoreplan')),
+            harLovsang({ rolle: 'member', ekstra_tilganger: 'lovsang' }, moduler('sanger')), harLovsang({ rolle: 'admin', ekstra_tilganger: 'moteleder' }, moduler('kjoreplan', 'sanger'))],
+        [true, false, false, false]);
+    const SB = `${A.B}/admin-sanger`;
+    const friLovsang = async () => [(await friOkt.hent(SB)).status, (await friOkt.hent(`${M(festId)}/rediger`)).status, (await friOkt.hent(P)).status];
+    vist = (await admin.hent(`${P}?rediger=${A.fri}`)).tekst;
+    sjekk('personsiden har Lovsang å krysse av', vist.includes('id="rediger-tilgang-lovsang"'), true);
+    await friSkjema(admin, csrf.admin, ['lovsang']);
+    sjekk('admin krysser av Lovsang: vanlig bruker med Lovsang som ekstra, sangbiblioteket åpnes med én gang (ikke redigeringen eller personene)',
+        [await friRad(), await friLovsang()], [['member', 'lovsang'], [200, 403, 403]]);
+    vist = (await admin.hent(P)).tekst;
+    sjekk('...og personlista viser Lovsang', vist.slice(vist.indexOf('Frida Fri'), vist.indexOf('Frida Fri') + 500).includes(`>${nbTekst['niva.lovsang']}<`), true);
+    await friSkjema(okter.ansatt, csrf.ansatt, ['moteleder', 'lovsang']);
+    sjekk('en ansatt kan også krysse av Lovsang', await friRad(), ['moteleder', 'lovsang']);
+    r = await friSkjema(okter.moteleder, csrf.moteleder, ['lovsang']);
+    sjekk('en møteleder kan ikke (personsiden er stengt for dem)', [r.status, await friRad()], [403, ['moteleder', 'lovsang']]);
+    await friSkjema(admin, csrf.admin, ['moteleder']);
+    sjekk('tatt bort: biblioteket stenges ved neste forespørsel, uten ny innlogging', [await friRad(), (await friOkt.hent(SB)).status], [['moteleder', ''], 403]);
+    await friSkjema(admin, csrf.admin, ['lovsang']);
+    await tenantsRepo.settModulerAv(A.tenantId, 'master', ['sanger']);
+    vist = (await admin.hent(`${P}?rediger=${A.fri}`)).tekst;
+    sjekk('uten modulen Sanger: ingen avkrysning, og biblioteket er borte', [vist.includes('tilgang-lovsang'), (await friOkt.hent(SB)).status], [false, 404]);
+    await friSkjema(admin, csrf.admin, ['moteleder']);
+    sjekk('...og å lagre personen da tar ikke bort Lovsang (skjemaet viste den ikke)', await friRad(), ['moteleder', 'lovsang']);
+    await tenantsRepo.settModulerAv(A.tenantId, 'master', []);
+    await friSkjema(admin, csrf.admin, []);
+
     // ---------------------------------------------------------------
     overskrift('Program-PDF-en: på brukerens språk, og med tegnene brukerne skriver');
     // ---------------------------------------------------------------
@@ -2535,6 +2569,37 @@ async function kjor(basis, A, Bo) {
     sjekk('medlem og møteleder får 403 på hvert skjema i sangbiblioteket, og ingenting endres', stengtUte, []);
     sjekk('admin uten CSRF-token: ingenting endres', sUtenCsrf, []);
     sjekk('...og biblioteket selv er stengt for møtelederen', (await okter.moteleder.hent(S)).status, 403);
+
+    // Lovsang (v1.104): biblioteket, søket, ny sang, lagre, arrangementer og filer; ikke arkiver, slett eller rapporten.
+    {
+        const u = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Lars Lovsang', epost: `lovsang@${A.slug}.local`, rolle: 'member' });
+        await usersRepo.settPassordOgAktiver(u.id, bcrypt.hashSync(PASSORD, 4));
+        await usersRepo.settEkstraTilganger(A.tenantId, u.id, ['lovsang']);
+        const lov = await loggInn(basis, A, 'lovsang');
+        const lovCsrf = csrfFra((await lov.hent(S)).tekst);
+        const lovStengt = [];
+        for (const sti of [`/${A.s1}/arkiver`, `/${A.s1}/slett`]) {
+            const svar = await lov.post(S + sti, { csrf: lovCsrf });
+            if (svar.status !== 403 || (await tilstandSanger()) !== sFor) lovStengt.push(sti);
+        }
+        for (const sti of ['/rapport', '/rapport.csv']) if ((await lov.hent(S + sti)).status !== 403) lovStengt.push(sti);
+        sjekk('Lovsang: 403 på arkiver, slett og rapporten, og ingenting endres', lovStengt, []);
+        const lovSide = await lov.hent(`${S}?vis=${A.s1}`);
+        sjekk('...biblioteket og søket åpnes, uten arkiver, slett og rapporten på siden',
+            [lovSide.status, (await lov.hent(S + '/sok?q=Amazing')).status, lovSide.tekst.includes('/arkiver"'), lovSide.tekst.includes(`/${A.s1}/slett"`), lovSide.tekst.includes('/rapport"')],
+            [200, 200, false, false, false]);
+        sjekk('...admin ser dem fortsatt', [(await admin.hent(`${S}?vis=${A.s1}`)).tekst.includes(`/${A.s1}/slett"`), (await admin.hent(S)).tekst.includes('/rapport"')], [true, true]);
+        r = await lov.post(S + '/ny', { csrf: lovCsrf, tittel: 'Lovsangens sang' });
+        const lovSang = Number(new URL(r.sted || '/', basis).searchParams.get('vis'));
+        await lov.post(S + `/${lovSang}/lagre`, { csrf: lovCsrf, tittel: 'Lovsangens sang', standardToneart: 'E' });
+        await lov.post(S + `/${lovSang}/arrangement`, { csrf: lovCsrf, navn: 'Kort' });
+        const [[lagret]] = await pool.query('SELECT tittel, standard_toneart AS toneart, (SELECT COUNT(*) FROM sang_arrangementer WHERE sang_id = sanger.id) AS arr FROM sanger WHERE id = ? AND tenant_id = ?', [lovSang, A.tenantId]);
+        sjekk('...men lager og lagrer en sang, med et arrangement', [lagret && lagret.tittel, lagret && lagret.toneart, lagret && Number(lagret.arr)], ['Lovsangens sang', 'E', 1]);
+        const lenke = `href="${A.B}/admin-sanger"`;
+        sjekk('menyen har biblioteket for Lovsang, ikke for et vanlig medlem', [(await lov.hent(A.B + '/')).tekst.includes(lenke), (await okter.medlem.hent(A.B + '/')).tekst.includes(lenke)], [true, false]);
+        sjekk('søket lenker sanger til biblioteket for Lovsang', (await lov.hent(`${A.B}/sok?q=Lovsangens`)).tekst.includes(`/admin-sanger?vis=${lovSang}`), true);
+        await pool.query('DELETE FROM sanger WHERE id = ? AND tenant_id = ?', [lovSang, A.tenantId]);
+    }
 
     // ---------------------------------------------------------------
     overskrift('Sangbiblioteket: sanger, arrangementer og filer');
