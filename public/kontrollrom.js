@@ -116,7 +116,7 @@
 
     const punkter = () => (data ? data.punkter : []);
     const indeks = () => (lokal ? punkter().findIndex((p) => p.id === lokal.punktId) : -1);
-    // En bolk som fikk innhold mens den gikk (v1.104, `aktivBolk` fra serveren) står foran sitt første punkt: «Neste» går
+    // En bolk som fikk innhold mens den gikk (v1.106, `aktivBolk` fra serveren) står foran sitt første punkt: «Neste» går
     // dit, «Forrige» til punktet før. Indeksen til det første punktet, ellers -1. Samme regel i src/styringHandling.js.
     const forBolk = () => {
         const b = data && data.aktivBolk;
@@ -170,7 +170,7 @@
         const ferdigFor = i !== -1 ? i : f;
         let forrigeBolk = null;
         p.forEach((punkt, n) => {
-            // Bolken som overskrift over punktene i den (v1.104). Ikke en knapp: bolken kjøres gjennom punktene.
+            // Bolken som overskrift over punktene i den (v1.106). Ikke en knapp: bolken kjøres gjennom punktene.
             const bolkId = punkt.bolk ? punkt.bolk.id : null;
             if (bolkId !== null && bolkId !== forrigeBolk) {
                 const overskrift = document.createElement('li');
@@ -707,7 +707,7 @@
         const p = punkter();
         const i = indeks();
         const f = forBolk();
-        // Bolken over punktet (v1.104), og en bolk som går selv (den fikk innhold mens den gikk).
+        // Bolken over punktet (v1.106), og en bolk som går selv (den fikk innhold mens den gikk).
         const aktivt = i !== -1 ? { tittel: p[i].tittel, varighetMin: p[i].varighetMin || null, startetAt: tilUtc(lokal.startet), bolk: p[i].bolk || null }
             : f !== -1 ? { tittel: data.aktivBolk.tittel, varighetMin: null, startetAt: tilUtc(lokal.startet), bolk: null } : null;
         // Etter det siste punktet i øvelsen kommer møtet (v1.75).

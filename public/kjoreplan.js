@@ -1,5 +1,5 @@
 /**
- * Skjemaene i kjøreplanen (v1.104: flyttet hit fra moteKjoreplan.ejs, så siden for en bolk bruker det samme): typevalget,
+ * Skjemaene i kjøreplanen (v1.106: flyttet hit fra moteKjoreplan.ejs, så siden for en bolk bruker det samme): typevalget,
  * sangvelgeren og dra-og-slipp. Leser `REDIGER_TEKST` (rekkefolgeFeilet, mistetKontakt), som siden setter i et skript FØR
  * denne fila.
  */
@@ -15,7 +15,7 @@
         var skjema = velger.closest('form');
         var felt = skjema.querySelector('[data-musikk-felt]');
         if (felt) felt.hidden = velger.value !== 'sang';
-        // «Lovsang kan fylle denne» gjelder bare en bolk (v1.104).
+        // «Lovsang kan fylle denne» gjelder bare en bolk (v1.106).
         var bolkFelt = skjema.querySelector('[data-bolk-felt]');
         if (bolkFelt) bolkFelt.hidden = velger.value !== 'bolk';
     }
@@ -108,7 +108,7 @@
  * Opp/ned-knappene står igjen som fullverdig alternativ — dra-og-slipp er en
  * snarvei, ikke eneste vei.
  *
- * Bolker (v1.104): punktene i en bolk står i en egen liste inni bolkens rad. Hver liste sorterer bare sine egne rader
+ * Bolker (v1.106): punktene i en bolk står i en egen liste inni bolkens rad. Hver liste sorterer bare sine egne rader
  * (direkte barn), så en bolk flyttes med innholdet, og et punkt dras ikke ut av bolken her (det gjøres med «Bolk» i
  * punktets skjema). Svaret har hele planens rekkefølge (`ider`), så klokkeslettene settes på hver rad etter id.
  */

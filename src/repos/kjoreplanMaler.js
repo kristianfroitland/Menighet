@@ -23,7 +23,7 @@ async function finn(tenantId, id) {
     const rollerPerPunkt = await punktRoller.hentForMalPunkter(punkter.map((p) => p.id));
     for (const p of punkter) {
         p.rolleIder = rollerPerPunkt[p.id] || [];
-        // Bolkene (v1.104): som på møtets punkter.
+        // Bolkene (v1.106): som på møtets punkter.
         p.bolkId = p.forelder_id || null;
         p.lovsangFyller = !!p.lovsang_fyller;
     }
@@ -44,7 +44,7 @@ async function opprettMedPunkter(tenantId, { navn, notat, ovelse = null }, punkt
             [tenantId, navn, notat || null, ovelse ? ovelse.tid : null, ovelse ? ovelse.dager : 0]
         );
         const malId = res.insertId;
-        // Bolkene (v1.104): forelderen er indeksen til bolken i den samme lista, satt når alle radene finnes.
+        // Bolkene (v1.106): forelderen er indeksen til bolken i den samme lista, satt når alle radene finnes.
         const forelder = bolker.forelderIndekser(punkter);
         const nyeIder = [];
         let i = 1;
@@ -121,7 +121,7 @@ function ovelseFraMote(mote) {
  */
 function punkterFraMal(mal, medOvelse) {
     const valgte = mal.punkter.filter((p) => medOvelse || !p.er_ovelse);
-    // Bolkene (v1.104): indeksen regnes ETTER filtreringen, så et punkt bare mister bolken når bolken også er borte.
+    // Bolkene (v1.106): indeksen regnes ETTER filtreringen, så et punkt bare mister bolken når bolken også er borte.
     const forelder = bolker.forelderIndekser(valgte.map((p) => ({ id: p.id, type: p.type, bolkId: p.forelder_id || null })));
     return valgte.map((p, i) => ({
         tittel: p.tittel, type: p.type, sangId: p.sang_id, toneart: p.toneart,

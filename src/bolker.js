@@ -1,5 +1,5 @@
 /**
- * Bolker i kjøreplanen (v1.104, migrering 094). En bolk er et punkt med `type: 'bolk'`, for eksempel «Lovsang, 15 min»;
+ * Bolker i kjøreplanen (v1.106, migrering 094). En bolk er et punkt med `type: 'bolk'`, for eksempel «Lovsang, 15 min»;
  * punktene inni har `bolkId` (kolonnen `forelder_id`). Én nivå: en bolk har punkter, aldri andre bolker.
  *
  * Rekkefølgen er én liste som før (`rekkefolge`), med én regel: punktene i en bolk står alltid rett etter bolken. Da gir

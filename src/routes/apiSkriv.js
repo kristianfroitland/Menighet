@@ -281,7 +281,7 @@ async function lesPunktRoller(req, mote) {
 }
 
 /**
- * Legger punktet etter `etter` (0 = først) i samme liste. Gir false når `etter` ikke står der. Bare øverste nivå (v1.104):
+ * Legger punktet etter `etter` (0 = først) i samme liste. Gir false når `etter` ikke står der. Bare øverste nivå (v1.106):
  * etter en bolk betyr etter alt bolken har, og `settRekkefolge` endrer ingenting når id-ene er fra to nivåer.
  */
 async function plasser(req, mote, nyId, erOvelse, etter) {
@@ -309,7 +309,7 @@ router.post('/moter/:id/kjoreplan', ...skriv('moter-skriv', ['kjoreplan'], async
         tempoBpm: heltall(k, 'tempoBpm', 1, 400),
         taktart: tekst(k, 'taktart', 10),
     };
-    // En bolk lages bare i appen (v1.104): skrive-API-et lager ingen, og flytter ingenting inn eller ut av en.
+    // En bolk lages bare i appen (v1.106): skrive-API-et lager ingen, og flytter ingenting inn eller ut av en.
     if (!meetingsRepo.PUNKTTYPER.includes(felter.type) || felter.type === 'bolk') ugyldig('type');
     const erOvelse = sannUsann(k, 'ovelse') === true;
     if (erOvelse && !mote.ovelse) ugyldig('ovelse');
@@ -339,7 +339,7 @@ router.put('/moter/:id/kjoreplan/rekkefolge', ...skriv('moter-skriv', ['kjorepla
     const liste = meetingsRepo.listeMed(mote, ider);
     const fremmed = liste ? ider.find((id) => !liste.some((p) => p.id === id)) : ider[0];
     if (fremmed !== undefined) return feil(res, 400, 'punkt', { punkt: fremmed });
-    // Ett nivå (v1.104): punktene øverst (en bolk flyttes med innholdet) eller punktene i én bolk.
+    // Ett nivå (v1.106): punktene øverst (en bolk flyttes med innholdet) eller punktene i én bolk.
     const nivaa = (id) => liste.find((p) => p.id === id).bolkId || 0;
     const annetNivaa = ider.find((id) => nivaa(id) !== nivaa(ider[0]));
     if (annetNivaa !== undefined) return feil(res, 400, 'punkt', { punkt: annetNivaa });
@@ -362,7 +362,7 @@ router.patch('/moter/:id/kjoreplan/:punktId', ...skriv('moter-skriv', ['kjorepla
     if (sang === false) return feil(res, 400, 'sang');
     const type = tekst(k, 'type', 20, { pakrevd: k.type !== undefined });
     if (type !== undefined && !meetingsRepo.PUNKTTYPER.includes(type)) ugyldig('type');
-    // En bolk forblir en bolk, og ingenting blir en (v1.104). `bolkId` sendes ikke til repoet: punktet står der det står.
+    // En bolk forblir en bolk, og ingenting blir en (v1.106). `bolkId` sendes ikke til repoet: punktet står der det står.
     if (type !== undefined && (type === 'bolk') !== (punkt.type === 'bolk')) ugyldig('type');
     const tittel = tekst(k, 'tittel', 255, { pakrevd: k.tittel !== undefined });
     const roller = await lesPunktRoller(req, mote);
@@ -407,7 +407,7 @@ router.delete('/moter/:id/kjoreplan/:punktId', ...skriv('moter-skriv', ['kjorepl
     const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === Number(req.params.punktId));
     if (!punkt) return feil(res, 404, 'finnes-ikke');
     // Som «Slett punktet» i appen: filene på disk først (radene går med punktet, filene gjør ikke det), og er det en
-    // bolk, også filene til punktene inni (v1.104).
+    // bolk, også filene til punktene inni (v1.106).
     if (await slettMedFiler(req, mote, punkt)) {
         await aktivitet.logg(req, res, 'plan.punktSlettet', { mote: aktivitet.moteVerdi(mote), punkt: punkt.tittel, erOvelse: punkt.erOvelse });
     }

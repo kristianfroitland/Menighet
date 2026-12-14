@@ -192,7 +192,7 @@ async function main() {
         await pool.query('DELETE FROM meetings WHERE id = ? AND tenant_id = ?', [iDagMote, A.tenantId]);
         const data = JSON.parse((await leder.hent(`${A.B}/mote/${M}/styring/data`)).tekst);
         sjekk('kontrollrommet får vite at planen er utkast', data.planPublisert, false);
-        // Lovsang (v1.104): ser utkastet overalt der en møteredigerer gjør det, men kan ikke publisere; uten modulen Sanger ikke.
+        // Lovsang (v1.106): ser utkastet overalt der en møteredigerer gjør det, men kan ikke publisere; uten modulen Sanger ikke.
         const lovsangSer = async () => {
             const side = (await lovsang.hent(`${A.B}/mote/${M}`)).tekst;
             const k = liveKlient(wsBasis, A.lovsang, M);

@@ -3650,7 +3650,7 @@ async function kjor() {
     }
 
     // ---------------------------------------------------------------
-    overskrift('Bolker i datalaget (v1.104): rekkefølgen, nivåene, det som kjøres og tiden');
+    overskrift('Bolker i datalaget (v1.106): rekkefølgen, nivåene, det som kjøres og tiden');
     {
         const { punktTider, ovelseOverlapp } = require('../src/helpers');
         const ics = require('../src/ics');

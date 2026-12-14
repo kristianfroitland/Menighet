@@ -59,7 +59,7 @@ router.get('/', async (req, res) => {
 
     const t = lagOversetter(person.sprak);
     // Kjøreplanen som utkast (v1.82): merket, ikke fjernet, så øvelsens oppføring fortsatt går til dem den gjelder.
-    // Lovsang (v1.104) ser utkastet, som i appen: fra raden, med organisasjonens moduler.
+    // Lovsang (v1.106) ser utkastet, som i appen: fra raden, med organisasjonens moduler.
     const lovsang = harLovsang(person, req.tenant);
     for (const m of moter) m.planSkjult = planUtkast.erSkjult(m, person.rolle, false, lovsang);
     const ics = bygIcs({

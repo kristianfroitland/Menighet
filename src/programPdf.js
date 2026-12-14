@@ -253,7 +253,7 @@ function logoPaHverSide(doc, sti) {
 const NR_BREDDE = 26;
 const TID_BREDDE = 42;
 const VARIGHET_BREDDE = 46;
-// Punktene i en bolk (v1.104) er rykket inn så mye.
+// Punktene i en bolk (v1.106) er rykket inn så mye.
 const INNRYKK = 14;
 
 function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTypeNavn, t }, sluttTekst = null) {
@@ -265,7 +265,7 @@ function tegnPunkter(doc, punkter, tider, { primaer, aksent, bredde, kjoreplanTy
     const varighetX = tidX + TID_BREDDE;
     const tekstX = tider ? varighetX + VARIGHET_BREDDE : tidX;
     const tekstBredde = doc.options.margin + bredde - tekstX;
-    // Bolker (v1.104): en bolk med innhold er en overskrift uten nummer og egen varighet, med klokkeslettet til første punkt
+    // Bolker (v1.106): en bolk med innhold er en overskrift uten nummer og egen varighet, med klokkeslettet til første punkt
     // (helpers.punktTider gir det). Punktene i den er rykket inn. Bare det som kjøres, får nummer, som i kontrollrommet.
     let nr = 0;
 

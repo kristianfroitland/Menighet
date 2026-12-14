@@ -119,7 +119,7 @@ async function status(req, mote) {
     const start = meetingsRepo.liveStart(mote);
     const liste = meetingsRepo.livePunkter(mote);
     const i = liste.findIndex((p) => p.id === mote.aktivtPunktId);
-    // En bolk som fikk innhold mens den gikk (v1.104): den er det som går, og «neste» er det første punktet inni.
+    // En bolk som fikk innhold mens den gikk (v1.106): den er det som går, og «neste» er det første punktet inni.
     const iGang = i === -1 ? bolker.aktivBolk(meetingsRepo.liveListe(mote), mote.aktivtPunktId) : null;
     const forBolk = iGang ? liste.findIndex((p) => p.id === iGang.forsteId) : -1;
     const aktivt = i !== -1 ? liste[i] : forBolk !== -1 ? iGang.bolk : null;

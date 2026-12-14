@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bolker i kjøreplanen (v1.104): den rene logikken i src/bolker.js. Ingen database, ingen server.
+ * Bolker i kjøreplanen (v1.106): den rene logikken i src/bolker.js. Ingen database, ingen server.
  *
  * En bolk er et punkt med type 'bolk'; punktene inni har `bolkId`. Rekkefølgen, hva som kjøres live, tiden og hvem som
  * får endre står her ÉN gang, så resten av appen bare kaller funksjonene.

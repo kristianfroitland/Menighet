@@ -1,4 +1,4 @@
--- v1.104: bolker i kjøreplanen og tilgangen Lovsang (src/bolker.js).
+-- v1.106: bolker i kjøreplanen og tilgangen Lovsang (src/bolker.js).
 --
 -- En bolk er et punkt med type 'bolk' (for eksempel «Lovsang, 15 min»); punktene inni har `forelder_id`. Bare ett nivå,
 -- og punktene i en bolk står alltid rett etter den i `rekkefolge` (meetingsRepo holder regelen ved like). Slettes bolken,

@@ -1,5 +1,5 @@
 <%
-    /* Ett punkt i kjøreplanen (v1.104, trukket ut av kjoreplanListe.ejs). En bolk har punktene sine i en egen liste inni,
+    /* Ett punkt i kjøreplanen (v1.106, trukket ut av kjoreplanListe.ejs). En bolk har punktene sine i en egen liste inni,
        sortert for seg, med skjemaer for å legge til en sang eller et punkt.
        Lokalene: punkt, i (plassen i HELE lista, for klokkeslettet), listeTider, punkter (hele lista), forste/siste (blant
        søsknene, for pilene), omtalePersoner, begrenset (siden for en bolk: ingen bolktype, ingen flytting ut av bolken,
@@ -19,7 +19,7 @@
     <div class="punkt-innhold">
         <% if (listeTider) { %><span class="punkt-klokke"><%= listeTider.starter[i] %></span><% } %>
         <% if (erBolk && innhold.length > 0) { %>
-            <%# Bolken med innhold (v1.104): det punktene tar, mot bolkens tid. Rødt over budsjettet. %>
+            <%# Bolken med innhold (v1.106): det punktene tar, mot bolkens tid. Rødt over budsjettet. %>
             <% if (punkt.varighetMin) { %><span class="tag bolk-budsjett<%= punkt.innhold.minutter > punkt.varighetMin ? ' over' : '' %>"><%= t('red.bolkBudsjett', { brukt: punkt.innhold.minutter, n: punkt.varighetMin }) %></span><% } else if (punkt.innhold.minutter) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.innhold.minutter }) %></span><% } %>
         <% } else if (punkt.varighetMin) { %><span class="tag"><%= t('felles.antallMinutter', { n: punkt.varighetMin }) %></span><% } %>
         <span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span>
@@ -37,7 +37,7 @@
         <% if (punkt.notat) { %>
             <div class="hjelpetekst"><%= punkt.notat %></div>
         <% } %>
-        <%# «Velg sanger» (v1.104): siden for bolken, den samme Lovsang bruker. Bare der Lovsang kan fylle, og ikke på den siden selv. %>
+        <%# «Velg sanger» (v1.106): siden for bolken, den samme Lovsang bruker. Bare der Lovsang kan fylle, og ikke på den siden selv. %>
         <% if (erBolk && punkt.lovsangFyller && !erBegrenset && typeof harModul === 'function' && harModul(tenant, 'sanger')) { %>
             <a class="knapp liten" style="margin-top:0.4rem;" href="<%= base %>/bolk/<%= punkt.id %>"><%= t('bolk.velgSanger') %></a>
         <% } %>
@@ -56,7 +56,7 @@
                     <% }); %>
                 </select>
                 <% if (visLovsang) { %>
-                    <%# «Lovsang kan fylle denne» (v1.104): bare på en bolk. Markøren sier at valget ble vist. %>
+                    <%# «Lovsang kan fylle denne» (v1.106): bare på en bolk. Markøren sier at valget ble vist. %>
                     <div data-bolk-felt <%= erBolk ? '' : 'hidden' %>>
                         <input type="hidden" name="lovsangSkjema" value="1">
                         <label class="visning-valg">
@@ -219,7 +219,7 @@
             </form>
         </details>
         <% if (erBolk) { %>
-            <%# Punktene i bolken (v1.104): en egen liste, sortert for seg. %>
+            <%# Punktene i bolken (v1.106): en egen liste, sortert for seg. %>
             <ul class="mote-liste kjoreplan-sorterbar kjoreplan-bolk-innhold" data-sorter-url="<%= url.sorter %>" data-csrf="<%= csrf %>">
                 <% innhold.forEach(function (barn, n) { %>
                     <%- include('kjoreplanPunkt', { punkt: barn, i: punkter.indexOf(barn), listeTider: listeTider, punkter: punkter, forste: n === 0, siste: n === innhold.length - 1, omtalePersoner: omtalePersoner, begrenset: erBegrenset, handlinger: url }) %>

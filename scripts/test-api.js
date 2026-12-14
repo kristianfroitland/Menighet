@@ -196,7 +196,7 @@ async function main() {
         sjekk('...og «neste» på det siste går rett over til møtet', [r.json.del, r.json.punkt, await tilstand()], ['mote', 'Velkommen', { punkt: p1, ovelse: 0 }]);
         await api(A, 'live/stopp', { nokkel, metode: 'POST' });
 
-        overskrift('Bolker (v1.104): det som kjøres');
+        overskrift('Bolker (v1.106): det som kjøres');
         {
             const bm = await meetingsRepo.opprett(A.tenantId, { dato: leggTilDager(idag, 2), tid: '11:00', tittel: 'Med bolk', notat: '' });
             const lovsang = await meetingsRepo.leggTilPunkt(A.tenantId, bm, { tittel: 'Lovsang', type: 'bolk', varighetMin: 15 });
@@ -782,7 +782,7 @@ async function main() {
             (await api(A, `moter/${lysId}/kjoreplan/${forstId}`, { nokkel: lys, metode: 'DELETE' })).status, (await sistLogget('plan.punktSlettet')).bruker_navn], [200, false, 404, 'Lys (API)']);
 
         // ---------------------------------------------------------------
-        overskrift('Bolker (v1.104): lese-API-et viser dem, skrive-API-et lager eller flytter ingenting inn eller ut');
+        overskrift('Bolker (v1.106): lese-API-et viser dem, skrive-API-et lager eller flytter ingenting inn eller ut');
         // ---------------------------------------------------------------
         {
             const bm = await meetingsRepo.opprett(A.tenantId, { dato: nyDato, tid: '11:00', tittel: 'Bolkmøtet', notat: '' });

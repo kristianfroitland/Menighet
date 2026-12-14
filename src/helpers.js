@@ -303,7 +303,7 @@ function gyldigTid(s) {
  * i live-visningen før møtet har begynt (views/moteLive.ejs: oppdaterSluttanslag) — hold reglene like.
  */
 function punktTider(tid, punkter) {
-    // Bolker (v1.104): det som kjøres, teller. En bolk med innhold legger ikke til tid selv (punktene inni gjør det), og
+    // Bolker (v1.106): det som kjøres, teller. En bolk med innhold legger ikke til tid selv (punktene inni gjør det), og
     // får klokkeslettet til sitt første punkt. En tom bolk teller sin egen tid, som et vanlig punkt.
     const kjores = new Set(bolker.kjorbare(punkter).map((p) => p.id));
     if (!gyldigTid(tid) || !punkter.some((p) => kjores.has(p.id) && p.varighetMin > 0)) return null;

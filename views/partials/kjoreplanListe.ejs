@@ -4,7 +4,7 @@
             <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
         <% } else { %>
             <ul class="mote-liste kjoreplan-sorterbar kjoreplan-topp" id="<%= listeId %>" data-sorter-url="<%= tenant.basePath %>/mote/<%= mote.id %>/sorter-punkter" data-csrf="<%= csrf %>">
-                <%# Øverste nivå. En bolk tegner punktene sine selv (partials/kjoreplanPunkt, v1.104). %>
+                <%# Øverste nivå. En bolk tegner punktene sine selv (partials/kjoreplanPunkt, v1.106). %>
                 <% var topp = punkter.filter(function (p) { return !p.bolkId || !punkter.some(function (b) { return b.id === p.bolkId; }); }); %>
                 <% topp.forEach(function (punkt, n) { %>
                     <%- include('kjoreplanPunkt', { punkt: punkt, i: punkter.indexOf(punkt), listeTider: listeTider, punkter: punkter, forste: n === 0, siste: n === topp.length - 1, omtalePersoner: omtalePersoner, begrenset: false, handlinger: null }) %>

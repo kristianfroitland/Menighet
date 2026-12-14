@@ -263,7 +263,7 @@ function typeIkon(typeKey) {
     return ikoner[typeKey] || '•';
 }
 
-// Bolken et punkt står i (v1.104): «Lovsang · 2 av 4».
+// Bolken et punkt står i (v1.106): «Lovsang · 2 av 4».
 function bolkTekst(bolk) {
     return TEKST.bolkPlass.replace('{bolk}', bolk.tittel).replace('{nr}', bolk.nr).replace('{antall}', bolk.antall);
 }
@@ -346,7 +346,7 @@ function byggListe(kjoreplanFull) {
     ul.innerHTML = '';
     let forrigeBolk = null;
     for (const punkt of kjoreplan) {
-        // Bolken som overskrift over punktene i den (v1.104). Ikke et punkt: telles ikke i markeringen under.
+        // Bolken som overskrift over punktene i den (v1.106). Ikke et punkt: telles ikke i markeringen under.
         const bolkId = punkt.bolk ? punkt.bolk.id : null;
         if (bolkId !== null && bolkId !== forrigeBolk) {
             const overskrift = document.createElement('li');
@@ -392,7 +392,7 @@ function oppdaterListeMarkering() {
     const rader = Array.from(listeEl.querySelectorAll('.live-liste-item'));
     const aktivIndeks = aktivtPunktId === null ? -1 : rader.findIndex((el) => el.dataset.punktId === String(aktivtPunktId));
     let aktivtElement = null;
-    // En bolk som går (den fikk innhold mens den gikk, v1.104): overskriften er markert, og det som står før, er ferdig.
+    // En bolk som går (den fikk innhold mens den gikk, v1.106): overskriften er markert, og det som står før, er ferdig.
     let ferdigeFor = aktivIndeks;
     listeEl.querySelectorAll('.live-liste-bolk').forEach((el) => {
         const gar = aktivIndeks === -1 && aktivtPunktId !== null && el.dataset.bolkId === String(aktivtPunktId);
@@ -456,7 +456,7 @@ function visStatus(data) {
         oppdaterListeMarkering();
         return;
     }
-    // Bolken over punktet hører med (v1.104): et punkt som legges til i bolken, endrer «2 av 4».
+    // Bolken over punktet hører med (v1.106): et punkt som legges til i bolken, endrer «2 av 4».
     const visning = data.aktivt.tittel + (data.aktivt.bolk ? '\n' + bolkTekst(data.aktivt.bolk) : '');
     if (visning === sisteVisteTittel) {
         tegnDelte(data.aktivt);

@@ -577,7 +577,7 @@ h1 {
 .styring-naa-tittel { font-family: var(--skrift-display); font-size: 1.9rem; line-height: 1.15; }
 .styring-naa-bolk { font-size: 0.9rem; font-weight: 600; color: var(--live-tekst-75); }
 .styring-naa-bolk[hidden] { display: none; }
-/* Bolken som overskrift over punktene i den (v1.104). */
+/* Bolken som overskrift over punktene i den (v1.106). */
 .styring-liste li.styring-bolk { display: block; margin: 0.8rem 0 0.3rem; padding: 0 0.3rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--live-tekst-55); }
 .styring-naa-neste { font-size: 0.9rem; color: var(--live-tekst-55); }
 
@@ -802,7 +802,7 @@ h1 {
 }
 /* Etter lagring kommer siden tilbake til punktet (#punkt-<id>), ikke til toppen. */
 .plan-punkter .mote-rad { scroll-margin-top: 4.5rem; }
-/* Bolker på møtesiden (v1.104): bolken som overskrift, punktene i den rykket inn med en strek til venstre. Fargene er
+/* Bolker på møtesiden (v1.106): bolken som overskrift, punktene i den rykket inn med en strek til venstre. Fargene er
    variabler, så utskriften får de lyse verdiene fra utskriftsblokken nederst. */
 .plan-punkter .mote-rad.punkt-bolk { border-bottom: none; padding-bottom: 0.25rem; }
 .plan-punkter .mote-rad.punkt-bolk .mote-dato { font-family: var(--skrift-display); font-weight: 700; color: var(--overskrift); }
@@ -1266,7 +1266,7 @@ h1 {
     font-weight: 600;
 }
 .live-bolk {
-    /* Bolken over punktet som går (v1.104): «Lovsang · 2 av 4». */
+    /* Bolken over punktet som går (v1.106): «Lovsang · 2 av 4». */
     font-size: 1.05rem;
     letter-spacing: 0.04em;
     color: var(--live-tekst-75);
@@ -1311,7 +1311,7 @@ h1 {
     text-align: left;
 }
 .live-liste-ul { list-style: none; margin: 0; padding: 0; }
-/* Bolken som overskrift i lista (v1.104). Markert når bolken selv går. */
+/* Bolken som overskrift i lista (v1.106). Markert når bolken selv går. */
 .live-liste-bolk {
     margin: 0.9rem 0 0.2rem;
     padding: 0 0.25rem;
@@ -2052,7 +2052,7 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     .kjoreplan-rad .rad-knapper .knapp { padding-inline: 0.55rem; }
 }
 
-/* Bolker i kjøreplanen (v1.104): en boks med punktene inni, rykket inn og med en strek til venstre. Tiden bolken har fått,
+/* Bolker i kjøreplanen (v1.106): en boks med punktene inni, rykket inn og med en strek til venstre. Tiden bolken har fått,
    står mot det punktene tar («12 av 15 min»), i rødt når de tar mer. */
 .kjoreplan-nytt-skjema { margin-top: 1.25rem; border-top: 1px solid var(--skille); padding-top: 1.1rem; }
 .kjoreplan-bolk > .punkt-innhold > .mote-dato { font-weight: 700; }

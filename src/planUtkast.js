@@ -11,7 +11,7 @@ const REDIGERERE = ['admin', 'ansatt', 'moteleder'];
 
 /**
  * Ser denne personen kjøreplaner som ikke er publisert? (Rollen er den sterkeste tilgangen, se src/tilganger.js.)
- * `lovsang` (v1.104): personen har Lovsang (`tilganger.harLovsang`), og fyller lovsangsbolkene før planen publiseres.
+ * `lovsang` (v1.106): personen har Lovsang (`tilganger.harLovsang`), og fyller lovsangsbolkene før planen publiseres.
  */
 function kanSeUtkast(rolle, erMasterAdmin = false, lovsang = false) {
     return !!erMasterAdmin || !!lovsang || REDIGERERE.includes(rolle);
@@ -36,7 +36,7 @@ function forLeser(mote, rolle, erMasterAdmin = false, lovsang = false) {
     };
 }
 
-/** Rollen og master-flagget fra økten (res.locals.session), og Lovsang (res.locals.harLovsang, fra databasen, v1.104). */
+/** Rollen og master-flagget fra økten (res.locals.session), og Lovsang (res.locals.harLovsang, fra databasen, v1.106). */
 function leser(res) {
     const okt = res.locals.session || {};
     return [okt.user ? okt.user.rolle : null, !!okt.masterAdmin, !!res.locals.harLovsang];

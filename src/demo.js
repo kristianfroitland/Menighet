@@ -111,7 +111,7 @@ async function lagDemo({ dataSprak, uiSprak, persona }) {
             const forsteSanger = [0, 1].map((n) => ({ tittel: SANGER.find((s) => s.key === sanger[n]).tittel, type: 'sang', sangId: sangId[sanger[n]], varighetMin: 4 }));
             const punkter = [
                 { tittel: tekst.velkommen, type: 'annonsering', varighetMin: 5, notat: tekst.velkommenNotat },
-                // Førstkommende søndag har lovsangen som en bolk (v1.104) som lovsangslederen kan fylle, med de to første sangene inni.
+                // Førstkommende søndag har lovsangen som en bolk (v1.106) som lovsangslederen kan fylle, med de to første sangene inni.
                 ...(uke === 0
                     ? [{ tittel: tekst.lovsang, type: 'bolk', varighetMin: 10, lovsangFyller: true, notat: tekst.lovsangNotat },
                         ...forsteSanger.map((p) => ({ ...p, forelderIndeks: 1 }))]

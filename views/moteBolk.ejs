@@ -6,7 +6,7 @@
 <body>
 <%- include('partials/hopplenke') %>
 <%
-    /* Siden for en bolk (v1.104, «Velg sanger», src/routes/bolk.js): punktene i bolken med de samme skjemaene som kjøreplanen,
+    /* Siden for en bolk (v1.106, «Velg sanger», src/routes/bolk.js): punktene i bolken med de samme skjemaene som kjøreplanen,
        men `begrenset` (ingen bolktype, ingen flytting ut, ingen roller eller vedlegg) og med bolkens egne adresser.
        Navnene som kan @-tagges, deklareres FØR første bruk (se moteRediger.ejs). */
     const omtalePersoner = jsonForScript(personer.map(function (p) { return { navn: p.navn }; }));

@@ -127,7 +127,7 @@ function lagRapport(rader, mote, naa = Date.now()) {
         const o = mote.ovelse || {};
         deler.push(lagDel('ovelse', ovelse, bolker.kjorbare(o.punkter || []), o.dato || mote.dato, o.tid || null, mote, naa));
     }
-    // Planen er det som kjøres (v1.104): en bolk med innhold er ikke med, punktene inni er det.
+    // Planen er det som kjøres (v1.106): en bolk med innhold er ikke med, punktene inni er det.
     if (motet.length) deler.push(lagDel('mote', motet, bolker.kjorbare(mote.kjoreplan || []), mote.dato, mote.tid, mote, naa));
     return { harTider: deler.length > 0, deler };
 }

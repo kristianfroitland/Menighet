@@ -1,5 +1,5 @@
 /**
- * Siden for en bolk (v1.104, «Velg sanger»): `/mote/:id/bolk/:bolkId`. Den som har tilgangen Lovsang, fyller en bolk merket
+ * Siden for en bolk (v1.106, «Velg sanger»): `/mote/:id/bolk/:bolkId`. Den som har tilgangen Lovsang, fyller en bolk merket
  * «Lovsang kan fylle denne» med sanger og punkter, på alle møter. Admin, ansatt og møteleder kan bruke siden for alle bolker.
  *
  * Bare INNHOLDET i bolken: aldri bolkens navn, tid eller merking, aldri noe utenfor, ingen roller eller vedlegg, og ingen

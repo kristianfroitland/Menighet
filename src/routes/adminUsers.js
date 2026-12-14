@@ -35,10 +35,10 @@ const GYLDIGE_ROLLER = ['member', 'moteleder', 'sondagsskoleleder', 'ansatt', 'a
 //
 // Søndagsskolelederen ligger på samme nivå som møtelederen: de styrer hver sin
 // del av søndagen, og ingen av dem skal kunne endre hverandres folk.
-// Lovsang (v1.104) står utenfor kjeden (src/tilganger.js), men gis på møteledernivå: admin og ansatt kan krysse den av.
+// Lovsang (v1.106) står utenfor kjeden (src/tilganger.js), men gis på møteledernivå: admin og ansatt kan krysse den av.
 const ROLLE_NIVA = { member: 1, moteleder: 2, sondagsskoleleder: 2, lovsang: 2, ansatt: 3, admin: 4 };
 
-// Lovsang vises på personsiden bare med modulene Kjøreplan og Sanger (v1.104).
+// Lovsang vises på personsiden bare med modulene Kjøreplan og Sanger (v1.106).
 const visLovsang = (tenant) => harModul(tenant, 'kjoreplan') && harModul(tenant, 'sanger');
 
 /**

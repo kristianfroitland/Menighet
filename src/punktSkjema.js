@@ -1,5 +1,5 @@
 /**
- * Skjemaet for et punkt i kjøreplanen, lest likt fra kjøreplanens side (routes/mote.js) og siden for en bolk (v1.104).
+ * Skjemaet for et punkt i kjøreplanen, lest likt fra kjøreplanens side (routes/mote.js) og siden for en bolk (v1.106).
  * Ingenting her sjekker tilgang: det gjør rutene før de kaller.
  */
 const sangerRepo = require('./repos/sanger');
@@ -60,7 +60,7 @@ function lesPunktFelter(req) {
 }
 
 /**
- * Bolken fra skjemaet (v1.104): undefined når feltet ikke var der (behold), null for «ikke i en bolk», ellers en id.
+ * Bolken fra skjemaet (v1.106): undefined når feltet ikke var der (behold), null for «ikke i en bolk», ellers en id.
  * Noe som ikke er en id, gir -1, som ingen bolk har: da lagres ingenting, i stedet for at punktet flyttes ut.
  */
 function lesBolkId(req) {

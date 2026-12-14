@@ -201,7 +201,7 @@
                             <% if (!_bolk) { %><span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
-                            <%# «Velg sanger» (v1.104): til siden for bolken, for den som får fylle den (bolker.kanEndre). %>
+                            <%# «Velg sanger» (v1.106): til siden for bolken, for den som får fylle den (bolker.kanEndre). %>
                             <% if (velgSanger(punkt)) { %><a class="knapp liten" style="margin-top:0.4rem;" href="<%= tenant.basePath %>/mote/<%= mote.id %>/bolk/<%= punkt.id %>"><%= t('bolk.velgSanger') %></a><% } %>
                         </div>
                     </li>
@@ -220,7 +220,7 @@
         <% } else { %>
             <ul class="mote-liste plan-punkter">
                 <% mote.kjoreplan.forEach(function(punkt, i) { %>
-                    <%# Bolker (v1.104): en bolk med innhold er en overskrift med klokkeslettet til første punkt, uten egen varighet;
+                    <%# Bolker (v1.106): en bolk med innhold er en overskrift med klokkeslettet til første punkt, uten egen varighet;
                         punktene i den er rykket inn. En tom bolk står som et vanlig punkt (den kjøres selv). %>
                     <% var _bolk = !!(punkt.innhold && punkt.innhold.antall); %>
                     <li class="mote-rad<% if (_bolk) { %> punkt-bolk<% } else if (punkt.bolkId) { %> punkt-i-bolk<% } %>" id="punkt-<%= punkt.id %>" style="flex-direction:column; align-items:stretch;">
@@ -230,7 +230,7 @@
                             <% if (!_bolk) { %><span class="tag"><%= kjoreplanTypeNavn(punkt.type, t) %></span><% } %>
                             <div class="mote-dato" style="margin-top:0.3rem;"><%= punkt.tittel %></div>
                             <% if (punkt.notat) { %><div class="hjelpetekst"><%= punkt.notat %></div><% } %>
-                            <%# «Velg sanger» (v1.104): til siden for bolken, for den som får fylle den (bolker.kanEndre). %>
+                            <%# «Velg sanger» (v1.106): til siden for bolken, for den som får fylle den (bolker.kanEndre). %>
                             <% if (velgSanger(punkt)) { %><a class="knapp liten" style="margin-top:0.4rem;" href="<%= tenant.basePath %>/mote/<%= mote.id %>/bolk/<%= punkt.id %>"><%= t('bolk.velgSanger') %></a><% } %>
                         </div>
                         <%# Notater andre har delt med meg (v1.88): hvem som får se dem, avgjøres i repos/punktNotater.js. %>

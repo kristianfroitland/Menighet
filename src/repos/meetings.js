@@ -7,7 +7,7 @@ const sceneBeskjed = require('../sceneBeskjed');
 const bolker = require('../bolker');
 
 // Kolonnen er en ENUM: en annen verdi ga «Data truncated» og en 500 (v1.62). Ukjent → «annet».
-// 'bolk' (v1.104) er en boks med punkter inni, se src/bolker.js.
+// 'bolk' (v1.106) er en boks med punkter inni, se src/bolker.js.
 const PUNKTTYPER = ['sang', 'tale', 'bonn', 'nadverd', 'pause', 'annonsering', 'annet', 'bolk'];
 const punktType = (type) => (PUNKTTYPER.includes(type) ? type : 'annet');
 
@@ -58,7 +58,7 @@ function tilPunktObjekt(p) {
         notat: p.notat || '',
         varighetMin: p.varighet_min,
         erOvelse: !!p.er_ovelse,
-        // Bolken punktet står i (v1.104), og om den som har Lovsang får fylle bolken (bare på en bolk).
+        // Bolken punktet står i (v1.106), og om den som har Lovsang får fylle bolken (bare på en bolk).
         bolkId: p.forelder_id || null,
         lovsangFyller: !!p.lovsang_fyller,
         // Hvilke bemanningsroller punktet angår. Tom liste = angår alle.
@@ -92,7 +92,7 @@ function tilMoteObjekt(m, punkter, tildelinger) {
         // Øvelsen før møtet (v1.67) er en egen liste. Alt som leser `kjoreplan` — live, styringen,
         // notestativet, EasyWorship, kalenderen — ser dermed bare selve møtet uten å vite om den.
         // Skal noe redigere et punkt uansett hvor det står, bruk `allePunkter`.
-        // Hele lista, med bolkene (v1.104): hver bolk har `innhold: { antall, minutter }`. Det som kjøres, er `livePunkter`.
+        // Hele lista, med bolkene (v1.106): hver bolk har `innhold: { antall, minutter }`. Det som kjøres, er `livePunkter`.
         kjoreplan: bolker.berik(egne.filter((p) => !p.erOvelse)),
         ovelse: m.ovelse_tid
             ? { dato: m.ovelse_dato, tid: m.ovelse_tid.slice(0, 5), punkter: bolker.berik(egne.filter((p) => p.erOvelse)) }
@@ -115,7 +115,7 @@ function allePunkter(mote) {
  * sceneklokka og kontrollrommet bruker denne, så det aktive punktet alltid hører til lista som vises.
  */
 function livePunkter(mote) {
-    // En bolk med innhold kjøres ikke selv: punktene inni gjør det, med `bolk: { id, tittel, nr, antall }` (v1.104).
+    // En bolk med innhold kjøres ikke selv: punktene inni gjør det, med `bolk: { id, tittel, nr, antall }` (v1.106).
     return bolker.kjorbare(liveListe(mote));
 }
 
@@ -203,7 +203,7 @@ async function hentForPerson(tenantId, userId) {
 }
 
 /**
- * Lovsangsbolkene i en periode (v1.104), til forsiden for den med Lovsang: bolker merket «Lovsang kan fylle», også i et
+ * Lovsangsbolkene i en periode (v1.106), til forsiden for den med Lovsang: bolker merket «Lovsang kan fylle», også i et
  * utkast (Lovsang ser utkastene) og i øvelsen, ikke på møter kalenderen har avlyst. `antall`/`minutter` er punktene inni.
  */
 async function hentLovsangsbolker(tenantId, fraDato, tilDato) {
@@ -507,7 +507,7 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
 }
 
 /**
- * Holder bolkregelen ved like (v1.104, src/bolker.js), sist i transaksjonen som skrev: låser møtets punkter, tar bort
+ * Holder bolkregelen ved like (v1.106, src/bolker.js), sist i transaksjonen som skrev: låser møtets punkter, tar bort
  * forelderen fra et punkt som ikke står i en gyldig bolk i sin egen liste (en bolk som har blitt noe annet, en bolk i en
  * bolk), og skriver `rekkefolge` 1..n i hver liste (møtet og øvelsen) slik at punktene i en bolk står rett etter den.
  * Bare rader som endres, skrives. Da gir alle spørringene som sorterer på `rekkefolge`, riktig liste.
@@ -572,7 +572,7 @@ async function iTransaksjon(meetingId, arbeid) {
 }
 
 /**
- * Nytt punkt bakerst i møtet eller øvelsen, eller bakerst i en bolk (`bolkId`, v1.104). Gir id-en, eller null når møtet
+ * Nytt punkt bakerst i møtet eller øvelsen, eller bakerst i en bolk (`bolkId`, v1.106). Gir id-en, eller null når møtet
  * ikke finnes eller `bolkId` ikke er en bolk øverst i SAMME liste i samme møte (da lages ingen rad). En bolk står alltid
  * øverst, og «Lovsang kan fylle» (`lovsangFyller`) lagres bare på en bolk.
  */
@@ -617,7 +617,7 @@ async function leggTilPunkt(tenantId, meetingId, { tittel, type, sangId, arrange
  * Samme FOR UPDATE-lås som leggTilPunkt: rekkefølgen må være entydig, ellers
  * blir flytting av punkter tvetydig etterpå.
  *
- * Bolker (v1.104): `forelderIndeks` er indeksen til punktets bolk i den SAMME lista (se `bolker.forelderIndekser`), og
+ * Bolker (v1.106): `forelderIndeks` er indeksen til punktets bolk i den SAMME lista (se `bolker.forelderIndekser`), og
  * gjelder bare når den peker på en bolk øverst i samme liste (møtet eller øvelsen). `lovsangFyller` bare på en bolk.
  */
 async function leggTilPunkter(tenantId, meetingId, punkter) {
@@ -674,7 +674,7 @@ function listeMed(mote, ider) {
 /**
  * Setter rekkefølgen ut fra en ordnet liste med punkt-id-er (dra-og-slipp). Id-er som ikke tilhører møtet ignoreres, og
  * punkter som mangler i lista beholder plassen sin bakerst — da kan en utdatert fane ikke slette eller stokke om noe den
- * ikke visste om. Id-ene er søsken på ETT nivå (v1.104, `bolker.nyRekkefolge`): øverste nivå, der en bolk flyttes med
+ * ikke visste om. Id-ene er søsken på ETT nivå (v1.106, `bolker.nyRekkefolge`): øverste nivå, der en bolk flyttes med
  * innholdet, eller punktene i én bolk. Blandede nivåer eller bolker endrer ingenting. Gir { erOvelse } når noe endret seg.
  */
 async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
@@ -698,7 +698,7 @@ async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
 }
 
 /**
- * Endrer et eksisterende punkt. Rekkefølgen røres ikke, bortsett fra bolken (v1.104): `bolkId` undefined = behold, null
+ * Endrer et eksisterende punkt. Rekkefølgen røres ikke, bortsett fra bolken (v1.106): `bolkId` undefined = behold, null
  * = ut av bolken (punktet står da rett etter den), en id = inn bakerst i den bolken. En bolk som ikke er en bolk øverst i
  * samme liste, gir null og ingen endring. Blir en bolk noe annet, blir punktene inni vanlige punkter der de står.
  */
@@ -769,7 +769,7 @@ async function leggTilEtterAktivt(tenantId, meetingId, felter) {
     const forst = await finn(tenantId, meetingId);
     if (!forst) return;
     // I lista som kjøres live: i øvelsen når den kjøres (v1.75). Går et punkt i en bolk, havner det nye i samme bolk,
-    // rett etter (v1.104); ellers rett etter det som går, på samme nivå (en bolk som går, får det nye etter seg).
+    // rett etter (v1.106); ellers rett etter det som går, på samme nivå (en bolk som går, får det nye etter seg).
     const aktivt = liveListe(forst).find((p) => p.id === forst.aktivtPunktId);
     const iBolk = aktivt && !bolker.erBolk(aktivt) ? aktivt.bolkId || null : null;
     const id = await leggTilPunkt(tenantId, meetingId, { ...felter, erOvelse: forst.liveOvelse, ...(iBolk ? { bolkId: iBolk } : {}) });
@@ -835,7 +835,7 @@ async function slettPunkt(tenantId, meetingId, punktId) {
     return resultat.affectedRows > 0;
 }
 
-/** Opp eller ned ett hakk blant søsknene (v1.104, `bolker.flytt`): en bolk flyttes med innholdet, et punkt i en bolk blir i den. */
+/** Opp eller ned ett hakk blant søsknene (v1.106, `bolker.flytt`): en bolk flyttes med innholdet, et punkt i en bolk blir i den. */
 async function flyttPunkt(tenantId, meetingId, punktId, retning) {
     const mote = await finn(tenantId, meetingId);
     if (!mote) return;
@@ -913,7 +913,7 @@ async function hentForWs(meetingId) {
     const rad = rader[0];
     // Lista som kjøres live: øvelsen når styreren har valgt den (v1.75), ellers selve møtet.
     const ovelse = !!rad.kjorer_ovelse;
-    // Det som kjøres (v1.104): en bolk med innhold er tatt ut, og punktene inni har `bolk` (src/bolker.js).
+    // Det som kjøres (v1.106): en bolk med innhold er tatt ut, og punktene inni har `bolk` (src/bolker.js).
     const somPunkt = (r) => ({ id: r.id, tittel: r.tittel, type: r.type, notat: r.notat, varighetMin: r.varighet_min, bolkId: r.forelder_id || null });
     const [punktRader] = await pool.query(
         'SELECT id, tittel, type, notat, varighet_min, forelder_id FROM kjoreplan_items WHERE meeting_id = ? AND er_ovelse = ? ORDER BY rekkefolge, id',

@@ -69,7 +69,7 @@ for (const [sti, modul] of [
     ['/:id/intercom', 'intercom'],
 ]) router.use(sti, kreverModul(modul));
 
-// lesSangId og lesArrangementId står i src/punktSkjema.js (v1.104), brukt også av siden for en bolk.
+// lesSangId og lesArrangementId står i src/punktSkjema.js (v1.106), brukt også av siden for en bolk.
 
 /** Rollemerkingen fra skjemaet, silt mot organisasjonens egne roller. */
 function lesPunktRoller(req) {
@@ -416,7 +416,7 @@ router.post('/:id/legg-til-punkt', async (req, res) => {
     if (erOvelse && !mote.ovelse) return res.redirect(tilbake);
     if (tittel) {
         const sangId = await lesSangId(req);
-        // I en bolk (v1.104): `bolkId` må være en bolk øverst i samme liste, ellers lages ingenting.
+        // I en bolk (v1.106): `bolkId` må være en bolk øverst i samme liste, ellers lages ingenting.
         const id = await meetingsRepo.leggTilPunkt(req.tenant.id, mote.id, {
             tittel, type, sangId,
             arrangementId: await lesArrangementId(req, sangId),
@@ -583,7 +583,7 @@ router.post('/:id/kopier-fra-mote', async (req, res) => {
     // `egen*` og ikke den oppløste verdien — ellers ville en kopiert sang få
     // kildemøtets arvede toneart låst inn som en fast overstyring. Se
     // tilPunktObjekt i src/repos/meetings.js.
-    // Bolkene (v1.104) følger med: `forelderIndeks` peker på bolken i den samme lista.
+    // Bolkene (v1.106) følger med: `forelderIndeks` peker på bolken i den samme lista.
     const alleIKilden = meetingsRepo.allePunkter(kilde);
     const forelder = bolker.forelderIndekser(alleIKilden);
     const kildePunkter = alleIKilden.map((p, i) => ({
@@ -645,7 +645,7 @@ router.post('/:id/sorter-punkter', async (req, res) => {
     // De nye klokkeslettene, så siden slipper å regne ut det samme en gang til.
     const etter = await meetingsRepo.finn(req.tenant.id, mote.id);
     const liste = meetingsRepo.listeMed(etter, ider.map(Number));
-    // Med id-ene (v1.104): med bolker er lista som ble sortert, bare en del av raden med klokkeslett.
+    // Med id-ene (v1.106): med bolker er lista som ble sortert, bare en del av raden med klokkeslett.
     res.json({ ok: true, tider: liste && punktTider(liste[0].erOvelse ? etter.ovelse.tid : etter.tid, liste), ider: liste ? liste.map((p) => p.id) : [] });
 });
 
@@ -665,7 +665,7 @@ router.post('/:id/oppdater-punkt', async (req, res) => {
     if (!tittel) return res.redirect(tilbake);
 
     const valgtSangId = await lesSangId(req);
-    // Bolken (v1.104): «Bolk» i skjemaet flytter punktet inn eller ut, og «Lovsang kan fylle» bare når valget ble vist.
+    // Bolken (v1.106): «Bolk» i skjemaet flytter punktet inn eller ut, og «Lovsang kan fylle» bare når valget ble vist.
     const for_ = await meetingsRepo.oppdaterPunkt(req.tenant.id, mote.id, req.body.punktId, {
         ...felter,
         sangId: valgtSangId,
@@ -795,7 +795,7 @@ router.post('/:id/slett-punkt', async (req, res) => {
     // disk for alltid, siden ingenting i appen kan referere til dem lenger.
     // Punktet MÅ høre til dette møtet FØR filene slettes: før v1.62 slettet en id fra et
     // annet møte filene der, mens punktet (og radene) ble stående — «Fant ikke filen».
-    // En bolk tar med seg punktene inni og filene deres (v1.104, src/punktSkjema.js).
+    // En bolk tar med seg punktene inni og filene deres (v1.106, src/punktSkjema.js).
     const punktId = Number(req.body.punktId);
     const punkt = meetingsRepo.allePunkter(mote).find((p) => p.id === punktId);
     if (!punkt) return res.redirect(tilbake);
@@ -828,7 +828,7 @@ router.get('/:id/styring', (req, res) => {
 function styringSignatur(mote) {
     // Med beskjeden på sceneklokka (v1.97): sendt fra et annet kontrollrom, henter dette den på nytt.
     return crypto.createHash('sha1').update(JSON.stringify([mote.aktivtPunktId, mote.aktivtPunktStartetAt, mote.liveOvelse,
-        // Bolken over hvert punkt (v1.104): et punkt flyttet inn i en bolk endrer ikke rekkefølgen, men det som vises.
+        // Bolken over hvert punkt (v1.106): et punkt flyttet inn i en bolk endrer ikke rekkefølgen, men det som vises.
         meetingsRepo.livePunkter(mote).map((p) => [p.id, p.tittel, p.varighetMin, p.notat, p.bolk ? [p.bolk.id, p.bolk.tittel] : null]),
         mote.sceneBeskjed ? mote.sceneBeskjed.id : null])).digest('hex');
 }
@@ -864,7 +864,7 @@ function styringData(req, res, mote) {
     const t = res.locals.t;
     const start = meetingsRepo.liveStart(mote);
     const liste = meetingsRepo.livePunkter(mote);
-    // Bolkene (v1.104): `liste` er det som kjøres, og punktene i en bolk har `bolk`. En bolk som fikk innhold mens den
+    // Bolkene (v1.106): `liste` er det som kjøres, og punktene i en bolk har `bolk`. En bolk som fikk innhold mens den
     // gikk, står foran sitt første punkt (`aktivBolk`), som i src/styringHandling.js.
     const iGang = bolker.aktivBolk(meetingsRepo.liveListe(mote), mote.aktivtPunktId);
     const motetsPunkter = bolker.kjorbare(mote.kjoreplan);
@@ -957,7 +957,7 @@ router.post('/:id/styring/synk', async (req, res) => {
     // Møtet eller øvelsen (v1.75): også en del av tilstanden. Uten `del` gjelder den som kjøres nå.
     const onsketDel = req.body.del === 'ovelse' ? true : req.body.del === 'mote' ? false : mote.liveOvelse;
     if (onsketDel && !mote.ovelse) return res.status(400).json({ ok: false });
-    // Det som kjøres (v1.104): en bolk med innhold er ikke med, punktene inni er det.
+    // Det som kjøres (v1.106): en bolk med innhold er ikke med, punktene inni er det.
     const liste = bolker.kjorbare(onsketDel ? mote.ovelse.punkter : mote.kjoreplan);
     const raa = req.body.punktId;
     let punktId = null;

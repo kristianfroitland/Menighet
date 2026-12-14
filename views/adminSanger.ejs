@@ -300,7 +300,7 @@
                     <ul class="vedlegg-liste">
                         <% apenHistorikk.forEach(function (m) { %>
                             <li class="vedlegg-rad">
-                                <%# Lovsang (v1.104) får ikke redigere møtet: lenken går til møtesiden. %>
+                                <%# Lovsang (v1.106) får ikke redigere møtet: lenken går til møtesiden. %>
                                 <a href="<%= tenant.basePath %>/mote/<%= m.id %><%= kanAdministrere ? '/rediger' : '' %>">
                                     <%= formaterDato(m.dato, t) %><%= m.tittel ? ' – ' + m.tittel : '' %>
                                 </a>

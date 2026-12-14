@@ -1,5 +1,5 @@
 <%# Skjemaet for et nytt punkt. `delNavn` = 'ovelse' legger det i øvelsen, `prefiks` skiller feltene når begge står på siden.
-    Inni en bolk (v1.104): `bolkId` legger punktet i bolken, `standardType` er typen som er valgt, og `medSangvelger` gir søket
+    Inni en bolk (v1.106): `bolkId` legger punktet i bolken, `standardType` er typen som er valgt, og `medSangvelger` gir søket
     i sangbiblioteket. Inni en bolk kan man ikke lage en bolk (bare ett nivå), og `begrenset` (siden for en bolk) heller ikke. %>
 <%
     var iBolk = typeof bolkId !== 'undefined' && bolkId;
@@ -23,7 +23,7 @@
                 <% }); %>
             </select>
             <% if (kanBolk) { %>
-                <%# En bolk (v1.104): en boks med punkter inni, for eksempel «Lovsang, 15 min». %>
+                <%# En bolk (v1.106): en boks med punkter inni, for eksempel «Lovsang, 15 min». %>
                 <div data-bolk-felt hidden>
                     <p class="hjelpetekst"><%= t('red.bolkHjelp') %></p>
                     <% if (nyLovsang) { %>

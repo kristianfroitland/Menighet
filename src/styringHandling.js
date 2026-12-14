@@ -12,7 +12,7 @@ const bolker = require('./bolker');
 async function utfor(tenantId, mote, handling, punktId) {
     const punktIder = meetingsRepo.livePunkter(mote).map((k) => k.id);
     const naavaerendeIndeks = punktIder.indexOf(mote.aktivtPunktId);
-    // En bolk som fikk innhold mens den gikk (v1.104), står foran sitt første punkt: «Neste» går dit, «Forrige» til
+    // En bolk som fikk innhold mens den gikk (v1.106), står foran sitt første punkt: «Neste» går dit, «Forrige» til
     // punktet før bolken. Samme regel i public/kontrollrom.js.
     const iGang = naavaerendeIndeks === -1 ? bolker.aktivBolk(meetingsRepo.liveListe(mote), mote.aktivtPunktId) : null;
     const forBolk = iGang ? punktIder.indexOf(iGang.forsteId) : -1;

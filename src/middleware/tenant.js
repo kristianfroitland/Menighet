@@ -221,7 +221,7 @@ function settSprak(req, res) {
 
 async function lastVarsler(req, res) {
     settSprak(req, res);
-    // Til malene og planUtkast.leser (v1.104). Satt av revaliderBruker fra databasen; master-adminen ser alt uansett.
+    // Til malene og planUtkast.leser (v1.106). Satt av revaliderBruker fra databasen; master-adminen ser alt uansett.
     res.locals.harLovsang = !!req.harLovsang;
     const bruker = res.locals.session && res.locals.session.user;
     if (!bruker || !bruker.id) return;
@@ -350,7 +350,7 @@ async function revaliderBruker(req) {
     req.session.user.rolle = rad.rolle;
     req.session.user.navn = rad.navn;
     req.session.user.epost = rad.epost;
-    // Lovsang (v1.104, src/tilganger.js) ligger utenfor kjeden og aldri i økta: fra raden, ved hver forespørsel.
+    // Lovsang (v1.106, src/tilganger.js) ligger utenfor kjeden og aldri i økta: fra raden, ved hver forespørsel.
     req.harLovsang = harLovsang(rad, req.tenant);
     return true;
 }
@@ -396,7 +396,7 @@ async function kreverInnlogget(req, res, next) {
  * krever at innlogget bruker har én av de oppgitte rollene (eller er
  * master-admin, som alltid slipper gjennom som "admin").
  */
-/** `lovsang: true` (v1.104): slipper også inn den som har Lovsang (src/tilganger.js), som ikke står i `rolle`. */
+/** `lovsang: true` (v1.106): slipper også inn den som har Lovsang (src/tilganger.js), som ikke står i `rolle`. */
 function kreverRolle(tillatteRoller, { lovsang = false } = {}) {
     return async function (req, res, next) {
         if (req.session.masterAdmin && await revaliderMasterAdmin(req)) {
@@ -431,7 +431,7 @@ const kreverAnsattEllerHoyere = kreverRolle(['admin', 'ansatt']);
 // eksisterende møte — IKKE opprette/slette møter, roller, personer, SSO, merkevare.
 const kreverMoteRedigering = kreverRolle(['admin', 'ansatt', 'moteleder']);
 
-// Sangbiblioteket (v1.104): admin og ansatt, og den som har Lovsang. Det Lovsang ikke får der (arkiver, slett, rapporten),
+// Sangbiblioteket (v1.106): admin og ansatt, og den som har Lovsang. Det Lovsang ikke får der (arkiver, slett, rapporten),
 // stenger adminSanger.js selv.
 const kreverSangbibliotek = kreverRolle(['admin', 'ansatt'], { lovsang: true });
 

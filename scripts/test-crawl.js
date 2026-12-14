@@ -349,7 +349,7 @@ async function lagOrganisasjon() {
     }
     await usersRepo.settDesignTilgang(T, brukere.designer, { kanBestille: false, erDesigner: true });
     await usersRepo.settDesignTilgang(T, brukere.bestiller, { kanBestille: true, erDesigner: false });
-    // Lovsang (v1.104): en medlem som fyller lovsangsbolkene og bruker sangbiblioteket.
+    // Lovsang (v1.106): en medlem som fyller lovsangsbolkene og bruker sangbiblioteket.
     await usersRepo.settEkstraTilganger(T, brukere.lovsang, ['lovsang']);
 
     const sang = await sangerRepo.opprett(T, {
@@ -378,7 +378,7 @@ async function lagOrganisasjon() {
         { tittel: 'Blåbærsang', type: 'sang', sangId: sang },
         { tittel: 'Tale om håp', type: 'tale', varighetMin: 20 },
     ]);
-    // En lovsangsbolk med en sang inni (v1.104): bolken, siden for den og forsidens liste tegnes.
+    // En lovsangsbolk med en sang inni (v1.106): bolken, siden for den og forsidens liste tegnes.
     await meetingsRepo.leggTilPunkter(T, kommende, [
         { tittel: 'Lovsang æøå', type: 'bolk', varighetMin: 15, lovsangFyller: true },
         { tittel: 'Blåbærsang i bolken', type: 'sang', sangId: sang, varighetMin: 5, forelderIndeks: 0 },
@@ -718,7 +718,7 @@ async function kjor(basis, org, serverlogg) {
             const [[ic]] = await pool.query("SELECT COUNT(*) AS n, SUM(tilgang = 'medlemmer') AS lukket FROM intercom_kanaler WHERE tenant_id = ?", [demoOrg.id]);
             const [[utkast]] = await pool.query('SELECT COUNT(*) AS n FROM meetings WHERE tenant_id = ? AND plan_publisert = FALSE', [demoOrg.id]);
             sjekk('demoen har intercomen (tre kanaler, to lukkede) og én kjøreplan som utkast', [Number(ic.n), Number(ic.lukket), Number(utkast.n)], [3, 2, 1]);
-            // Én lovsangsbolk (v1.104) med to salmer fra biblioteket inni.
+            // Én lovsangsbolk (v1.106) med to salmer fra biblioteket inni.
             const [demoBolker] = await pool.query(
                 `SELECT b.id, b.lovsang_fyller AS lovsang, (SELECT COUNT(*) FROM kjoreplan_items c WHERE c.forelder_id = b.id AND c.sang_id IS NOT NULL) AS sanger
                    FROM kjoreplan_items b JOIN meetings m ON m.id = b.meeting_id WHERE m.tenant_id = ? AND b.type = 'bolk'`, [demoOrg.id]);

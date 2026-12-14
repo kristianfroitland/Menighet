@@ -180,14 +180,14 @@ async function kjor(basis, A, Bo) {
     const [p1, p2] = A.m1Punkter;
     // En kanal på møtet (v1.93), så «lagre» og «slett» har noe å endre.
     const motekanal = await require('../src/repos/intercom').opprettMoteKanal(A.tenantId, A.m1, 'Fra testen');
-    // En bolk på møtet under løkka (v1.104), så skjemaene har en å legge noe i. Slettes etter løkka.
+    // En bolk på møtet under løkka (v1.106), så skjemaene har en å legge noe i. Slettes etter løkka.
     const lokkeBolk = await meetingsRepo.leggTilPunkt(A.tenantId, A.m1, { tittel: 'Bolk', type: 'bolk' });
     const moteRuter = [
         ['/oppdater-detaljer', { dato: '2099-04-01', tid: '12:00', tittel: 'Endret', notat: 'x' }],
         ['/oppdater-bemanning', { [`rolle_${A.lyd}_personer`]: A.fri }],
         ['/foresla-bemanning', {}],
         ['/legg-til-punkt', { tittel: 'Nytt', type: 'annet' }],
-        // Bolker (v1.104): en ny bolk med Lovsang, et punkt inn i en bolk, og et punkt flyttet inn.
+        // Bolker (v1.106): en ny bolk med Lovsang, et punkt inn i en bolk, og et punkt flyttet inn.
         ['/legg-til-punkt', { tittel: 'Ny bolk', type: 'bolk', varighetMin: '15', lovsangFyller: '1', lovsangSkjema: '1' }],
         ['/legg-til-punkt', { tittel: 'I bolken', type: 'sang', bolkId: String(lokkeBolk) }],
         ['/oppdater-punkt', { punktId: p1, tittel: 'Åpning', type: 'annet', bolkId: String(lokkeBolk) }],
@@ -1505,7 +1505,7 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
-    overskrift('Bolker på kjøreplanens side (v1.104): skjemaene, innrykket og slettingen');
+    overskrift('Bolker på kjøreplanens side (v1.106): skjemaene, innrykket og slettingen');
     // ---------------------------------------------------------------
     {
         const T = A.tenantId;
@@ -1580,7 +1580,7 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
-    overskrift('Bolker: maler, «Kopier fra» og faste møter (v1.104)');
+    overskrift('Bolker: maler, «Kopier fra» og faste møter (v1.106)');
     // ---------------------------------------------------------------
     {
         const T = A.tenantId;
@@ -1656,7 +1656,7 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
-    overskrift('Bolker under møtet (v1.104): kontrollrommet, «Neste», live-statusen, «Nytt punkt» og tidsbruken');
+    overskrift('Bolker under møtet (v1.106): kontrollrommet, «Neste», live-statusen, «Nytt punkt» og tidsbruken');
     // ---------------------------------------------------------------
     {
         const T = A.tenantId;
@@ -1738,7 +1738,7 @@ async function kjor(basis, A, Bo) {
     }
 
     // ---------------------------------------------------------------
-    overskrift('Bolker i visningen (v1.104): møtesiden, programmet, PDF-en, planboksen, møtelista og kalenderen');
+    overskrift('Bolker i visningen (v1.106): møtesiden, programmet, PDF-en, planboksen, møtelista og kalenderen');
     // ---------------------------------------------------------------
     {
         const T = A.tenantId;
@@ -2432,7 +2432,7 @@ async function kjor(basis, A, Bo) {
     const [[invitert]] = await pool.query('SELECT rolle, ekstra_tilganger FROM users WHERE tenant_id = ? AND epost = ?', [A.tenantId, `emilie@${A.slug}.local`]);
     sjekk('en ny person kan inviteres med flere tilganger', [invitert.rolle, invitert.ekstra_tilganger], ['moteleder', 'sondagsskoleleder']);
 
-    // Lovsang (v1.104): utenfor kjeden (gir sangbiblioteket, som møteleder ikke har), bare i ekstra_tilganger.
+    // Lovsang (v1.106): utenfor kjeden (gir sangbiblioteket, som møteleder ikke har), bare i ekstra_tilganger.
     const { harLovsang } = require('../src/tilganger');
     sjekk('Lovsang er aldri tilgangen, bare ekstra, og alleTilganger leser den',
         [lesTilganger(['lovsang']), lesTilganger(['lovsang', 'moteleder']), alleTilganger({ rolle: 'member', ekstra_tilganger: 'lovsang' })],
@@ -2570,7 +2570,7 @@ async function kjor(basis, A, Bo) {
     sjekk('admin uten CSRF-token: ingenting endres', sUtenCsrf, []);
     sjekk('...og biblioteket selv er stengt for møtelederen', (await okter.moteleder.hent(S)).status, 403);
 
-    // Lovsang (v1.104): biblioteket, søket, ny sang, lagre, arrangementer og filer; ikke arkiver, slett eller rapporten.
+    // Lovsang (v1.106): biblioteket, søket, ny sang, lagre, arrangementer og filer; ikke arkiver, slett eller rapporten.
     {
         const u = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Lars Lovsang', epost: `lovsang@${A.slug}.local`, rolle: 'member' });
         await usersRepo.settPassordOgAktiver(u.id, bcrypt.hashSync(PASSORD, 4));
@@ -2582,12 +2582,15 @@ async function kjor(basis, A, Bo) {
             const svar = await lov.post(S + sti, { csrf: lovCsrf });
             if (svar.status !== 403 || (await tilstandSanger()) !== sFor) lovStengt.push(sti);
         }
-        for (const sti of ['/rapport', '/rapport.csv']) if ((await lov.hent(S + sti)).status !== 403) lovStengt.push(sti);
-        sjekk('Lovsang: 403 på arkiver, slett og rapporten, og ingenting endres', lovStengt, []);
+        // Henting fra sangkildene (v1.105) er også bare for admin og ansatt.
+        for (const sti of ['/rapport', '/rapport.csv', '/hent']) if ((await lov.hent(S + sti)).status !== 403) lovStengt.push(sti);
+        if ((await lov.post(S + '/hent', { csrf: lovCsrf })).status !== 403 || (await tilstandSanger()) !== sFor) lovStengt.push('POST /hent');
+        sjekk('Lovsang: 403 på arkiver, slett, rapporten og henting fra sangkildene, og ingenting endres', lovStengt, []);
         const lovSide = await lov.hent(`${S}?vis=${A.s1}`);
         sjekk('...biblioteket og søket åpnes, uten arkiver, slett og rapporten på siden',
-            [lovSide.status, (await lov.hent(S + '/sok?q=Amazing')).status, lovSide.tekst.includes('/arkiver"'), lovSide.tekst.includes(`/${A.s1}/slett"`), lovSide.tekst.includes('/rapport"')],
-            [200, 200, false, false, false]);
+            [lovSide.status, (await lov.hent(S + '/sok?q=Amazing')).status, lovSide.tekst.includes('/arkiver"'), lovSide.tekst.includes(`/${A.s1}/slett"`), lovSide.tekst.includes('/rapport"'),
+                lovSide.tekst.includes('/admin-sanger/hent"')],
+            [200, 200, false, false, false, false]);
         sjekk('...admin ser dem fortsatt', [(await admin.hent(`${S}?vis=${A.s1}`)).tekst.includes(`/${A.s1}/slett"`), (await admin.hent(S)).tekst.includes('/rapport"')], [true, true]);
         r = await lov.post(S + '/ny', { csrf: lovCsrf, tittel: 'Lovsangens sang' });
         const lovSang = Number(new URL(r.sted || '/', basis).searchParams.get('vis'));

@@ -225,7 +225,7 @@ router.get('/:id', async (req, res) => {
         finnPerson,
         formaterDato,
         kjoreplanTypeNavn,
-        // «Velg sanger» (v1.104): en lovsangsbolk den innloggede får fylle, med modulene siden for bolken krever.
+        // «Velg sanger» (v1.106): en lovsangsbolk den innloggede får fylle, med modulene siden for bolken krever.
         velgSanger: (p) => !!p && p.type === 'bolk' && !!p.lovsangFyller && harModul(req.tenant, 'kjoreplan') && harModul(req.tenant, 'sanger')
             && !!res.locals.session.user && bolker.kanEndre({ rolle: res.locals.session.user.rolle, lovsang: !!req.harLovsang }, p),
         svart: req.query.svart === '1',

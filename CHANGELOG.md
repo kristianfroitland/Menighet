@@ -2,6 +2,30 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.106.0 – 15. desember 2026
+
+**Bolker i kjøreplanen, og tilgangen Lovsang.**
+
+- En kjøreplan kan ha bolker: en boks med punkter inni, for eksempel «Lovsang» satt av til 15 minutter, med sangene inni.
+  Bolken flyttes med alt den har, punkter kan dras inn i og ut av den, og den viser hvor mye av tiden som er brukt
+  («12 av 15 min», i rødt når det er brukt for mye). Bolker kan også brukes i øvelsen og i malene, og følger med når et
+  møte kopieres eller lages fra en mal.
+- Live-visningen, sceneklokka og kontrollrommet går gjennom punktene inni bolken og viser hvor du er («Lovsang · 2 av 4»),
+  også uten nett. Møtesiden, programmet, PDF-en og kalenderen viser bolken som en overskrift med punktene under.
+- Slettes en bolk, slettes punktene inni med den, etter en bekreftelse som sier hvor mange.
+- Ny tilgang: **Lovsang**. Den krysses av på personen og kommer i tillegg til rollen personen har. Den som har Lovsang, fyller
+  bolkene som er merket «Lovsang kan fylle denne», på alle møter: legger til sanger og punkter, endrer toneart, varighet og
+  notat, og bestemmer rekkefølgen. Navnet og tiden på bolken, og resten av kjøreplanen, bestemmer den som planlegger møtet.
+  Lovsang bruker også sangbiblioteket og ser kjøreplanen mens den er et utkast, men kan ikke slette eller arkivere sanger,
+  hente sanger fra lovsang.no eller se CCLI-rapporten.
+- «Velg sanger» på møtesiden tar lovsangslederen rett til bolken, og forsiden viser lovsangsbolkene de neste fire ukene med
+  hva som mangler («Ikke fylt» eller «12 av 15 min»).
+- Demoen har en lovsangsbolk på førstkommende søndag.
+- API-et viser bolkene (`bolkId` og `lovsangFyller` på punktene). Skrive-API-et lager ingen bolker og flytter ingenting inn i
+  eller ut av en. En rekkefølge med punkter fra to nivåer, eller et nytt punkt «etter» et punkt inni en bolk, gir nå en
+  feilmelding i stedet for å bli oversett.
+- Rettet: en svært lang tittel eller en varighet over et døgn på et punkt i kjøreplanen ga en feilside.
+
 ## 1.105.0 – 13. desember 2026
 
 **Hent sanger med akkorder fra lovsang.no.**

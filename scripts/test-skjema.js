@@ -179,7 +179,7 @@ async function tilstand(o) {
         design: await q('SELECT id, bestilt_av, meeting_id, type, tittel, beskrivelse, frist, status FROM design_bestillinger WHERE tenant_id = ? ORDER BY id'),
         designKommentarer: await q('SELECT id, bestilling_id, user_id, hendelse, tekst FROM design_kommentarer WHERE tenant_id = ? ORDER BY id'),
         designFiler: await q('SELECT id, bestilling_id, rolle, opprinnelig_navn FROM design_filer WHERE tenant_id = ? ORDER BY id'),
-        // Kjøreplanene (v1.104, siden for en bolk).
+        // Kjøreplanene (v1.106, siden for en bolk).
         punkter: await q(`SELECT i.id, i.meeting_id, i.tittel, i.type, i.forelder_id, i.lovsang_fyller, i.rekkefolge, i.toneart, i.tempo_bpm, i.taktart,
                                  i.varighet_min, i.notat, i.sang_id, i.arrangement_id, i.er_ovelse
                             FROM kjoreplan_items i JOIN meetings m ON m.id = i.meeting_id WHERE m.tenant_id = ? ORDER BY i.id`),
@@ -740,7 +740,7 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
 }
 
 /**
- * Siden for en bolk (v1.104): den som har Lovsang, fyller en lovsangsbolk med sanger og punkter. Bare innholdet i bolken,
+ * Siden for en bolk (v1.106): den som har Lovsang, fyller en lovsangsbolk med sanger og punkter. Bare innholdet i bolken,
  * aldri bolken selv eller noe utenfor, og Lovsang leses fra databasen ved hver forespørsel.
  */
 async function kjorBolk(basis, A, Bo, okter, csrf) {
@@ -769,7 +769,7 @@ async function kjorBolk(basis, A, Bo, okter, csrf) {
     if (![lov, c1, c2, natt, n1, tale, annen, bBolk].every(Boolean)) throw new Error('klarte ikke lage bolkene');
 
     // ---------------------------------------------------------------
-    overskrift('Siden for en bolk (v1.104): hvem som får, og CSRF');
+    overskrift('Siden for en bolk (v1.106): hvem som får, og CSRF');
     // ---------------------------------------------------------------
     const R = `${A.B}/mote/${mb}/bolk/${lov}`;
     const N = `${A.B}/mote/${mb}/bolk/${natt}`;
@@ -829,6 +829,12 @@ async function kjorBolk(basis, A, Bo, okter, csrf) {
     try { svar = JSON.parse(r.tekst); } catch { /* ikke JSON */ }
     sjekk('dra-og-slipp: ny rekkefølge i bolken, med klokkeslettene i svaret', [(await plan()).slice(2, 5), svar && svar.ok, svar && Array.isArray(svar.ider) && svar.ider.length, svar && svar.tider && svar.tider.starter[svar.ider.indexOf(tale)]],
         [['Bønn', 'Amazing Grace', 'Store Gud'], true, 8, '11:15']);
+    // En gammel fane som ikke kjenner alle punktene i bolken, eller sender samme punkt to ganger: 400, og ingenting flyttes.
+    const forGammel = await plan();
+    const gammelFane = await L.post(R + '/sorter', { csrf: cs, rekkefolge: `${c1},${c2}` });
+    const dobbel = await L.post(R + '/sorter', { csrf: cs, rekkefolge: `${c1},${c1},${c2}` });
+    sjekk('dra-og-slipp fra en gammel fane uten alle punktene, eller med samme punkt to ganger: 400, og rekkefølgen står',
+        [gammelFane.status, dobbel.status, await plan()], [400, 400, forGammel]);
     await L.post(R + '/slett', { csrf: cs, punktId: String(c2) });
     sjekk('slett: punktet er borte, resten står', [await punkt(c2), (await plan()).slice(2, 4)], [null, ['Amazing Grace', 'Store Gud']]);
     sjekk('aktivitetsloggen: én linje per endring', (await loggTall()) - logg0, 5);
@@ -879,7 +885,7 @@ async function kjorBolk(basis, A, Bo, okter, csrf) {
         [varsletPublisert, (await varsler()) - v0, (await plan()).includes('Utkast'), await status(L, R)], [1, 0, true, 200]);
     await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [mb]);
 
-    // Forsiden (v1.104): lovsangsbolkene de neste fire ukene, bare for den med Lovsang.
+    // Forsiden (v1.106): lovsangsbolkene de neste fire ukene, bare for den med Lovsang.
     {
         const { iDag } = require('../src/helpers');
         const om = (d) => new Date(Date.parse(`${iDag()}T12:00:00Z`) + d * 86400000).toISOString().slice(0, 10);

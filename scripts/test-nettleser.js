@@ -236,7 +236,7 @@ async function kjor(chromium, o) {
         await side.reload();
         sjekk('ny rekkefølge er synlig etter ny innlasting', await radTitler(), ['Sang', 'Åpning', 'Avslutning']);
 
-        // Bolker (v1.104): en bolk flyttes med innholdet, og punktene i den sorteres for seg.
+        // Bolker (v1.106): en bolk flyttes med innholdet, og punktene i den sorteres for seg.
         overskrift('Kjøreplan: dra en bolk, og et punkt inni bolken');
         const bolkMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Bolker', notat: '' });
         await meetingsRepo.leggTilPunkt(o.tenantId, bolkMote, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
@@ -285,7 +285,7 @@ async function kjor(chromium, o) {
                 ['Velkommen', 'Tale', 'Lovsang', 'Hosianna', 'Store Gud']]);
         await bilde(side, 'kjoreplan-bolk');
 
-        overskrift('Siden for en bolk (v1.104): Lovsang velger sanger');
+        overskrift('Siden for en bolk (v1.106): Lovsang velger sanger');
         {
             const u = await usersRepo.opprettInvitasjon(o.tenantId, { navn: 'Lars Lovsang', epost: `lovsang@${o.slug}.local`, rolle: 'member' });
             await usersRepo.settPassordOgAktiver(u.id, bcrypt.hashSync(PASSORD, 4));
@@ -634,7 +634,7 @@ async function kjor(chromium, o) {
         sjekk('serveren tilbake: sendt', await ventPa(async () => (await aktivt()) === p3, 15000), true);
 
         // ---------------------------------------------------------------
-        overskrift('Bolker under møtet (v1.104): live, sceneklokka og kontrollrommet, også uten nett');
+        overskrift('Bolker under møtet (v1.106): live, sceneklokka og kontrollrommet, også uten nett');
         // ---------------------------------------------------------------
         {
             const bl = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Bolk live', notat: '' });

@@ -55,7 +55,7 @@ m.tildelinger.forEach(function (til) {
         </div>
         <% } %>
         <% if (harModul(tenant, 'kjoreplan') && m.planPublisert === false) { %><span class="tag plan-utkast-merke"><%= t('utkast.merke') %></span><% } %>
-        <%# Det som kjøres (v1.104): en bolk med innhold telles gjennom punktene sine. %>
+        <%# Det som kjøres (v1.106): en bolk med innhold telles gjennom punktene sine. %>
         <% var _antallPunkter = m.kjoreplan.filter(function (p) { return !(p.innhold && p.innhold.antall); }).length; %>
         <% if (harModul(tenant, 'kjoreplan') && _antallPunkter > 0) { %>
             <div class="hjelpetekst" style="margin-top:0.3rem;"><%= t('moter.antallPunkter', { n: _antallPunkter }) %></div>

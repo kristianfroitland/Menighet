@@ -13,7 +13,7 @@ const arrRepo = require('../repos/arrangementer');
 const { visFeil } = require('../feilside');
 const sangkilder = require('../sangkilder');
 
-// Admin, ansatt og den som har Lovsang (v1.104). Lovsang får se, søke, lage og lagre sanger, arrangementer og filer, men
+// Admin, ansatt og den som har Lovsang (v1.106). Lovsang får se, søke, lage og lagre sanger, arrangementer og filer, men
 // ikke arkivere, slette eller se rapporten (`bareAnsatt`). Rollen er alt lest fra databasen av kreverSangbibliotek.
 router.use(kreverSangbibliotek);
 const kanAdministrere = (res) => ['admin', 'ansatt'].includes(res.locals.session.user.rolle);
@@ -322,7 +322,7 @@ router.get('/', async (req, res) => {
         kanHenteSanger: !req.tenant.demo && sangkilder.aktive().length > 0,
         csrf: sikreCsrf(req),
         aktivFane: 'sanger',
-        // Arkiver, slett og rapporten (v1.104): ikke for Lovsang.
+        // Arkiver, slett og rapporten (v1.106): ikke for Lovsang.
         kanAdministrere: kanAdministrere(res),
     });
 });

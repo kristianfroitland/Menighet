@@ -1,7 +1,7 @@
 <%# Kjøreplanen og øvelsen som hver sin boks (v1.94). Redigeringen viser begge; siden for den ene viser den andre. Hele boksen
     er en lenke til siden for den delen. `vis`: ['mote', 'ovelse']. Trenger `mote`, `tider` og `ovelseTider` (helpers.punktTider). %>
 <%
-    // Bolker (v1.104): boksen viser øverste nivå, en bolk med antallet punkter i den i parentes; antallet er det som kjøres
+    // Bolker (v1.106): boksen viser øverste nivå, en bolk med antallet punkter i den i parentes; antallet er det som kjøres
     // (en bolk med innhold kjøres gjennom punktene sine).
     var _medInnhold = function (p) { return !!(p.innhold && p.innhold.antall); };
     var _antall = function (punkter) { return punkter.filter(function (p) { return !_medInnhold(p); }).length; };

@@ -153,7 +153,7 @@ async function oppkobling(wss, req, socket, head) {
     let tenant = null;
     try {
         bruker = await usersRepo.finn(moteMedTenant.tenantId, verifisert.userId);
-        // Modulene, for Lovsang (v1.104).
+        // Modulene, for Lovsang (v1.106).
         tenant = await tenantsRepo.hentTenantVedId(moteMedTenant.tenantId);
     } catch {
         return avvis(socket, 503);
@@ -166,7 +166,7 @@ async function oppkobling(wss, req, socket, head) {
         ws.tenantId = moteMedTenant.tenantId;
         ws.userId = verifisert.userId;
         ws.sprak = bruker.sprak;
-        // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert, og Lovsang (v1.104).
+        // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert, og Lovsang (v1.106).
         ws.rolle = bruker.rolle;
         ws.lovsang = harLovsang(bruker, tenant);
         if (!klienterPerMote.has(moteId)) {
@@ -217,7 +217,7 @@ async function sjekkTilkoblede() {
     const endrede = new Set();
     for (const [tenantId, ider] of perTenant) {
         const personer = await intercomRepo.hentPersoner(tenantId, [...ider]);
-        // Lovsang (v1.104) avhenger også av modulene.
+        // Lovsang (v1.106) avhenger også av modulene.
         const tenant = await tenantsRepo.hentTenantVedId(tenantId);
         for (const ws of alle) {
             if (ws.tenantId !== tenantId) continue;
@@ -305,7 +305,7 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
         };
     }
     const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
-    // En bolk som fikk innhold mens den gikk (v1.104): den vises, og står foran sitt første punkt.
+    // En bolk som fikk innhold mens den gikk (v1.106): den vises, og står foran sitt første punkt.
     const bolkIGang = indeks === -1 && mote.aktivBolk ? mote.aktivBolk : null;
     const aktivt = indeks !== -1 ? mote.kjoreplan[indeks] : bolkIGang;
     let neste = null;
@@ -362,7 +362,7 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
             rolleNavn: k.rolleNavn || [],
             mittNotat: mineNotater[k.id] || null,
             delteNotater: delte[k.id] || [],
-            // Bolken punktet står i (v1.104): { id, tittel, nr, antall }, vist over punktet.
+            // Bolken punktet står i (v1.106): { id, tittel, nr, antall }, vist over punktet.
             bolk: k.bolk || null,
         })),
         aktivt: aktivt

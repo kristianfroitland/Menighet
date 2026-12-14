@@ -9,7 +9,7 @@
  * En ny tilgang som IKKE passer inn i kjeden (som gir noe de sterkere ikke har), krever at
  * `kreverRolle` og sjekkene i rutene også leser `ekstra_tilganger`.
  *
- * Lovsang (v1.104) er en slik: den gir sangbiblioteket, som møteleder ikke har, og bare innholdet i bolkene der
+ * Lovsang (v1.106) er en slik: den gir sangbiblioteket, som møteleder ikke har, og bare innholdet i bolkene der
  * planleggeren har krysset av «Lovsang kan fylle» (src/bolker.js). Den ligger bare i `ekstra_tilganger`, aldri i
  * `users.rolle`, og virker bare når organisasjonen har modulene Kjøreplan og Sanger (`harLovsang`). Leses fra
  * databasen ved hver forespørsel (`revaliderBruker` setter `req.harLovsang`), aldri fra økta.
