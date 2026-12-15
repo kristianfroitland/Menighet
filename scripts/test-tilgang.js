@@ -3711,8 +3711,8 @@ async function kjor() {
         // Dra og slipp, og opp/ned.
         sjekk('dra innen bolken', [await meetingsRepo.settRekkefolge(T, M, [s1, s2]), ider(await plan())],
             [{ erOvelse: false }, [velkommen, bolk, s1, s2, tale]]);
-        sjekk('dra med id-er fra to nivåer endrer ingenting', [await meetingsRepo.settRekkefolge(T, M, [tale, s2, velkommen]), ider(await plan())],
-            [undefined, [velkommen, bolk, s1, s2, tale]]);
+        sjekk('dra med id-er fra to nivåer endrer ingenting, og er avvist (false)', [await meetingsRepo.settRekkefolge(T, M, [tale, s2, velkommen]), ider(await plan())],
+            [false, [velkommen, bolk, s1, s2, tale]]);
         sjekk('flytt bolken ned: innholdet følger med', [!!(await meetingsRepo.flyttPunkt(T, M, bolk, 'ned')), ider(await plan())],
             [true, [velkommen, tale, bolk, s1, s2]]);
         sjekk('første punkt i bolken kan ikke flyttes opp ut av den', [await meetingsRepo.flyttPunkt(T, M, s1, 'opp'), ider(await plan())],
@@ -3752,8 +3752,8 @@ async function kjor() {
         const iBolk2 = await leggTil(M2, { tittel: 'Forbønn', type: 'bonn', varighetMin: 5, bolkId: bolk2 });
         const forM2 = ider(await plan(M2));
         sjekk('M2 står som ventet', forM2, [bolkM2, iBolk, nestet, merket, bolk2, iBolk2]);
-        sjekk('dra med id-er fra to bolker endrer ingenting', [await meetingsRepo.settRekkefolge(T, M2, [iBolk2, iBolk]), ider(await plan(M2))],
-            [undefined, forM2]);
+        sjekk('dra med id-er fra to bolker endrer ingenting, og er avvist (false)', [await meetingsRepo.settRekkefolge(T, M2, [iBolk2, iBolk]), ider(await plan(M2))],
+            [false, forM2]);
         await meetingsRepo.oppdaterPunkt(T, M2, bolk2, { tittel: 'Bønn', type: 'sang', varighetMin: 10 });
         sjekk('en bolk som blir en sang: innholdet blir vanlige punkter på samme plass, og merket for Lovsang er borte',
             [ider(await plan(M2)), (await rad(iBolk2)).forelder_id, Number((await rad(bolk2)).lovsang_fyller)], [forM2, null, 0]);

@@ -675,7 +675,8 @@ function listeMed(mote, ider) {
  * Setter rekkefølgen ut fra en ordnet liste med punkt-id-er (dra-og-slipp). Id-er som ikke tilhører møtet ignoreres, og
  * punkter som mangler i lista beholder plassen sin bakerst — da kan en utdatert fane ikke slette eller stokke om noe den
  * ikke visste om. Id-ene er søsken på ETT nivå (v1.106, `bolker.nyRekkefolge`): øverste nivå, der en bolk flyttes med
- * innholdet, eller punktene i én bolk. Blandede nivåer eller bolker endrer ingenting. Gir { erOvelse } når noe endret seg.
+ * innholdet, eller punktene i én bolk. Blandede nivåer eller bolker endrer ingenting og gir false. Gir { erOvelse } når noe
+ * endret seg.
  */
 async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
     const mote = await finn(tenantId, meetingId);
@@ -685,15 +686,19 @@ async function settRekkefolge(tenantId, meetingId, ordnedeIder) {
     const funnet = listeMed(mote, ider);
     if (!funnet) return;
     const erOvelse = funnet[0].erOvelse;
+    let avvist = false;
     const svar = await iTransaksjon(meetingId, async (tilkobling) => {
         const liste = await lesListeLaast(tilkobling, meetingId, erOvelse);
         const rekkefolge = bolker.nyRekkefolge(liste, ider);
+        if (!rekkefolge) avvist = true;
         if (!rekkefolge || rekkefolge.every((id, i) => id === liste[i].id)) return null;
         for (let n = 0; n < rekkefolge.length; n++) {
             await tilkobling.query('UPDATE kjoreplan_items SET rekkefolge = ? WHERE id = ? AND meeting_id = ?', [n + 1, rekkefolge[n], meetingId]);
         }
         return { erOvelse };
     });
+    // false (v1.106) = avvist: id-ene er fra to nivåer eller to bolker (en gammel fane). undefined = ingen endring.
+    if (avvist) return false;
     return svar || undefined;
 }
 

@@ -406,6 +406,9 @@ async function main() {
         // ---------------------------------------------------------------
         await P2.stopp();
         const borteMedEnGang = await ventPaa(() => !inne(a, A.ansatt) && !inne(a, A.tredje), 1000);
+        // Lukkingen kommer til klientene i denne prosessen etter at prosess 2 har avsluttet, og kan komme etter at prosess 1
+        // har sett dem forsvinne: vent på den (1.106; før ble `lukket` lest én gang, og live-tilkoblingen var av og til null).
+        await ventPaa(() => [b, c, l3].every((k) => k.lukket !== null), 2000);
         sjekk('prosess 2 stopper (ny versjon): de som var der, får 1012 og kobler til igjen, og prosess 1 ser dem forsvinne med en gang',
             [b.lukket, c.lukket, l3.lukket, borteMedEnGang], [1012, 1012, 1012, true]);
         const P3 = await start();

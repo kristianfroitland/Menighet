@@ -63,14 +63,17 @@
                 <button type="submit" class="knapp liten" style="margin-top:0.9rem;"><%= t('felles.lagre') %></button>
             </form>
 
-            <% function punktListe(liste) { %>
-                <ul class="mote-liste">
-                    <% liste.forEach(function (p, i) { %>
-                        <li class="mote-rad">
+            <%# Bolker (v1.106): en bolk med innhold er en overskrift uten nummer, med tiden som er satt av; punktene i den er
+                rykket inn og nummerert sammen med resten, som på møtesiden. %>
+            <% function punktListe(liste) { var nr = 0; %>
+                <ul class="mote-liste plan-punkter">
+                    <% liste.forEach(function (p) {
+                        var _bolk = p.type === 'bolk' && liste.some(function (q) { return q.bolkId === p.id; }); %>
+                        <li class="mote-rad<% if (_bolk) { %> punkt-bolk<% } else if (p.bolkId) { %> punkt-i-bolk<% } %>">
                             <div>
                                 <span class="tag"><%= kjoreplanTypeNavn(p.type, t) %></span>
                                 <% if (p.varighet_min) { %><span class="tag"><%= t('felles.antallMinutter', { n: p.varighet_min }) %></span><% } %>
-                                <div class="mote-dato" style="margin-top:0.3rem;"><%= i + 1 %>. <%= p.tittel %></div>
+                                <div class="mote-dato" style="margin-top:0.3rem;"><% if (!_bolk) { %><%= ++nr %>. <% } %><%= p.tittel %></div>
                                 <% if (p.notat) { %><div class="hjelpetekst"><%= p.notat %></div><% } %>
                             </div>
                         </li>

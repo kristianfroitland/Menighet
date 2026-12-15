@@ -1566,6 +1566,11 @@ async function kjor(basis, A, Bo) {
         const sortert = await admin.post(P + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: `${s1},${s2}` });
         sjekk('sortering innen bolken: svaret har hele lista og klokkeslettene', (() => { try { const j = JSON.parse(sortert.tekst); return [j.ider, j.tider.starter]; } catch { return [sortert.status]; } })(),
             [[velk, bolk, s1, s2, tale], ['11:00', '11:03', '11:03', '11:08', '11:19']]);
+        // En gammel fane der et punkt fortsatt står øverst, men er flyttet inn i bolken: avvist med en feilkode, så siden
+        // sier fra og laster på nytt i stedet for å vise en rekkefølge som ikke ble lagret.
+        const forBlandet = (await rader()).map((r) => r.id);
+        const blandet = await admin.post(P + '/sorter-punkter', { csrf: csrf.admin, rekkefolge: `${tale},${s1},${velk},${bolk}` });
+        sjekk('dra-og-slipp med punkter fra to nivåer: 409, og ingenting flyttet', [blandet.status, (await rader()).map((r) => r.id)], [409, forBlandet]);
 
         // Slette bolken: punktene inni og filene deres, ingen andre filer.
         const filInni = await leggFil(T, { punktId: s1, navn: 'inni.pdf' });
@@ -1615,6 +1620,18 @@ async function kjor(basis, A, Bo) {
             [['Velkommen', null, 0], ['Lovsang', null, 1], ['Amazing Grace', 'Lovsang', 0], ['Hosianna', 'Lovsang', 0], ['Tale', null, 0]]);
         const malLest = await malerRepo.finn(T, bolkMal);
         sjekk('malpunktene har bolkId og lovsangFyller når de leses', [malLest.punkter[2].bolkId, malLest.punkter[1].lovsangFyller], [malLest.punkter[1].id, true]);
+        // Malsiden viser bolken som en overskrift uten nummer, og punktene inni rykket inn, nummerert som det som kjøres.
+        const malSide = (await admin.hent(`${A.B}/admin-maler?vis=${bolkMal}`)).tekst;
+        const malRad = (tittel) => {
+            const i = malSide.indexOf(`${tittel}</div>`);
+            const li = malSide.lastIndexOf('<li class="mote-rad', i);
+            const dato = malSide.lastIndexOf('<div class="mote-dato"', i);
+            const tekst = malSide.slice(malSide.indexOf('>', dato) + 1, i + tittel.length).trim();
+            return [malSide.slice(li, malSide.indexOf('>', li)).replace(/^<li class="|"$/g, ''), (tekst.match(/^(\d+)\. /) || [])[1] || null];
+        };
+        sjekk('malsiden: bolken er en overskrift uten nummer, punktene inni er rykket inn og nummerert',
+            ['Velkommen', 'Lovsang', 'Amazing Grace', 'Hosianna', 'Tale'].map(malRad),
+            [['mote-rad', '1'], ['mote-rad punkt-bolk', null], ['mote-rad punkt-i-bolk', '2'], ['mote-rad punkt-i-bolk', '3'], ['mote-rad', '4']]);
 
         const fraMal = await nyttMote('2099-10-11', 'Fra malen');
         await admin.post(M(fraMal) + '/importer-mal', { csrf: csrf.admin, malId: bolkMal });

@@ -640,6 +640,8 @@ router.post('/:id/sorter-punkter', async (req, res) => {
     let ider = req.body.rekkefolge || [];
     if (!Array.isArray(ider)) ider = String(ider).split(',');
     const endret = await meetingsRepo.settRekkefolge(req.tenant.id, mote.id, ider);
+    // Avvist (en gammel fane med punkter fra to nivåer): siden sier fra og laster på nytt.
+    if (endret === false) return res.status(409).json({ ok: false });
     if (endret) await aktivitet.logg(req, res, 'plan.sortert', { mote: aktivitet.moteVerdi(mote), erOvelse: endret.erOvelse });
     await kringkastOppdatering(mote.id);
     // De nye klokkeslettene, så siden slipper å regne ut det samme en gang til.
