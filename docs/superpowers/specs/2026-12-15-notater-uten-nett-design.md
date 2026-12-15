@@ -8,8 +8,9 @@ Kort design. Godkjent av brukeren 15. des 2026 («kjør på») med forslaget sli
 trådløse nett, og det nettet har ikke internett. Teknikeren vil likevel se kjøreplanen og skrive egne notater på punktene
 («mikrofon 3 på», «ton ned musikken») uten å bytte nett midt i møtet.
 
-**Antakelse (ikke bekreftet av kunden):** iPaden er på et nett med internett innimellom, før møtet og etterpå. Er den
-aldri det, kan appen ikke hjelpe: da må pultnettet få internett, eller iPaden bytte nett et øyeblikk før møtet.
+**Bekreftet av brukeren 15. des 2026:** iPaden kobles til et nett med internett for å hente kjøreplanen. Under møtet er
+den på lydmikserens nett, som ikke har internett. Den skal altså kunne «laste inn» kjøreplanen på forhånd og skrive
+notater uten nett.
 
 ## Mål
 
@@ -65,8 +66,9 @@ aldri det, kan appen ikke hjelpe: da må pultnettet få internett, eller iPaden 
    skallet finnes. Med nett sender skallet til den vanlige møtesiden, så det aldri brukes to versjoner samtidig.
 3. **Henting:** en JSON-rute gir de lagrede møtene for den innloggede (høyst hvert 5. minutt fra en vilkårlig side, og alltid
    for møtet når møtesiden åpnes). Innholdet går gjennom de samme reglene som møtesiden: `planUtkast.forLeser` (bolker med),
-   `hentDelteForLeser`, modulen Kjøreplan og menighetens valg for notater. Aldri e-post eller telefon. Lagret per organisasjon
-   og person; gamle møter ryddes (som `ryddLager` i kontrollrommet).
+   `hentDelteForLeser` og modulen Kjøreplan. Notatene følger møtesidens regel (alltid for den innloggede når planen ikke er
+   skjult), ikke live-visningens bryter `visLiveNotater`. Aldri e-post eller telefon. Lagret per organisasjon og person;
+   gamle møter ryddes (som `ryddLager` i kontrollrommet).
 4. **Skriving:** lagres i nettleseren for hvert tastetrykk (med litt forsinkelse), med status «Lagret på enheten – sendes når
    nettet er tilbake». Køen sendes når siden er åpen og serveren svarer (ved `online`, ved åpning og med jevne mellomrom).
 5. **Konflikt:** klienten sender teksten den startet fra. Er den lik det serveren har, lagres den nye. Er den ulik, beholdes
@@ -79,6 +81,8 @@ aldri det, kan appen ikke hjelpe: da må pultnettet få internett, eller iPaden 
 9. **Personvernerklæringen** (begge språk) får med at møtene og notatene kan lagres på enheten for bruk uten nett, i punkt 4
    «Informasjonskapsler og lagring i nettleseren». Dokumentene er fortsatt utkast.
 10. **Demoen:** virker (ingenting går ut av sandkassen).
+11. **Synlig at det er lastet inn:** møtesiden viser en liten linje «Klar uten nett · hentet 18.40» når møtet er lagret på
+    enheten, så teknikeren vet at det er trygt å bytte til pultnettet.
 
 ## Overlatt til den som bygger
 
