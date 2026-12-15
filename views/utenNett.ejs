@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('utenNett.tittel') + ' – ' + tenant.settings.siteNavn, utenNettSkall: true }) %>
+</head>
+<%# Skallet for bruk uten nett (v1.107, src/routes/utenNett.js). Service workeren tar vare på det og sender en side i
+    organisasjonen hit når nettet er borte. Det har INGENTING personlig i seg (ikke navn, ikke CSRF-token, ikke møter):
+    public/uten-nett.js tegner møtet fra det som er lagret i nettleseren. Med nett sender skriptet til den ekte siden. %>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= tenant.settings.siteNavn %></h1></div>
+    </div>
+    <p class="undertekst"><a href="<%= tenant.basePath %>/" data-tilbake><%= t('mote.tilMineMoter') %></a></p>
+
+    <main id="innhold">
+        <p id="un-banner" class="melding" hidden></p>
+        <div id="un-ikke-lagret" hidden></div>
+        <div id="un-innhold"></div>
+    </main>
+</div>
+<script src="<%= eiendel('/uten-nett.js') %>" data-modus="skall" data-base="<%= tenant.basePath %>"
+        data-tekster="<%= JSON.stringify({
+            tittel: t('utenNett.tittel'),
+            banner: t('utenNett.banner'),
+            lagretLokalt: t('utenNett.lagretLokalt'),
+            sendt: t('utenNett.sendt'),
+            slattSammen: t('utenNett.slattSammen'),
+            lagredeMoter: t('utenNett.lagredeMoter'),
+            ingenMoter: t('utenNett.ingenMoter'),
+            ikkeLagret: t('utenNett.ikkeLagret'),
+            kunneIkkeLagres: t('utenNett.kunneIkkeLagres'),
+            fjern: t('utenNett.fjern'),
+            loggInn: t('utenNett.loggInn'),
+            mittNotat: t('utenNett.mittNotat'),
+            mittNotatPunkt: t('mote.mittNotatPunkt'),
+            mineNotater: t('mote.mineNotater'),
+            notatPlassholder: t('mote.notatPlassholder'),
+            kjoreplan: t('mote.kjoreplan'),
+            ovelse: t('ovelse.tittel'),
+            ikkePublisert: t('utkast.ikkePublisert'),
+            ingenPunkter: t('mote.ingenPunkter'),
+            minutter: t('felles.antallMinutter'),
+            delteMedDeg: t('notat.delteMedDeg'),
+            info: t('plan.informasjon')
+        }) %>"></script>
+</body>
+</html>

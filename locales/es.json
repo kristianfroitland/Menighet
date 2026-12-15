@@ -2157,5 +2157,19 @@
   "lysapp.frakobleBekreft": "¿Desconectar Lys en este ordenador? Lys tendrá que iniciar sesión de nuevo.",
   "lysapp.lastNed": "Descargar Lys",
   "aktivitet.lysKoblet": "Conectó Lys en «{navn}» a Showflow",
-  "aktivitet.lysFrakoblet": "Desconectó Lys en «{navn}»"
+  "aktivitet.lysFrakoblet": "Desconectó Lys en «{navn}»",
+  "utenNett.tittel": "Sin conexión",
+  "utenNett.banner": "Sin conexión – guion de {tid}",
+  "utenNett.klar": "Listo sin conexión · descargado {tid}",
+  "utenNett.lagretLokalt": "Guardado en el dispositivo – se enviará al volver la conexión",
+  "utenNett.sendt": "Enviado",
+  "utenNett.slattSammen": "La nota se había cambiado en otro sitio. Se han guardado ambos textos.",
+  "utenNett.skrevetUtenNett": "Escrito sin conexión {tid}:",
+  "utenNett.lagredeMoter": "Reuniones guardadas",
+  "utenNett.ingenMoter": "No hay reuniones guardadas en este dispositivo. Abre Showflow con conexión primero.",
+  "utenNett.ikkeLagret": "Esta reunión no está guardada en el dispositivo.",
+  "utenNett.kunneIkkeLagres": "No se pudo guardar. Copia el texto antes de quitarlo:",
+  "utenNett.fjern": "Quitar",
+  "utenNett.loggInn": "Inicia sesión para enviar tus notas.",
+  "utenNett.mittNotat": "Mi nota"
 }

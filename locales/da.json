@@ -2157,5 +2157,19 @@
   "lysapp.frakobleBekreft": "Afbryd forbindelsen til Lys på denne computer? Lys skal logge ind igen.",
   "lysapp.lastNed": "Hent Lys",
   "aktivitet.lysKoblet": "Forbandt Lys på «{navn}» med Showflow",
-  "aktivitet.lysFrakoblet": "Afbrød Lys på «{navn}»"
+  "aktivitet.lysFrakoblet": "Afbrød Lys på «{navn}»",
+  "utenNett.tittel": "Offline",
+  "utenNett.banner": "Offline – køreplanen er fra {tid}",
+  "utenNett.klar": "Klar offline · hentet {tid}",
+  "utenNett.lagretLokalt": "Gemt på enheden – sendes når nettet er tilbage",
+  "utenNett.sendt": "Sendt",
+  "utenNett.slattSammen": "Noten var ændret et andet sted. Begge tekster er gemt.",
+  "utenNett.skrevetUtenNett": "Skrevet offline {tid}:",
+  "utenNett.lagredeMoter": "Gemte møder",
+  "utenNett.ingenMoter": "Ingen møder er gemt på enheden. Åbn Showflow med net først.",
+  "utenNett.ikkeLagret": "Mødet er ikke gemt på enheden.",
+  "utenNett.kunneIkkeLagres": "Kunne ikke gemmes. Kopiér teksten, før du fjerner den:",
+  "utenNett.fjern": "Fjern",
+  "utenNett.loggInn": "Log ind for at sende dine noter.",
+  "utenNett.mittNotat": "Min note"
 }

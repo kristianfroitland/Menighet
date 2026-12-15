@@ -203,6 +203,26 @@ async function hentForPerson(tenantId, userId) {
 }
 
 /**
+ * Møtene en enhet lagrer for bruk uten nett (v1.107, src/routes/utenNett.js): de personen står på (ikke takket nei) der
+ * møtet eller øvelsen er mellom `fra` og `til`, og møtene i `ekstra` (åpnet på enheten) som ikke er over. Høyst 30.
+ */
+async function hentForUtenNett(tenantId, userId, { fra, til, ekstra = [] }) {
+    const apnet = ekstra.length ? ekstra : [0];
+    const [moter] = await pool.query(
+        `SELECT * FROM meetings WHERE tenant_id = ?
+            AND ((id IN (SELECT meeting_id FROM tildelinger WHERE user_id = ? AND svar <> 'avslatt')
+                  AND (dato BETWEEN ? AND ? OR ovelse_dato BETWEEN ? AND ?))
+              OR (id IN (?) AND dato >= ?))
+          ORDER BY dato, tid, id
+          LIMIT 30`,
+        [tenantId, userId, fra, til, fra, til, apnet, fra]
+    );
+    if (moter.length === 0) return [];
+    const { punkter, tildelinger } = await hentPunkterOgTildelinger(moter.map((m) => m.id));
+    return moter.map((m) => tilMoteObjekt(m, punkter, tildelinger));
+}
+
+/**
  * Lovsangsbolkene i en periode (v1.106), til forsiden for den med Lovsang: bolker merket «Lovsang kan fylle», også i et
  * utkast (Lovsang ser utkastene) og i øvelsen, ikke på møter kalenderen har avlyst. `antall`/`minutter` er punktene inni.
  */
@@ -1009,6 +1029,7 @@ module.exports = {
     hentForKontrollrom,
     hentKommende,
     hentForPerson,
+    hentForUtenNett,
     hentKommendeVakter,
     hentKopierbare,
     settOvelse,

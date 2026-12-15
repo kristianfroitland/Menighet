@@ -2157,5 +2157,19 @@
   "lysapp.frakobleBekreft": "Lys auf diesem Computer trennen? Lys muss sich neu anmelden.",
   "lysapp.lastNed": "Lys herunterladen",
   "aktivitet.lysKoblet": "Hat Lys auf «{navn}» mit Showflow verbunden",
-  "aktivitet.lysFrakoblet": "Hat Lys auf «{navn}» getrennt"
+  "aktivitet.lysFrakoblet": "Hat Lys auf «{navn}» getrennt",
+  "utenNett.tittel": "Offline",
+  "utenNett.banner": "Offline – Ablaufplan vom {tid}",
+  "utenNett.klar": "Offline bereit · geladen {tid}",
+  "utenNett.lagretLokalt": "Auf dem Gerät gespeichert – wird gesendet, sobald du online bist",
+  "utenNett.sendt": "Gesendet",
+  "utenNett.slattSammen": "Die Notiz wurde anderswo geändert. Beide Texte sind erhalten.",
+  "utenNett.skrevetUtenNett": "Offline geschrieben {tid}:",
+  "utenNett.lagredeMoter": "Gespeicherte Termine",
+  "utenNett.ingenMoter": "Keine Termine auf diesem Gerät gespeichert. Öffne Showflow zuerst online.",
+  "utenNett.ikkeLagret": "Dieser Termin ist nicht auf dem Gerät gespeichert.",
+  "utenNett.kunneIkkeLagres": "Konnte nicht gespeichert werden. Kopiere den Text, bevor du ihn entfernst:",
+  "utenNett.fjern": "Entfernen",
+  "utenNett.loggInn": "Melde dich an, um deine Notizen zu senden.",
+  "utenNett.mittNotat": "Meine Notiz"
 }

@@ -2157,5 +2157,19 @@
   "lysapp.frakobleBekreft": "Disconnect Lys on this computer? Lys will have to sign in again.",
   "lysapp.lastNed": "Download Lys",
   "aktivitet.lysKoblet": "Connected Lys on “{navn}” to Showflow",
-  "aktivitet.lysFrakoblet": "Disconnected Lys on “{navn}”"
+  "aktivitet.lysFrakoblet": "Disconnected Lys on “{navn}”",
+  "utenNett.tittel": "Offline",
+  "utenNett.banner": "Offline – run sheet from {tid}",
+  "utenNett.klar": "Available offline · downloaded {tid}",
+  "utenNett.lagretLokalt": "Saved on this device – will be sent when you're back online",
+  "utenNett.sendt": "Sent",
+  "utenNett.slattSammen": "This note had been changed elsewhere. Both texts have been kept.",
+  "utenNett.skrevetUtenNett": "Written offline {tid}:",
+  "utenNett.lagredeMoter": "Saved services",
+  "utenNett.ingenMoter": "No services are saved on this device. Open Showflow while online first.",
+  "utenNett.ikkeLagret": "This service isn't saved on this device.",
+  "utenNett.kunneIkkeLagres": "Couldn't be saved. Copy the text before you remove it:",
+  "utenNett.fjern": "Remove",
+  "utenNett.loggInn": "Sign in to send your notes.",
+  "utenNett.mittNotat": "My note"
 }

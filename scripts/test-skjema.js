@@ -740,6 +740,90 @@ async function kjorFlere(basis, A, Bo, okter, csrf) {
 }
 
 /**
+ * Notater uten nett (v1.107): møtene enheten lagrer (`/uten-nett/data`), skallet (`/uten-nett`) og notatene som kommer
+ * tilbake (`/mote/:id/notat/synk`). Egne møter, datert fra i dag: organisasjonens andre møter er i 2099, utenfor vinduet.
+ */
+async function kjorUtenNett(basis, A, Bo, okter, csrf) {
+    const { iDag } = require('../src/helpers');
+    const { leggTilDager } = require('../src/moteserie');
+    const dag = (n) => leggTilDager(iDag(), n);
+    const M0 = A.B;
+    const data = async (hvem, sok = '') => {
+        const r = await okter[hvem].hent(`${M0}/uten-nett/data${sok}`);
+        let json = null;
+        try { json = JSON.parse(r.tekst); } catch (e) { /* ikke JSON */ }
+        return { status: r.status, json, tekst: r.tekst, headers: r.headers };
+    };
+    const ider = (svar) => (svar.json && Array.isArray(svar.json.moter) ? svar.json.moter.map((m) => m.id) : null);
+
+    // Om tre dager med medlemmet i Lyd; om 30 dager uten noen; for en uke siden; og ett om fem dager der medlemmet har sagt nei.
+    const u1 = await meetingsRepo.opprett(A.tenantId, { dato: dag(3), tid: '11:00', tittel: 'Uten nett-møte', notat: 'Kom tidlig' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, u1, { tittel: 'Lydsjekk-punkt', type: 'annet', varighetMin: 5 });
+    await meetingsRepo.leggTilPunkt(A.tenantId, u1, { tittel: 'Preken-punkt', type: 'tale', varighetMin: 20 });
+    const [up1, up2] = (await meetingsRepo.finn(A.tenantId, u1)).kjoreplan.map((p) => p.id);
+    await meetingsRepo.settTildelinger(A.tenantId, u1, [{ roleId: A.lyd, userId: A.medlem }]);
+    const u2 = await meetingsRepo.opprett(A.tenantId, { dato: dag(30), tid: '11:00', tittel: 'Langt fram', notat: '' });
+    await meetingsRepo.leggTilPunkt(A.tenantId, u2, { tittel: 'Langt fram-punkt', type: 'annet' });
+    const uGammel = await meetingsRepo.opprett(A.tenantId, { dato: dag(-7), tid: '11:00', tittel: 'Forrige uke', notat: '' });
+    const uNei = await meetingsRepo.opprett(A.tenantId, { dato: dag(5), tid: '11:00', tittel: 'Takket nei', notat: '' });
+    await meetingsRepo.settTildelinger(A.tenantId, uNei, [{ roleId: A.lyd, userId: A.medlem }]);
+    await pool.query("UPDATE tildelinger SET svar = 'avslatt' WHERE meeting_id = ? AND user_id = ?", [uNei, A.medlem]);
+    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id IN (?)', [[u1, u2, uGammel, uNei]]);
+    const boMote = await meetingsRepo.opprett(Bo.tenantId, { dato: dag(2), tid: '11:00', tittel: 'Annen organisasjon', notat: '' });
+    await meetingsRepo.leggTilPunkt(Bo.tenantId, boMote, { tittel: 'Fremmed punkt', type: 'annet' });
+    Bo.tilstandFor = await tilstand(Bo);
+
+    // Notatene: medlemmets eget på punktet og for møtet, adminens private, og et adminen deler med alle.
+    await punktNotaterRepo.settNotat(A.tenantId, A.medlem, up1, 'Mikrofon 3 på', { meetingId: u1 });
+    await require('../src/repos/moteNotater').settNotat(A.tenantId, A.medlem, u1, 'Batterier i kofferten');
+    await punktNotaterRepo.settNotat(A.tenantId, A.admin, up1, 'Privat for admin', { meetingId: u1, deling: { alle: false, rolleIder: [] } });
+    await punktNotaterRepo.settNotat(A.tenantId, A.admin, up2, 'Lys ned under preken', { meetingId: u1, deling: { alle: true, rolleIder: [] } });
+
+    // ---------------------------------------------------------------
+    overskrift('Notater uten nett (v1.107): møtene til enheten');
+    // ---------------------------------------------------------------
+    let svar = await data('medlem');
+    const mU1 = svar.json && svar.json.moter ? svar.json.moter.find((m) => m.id === u1) : null;
+    sjekk('medlemmet får møtet det står på, med punktene og CSRF-tokenet sitt',
+        [svar.status, !!mU1, mU1 && mU1.punkter.map((p) => p.tittel), svar.json && svar.json.csrf === csrf.medlem, svar.json && svar.json.brukerId],
+        [200, true, ['Lydsjekk-punkt', 'Preken-punkt'], true, A.medlem]);
+    sjekk('...med tidspunktet det ble hentet', !!(svar.json && !Number.isNaN(Date.parse(svar.json.hentet))), true);
+    sjekk('...og ikke lagret noe sted underveis', (svar.headers.get('cache-control') || '').includes('no-store'), true);
+    sjekk('ingen e-post eller telefon i svaret', [/@/.test(svar.tekst), /telefon/i.test(svar.tekst)], [false, false]);
+    sjekk('egne notater og det andre har delt med meg, ikke adminens private',
+        [mU1 && mU1.mineNotater[up1], mU1 && mU1.mittMoteNotat, mU1 && mU1.delteNotater[up2], svar.tekst.includes('Privat for admin')],
+        ['Mikrofon 3 på', 'Batterier i kofferten', [{ navn: 'Admin', notat: 'Lys ned under preken' }], false]);
+    sjekk('bare møtene i vinduet: ikke det om 30 dager, ikke forrige uke, ikke det jeg har takket nei til, ikke 2099',
+        [ider(svar).includes(u2), ider(svar).includes(uGammel), ider(svar).includes(uNei), ider(svar).includes(A.m1)], [false, false, false, false]);
+    svar = await data('medlem', `?apnet=${boMote},abc,${u2},${uGammel}`);
+    sjekk('?apnet: et møte jeg har åpnet selv er med, en annen organisasjons aldri, og «abc» gir 200',
+        [svar.status, ider(svar).includes(u2), ider(svar).includes(boMote), svar.tekst.includes('Fremmed punkt')], [200, true, false, false]);
+    sjekk('...et møte fra forrige uke er ikke med selv om det er åpnet', ider(svar).includes(uGammel), false);
+    sjekk('...høyst ti åpnede møter leses', ider(await data('medlem', `?apnet=${Array(10).fill(boMote).join(',')},${u2}`)).includes(u2), false);
+
+    await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [u1]);
+    svar = await data('medlem');
+    const skjult = svar.json.moter.find((m) => m.id === u1);
+    const adminSvar = await data('admin', `?apnet=${u1}`);
+    sjekk('kjøreplanen som utkast: medlemmet får møtet uten punkter og notater, admin får punktene',
+        [skjult.planSkjult, svar.tekst.includes('Lydsjekk-punkt'), svar.tekst.includes('Mikrofon 3'), adminSvar.json.moter.find((m) => m.id === u1).punkter.length],
+        [true, false, false, 2]);
+    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [u1]);
+
+    const anonym = lagOkt(basis);
+    const r = await anonym.hent(`${M0}/uten-nett/data`);
+    sjekk('ikke innlogget: til innloggingen', [r.status, (r.sted || '').endsWith('/logg-inn')], [302, true]);
+    const skall = await okter.medlem.hent(`${M0}/uten-nett`);
+    sjekk('skallet: 200, uten CSRF-token, uten navnet til den som er innlogget, og uten møtedata',
+        [skall.status, /csrf/i.test(skall.tekst), skall.tekst.includes('Medlem'), skall.tekst.includes('Uten nett-møte'), skall.tekst.includes(`medlem@${A.slug}`)],
+        [200, false, false, false, false]);
+    sjekk('...med landemerker, ledetekster og en vei tilbake', require('./test-crawl').tilgjengelighetsfunn(skall.tekst), []);
+    sjekk('...og et skript som tegner møtet', /<script src="\/uten-nett\.js\?v=[^"]*"[^>]*data-modus="skall"/.test(skall.tekst), true);
+    sjekk('ingenting i den andre organisasjonen er endret', (await tilstand(Bo)) === Bo.tilstandFor, true);
+    return { u1, up1, up2, u2 };
+}
+
+/**
  * Siden for en bolk (v1.106): den som har Lovsang, fyller en lovsangsbolk med sanger og punkter. Bare innholdet i bolken,
  * aldri bolken selv eller noe utenfor, og Lovsang leses fra databasen ved hver forespørsel.
  */
@@ -1319,6 +1403,8 @@ async function kjor(basis, A, Bo) {
     }
 
     await kjorBolk(basis, A, Bo, okter, csrf);
+    // Før kjorFlere: den slutter med skjemaene som sletter og deaktiverer personer.
+    await kjorUtenNett(basis, A, Bo, okter, csrf);
     await kjorFlere(basis, A, Bo, okter, csrf);
 
     // Express 5 (v1.73) lar req.body være undefined når ingen parser tok imot forespørselen; rutene leser req.body.x.

@@ -304,6 +304,8 @@ tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/mote'));
 tenantRouter.use('/feed.ics', kreverModul('bemanning'), require('./src/routes/feed'));
 tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLive'));
 tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes/kontrollrom'));
+// Notater i kjøreplanen uten nett (v1.107): møtene til enheten og skallet service workeren tar vare på.
+tenantRouter.use('/uten-nett', kreverModul('kjoreplan'), require('./src/routes/utenNett'));
 // Lese-API-et med organisasjonens nøkler (v1.91, src/routes/apiData.js). Først: det svarer bare på sine egne adresser,
 // og resten går videre til Stream Deck-API-et under. Modulen sjekkes i ruten, så den kan svare med JSON.
 tenantRouter.use('/api/v1', require('./src/routes/apiData'));

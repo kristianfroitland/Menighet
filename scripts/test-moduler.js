@@ -110,7 +110,9 @@ async function kjor(basis, o) {
             // API-et for Stream Deck/Companion (v1.77): uten nøkkel 401 når modulen er på, 404 når den er av.
             ['GET', '/api/v1/live'], ['POST', '/api/v1/live/neste'],
             // Siden for en bolk (v1.106): Kjøreplan og Sanger.
-            ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`]],
+            ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`],
+            // Notater uten nett (v1.107): skallet og møtene til enheten.
+            ['GET', '/uten-nett'], ['GET', '/uten-nett/data']],
         sanger: [['GET', '/admin-sanger'], ['GET', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
             ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`],
             ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/sorter`]],

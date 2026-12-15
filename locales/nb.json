@@ -2157,5 +2157,19 @@
   "lysapp.frakobleBekreft": "Koble fra Lys på denne maskinen? Lys må logge inn på nytt.",
   "lysapp.lastNed": "Last ned Lys",
   "aktivitet.lysKoblet": "Koblet Lys på «{navn}» til Showflow",
-  "aktivitet.lysFrakoblet": "Koblet fra Lys på «{navn}»"
+  "aktivitet.lysFrakoblet": "Koblet fra Lys på «{navn}»",
+  "utenNett.tittel": "Uten nett",
+  "utenNett.banner": "Uten nett – kjøreplanen er fra {tid}",
+  "utenNett.klar": "Klar uten nett · hentet {tid}",
+  "utenNett.lagretLokalt": "Lagret på enheten – sendes når nettet er tilbake",
+  "utenNett.sendt": "Sendt",
+  "utenNett.slattSammen": "Notatet var endret et annet sted. Begge tekstene er tatt vare på.",
+  "utenNett.skrevetUtenNett": "Skrevet uten nett {tid}:",
+  "utenNett.lagredeMoter": "Lagrede møter",
+  "utenNett.ingenMoter": "Ingen møter er lagret på denne enheten. Åpne Showflow med nett først.",
+  "utenNett.ikkeLagret": "Dette møtet er ikke lagret på enheten.",
+  "utenNett.kunneIkkeLagres": "Kunne ikke lagres. Kopier teksten før du fjerner den:",
+  "utenNett.fjern": "Fjern",
+  "utenNett.loggInn": "Logg inn for å sende notatene dine.",
+  "utenNett.mittNotat": "Mitt notat"
 }

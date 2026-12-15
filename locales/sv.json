@@ -2157,5 +2157,19 @@
   "lysapp.frakobleBekreft": "Koppla från Lys på den här datorn? Lys måste logga in igen.",
   "lysapp.lastNed": "Ladda ner Lys",
   "aktivitet.lysKoblet": "Kopplade Lys på «{navn}» till Showflow",
-  "aktivitet.lysFrakoblet": "Kopplade från Lys på «{navn}»"
+  "aktivitet.lysFrakoblet": "Kopplade från Lys på «{navn}»",
+  "utenNett.tittel": "Offline",
+  "utenNett.banner": "Offline – körschemat är från {tid}",
+  "utenNett.klar": "Klar offline · hämtad {tid}",
+  "utenNett.lagretLokalt": "Sparad på enheten – skickas när nätet är tillbaka",
+  "utenNett.sendt": "Skickad",
+  "utenNett.slattSammen": "Anteckningen hade ändrats på annat håll. Båda texterna är sparade.",
+  "utenNett.skrevetUtenNett": "Skriven offline {tid}:",
+  "utenNett.lagredeMoter": "Sparade möten",
+  "utenNett.ingenMoter": "Inga möten är sparade på enheten. Öppna Showflow med nät först.",
+  "utenNett.ikkeLagret": "Mötet är inte sparat på enheten.",
+  "utenNett.kunneIkkeLagres": "Kunde inte sparas. Kopiera texten innan du tar bort den:",
+  "utenNett.fjern": "Ta bort",
+  "utenNett.loggInn": "Logga in för att skicka anteckningarna.",
+  "utenNett.mittNotat": "Min anteckning"
 }

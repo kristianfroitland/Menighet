@@ -2163,5 +2163,19 @@
   "lysapp.frakobleBekreft": "Odłączyć Lys na tym komputerze? Lys będzie musiał zalogować się ponownie.",
   "lysapp.lastNed": "Pobierz Lys",
   "aktivitet.lysKoblet": "Połączył/połączyła Lys na «{navn}» z Showflow",
-  "aktivitet.lysFrakoblet": "Odłączył/odłączyła Lys na «{navn}»"
+  "aktivitet.lysFrakoblet": "Odłączył/odłączyła Lys na «{navn}»",
+  "utenNett.tittel": "Offline",
+  "utenNett.banner": "Offline – plan z {tid}",
+  "utenNett.klar": "Dostępne offline · pobrano {tid}",
+  "utenNett.lagretLokalt": "Zapisane na urządzeniu – zostanie wysłane po powrocie sieci",
+  "utenNett.sendt": "Wysłano",
+  "utenNett.slattSammen": "Notatka została zmieniona gdzie indziej. Zachowano oba teksty.",
+  "utenNett.skrevetUtenNett": "Napisane offline {tid}:",
+  "utenNett.lagredeMoter": "Zapisane spotkania",
+  "utenNett.ingenMoter": "Na tym urządzeniu nie ma zapisanych spotkań. Najpierw otwórz Showflow z dostępem do sieci.",
+  "utenNett.ikkeLagret": "To spotkanie nie jest zapisane na urządzeniu.",
+  "utenNett.kunneIkkeLagres": "Nie udało się zapisać. Skopiuj tekst, zanim go usuniesz:",
+  "utenNett.fjern": "Usuń",
+  "utenNett.loggInn": "Zaloguj się, aby wysłać notatki.",
+  "utenNett.mittNotat": "Moja notatka"
 }
