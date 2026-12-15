@@ -73,7 +73,7 @@ Being listed in a church's Showflow can say something about faith or affiliation
 ## 4. Cookies and storage in the browser
 
 - **`tk_sesjon`** keeps you signed in for up to 30 days. It is necessary for the service to work.
-- **Storage in the browser** is used for your choices (appearance, view, cards you have hidden), for the intercom's settings and so the control room can run a service without a connection. This only exists on your device.
+- **Storage in the browser** is used for your choices (appearance, view, cards you have hidden), for the intercom's settings, so the control room can run a service without a connection, and so your services and notes can be opened offline. This only exists on your device.
 
 We use no cookies for statistics, tracking or advertising. That is why we do not ask for consent to cookies. Visits to the public pages are counted on the server, without cookies or scripts (see section 3). If your browser asks not to be tracked (Do Not Track or Global Privacy Control), the visit is counted without the code. The fonts on the pages are served from our own servers. Lys is downloaded from lys.wlg.no, which is also ours.
 

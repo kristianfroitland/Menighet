@@ -409,7 +409,7 @@ valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · 
 kontrollrommet (skjerm 2 og uten nett) · live-API-et dokumentert og en egen Companion-modul (ikke publisert) ·
 notatet som tekst i punktet, med «Del notatet» · push-varsler som merkes lest og tallet på app-ikonet · bjella med bare uleste ·
 beskjed til scenen · tidsbruk per møte · intercomen kobler seg opp igjen av seg selv · skrive-API for møter, bemanning,
-kjøreplaner og sanger.
+kjøreplaner og sanger · notater i kjøreplanen uten nett.
 
 ---
 
@@ -438,6 +438,9 @@ Fase 0–2 og Fase 5 er ferdige. Det som gjenstår uten en beslutning fra deg:
    ekte sceneskjerm, og Companion-modulen i ekte Companion.
 2b. ~~**Delte notater på punktene**~~ — **gjort i 1.88.0** (ønsket av brukeren 12. nov): del med roller på møtet eller alle,
    valget huskes, og live-visningen får notatet med én gang.
+2c. ~~**Notater i kjøreplanen uten nett**~~ — **gjort i 1.107.0** (ønsket av en kunde, betesdaeiken, 29. nov): møtene lagres på
+   enheten, kjøreplanen og notatene kan åpnes og skrives uten nett, og notatene sendes når nettet er tilbake. Må prøves på en
+   ekte iPad på miksepultens nett.
 3. ~~**Notestativet under øvelsen**~~ — **gjort i 1.87.0:** viser øvelsens sanger når styreren kjører øvelsen (faner for å bytte,
    beskjed når styreren bytter), og merknader på noter fra sangbiblioteket blir lagret.
 4. **Integrasjoner (Fase 4):** ProPresenter (Companion og OBS er gjort i 1.77 og 1.80), Slack/Teams (bygger på webhookene

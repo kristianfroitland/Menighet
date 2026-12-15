@@ -2,6 +2,29 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.107.0 – 15. desember 2026
+
+**Notater i kjøreplanen uten nett.** Ønsket av en menighet: iPaden med lydmiksen står på miksepultens trådløse nett, som
+ikke har internett.
+
+- Når du åpner Showflow med nett, lagres møtene dine på enheten: de du står på de neste 14 dagene (også øvelsen), og møter
+  du har åpnet selv. Møtesiden sier «Klar uten nett · hentet …» når møtet er lagret, så du vet at det er trygt å bytte nett.
+- Uten nett åpner appen likevel: en liste over de lagrede møtene, og møtet med kjøreplanen (med bolker og øvelsen),
+  informasjonen, notatene dine og notatene andre har delt med deg. Øverst står hvor gammel kjøreplanen er.
+- Du kan skrive «Mitt notat» på hvert punkt, og notatet for hele møtet, uten nett. Det lagres på enheten med én gang og
+  sendes av seg selv når nettet er tilbake.
+- Er det samme notatet endret et annet sted i mellomtiden (for eksempel på telefonen), beholdes begge tekstene, med en
+  linje «Skrevet uten nett …» mellom dem. Et notat som ikke kan lagres (punktet er slettet, eller teksten blir for lang),
+  står under «Kunne ikke lagres» med teksten, så du kan kopiere den.
+- Logger du ut, slettes møtene fra enheten. Notater som ikke er sendt ennå, blir liggende og sendes neste gang du logger
+  inn på samme enhet.
+- En kjøreplan som er et utkast du ikke får se, lagres ikke, og tas bort fra enheten neste gang møtet hentes.
+- Det virker sikrest når Showflow er lagt til på hjemskjermen: Safari kan slette det et nettsted har lagret etter sju dager
+  uten bruk.
+- Uten nett vises ikke hvor langt møtet har kommet (live), og kjøreplanen, svar og deling kan ikke endres.
+- Personvernerklæringen (utkast) sier at møtene og notatene kan lagres på enheten for bruk uten nett.
+- Ikke prøvd på en ekte iPad: prøv det i kirken før møtet der det trengs.
+
 ## 1.106.1 – 15. desember 2026
 
 **Sangbiblioteket med mange sanger.**
