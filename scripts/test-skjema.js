@@ -820,6 +820,80 @@ async function kjorUtenNett(basis, A, Bo, okter, csrf) {
     sjekk('...med landemerker, ledetekster og en vei tilbake', require('./test-crawl').tilgjengelighetsfunn(skall.tekst), []);
     sjekk('...og et skript som tegner møtet', /<script src="\/uten-nett\.js\?v=[^"]*"[^>]*data-modus="skall"/.test(skall.tekst), true);
     sjekk('ingenting i den andre organisasjonen er endret', (await tilstand(Bo)) === Bo.tilstandFor, true);
+
+    // ---------------------------------------------------------------
+    overskrift('Notater uten nett (v1.107): notatene tilbake');
+    // ---------------------------------------------------------------
+    const synk = async (hvem, moteId, felter, medCsrf = true) => {
+        const r = await okter[hvem].post(`${M0}/mote/${moteId}/notat/synk`, { ...(medCsrf ? { csrf: csrf[hvem] } : {}), skrevet: '0', ...felter });
+        let json = null;
+        try { json = JSON.parse(r.tekst); } catch (e) { /* ikke JSON */ }
+        return { status: r.status, json };
+    };
+    const notat = async (bruker, punkt) => {
+        const [[n]] = await pool.query('SELECT notat, delt_alle FROM punkt_notater WHERE user_id = ? AND kjoreplan_item_id = ?', [bruker, punkt]);
+        return n || null;
+    };
+    const moteNotat = async (bruker, mote) => {
+        const [[n]] = await pool.query('SELECT notat FROM mote_notater WHERE user_id = ? AND meeting_id = ?', [bruker, mote]);
+        return n ? n.notat : null;
+    };
+    const skrevetFor = nb['utenNett.skrevetUtenNett'].split('{tid}')[0];
+
+    let s = await synk('medlem', u1, { punktId: String(up1), fra: 'Mikrofon 3 på', tekst: 'Mikrofon 3 og 4 på' });
+    sjekk('teksten enheten startet fra er den serveren har: den nye lagres',
+        [s.status, s.json, (await notat(A.medlem, up1)).notat], [200, { ok: true, tekst: 'Mikrofon 3 og 4 på', slattSammen: false }, 'Mikrofon 3 og 4 på']);
+    await pool.query('UPDATE punkt_notater SET notat = ? WHERE user_id = ? AND kjoreplan_item_id = ?', ['Fra telefonen', A.medlem, up1]);
+    s = await synk('medlem', u1, { punktId: String(up1), fra: 'Mikrofon 3 og 4 på', tekst: 'Fra ipaden', skrevet: String(Date.UTC(2026, 11, 15, 17, 40)) });
+    let lagret = (await notat(A.medlem, up1)).notat;
+    sjekk('endret et annet sted i mellomtiden: begge tekstene, serverens først og linja «Skrevet uten nett» med norsk tid foran den nye',
+        [s.status, s.json && s.json.ok, s.json && s.json.slattSammen, s.json && s.json.tekst === lagret, lagret.startsWith('Fra telefonen\n\n' + skrevetFor),
+            lagret.endsWith(':\nFra ipaden'), /18[:.]40/.test(lagret)],
+        [200, true, true, true, true, true, true]);
+    await pool.query('UPDATE punkt_notater SET notat = ? WHERE user_id = ? AND kjoreplan_item_id = ?', ['Gammel', A.medlem, up1]);
+    s = await synk('medlem', u1, { punktId: String(up1), fra: 'Gammel', tekst: '' });
+    sjekk('slettet uten nett, og ikke endret på serveren: raden er borte', [s.json, await notat(A.medlem, up1)], [{ ok: true, tekst: '', slattSammen: false }, null]);
+    await punktNotaterRepo.settNotat(A.tenantId, A.medlem, up1, 'Nyere', { meetingId: u1 });
+    s = await synk('medlem', u1, { punktId: String(up1), fra: 'Gammel', tekst: '' });
+    sjekk('slettet uten nett, men endret på serveren: serverens tekst står', [s.json && s.json.slattSammen, (await notat(A.medlem, up1)).notat], [true, 'Nyere']);
+    s = await synk('medlem', u1, { punktId: String(up1), fra: '  Nyere\n', tekst: 'Nyere 2' });
+    sjekk('mellomrom rundt teller ikke som en endring', [s.json && s.json.slattSammen, (await notat(A.medlem, up1)).notat], [false, 'Nyere 2']);
+
+    for (const [beskrivelse, punktId] of [['et punkt fra et annet møte', String(A.m2Punkt)], ['et punkt i den andre organisasjonen', String((await meetingsRepo.finn(Bo.tenantId, boMote)).kjoreplan[0].id)], ['en id som ikke er et tall', 'abc']]) {
+        const for0 = await tilstand(A);
+        s = await synk('medlem', u1, { punktId, fra: '', tekst: 'Skal ikke lagres' });
+        sjekk(`${beskrivelse}: 400 «punkt», og ingenting lagret`, [s.status, s.json, (await tilstand(A)) === for0], [400, { ok: false, feil: 'punkt' }, true]);
+    }
+
+    s = await synk('medlem', u1, { punktId: '', fra: 'Batterier i kofferten', tekst: 'Batterier og kabler' });
+    sjekk('uten punkt: notatet for hele møtet', [s.json, await moteNotat(A.medlem, u1)], [{ ok: true, tekst: 'Batterier og kabler', slattSammen: false }, 'Batterier og kabler']);
+    await pool.query('UPDATE mote_notater SET notat = ? WHERE user_id = ? AND meeting_id = ?', ['Fra telefonen', A.medlem, u1]);
+    s = await synk('medlem', u1, { punktId: '', fra: 'Batterier og kabler', tekst: 'Fra ipaden' });
+    lagret = await moteNotat(A.medlem, u1);
+    sjekk('...også med sammenslåing', [s.json && s.json.slattSammen, lagret.startsWith('Fra telefonen\n\n' + skrevetFor), lagret.endsWith('\nFra ipaden')], [true, true, true]);
+
+    s = await synk('admin', u1, { punktId: String(up2), fra: 'Lys ned under preken', tekst: 'Lys helt ned' });
+    sjekk('et notat som er delt med alle, beholder delingen', [s.json && s.json.ok, await notat(A.admin, up2)], [true, { notat: 'Lys helt ned', delt_alle: 1 }]);
+
+    await pool.query('UPDATE punkt_notater SET notat = ? WHERE user_id = ? AND kjoreplan_item_id = ?', ['x'.repeat(3000), A.medlem, up1]);
+    s = await synk('medlem', u1, { punktId: String(up1), fra: 'noe annet', tekst: 'y'.repeat(2500) });
+    sjekk('sammenslått over 5000 tegn: «for-lang», og serverens tekst står urørt',
+        [s.status, s.json, (await notat(A.medlem, up1)).notat === 'x'.repeat(3000)], [200, { ok: false, feil: 'for-lang' }, true]);
+    s = await synk('medlem', u1, { punktId: String(up1), fra: 'x'.repeat(3000), tekst: 'z'.repeat(6000) });
+    sjekk('...men en tekst over 5000 tegn som ikke slås sammen, kortes som i skjemaet', [s.json && s.json.ok, (await notat(A.medlem, up1)).notat.length], [true, 5000]);
+
+    const for0 = await tilstand(A);
+    s = await synk('medlem', u1, { punktId: String(up1), fra: '', tekst: 'Uten token' }, false);
+    sjekk('uten CSRF: 403 «csrf», og ingenting lagret', [s.status, s.json, (await tilstand(A)) === for0], [403, { ok: false, feil: 'csrf' }, true]);
+    s = await synk('medlem', boMote, { punktId: '', fra: '', tekst: 'Annen organisasjon' });
+    sjekk('et møte i den andre organisasjonen: 404, og ingenting lagret der', [s.status, (await tilstand(Bo)) === Bo.tilstandFor], [404, true]);
+    await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [u1]);
+    const medlemUtkast = await synk('medlem', u1, { punktId: String(up2), fra: '', tekst: 'Under utkast' });
+    const adminUtkast = await synk('admin', u1, { punktId: String(up1), fra: '', tekst: 'Admin under utkast' });
+    sjekk('kjøreplanen som utkast: 404 for medlemmet (ingenting lagret), 200 for admin',
+        [medlemUtkast.status, await notat(A.medlem, up2), adminUtkast.status, adminUtkast.json && adminUtkast.json.ok], [404, null, 200, true]);
+    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [u1]);
+    sjekk('ingenting i den andre organisasjonen er endret', (await tilstand(Bo)) === Bo.tilstandFor, true);
     return { u1, up1, up2, u2 };
 }
 
@@ -1190,12 +1264,14 @@ async function kjor(basis, A, Bo) {
         { sti: `/punkt/${A.velkommen}/vedlegg/${A.fil}/merknad`, felter: { data: '{"streker":[]}' }, avvist: [], far: 'medlem' },
         { sti: '/notat', felter: { punktId: String(A.velkommen), notat: 'Husk mikrofon', delSkjema: '2', del: '1', delRolle: String(A.lyd), delAlle: '1' }, avvist: [], far: 'medlem' },
         { sti: '/mote-notat', felter: { notat: 'Kom tidlig' }, avvist: [], far: 'medlem' },
+        // Notater uten nett (v1.107): JSON, med teksten enheten startet fra.
+        { sti: '/notat/synk', felter: { punktId: String(A.velkommen), fra: '', tekst: 'Uten nett', skrevet: '0' }, avvist: [], far: 'medlem' },
         { sti: '/svar', felter: { roleId: String(A.lyd), svar: 'bekreftet' }, avvist: ['fri', 'kokk'], far: 'medlem' },
     ];
     sjekk('den som ikke skal få, ikke innlogget og uten eller med feil CSRF: ingen endring',
         await avvisningsloype(basis, A, moteRuter, okter, csrf, M), []);
     const jsonUten = [];
-    for (const sti of [`/punkt/${A.sangPunkt}/min-toneart`, `/punkt/${A.velkommen}/stand-side`, `/punkt/${A.velkommen}/vedlegg/${A.fil}/merknad`]) {
+    for (const sti of [`/punkt/${A.sangPunkt}/min-toneart`, `/punkt/${A.velkommen}/stand-side`, `/punkt/${A.velkommen}/vedlegg/${A.fil}/merknad`, '/notat/synk']) {
         if ((await okter.medlem.post(M + sti, { toneart: 'A', aksjon: 'ta-lederskap', data: '{}' })).status !== 403) jsonUten.push(sti);
     }
     sjekk('...og de som svarer med JSON, gir 403 uten CSRF', jsonUten, []);

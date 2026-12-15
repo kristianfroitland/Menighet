@@ -8,7 +8,8 @@ const punktNotaterRepo = require('../repos/punktNotater');
 const moteNotaterRepo = require('../repos/moteNotater');
 const { kreverInnlogget, kreverModul } = require('../middleware/tenant');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
-const { punktTider, formaterDato, kjoreplanTypeNavn, iDag, lagKortDato } = require('../helpers');
+const { punktTider, formaterDato, kjoreplanTypeNavn, iDag, lagKortDato, tilId } = require('../helpers');
+const utenNett = require('../utenNett');
 const planbilder = require('../planbilder');
 const staffing = require('../repos/staffingRoles');
 const varsling = require('../varsling');
@@ -823,6 +824,48 @@ router.post('/:id/notat', async (req, res) => {
     // De som følger møtet live, ser delte notater med én gang. Et privat notat angår ingen andre.
     if (utfall.delt || utfall.varDelt) await kringkastOppdatering(mote.id).catch(() => {});
     res.redirect(`${tilbake}#punkt-${punktId}`);
+});
+
+/**
+ * Et notat skrevet uten nett kommer tilbake (v1.107, public/uten-nett.js): `punktId` (tom = notatet for hele møtet),
+ * `fra` (teksten enheten startet fra), `tekst` og `skrevet` (ms). Er notatet endret et annet sted siden enheten hentet det,
+ * beholdes begge tekstene (`utenNett.slaSammen`): ingenting personen skrev, skal forsvinne, og et nyere notat skal aldri
+ * overskrives. Delingen er som i live-visningen: et notat som finnes, beholder sin, og et nytt får den huskede.
+ * Under `/:id/notat`, så modulen Kjøreplan og utkastet (`stengUtkast`) gjelder. Feil er koder: klienten viser teksten under
+ * «Kunne ikke lagres» ved 400, 404 og `for-lang`, og henter et nytt token ved 403.
+ */
+router.post('/:id/notat/synk', async (req, res) => {
+    const bruker = res.locals.session.user;
+    if (!bruker || !sjekkCsrf(req)) return res.status(403).json({ ok: false, feil: 'csrf' });
+    const mote = await meetingsRepo.finn(req.tenant.id, req.params.id);
+    if (!mote) return res.status(404).json({ ok: false, feil: 'mote' });
+
+    const raa = req.body.punktId;
+    let punktId = null;
+    if (raa !== undefined && raa !== '') {
+        punktId = tilId(raa);
+        if (!punktId || !meetingsRepo.allePunkter(mote).some((p) => p.id === punktId)) return res.status(400).json({ ok: false, feil: 'punkt' });
+    }
+    const kort = (v) => (typeof v === 'string' ? v : '').trim().slice(0, punktNotaterRepo.MAKS_NOTAT);
+    const skrevet = Number(req.body.skrevet);
+    const naa = punktId ? await punktNotaterRepo.hentEtt(bruker.id, punktId) : await moteNotaterRepo.hent(bruker.id, mote.id);
+    const { tekst, slattSammen } = utenNett.slaSammen({
+        naa,
+        fra: kort(req.body.fra),
+        ny: kort(req.body.tekst),
+        overskrift: res.locals.t('utenNett.skrevetUtenNett', {
+            tid: utenNett.formaterSkrevet(Number.isFinite(skrevet) && skrevet > 0 ? skrevet : Date.now(), res.locals.valgtSprak),
+        }),
+    });
+    if (tekst.length > punktNotaterRepo.MAKS_NOTAT) return res.json({ ok: false, feil: 'for-lang' });
+
+    if (punktId) {
+        const utfall = await punktNotaterRepo.settNotat(req.tenant.id, bruker.id, punktId, tekst, { meetingId: mote.id });
+        if (utfall.delt || utfall.varDelt) await kringkastOppdatering(mote.id).catch(() => {});
+    } else {
+        await moteNotaterRepo.settNotat(req.tenant.id, bruker.id, mote.id, tekst);
+    }
+    res.json({ ok: true, tekst, slattSammen });
 });
 
 // Privat notat for HELE møtet — uavhengig av hvilket punkt som er aktivt,
