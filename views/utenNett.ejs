@@ -21,7 +21,7 @@
         <div id="un-innhold"></div>
     </main>
 </div>
-<script src="<%= eiendel('/uten-nett.js') %>" data-modus="skall" data-base="<%= tenant.basePath %>"
+<script src="<%= eiendel('/uten-nett.js') %>" data-modus="skall" data-base="<%= tenant.basePath %>" data-maks="<%= maksNotat %>"
         data-tekster="<%= JSON.stringify({
             tittel: t('utenNett.tittel'),
             banner: t('utenNett.banner'),
@@ -44,6 +44,9 @@
             ingenPunkter: t('mote.ingenPunkter'),
             minutter: t('felles.antallMinutter'),
             delteMedDeg: t('notat.delteMedDeg'),
+            delesMedAlle: t('notat.delesMedAlle'),
+            delesMed: t('notat.delesMed'),
+            bareDu: t('notat.bareDu'),
             info: t('plan.informasjon')
         }) %>"></script>
 </body>

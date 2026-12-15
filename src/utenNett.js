@@ -52,8 +52,23 @@ function rensDelte(kart) {
  * MoteData: { id, tittel, dato, tid, info, adresse, planSkjult, punkter, ovelse, mineNotater, mittMoteNotat, delteNotater }.
  * `mineNotater` er { [punktId]: tekst }, `delteNotater` { [punktId]: [{ navn, notat }] }.
  */
-function tilData(mote, { base = '', t, mineNotater, mittMoteNotat, delteNotater } = {}) {
+/** Hvem et eget notat deles med: rollenes navn (aldri id-ene), som møtesiden viser dem. */
+function rensDeling(d) {
+    return { alle: !!(d && d.alle), roller: d && Array.isArray(d.rolleNavn) ? d.rolleNavn.map(String) : [] };
+}
+
+/**
+ * `egneMedDeling` er `punktNotaterRepo.hentEgneMedDeling`: `deling` per punkt med eget notat, og `husketDeling`, den et
+ * nytt notat får (synk-ruta lagrer uten delingsvalg, så et nytt notat får det huskede, som i live-visningen).
+ */
+function tilData(mote, { base = '', t, mineNotater, mittMoteNotat, delteNotater, egneMedDeling } = {}) {
     const skjult = !!mote.planSkjult;
+    const deling = {};
+    if (!skjult) {
+        for (const [id, d] of Object.entries((egneMedDeling && egneMedDeling.perPunkt) || {})) {
+            if (/^\d+$/.test(id)) deling[id] = rensDeling(d);
+        }
+    }
     return {
         id: mote.id,
         tittel: mote.tittel || '',
@@ -69,6 +84,8 @@ function tilData(mote, { base = '', t, mineNotater, mittMoteNotat, delteNotater 
         mineNotater: skjult ? {} : rensNotater(mineNotater),
         mittMoteNotat: skjult ? '' : String(mittMoteNotat || ''),
         delteNotater: skjult ? {} : rensDelte(delteNotater),
+        deling,
+        husketDeling: rensDeling(skjult || !egneMedDeling ? null : egneMedDeling.husket),
     };
 }
 

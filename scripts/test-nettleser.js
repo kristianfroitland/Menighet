@@ -330,6 +330,146 @@ async function kjorUtenNett(nettleser, basis, port, o, server, konsollfeil) {
         await side.goto(`${basis}${o.B}/`);
         const forLang = await ventPa(async () => { const l = JSON.parse((await lagret())[`${o.medlem}:ikkeLagret`] || '[]'); return l.length ? l.map((e) => e.tekst.length) : null; }, 10000);
         sjekk('for lang sammen med serverens tekst: under «Kunne ikke lagres», serverens tekst står', [forLang, (await ko()).length, await notatIDb(punkt.Tredje)], [[4990], 0, 'Etter nytt token']);
+
+        // ---------------------------------------------------------------
+        overskrift('Notater uten nett (v1.107): funnene fra gjennomgangen');
+        // ---------------------------------------------------------------
+        const ikkeLagret = async () => JSON.parse((await lagret())[`${o.medlem}:ikkeLagret`] || '[]').map((e) => e.tekst);
+        const tomIkkeLagret = () => side.evaluate(([p, id]) => localStorage.removeItem(p + id + ':ikkeLagret'), [P, String(o.medlem)]);
+        await tomIkkeLagret();
+        const unMote2 = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '20:00', tittel: 'Uten nett-møte 2', notat: '' });
+        await meetingsRepo.leggTilPunkt(o.tenantId, unMote2, { tittel: 'Det andre', type: 'annet', varighetMin: 5 });
+        const annet = (await meetingsRepo.finn(o.tenantId, unMote2)).kjoreplan[0].id;
+        await meetingsRepo.settTildelinger(o.tenantId, unMote2, [{ roleId: lyd, userId: o.medlem }]);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote2]);
+
+        // Kjøreplanen ble et utkast mens notatet ventet: serveren tar ikke imot det. Det legges under «Kunne ikke lagres», og
+        // notatet etter det i køen (et annet møte) sendes likevel.
+        await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [unMote]);
+        await leggInn([
+            { moteId: unMote, punktId: punkt.Tredje, fra: 'Etter nytt token', tekst: 'På et utkast', skrevet: Date.now() },
+            { moteId: unMote2, punktId: annet, fra: '', tekst: 'Til det andre møtet', skrevet: Date.now() },
+        ]);
+        await side.goto(`${basis}${o.B}/`);
+        const andreFram = await ventPa(async () => (await notatIDb(annet)) === 'Til det andre møtet', 10000);
+        sjekk('kjøreplanen ble et utkast mens notatet ventet: under «Kunne ikke lagres», og resten av køen sendes',
+            [await ikkeLagret(), !!andreFram, (await ko()).length], [['På et utkast'], true, 0]);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
+
+        // En feilside (HTML) i stedet for et svar, som når modulen er slått av: samme vei, og køen står ikke stille.
+        await tomIkkeLagret();
+        await side.route('**/notat/synk', (r) => r.fulfill({ status: 404, contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><p>Fant ikke siden</p>' }), { times: 1 });
+        await leggInn([
+            { moteId: unMote, punktId: punkt.Tredje, fra: 'Etter nytt token', tekst: 'Modulen er slått av', skrevet: Date.now() },
+            { moteId: unMote2, punktId: annet, fra: 'Til det andre møtet', tekst: 'Etter en feilside', skrevet: Date.now() },
+        ]);
+        await side.goto(`${basis}${o.B}/`);
+        const etterFeilside = await ventPa(async () => (await notatIDb(annet)) === 'Etter en feilside', 10000);
+        sjekk('en feilside (HTML) i stedet for svar: under «Kunne ikke lagres», og resten av køen sendes',
+            [await ikkeLagret(), !!etterFeilside, await side.evaluate(() => !!document.getElementById('un-logg-inn'))], [['Modulen er slått av'], true, false]);
+        await side.unroute('**/notat/synk');
+        await tomIkkeLagret();
+        await leggInn([]);
+
+        // Delingen: det skallet viser under feltet, er det møtesiden viser (et nytt notat får det huskede valget).
+        await punktNotaterRepo.settNotat(o.tenantId, o.medlem, punkt['Første'], '', { meetingId: unMote });
+        await punktNotaterRepo.settNotat(o.tenantId, o.medlem, punkt.Tredje, 'Delt med lyd', { meetingId: unMote, deling: { alle: false, rolleIder: [lyd] } });
+        await side.goto(MOTE);
+        await side.waitForFunction(() => { const e = document.getElementById('uten-nett-status'); return e && !e.hidden; }, null, { timeout: 15000 }).catch(() => null);
+        await server.stopp();
+        await k.setOffline(true);
+        await side.goto(MOTE).catch(() => null);
+        await side.waitForSelector(felt('Andre'), { timeout: 10000 }).catch(() => null);
+        const deling = (tittel) => side.evaluate((sel) => { const e = document.querySelector(sel); return e ? e.textContent : null; }, `#punkt-${punkt[tittel]} .un-deling`);
+        const delesMedLyd = nb['notat.delesMed'].replace('{hvem}', 'Uten nett-lyd');
+        sjekk('uten nett: under feltet står hvem notatet deles med, som på møtesiden',
+            [await deling('Tredje'), await deling('Andre'), await deling('Første')], [delesMedLyd, nb['notat.bareDu'], delesMedLyd]);
+        sjekk('...og feltene tar høyst 5000 tegn, som på møtesiden',
+            await side.evaluate((sel) => [document.querySelector(sel).maxLength, document.getElementById('un-mote-notat').maxLength], felt('Andre')), [5000, 5000]);
+        await bilde(side, 'uten-nett-deling');
+
+        // Skriver videre mens et notat som slås sammen, er på vei: telefonens tekst skal aldri bli overskrevet.
+        await side.fill(felt('Andre'), 'Ipad 3').catch(() => null);
+        await vent(600);
+        await punktNotaterRepo.settNotat(o.tenantId, o.medlem, punkt.Andre, 'Telefon igjen', { meetingId: unMote });
+        // Skallet blir stående når serveren svarer (sperren mot løkke), så det kan skrives videre etter svaret.
+        await side.evaluate((p) => sessionStorage.setItem(p + 'lastet', String(Date.now() + 600000)), P);
+        // Testen skriver videre når NETTOPP dette notatet er på vei (ikke et annet som lå i køen).
+        let iFlukt;
+        const paVei = new Promise((r) => { iFlukt = r; });
+        await side.route('**/notat/synk', async (r) => {
+            if ((r.request().postData() || '').includes('"tekst":"Ipad 3"')) iFlukt();
+            await vent(1500);
+            await r.continue().catch(() => {});
+        });
+        await side.focus(felt('Andre')).catch(() => null);
+        await side.press(felt('Andre'), 'End').catch(() => null);
+        server = await startPaPort(port);
+        await k.setOffline(false);
+        await side.evaluate(() => window.dispatchEvent(new Event('online')));
+        await Promise.race([paVei, vent(20000)]);
+        await side.keyboard.type(' og 4');
+        const underSending = await ventPa(async () => { const n = await notatIDb(punkt.Andre); return n && n.endsWith('Ipad 3 og 4') ? n : null; }, 15000);
+        sjekk('skrevet videre mens et sammenslått notat ble sendt: telefonens tekst står, og den nye kommer etter',
+            [!!underSending, (underSending || '').startsWith('Telefon igjen')], [true, true]);
+        // Svaret kom mens feltet hadde fokus: feltet viser fortsatt bare ipadens tekst. Det som skrives nå, slås sammen igjen.
+        await vent(500);
+        await side.keyboard.type(' og 5');
+        await vent(600);
+        await side.evaluate(() => window.dispatchEvent(new Event('online')));
+        const etterSvar = await ventPa(async () => { const n = await notatIDb(punkt.Andre); return n && n.endsWith('Ipad 3 og 4 og 5') ? n : null; }, 15000);
+        sjekk('...og det som skrives etter svaret (feltet har fortsatt fokus), overskriver heller ikke telefonens tekst',
+            // Databasen er skrevet før nettleseren får svaret: vent på at køen er tom, ikke les den i mellomtiden.
+            [!!etterSvar, (etterSvar || '').startsWith('Telefon igjen'), !!(await ventPa(async () => (await ko()).length === 0, 5000))], [true, true, true]);
+        // Uten konflikt: skriver videre i feltet etter at notatet er sendt. Feltet bygger nå på det som ble sendt, så det
+        // neste lagres som det er, uten «Skrevet uten nett».
+        await side.fill(felt('Tredje'), 'Uten konflikt');
+        await vent(600);
+        await side.evaluate(() => window.dispatchEvent(new Event('online')));
+        const forsteUten = await ventPa(async () => (await notatIDb(punkt.Tredje)) === 'Uten konflikt', 15000);
+        await ventPa(async () => (await ko()).length === 0, 5000);
+        await side.press(felt('Tredje'), 'End');
+        await side.keyboard.type(' 2');
+        await vent(600);
+        await side.evaluate(() => window.dispatchEvent(new Event('online')));
+        const andreUten = await ventPa(async () => { const n = await notatIDb(punkt.Tredje); return n && n.includes(' 2') ? n : null; }, 15000);
+        sjekk('skrevet videre etter en sending uten konflikt (feltet har fokus): lagres som det er, uten «Skrevet uten nett»',
+            [!!forsteUten, andreUten], [true, 'Uten konflikt 2']);
+        await side.unroute('**/notat/synk');
+        await side.evaluate((p) => sessionStorage.removeItem(p + 'lastet'), P);
+
+        // Et annet skall i lageret (en annen organisasjon på samme enhet) blir stående når dette lagres på nytt, og et
+        // skall som mangler i lageret, lagres på nytt før møtesiden sier «Klar uten nett».
+        const ANNET = '/t/en-annen-menighet/uten-nett';
+        // Skallet kan selv laste den ekte siden akkurat nå (sperren er tatt bort): vent på at den ekte siden står.
+        await side.goto(MOTE).catch(() => null);
+        await side.waitForSelector('#uten-nett-status', { state: 'attached', timeout: 15000 }).catch(() => null);
+        await side.evaluate(async (a) => (await caches.open('uten-nett-1')).put(a, new Response('<!DOCTYPE html><p>annet skall</p>', { headers: { 'Content-Type': 'text/html' } })), ANNET);
+        await side.evaluate(([p, id]) => localStorage.removeItem(p + id + ':skall'), [P, String(o.medlem)]);
+        const klarIgjen = () => side.waitForFunction(() => { const e = document.getElementById('uten-nett-status'); return e && !e.hidden; }, null, { timeout: 15000 }).then(() => true, () => false);
+        const iLageret = (a) => side.evaluate(async (x) => !!(await (await caches.open('uten-nett-1')).match(x)), a);
+        await side.goto(MOTE);
+        sjekk('en annen organisasjons skall i lageret blir stående når dette lagres på nytt', [await klarIgjen(), await iLageret(ANNET)], [true, true]);
+        await side.evaluate(async (a) => (await caches.open('uten-nett-1')).delete(a), `${o.B}/uten-nett`);
+        await side.goto(MOTE);
+        sjekk('...og et skall som mangler i lageret, lagres på nytt før «Klar uten nett»', [await klarIgjen(), await iLageret(`${o.B}/uten-nett`)], [true, true]);
+        await side.evaluate(async (a) => (await caches.open('uten-nett-1')).delete(a), ANNET);
+
+        // «Logg ut» gjelder alle organisasjonene: det som er lagret for en annen, ryddes også (notater som venter, står).
+        const ANNEN = 'showflow-uten-nett:/t/en-annen-menighet:';
+        await side.evaluate((n) => {
+            localStorage.setItem(n + '9:moter', '{"moter":[]}');
+            localStorage.setItem(n + '9:ko', JSON.stringify([{ moteId: 1, punktId: null, fra: '', tekst: 'venter', skrevet: 1 }]));
+        }, ANNEN);
+        await side.goto(`${basis}${o.B}/logg-ut`);
+        await side.waitForLoadState('load');
+        const annenEtterUt = await ventPa(async () => {
+            const n = await side.evaluate((x) => Object.keys(localStorage).filter((y) => y.startsWith(x)), ANNEN);
+            return n.includes(ANNEN + '9:moter') ? null : n;
+        }, 5000);
+        sjekk('«Logg ut» rydder også en annen organisasjons møter på enheten, men ikke notatene som venter', annenEtterUt, [ANNEN + '9:ko']);
+        await side.evaluate((n) => localStorage.removeItem(n + '9:ko'), ANNEN);
+
         sjekk('ingen feil i skriptene mens det skrives og sendes', konsollfeil.slice(feilFor), []);
         await k.close();
         return server;

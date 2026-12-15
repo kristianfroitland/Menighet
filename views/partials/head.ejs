@@ -17,11 +17,12 @@
 <%# Det som før sto i onclick/onsubmit/onerror (v1.72, se public/handlinger.js). Uten defer, så det fanger bildefeil. %>
 <script src="<%= eiendel('/handlinger.js') %>" data-tekster="<%= typeof t === 'function' ? JSON.stringify({ henter: t('fil.henter'), del: t('fil.del'), lukk: t('felles.lukk'), feilet: t('fil.feilet'), hjelp: t('fil.hjelp') }) : '{}' %>"></script>
 <%# Notater i kjøreplanen uten nett (v1.107, public/uten-nett.js): for den innloggede lagres møtene på enheten («aktiv»);
-    uten innlogget person (innloggingen etter «Logg ut») slettes det som er lagret («rydd»). Skallet har sin egen tag, og
+    uten innlogget person (innloggingen etter «Logg ut») slettes det som er lagret («rydd»), for ALLE organisasjonene
+    (`data-alle`: «Logg ut» gjelder alle); er personen innlogget i en annen organisasjon, bare denne. Skallet har sin egen tag, og
     kontrollrommets sider (utenNettAv) ligger i service workerens lager og skal ikke ha personens id i seg. %>
 <% if (typeof tenant !== 'undefined' && tenant && typeof utenNettSkall === 'undefined' && typeof utenNettAv === 'undefined') { %>
     <% var _unBruker = typeof session !== 'undefined' && session && session.user && session.user.tenantId === tenant.id && typeof harModul === 'function' && harModul(tenant, 'kjoreplan') ? session.user : null; %>
-    <script src="<%= eiendel('/uten-nett.js') %>" defer data-modus="<%= _unBruker ? 'aktiv' : 'rydd' %>" data-base="<%= tenant.basePath %>"<% if (_unBruker) { %> data-bruker="<%= _unBruker.id %>"<% } %>></script>
+    <script src="<%= eiendel('/uten-nett.js') %>" defer data-modus="<%= _unBruker ? 'aktiv' : 'rydd' %>" data-base="<%= tenant.basePath %>"<% if (_unBruker) { %> data-bruker="<%= _unBruker.id %>"<% } %><% if (!(typeof session !== 'undefined' && session && session.user)) { %> data-alle<% } %>></script>
 <% } %>
 <% if (typeof tenant !== 'undefined' && tenant) { %>
     <%# Kontrollrommet (v1.72) er en egen app med sitt eget manifest. %>

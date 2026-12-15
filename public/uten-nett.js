@@ -68,13 +68,17 @@
         }
     }
 
-    /** Sletter alt med prefikset, unntatt notater som venter og (med `behold`) det som hører til den personen. */
-    function rydd(behold) {
+    /**
+     * Sletter alt med prefikset, unntatt notater som venter og (med `behold`) det som hører til den personen. Med `alle`
+     * gjelder det alle organisasjonene på enheten («Logg ut» logger ut av alle).
+     */
+    function rydd(behold, alle) {
+        const prefiks = alle ? 'showflow-uten-nett:' : P;
         let nokler = [];
         try {
             for (let i = 0; i < localStorage.length; i++) {
                 const n = localStorage.key(i);
-                if (n && n.indexOf(P) === 0) nokler.push(n);
+                if (n && n.indexOf(prefiks) === 0) nokler.push(n);
             }
         } catch (e) {
             return;
@@ -166,15 +170,18 @@
     function iKo(id, moteId, punktId) {
         return (les(id + ':ko') || []).find((e) => e.moteId === moteId && e.punktId === punktId) || null;
     }
-    /** Én per notat: en ny endring beholder den første `fra`, så det ikke blir «Skrevet uten nett» når serveren ikke var endret. */
-    function leggIKo(id, moteId, punktId, tekst) {
+    /**
+     * Én per notat: en ny endring beholder den første `fra`, så det ikke blir «Skrevet uten nett» når serveren ikke var endret.
+     * `fra` for et nytt notat er teksten feltet bygger på (skallet vet det), ellers den som er lagret.
+     */
+    function leggIKo(id, moteId, punktId, tekst, fra) {
         const ko = les(id + ':ko') || [];
         const e = ko.find((x) => x.moteId === moteId && x.punktId === punktId);
         if (e) {
             e.tekst = tekst;
             e.skrevet = Date.now();
         } else {
-            ko.push({ moteId: moteId, punktId: punktId, fra: lagretTekst(id, moteId, punktId), tekst: tekst, skrevet: Date.now() });
+            ko.push({ moteId: moteId, punktId: punktId, fra: typeof fra === 'string' ? fra : lagretTekst(id, moteId, punktId), tekst: tekst, skrevet: Date.now() });
         }
         return skriv(id + ':ko', ko);
     }
@@ -241,11 +248,14 @@
                 continue;
             }
             const json = /json/.test(svar.headers.get('content-type') || '') ? await svar.json().catch(() => null) : null;
-            if (!json) return svar.status >= 500 ? 'nett' : 'logginn';
+            // 400/404/413 (også som feilside: modulen er av, eller teksten er for stor for serveren): dette notatet kan ikke
+            // lagres, men resten av køen kan. Ellers stoppet ett notat alle de andre.
+            const kanIkkeLagres = svar.status === 400 || svar.status === 404 || svar.status === 413 || (svar.ok && !!json && json.ok === false);
+            if (!json && !kanIkkeLagres) return svar.status >= 500 ? 'nett' : 'logginn';
             const naa = les(id + ':ko') || [];
             const her = naa.find((x) => sammeNotat(x, e));
             const uendret = !!her && her.tekst === e.tekst && her.skrevet === e.skrevet;
-            if (svar.status === 400 || svar.status === 404 || (svar.ok && json.ok === false)) {
+            if (kanIkkeLagres) {
                 // Endret mens det ble sendt: den nye teksten prøves i neste runde, og havner her selv.
                 if (uendret) {
                     skrivListe(id + ':ko', naa.filter((x) => !sammeNotat(x, e)));
@@ -256,11 +266,13 @@
             }
             if (svar.ok && json.ok) {
                 if (uendret) skrivListe(id + ':ko', naa.filter((x) => !sammeNotat(x, e)));
-                else if (her) {
-                    // Skrevet videre mens det ble sendt: serveren har nå det som ble sendt.
+                else if (her && !json.slattSammen) {
+                    // Skrevet videre mens det ble sendt: serveren har nå det som ble sendt, og teksten bygger på det.
                     her.fra = json.tekst;
                     skriv(id + ':ko', naa);
                 }
+                // Slått sammen: teksten i feltet bygger fortsatt på den gamle `fra` (den andre enhetens tekst er ikke i den),
+                // så den beholdes. Neste sending slås da sammen igjen, i stedet for å overskrive den andre teksten.
                 oppdaterLagret(id, e.moteId, e.punktId, json.tekst);
                 vedSvar(e, json);
                 continue;
@@ -291,7 +303,7 @@
 
     // ------------------------------------------------------------------ rydd
     if (modus === 'rydd') {
-        rydd(null);
+        rydd(null, skript.hasAttribute('data-alle'));
         return;
     }
 
@@ -319,12 +331,21 @@
         tegnIkkeLagret(ikkeBoks, id, TA);
         const send = () => sendKo(id, () => tegnIkkeLagret(ikkeBoks, id, TA));
 
+        const ET_SKALL = /^(\/t\/[^/]+)?\/uten-nett$/;
+        async function harSkall() {
+            try {
+                return !!(await (await caches.open(LAGER)).match(base + '/uten-nett'));
+            } catch (e) {
+                return false;
+            }
+        }
+
         /** Skallet og filene det bruker. Aldri lenker (a[href]): de kan være personlige sider. */
         async function lagreSkall() {
             if (!('caches' in window)) return false;
             const versjon = skript.src;
             const sist = les(id + ':skall');
-            if (sist && sist.versjon === versjon && Date.now() - sist.ms < SKALL_HVER_MS && await caches.has(LAGER)) return true;
+            if (sist && sist.versjon === versjon && Date.now() - sist.ms < SKALL_HVER_MS && await harSkall()) return true;
             try {
                 const svar = await fetch(base + '/uten-nett', { credentials: 'same-origin' });
                 if (!svar.ok || svar.redirected || svar.type !== 'basic') return false;
@@ -347,8 +368,9 @@
                         }
                     } catch (e) { /* en fil som mangler: skallet virker uten den */ }
                 }
+                // Gamle filer ut. Skallene blir stående: en annen organisasjon på samme enhet har sitt eget i det samme lageret.
                 for (const gammel of await lager.keys()) {
-                    if (nye.indexOf(gammel.url) === -1) await lager.delete(gammel);
+                    if (nye.indexOf(gammel.url) === -1 && !ET_SKALL.test(new URL(gammel.url).pathname)) await lager.delete(gammel);
                 }
                 skriv(id + ':skall', { ms: Date.now(), versjon: versjon });
                 return true;
@@ -394,13 +416,19 @@
     let navigerer = false;
     /** Notater som er skrevet, men ikke lagret i køen ennå (de 400 ms etter siste tastetrykk). */
     const ventende = new Map();
+    /**
+     * Serverens tekst det som står i feltet, bygger på. Feltet byttes ikke ut mens noen skriver i det, så etter en
+     * sammenslåing bygger det fortsatt på den gamle teksten: et nytt notat derfra må slås sammen, ikke overskrive.
+     */
+    const grunn = new Map();
+    const MAKS = Number(skript.getAttribute('data-maks')) || 5000;
 
     function lagreNa(nokkel) {
         const v = ventende.get(nokkel);
         if (!v) return;
         clearTimeout(v.tidtaker);
         ventende.delete(nokkel);
-        if (leggIKo(id, v.moteId, v.punktId, v.felt.value)) v.status.textContent = T.lagretLokalt || '';
+        if (leggIKo(id, v.moteId, v.punktId, v.felt.value, grunn.get(nokkel))) v.status.textContent = T.lagretLokalt || '';
     }
     function lagreAlle() {
         for (const nokkel of Array.from(ventende.keys())) lagreNa(nokkel);
@@ -411,10 +439,12 @@
     /** Et tekstfelt for et notat: det som venter i køen, ellers det som er lagret. */
     function notatFelt(mote, punktId, feltId, plassholder) {
         const venterHer = id ? iKo(id, mote.id, punktId) : null;
-        const felt = el('textarea', { id: feltId, rows: '2', placeholder: plassholder, 'data-punkt': punktId == null ? '' : String(punktId) });
-        felt.value = venterHer ? venterHer.tekst : punktId == null ? mote.mittMoteNotat || '' : (mote.mineNotater || {})[punktId] || '';
+        const felt = el('textarea', { id: feltId, rows: '2', maxlength: String(MAKS), placeholder: plassholder, 'data-punkt': punktId == null ? '' : String(punktId) });
+        const lagret = punktId == null ? mote.mittMoteNotat || '' : (mote.mineNotater || {})[punktId] || '';
+        felt.value = venterHer ? venterHer.tekst : lagret;
         const status = el('p', { class: 'hjelpetekst un-status', 'aria-live': 'polite', tekst: venterHer ? T.lagretLokalt : '' });
         const nokkel = mote.id + ':' + (punktId == null ? '' : punktId);
+        grunn.set(nokkel, venterHer ? venterHer.fra : lagret);
         felt.addEventListener('input', () => {
             if (!id) return;
             const forrige = ventende.get(nokkel);
@@ -453,10 +483,22 @@
             }
             const f = notatFelt(mote, p.id, 'un-notat-' + p.id, T.mittNotatPunkt);
             li.appendChild(el('div', { class: 'mitt-notat punkt-notat-skjema' },
-                el('label', { for: 'un-notat-' + p.id, class: 'mitt-notat-tittel', tekst: T.mittNotat }), f.felt, f.status));
+                el('label', { for: 'un-notat-' + p.id, class: 'mitt-notat-tittel', tekst: T.mittNotat }), f.felt, f.status, delingLinje(mote, p.id)));
             ul.appendChild(li);
         }
         return ul;
+    }
+
+    /**
+     * Hvem notatet deles med, som på møtesiden: notatets eget valg, ellers det et nytt notat får (synk-ruta lagrer uten
+     * delingsvalg). Møter lagret før delingen var med i dataene, får ingen linje.
+     */
+    function delingLinje(mote, punktId) {
+        if (!mote.husketDeling) return null;
+        const d = (mote.deling || {})[punktId] || mote.husketDeling;
+        const roller = Array.isArray(d.roller) ? d.roller : [];
+        const tekst = d.alle ? T.delesMedAlle : roller.length ? String(T.delesMed || '').replace('{hvem}', roller.join(', ')) : T.bareDu;
+        return el('p', { class: 'hjelpetekst del-status un-deling', tekst: tekst || '' });
     }
 
     function planKort(mote, tittel, tid, punkter) {
@@ -540,7 +582,13 @@
         }
         if (status) status.textContent = svar.slattSammen ? T.slattSammen : T.sendt;
         const nokkel = e.moteId + ':' + (e.punktId == null ? '' : e.punktId);
-        if (document.activeElement !== felt && !ventende.has(nokkel) && !iKo(id, e.moteId, e.punktId)) felt.value = svar.tekst || '';
+        if (document.activeElement !== felt && !ventende.has(nokkel) && !iKo(id, e.moteId, e.punktId)) {
+            felt.value = svar.tekst || '';
+            grunn.set(nokkel, svar.tekst || '');
+        } else if (!svar.slattSammen) {
+            // Ikke slått sammen: serveren har det som ble sendt, og feltet bygger på det.
+            grunn.set(nokkel, svar.tekst || '');
+        }
     }
 
     function visLoggInn() {

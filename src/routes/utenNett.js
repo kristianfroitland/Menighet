@@ -28,7 +28,7 @@ const MAKS_APNET = 10;
 
 router.get('/', (req, res) => {
     res.set('Cache-Control', 'private, no-cache');
-    res.render('utenNett');
+    res.render('utenNett', { maksNotat: punktNotaterRepo.MAKS_NOTAT });
 });
 
 router.get('/data', async (req, res) => {
@@ -42,11 +42,17 @@ router.get('/data', async (req, res) => {
     const ut = [];
     for (const rad of moter) {
         const mote = planUtkast.forLeser(rad, ...leser);
-        const notater = mote.planSkjult ? {} : {
-            mineNotater: await punktNotaterRepo.hentForBrukerOgMote(req.tenant.id, bruker.id, mote.id),
-            mittMoteNotat: await moteNotaterRepo.hent(bruker.id, mote.id),
-            delteNotater: await punktNotaterRepo.hentDelteForLeser(req.tenant.id, bruker.id, mote.id),
-        };
+        let notater = {};
+        if (!mote.planSkjult) {
+            // Med delingen: skallet viser hvem et notat deles med, som møtesiden.
+            const egneMedDeling = await punktNotaterRepo.hentEgneMedDeling(req.tenant.id, bruker.id, mote.id);
+            notater = {
+                egneMedDeling,
+                mineNotater: Object.fromEntries(Object.entries(egneMedDeling.perPunkt).map(([pid, d]) => [pid, d.notat])),
+                mittMoteNotat: await moteNotaterRepo.hent(bruker.id, mote.id),
+                delteNotater: await punktNotaterRepo.hentDelteForLeser(req.tenant.id, bruker.id, mote.id),
+            };
+        }
         ut.push(utenNett.tilData(mote, { base: req.tenant.basePath, t, ...notater }));
     }
     // Svaret har personlige notater og CSRF-tokenet: aldri i noe lager underveis.

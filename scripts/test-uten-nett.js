@@ -47,6 +47,10 @@ const notater = {
     mineNotater: { 1: 'Ton ned musikken', 3: 'Mikrofon 3 på' },
     mittMoteNotat: 'Batterier i kofferten',
     delteNotater: { 1: [{ navn: 'Ola', notat: 'Lys på' }] },
+    egneMedDeling: {
+        perPunkt: { 1: { notat: 'Ton ned musikken', alle: false, rolleIder: [4], rolleNavn: ['Lyd'] }, 3: { notat: 'Mikrofon 3 på', alle: true, rolleIder: [], rolleNavn: [] } },
+        husket: { alle: false, rolleIder: [4], rolleNavn: ['Lyd'] },
+    },
 };
 const data = tilData(mote, { base: '/t/x', t, ...notater });
 sjekk('punktene i rekkefølge, med bolkId og klokkeslett fra punktTider', data.punkter.map((p) => [p.tittel, p.bolkId, p.start]),
@@ -62,14 +66,17 @@ sjekk('notatene står som de ble gitt', [data.mineNotater, data.mittMoteNotat, d
 sjekk('ingen e-post, telefon eller tildelinger i dataene', /@|telefon|tildelinger|epost/.test(JSON.stringify(data)), false);
 sjekk('ingen sangtekst, CCLI, artist, scenebeskjed eller svar', /hemmelig|123|Ikke med|syk|rolleIder|aktivtPunkt/.test(JSON.stringify(data)), false);
 sjekk('feltene er en hviteliste', Object.keys(data).sort(),
-    ['adresse', 'dato', 'delteNotater', 'id', 'info', 'mineNotater', 'mittMoteNotat', 'ovelse', 'planSkjult', 'punkter', 'tid', 'tittel']);
+    ['adresse', 'dato', 'deling', 'delteNotater', 'husketDeling', 'id', 'info', 'mineNotater', 'mittMoteNotat', 'ovelse', 'planSkjult', 'punkter', 'tid', 'tittel']);
+sjekk('hvem egne notater deles med, med rollenes navn (ikke id-ene)', data.deling, { 1: { alle: false, roller: ['Lyd'] }, 3: { alle: true, roller: [] } });
+sjekk('...og delingen et nytt notat får (det huskede valget)', data.husketDeling, { alle: false, roller: ['Lyd'] });
 sjekk('uten øvelse: null', tilData({ ...mote, ovelse: null }, { base: '', t }).ovelse, null);
-sjekk('uten notater: tomme', (() => { const d = tilData(mote, { base: '', t }); return [d.mineNotater, d.mittMoteNotat, d.delteNotater]; })(), [{}, '', {}]);
+sjekk('uten notater: tomme', (() => { const d = tilData(mote, { base: '', t }); return [d.mineNotater, d.mittMoteNotat, d.delteNotater, d.deling, d.husketDeling]; })(),
+    [{}, '', {}, {}, { alle: false, roller: [] }]);
 sjekk('uten varigheter: ingen klokkeslett', tilData({ ...mote, kjoreplan: [punkt(1, 'A', 'tale', null)] }, { base: '', t }).punkter[0].start, null);
 {
     const skjult = tilData(planUtkast.forLeser({ ...mote, planPublisert: false }, 'member'), { base: '/t/x', t, ...notater });
     sjekk('skjult plan: ingen punkter, ingen øvelse, ingen notater',
-        [skjult.punkter, skjult.ovelse, skjult.mineNotater, skjult.mittMoteNotat, skjult.delteNotater], [[], null, {}, '', {}]);
+        [skjult.punkter, skjult.ovelse, skjult.mineNotater, skjult.mittMoteNotat, skjult.delteNotater, skjult.deling], [[], null, {}, '', {}, {}]);
     sjekk('skjult plan: merket, med møtet og informasjonen', [skjult.planSkjult, skjult.tittel, skjult.info], [true, 'Gudstjeneste', 'Kom tidlig']);
     sjekk('skjult plan: ingen punkttittel i dataene', /Velkomst|Lovsang|Lydsjekk|Ton ned|Batterier|Lys på/.test(JSON.stringify(skjult)), false);
 }

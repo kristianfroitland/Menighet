@@ -774,7 +774,7 @@ async function kjorUtenNett(basis, A, Bo, okter, csrf) {
     Bo.tilstandFor = await tilstand(Bo);
 
     // Notatene: medlemmets eget på punktet og for møtet, adminens private, og et adminen deler med alle.
-    await punktNotaterRepo.settNotat(A.tenantId, A.medlem, up1, 'Mikrofon 3 på', { meetingId: u1 });
+    await punktNotaterRepo.settNotat(A.tenantId, A.medlem, up1, 'Mikrofon 3 på', { meetingId: u1, deling: { alle: false, rolleIder: [A.lyd] } });
     await require('../src/repos/moteNotater').settNotat(A.tenantId, A.medlem, u1, 'Batterier i kofferten');
     await punktNotaterRepo.settNotat(A.tenantId, A.admin, up1, 'Privat for admin', { meetingId: u1, deling: { alle: false, rolleIder: [] } });
     await punktNotaterRepo.settNotat(A.tenantId, A.admin, up2, 'Lys ned under preken', { meetingId: u1, deling: { alle: true, rolleIder: [] } });
@@ -793,6 +793,8 @@ async function kjorUtenNett(basis, A, Bo, okter, csrf) {
     sjekk('egne notater og det andre har delt med meg, ikke adminens private',
         [mU1 && mU1.mineNotater[up1], mU1 && mU1.mittMoteNotat, mU1 && mU1.delteNotater[up2], svar.tekst.includes('Privat for admin')],
         ['Mikrofon 3 på', 'Batterier i kofferten', [{ navn: 'Admin', notat: 'Lys ned under preken' }], false]);
+    sjekk('...med hvem egne notater deles med, og delingen et nytt notat får (som på møtesiden)',
+        [mU1 && mU1.deling, mU1 && mU1.husketDeling], [{ [up1]: { alle: false, roller: ['Lyd'] } }, { alle: false, roller: ['Lyd'] }]);
     sjekk('bare møtene i vinduet: ikke det om 30 dager, ikke forrige uke, ikke det jeg har takket nei til, ikke 2099',
         [ider(svar).includes(u2), ider(svar).includes(uGammel), ider(svar).includes(uNei), ider(svar).includes(A.m1)], [false, false, false, false]);
     svar = await data('medlem', `?apnet=${boMote},abc,${u2},${uGammel}`);
@@ -890,8 +892,9 @@ async function kjorUtenNett(basis, A, Bo, okter, csrf) {
     await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [u1]);
     const medlemUtkast = await synk('medlem', u1, { punktId: String(up2), fra: '', tekst: 'Under utkast' });
     const adminUtkast = await synk('admin', u1, { punktId: String(up1), fra: '', tekst: 'Admin under utkast' });
-    sjekk('kjøreplanen som utkast: 404 for medlemmet (ingenting lagret), 200 for admin',
-        [medlemUtkast.status, await notat(A.medlem, up2), adminUtkast.status, adminUtkast.json && adminUtkast.json.ok], [404, null, 200, true]);
+    sjekk('kjøreplanen som utkast: 404 «utkast» som JSON for medlemmet (ingenting lagret), 200 for admin',
+        [medlemUtkast.status, medlemUtkast.json, await notat(A.medlem, up2), adminUtkast.status, adminUtkast.json && adminUtkast.json.ok],
+        [404, { ok: false, feil: 'utkast' }, null, 200, true]);
     await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [u1]);
     sjekk('ingenting i den andre organisasjonen er endret', (await tilstand(Bo)) === Bo.tilstandFor, true);
     return { u1, up1, up2, u2 };

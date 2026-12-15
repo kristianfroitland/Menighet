@@ -58,7 +58,11 @@ for (const [sti, modul] of [
 // side), er stengt for andre enn møteredigerere til planen er publisert. Sidene selv viser møtet uten punktene (`forLeser`).
 async function stengUtkast(req, res, next) {
     if (planUtkast.kanSeUtkast(...planUtkast.leser(res))) return next();
-    if ((await meetingsRepo.erPlanPublisert(req.tenant.id, req.params.id)) === false) return visFeil(res, 404);
+    if ((await meetingsRepo.erPlanPublisert(req.tenant.id, req.params.id)) === false) {
+        // Notater uten nett (v1.107): enheten leser svaret, og en feilside ville stanset køen hele.
+        if (req.path === '/synk') return res.status(404).json({ ok: false, feil: 'utkast' });
+        return visFeil(res, 404);
+    }
     next();
 }
 for (const sti of ['/:id/punkt', '/:id/notat']) router.use(sti, stengUtkast);
