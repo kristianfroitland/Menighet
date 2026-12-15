@@ -10,8 +10,13 @@
  *  - importen fyller bare det som mangler, aldri lager to av samme sang, og bare røres av admin og ansatt i egen
  *    organisasjon, ikke i en demo og ikke når kilden er slått av.
  *
- * Kjøres med: npm run test-sangkilder. All sangtekst her er oppdiktet. Katalograder fra testen har kilde_id som begynner
- * med «zz-sk-», og organisasjonene slug som begynner med «zz-sk-»; begge slettes etterpå.
+ * Kjøres med: npm run test-sangkilder. All sangtekst her er oppdiktet. Katalograder fra testen har kilde og kilde_id som
+ * begynner med «zz-sk-», og organisasjonene slug som begynner med «zz-sk-»; alt slettes etterpå.
+ *
+ * Testen legger aldri noe under den ekte kilden «lovsang» (og rører ikke statusen dens i `sangkilder`): en
+ * utviklingsserver mot samme database kan ta en runde for lovsang.no når som helst, og runden merker alt under «lovsang»
+ * som ikke står i sitemap, som borte. Importen bruker derfor sin egen kilde, lagt til i testens server av
+ * scripts/sangkilde-prove.js.
  */
 require('dotenv').config();
 const crypto = require('crypto');
@@ -28,6 +33,7 @@ const felles = require('../src/sangkilder/felles');
 const kilder = require('../src/sangkilder');
 const katalog = require('../src/sangkilder/katalog');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
+const prove = require('./sangkilde-prove');
 
 const teller = lagTeller();
 const sjekk = teller.sjekk.bind(teller);
@@ -181,6 +187,8 @@ async function hentSangen() {
 
 const PREFIKS = 'zz-sk-';
 const MERKE = crypto.randomBytes(3).toString('hex');
+/** Om en verdi fra databasen inneholder teksten. Tåler null og en rad som mangler (gir false, ikke et krasj). */
+const inneholder = (verdi, tekst) => String(verdi ?? '').includes(tekst);
 
 async function ryddBort() {
     await pool.query('DELETE FROM sangkatalog WHERE kilde LIKE ? OR kilde_id LIKE ?', [PREFIKS + '%', PREFIKS + '%']);
@@ -349,12 +357,14 @@ function lesRader(html) {
 async function importen() {
     overskrift('Importen');
     const ORD = `Zzsk${MERKE}`;
+    // Testens egen kilde (scripts/sangkilde-prove.js), ikke «lovsang»: se øverst i fila.
+    const KILDE = `${PREFIKS}${MERKE}-imp`;
     const katalograd = async (n, tittel, felt = {}, tekst = `[D]Oppdiktet ${n}`) => {
         const kildeId = `${PREFIKS}${MERKE}-${n}`;
-        await katalogRepo.lagre('lovsang', { kildeId, lenke: `https://www.lovsang.no/sang/${kildeId}`, endret: 'x' }, {
+        await katalogRepo.lagre(KILDE, { kildeId, lenke: `https://www.lovsang.no/sang/${kildeId}`, endret: 'x' }, {
             tittel: `${ORD} ${tittel}`, artist: 'Prøvebandet', toneart: 'D', tempoBpm: 76, taktart: '4/4', laatskriver: 'Ola Nordmann',
             opphavsrett: 'Prøveforlaget', album: 'Prøvealbum', aar: '2024', tema: [], chordpro: `{key: D}\n\n{comment: Vers 1}\n${tekst}\n`, ...felt });
-        const [[rad]] = await pool.query('SELECT id FROM sangkatalog WHERE kilde = ? AND kilde_id = ?', ['lovsang', kildeId]);
+        const [[rad]] = await pool.query('SELECT id FROM sangkatalog WHERE kilde = ? AND kilde_id = ?', [KILDE, kildeId]);
         return String(rad.id);
     };
     const K = {
@@ -390,39 +400,44 @@ async function importen() {
     const fraFor = {};
     for (const [navn, id] of Object.entries(S)) fraFor[navn] = await radFor(id);
 
-    // Siden viser når lovsang.no sist ble sjekket. Har den lokale databasen ingen status, lages en og fjernes etterpå.
-    const [[hadde]] = await pool.query('SELECT COUNT(*) AS n FROM sangkilder WHERE kilde = ?', ['lovsang']);
-    if (!hadde.n) await katalogRepo.settStatus('lovsang', { sjekket: true, feil: null });
-    let server = await startServer({ SANGKILDER_AV: '' });
+    // Siden viser når kilden sist ble sjekket. Statusen er kildens egen og ryddes med resten (`ryddBort`).
+    await katalogRepo.settStatus(KILDE, { sjekket: true, feil: null });
+    let server = await startServer({ SANGKILDER_AV: '', SANGKILDE_PROVE: KILDE }, { forhand: [require.resolve('./sangkilde-prove')] });
     try {
         const { basis } = server;
         const admin = await loggInn(basis, A, 'admin');
         const ansatt = await loggInn(basis, A, 'ansatt');
         const medlem = await loggInn(basis, A, 'medlem');
         const SIDE = `${A.B}/admin-sanger/hent`;
+        const LISTE = `${SIDE}?kilde=${KILDE}&sok=${ORD}`;
 
         let r = await admin.hent(`${A.B}/admin-sanger`);
         sjekk('Sangbiblioteket har lenken', [r.status, r.tekst.includes(`href="${SIDE}"`)], [200, true]);
-        r = await ansatt.hent(`${SIDE}?sok=${ORD}`);
+        r = await ansatt.hent(SIDE);
+        sjekk('med to kilder: lovsang.no først, og kilden kan velges', [r.status, r.tekst.includes('<option value="lovsang" selected>'),
+            r.tekst.includes(`<option value="${KILDE}">`)], [200, true, true]);
+        r = await ansatt.hent(LISTE);
+        sjekk('den valgte kilden vises', [r.tekst.includes(`<option value="${KILDE}" selected>`),
+            r.tekst.includes(nb['sangkilde.fra'].replace('{kilde}', prove.visningsnavn(KILDE)))], [true, true]);
         let rader = lesRader(r.tekst);
         sjekk('siden viser hva som skjer med hver sang', [r.status, rader.status], [200, {
             [K.ny]: 'ny', [K.utenAkkorder]: 'akkorder', [K.medAkkorder]: 'felt', [K.komplett]: 'har', [K.tvetydig]: 'tvetydig',
             [K.annenArtist]: 'ny', [K.arkivert]: 'akkorder', [K.samtidig]: 'ny' }]);
         sjekk('det som ikke kan legges inn, kan ikke velges', rader.stengt.sort(), [K.komplett, K.tvetydig].sort());
         sjekk('teksten om opphavsrett står på siden', r.tekst.includes(nb['sangkilde.opphavsrett']), true);
-        const [[sjekket]] = await pool.query('SELECT sist_sjekket FROM sangkilder WHERE kilde = ?', ['lovsang']);
+        const [[sjekket]] = await pool.query('SELECT sist_sjekket FROM sangkilder WHERE kilde = ?', [KILDE]);
         sjekk('når katalogen sist ble oppdatert, står som en dato', [r.tekst.includes('NaN'),
             r.tekst.includes(formaterDato(String(sjekket.sist_sjekket).slice(0, 10), (n) => n))], [false, true]);
-        r = await ansatt.hent(`${SIDE}?sok=${ORD}&tema=Jul`);
+        r = await ansatt.hent(`${LISTE}&tema=Jul`);
         sjekk('filter på tema', Object.keys(lesRader(r.tekst).status), [K.ny]);
         sjekk('medlem og ikke innlogget kommer ikke inn', [(await medlem.hent(SIDE)).status, (await lagOkt(basis).hent(SIDE)).status], [403, 302]);
 
         const alle = Object.values(K);
-        r = await ansatt.post(SIDE, { kilde: 'lovsang', valgt: alle });
+        r = await ansatt.post(SIDE, { kilde: KILDE, valgt: alle });
         sjekk('uten CSRF skjer ingenting', [r.status, await antall(A)], [302, 7]);
 
-        const csrf = csrfFra((await ansatt.hent(`${SIDE}?sok=${ORD}`)).tekst);
-        r = await ansatt.post(SIDE, { csrf, kilde: 'lovsang', valgt: alle.filter((id) => id !== K.samtidig) });
+        const csrf = csrfFra((await ansatt.hent(LISTE)).tekst);
+        r = await ansatt.post(SIDE, { csrf, kilde: KILDE, valgt: alle.filter((id) => id !== K.samtidig) });
         const sted = new URL(r.sted, basis);
         sjekk('resultatet: to nye, to fikk akkorder, én fikk mer, to hoppet over',
             [r.status, sted.searchParams.get('ny'), sted.searchParams.get('akkorder'), sted.searchParams.get('felt'), sted.searchParams.get('hoppet')],
@@ -430,10 +445,10 @@ async function importen() {
         r = await ansatt.hent(sted.pathname + sted.search);
         sjekk('siden sier hva som skjedde', r.tekst.includes('class="melding"'), true);
 
-        const [nye] = await pool.query('SELECT * FROM sanger WHERE tenant_id = ? AND kilde = ? ORDER BY id', [A.tenantId, 'lovsang']);
+        const [nye] = await pool.query('SELECT * FROM sanger WHERE tenant_id = ? AND kilde = ? ORDER BY id', [A.tenantId, KILDE]);
         const ny = nye.find((x) => x.tittel === `${ORD} Ny sang`);
         sjekk('ny sang med alt', ny && [ny.artist, ny.standard_toneart, ny.standard_tempo_bpm, ny.standard_taktart, ny.chordpro_tekst,
-            ny.notat.includes('Ola Nordmann'), ny.notat.includes('Prøveforlaget'), ny.notat.includes(`https://www.lovsang.no/sang/${PREFIKS}${MERKE}-1`),
+            inneholder(ny.notat, 'Ola Nordmann'), inneholder(ny.notat, 'Prøveforlaget'), inneholder(ny.notat, `https://www.lovsang.no/sang/${PREFIKS}${MERKE}-1`),
             ny.kilde_id, ny.opprettet_av],
         ['Prøvebandet', 'D', 76, '4/4', '{key: D}\n\n{comment: Vers 1}\n[D]Oppdiktet 1\n', true, true, true, `${PREFIKS}${MERKE}-1`, A.ansatt]);
         let s = await radFor(S.utenAkkorder);
@@ -448,25 +463,25 @@ async function importen() {
             [true, true, true, true, true]);
         sjekk('annen artist ble en ny sang', nye.filter((x) => x.tittel === `${ORD} Annen artist`).length, 1);
         s = await radFor(S.arkivert);
-        sjekk('arkivert sang får akkorder og er fortsatt arkivert, med samme tittel', [s.tittel, Boolean(s.arkivert), s.chordpro_tekst.includes('Oppdiktet 7')],
+        sjekk('arkivert sang får akkorder og er fortsatt arkivert, med samme tittel', [s && s.tittel, Boolean(s && s.arkivert), inneholder(s && s.chordpro_tekst, 'Oppdiktet 7')],
             [`${ORD} Arkivert`, true, true]);
         sjekk('den borte sangen ble ikke lagt inn', nye.some((x) => x.tittel.includes('Borte')), false);
         const [logg] = await pool.query('SELECT user_id, handling, verdier FROM aktivitetslogg WHERE tenant_id = ?', [A.tenantId]);
         sjekk('én linje i aktivitetsloggen', logg.map((l) => [l.user_id, l.handling, JSON.parse(l.verdier)]),
-            [[A.ansatt, 'sang.importert', { kilde: 'lovsang.no', ny: 2, endret: 3 }]]);
+            [[A.ansatt, 'sang.importert', { kilde: prove.visningsnavn(KILDE), ny: 2, endret: 3 }]]);
 
-        r = await ansatt.hent(`${SIDE}?sok=${ORD}`);
+        r = await ansatt.hent(LISTE);
         rader = lesRader(r.tekst);
         sjekk('etterpå har menigheten alt den valgte', Object.values(rader.status).filter((x) => x !== 'har').sort(), ['ny', 'tvetydig']);
         const forAntall = await antall(A);
-        r = await ansatt.post(SIDE, { csrf, kilde: 'lovsang', valgt: alle.filter((id) => id !== K.samtidig) });
+        r = await ansatt.post(SIDE, { csrf, kilde: KILDE, valgt: alle.filter((id) => id !== K.samtidig) });
         const igjen = new URL(r.sted, basis).searchParams;
         sjekk('samme import igjen lager ingen kopier', [igjen.get('ny'), igjen.get('akkorder'), igjen.get('felt'), await antall(A)], ['0', '0', '0', forAntall]);
 
-        const svar = await Promise.all([1, 2, 3].map(() => ansatt.post(SIDE, { csrf, kilde: 'lovsang', valgt: [K.samtidig] })));
+        const svar = await Promise.all([1, 2, 3].map(() => ansatt.post(SIDE, { csrf, kilde: KILDE, valgt: [K.samtidig] })));
         sjekk('tre samtidige importer av samme sang lager én', [svar.map((x) => x.status), await antall(A)], [[302, 302, 302], forAntall + 1]);
 
-        r = await ansatt.post(SIDE, { csrf, kilde: 'lovsang' });
+        r = await ansatt.post(SIDE, { csrf, kilde: KILDE });
         const ingen = new URL(r.sted, basis);
         sjekk('uten valgte sanger', [r.status, ingen.searchParams.get('ingen')], [302, '1']);
         sjekk('siden sier at ingen er valgt', (await ansatt.hent(ingen.pathname + ingen.search)).tekst.includes(nb['sangkilde.ingenValgt']), true);
@@ -474,11 +489,11 @@ async function importen() {
         sjekk('en kilde som ikke finnes, gjør ingenting', [r.status, await antall(A)], [302, forAntall + 1]);
 
         const bAdmin = await loggInn(basis, Bo, 'admin');
-        const bCsrf = csrfFra((await bAdmin.hent(`${Bo.B}/admin-sanger/hent?sok=${ORD}`)).tekst);
-        await bAdmin.post(`${Bo.B}/admin-sanger/hent`, { csrf: bCsrf, kilde: 'lovsang', valgt: [K.ny, K.komplett] });
+        const bCsrf = csrfFra((await bAdmin.hent(`${Bo.B}/admin-sanger/hent?kilde=${KILDE}&sok=${ORD}`)).tekst);
+        await bAdmin.post(`${Bo.B}/admin-sanger/hent`, { csrf: bCsrf, kilde: KILDE, valgt: [K.ny, K.komplett] });
         s = await radFor(S.iB);
         sjekk('den andre organisasjonen fyller sin egen sang, og den første røres ikke',
-            [s.chordpro_tekst.includes('Oppdiktet 1'), await antall(A), await antall(Bo)], [true, forAntall + 1, 2]);
+            [inneholder(s && s.chordpro_tekst, 'Oppdiktet 1'), await antall(A), await antall(Bo)], [true, forAntall + 1, 2]);
 
         await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 1 DAY WHERE id = ?', [A.tenantId]);
         try {
@@ -497,7 +512,6 @@ async function importen() {
             [200, false, 404, 404]);
     } finally {
         await server.stopp();
-        if (!hadde.n) await pool.query('DELETE FROM sangkilder WHERE kilde = ?', ['lovsang']);
     }
 }
 

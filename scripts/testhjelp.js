@@ -128,12 +128,14 @@ async function ventPaaServer(basis, forsok = 60) {
 /**
  * Starter server.js på en ledig port med `env` i tillegg til prosessens eget miljø.
  * TEST_SERVERLOGG=fil.log tar vare på serverens utdata (ellers kastes de).
+ * `forhand`: filer serveren laster med `node --require` før server.js, for noe bare én test trenger inne i serveren
+ * (test-sangkilder legger til sin egen sangkilde med scripts/sangkilde-prove.js).
  */
-async function startServer(env = {}) {
+async function startServer(env = {}, { forhand = [] } = {}) {
     const port = await ledigPort();
     const basis = `http://127.0.0.1:${port}`;
     const logg = process.env.TEST_SERVERLOGG;
-    const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    const server = spawn(process.execPath, [...forhand.flatMap((fil) => ['--require', fil]), path.join(__dirname, '..', 'server.js')], {
         // LYS_UTGAVER_URL tom (v1.100): en test skal aldri hente utgavene av Lys fra lys.wlg.no, med mindre den peker til sin egen.
         // SANGKATALOG_HENTING=av (v1.105): en test skal aldri hente fra lovsang.no (sidene virker, katalogen fylles ikke).
         env: Object.assign({}, process.env, { PORT: String(port), FEILLOGG_FLUSH_MS: '100', LYS_UTGAVER_URL: '', SANGKATALOG_HENTING: 'av' }, env),
