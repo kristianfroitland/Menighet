@@ -4,17 +4,19 @@
  *
  *  - `aktiv` (innlogget i organisasjonen, modulen Kjøreplan på): registrerer service workeren, henter møtene til
  *    personen (`/uten-nett/data`) og lagrer dem i localStorage, og legger skallet (`/uten-nett`) og filene det bruker i
- *    lageret `uten-nett-1`. På møtesiden står «Klar uten nett» når alt dette er gjort.
+ *    lageret `uten-nett-1`. På møtesiden står «Klar uten nett» når alt dette er gjort. Sender notatene som venter.
  *  - `rydd` (en side i organisasjonen uten innlogget person, som innloggingen etter «Logg ut»): sletter alt som er lagret
  *    for uten nett, unntatt notater som ikke er sendt ennå (de sendes neste gang samme person logger inn).
- *  - `skall`: tegner møtet eller lista over lagrede møter fra lagringen. Service workeren sender en side i organisasjonen
- *    hit når nettet er borte.
+ *  - `skall`: tegner møtet eller lista over lagrede møter fra lagringen, med tekstfelt for notatene. Service workeren
+ *    sender en side i organisasjonen hit når nettet er borte. Svarer serveren igjen, sendes notatene og den ekte siden lastes.
  *
  * Lagringen (P = 'showflow-uten-nett:' + base + ':'): `P+'sist'` = personens id, `P+id+':moter'` = svaret fra
  * /uten-nett/data med `hentetMs` (enhetens klokke), `P+id+':apnet'` = møter åpnet på møtesiden (høyst 10, nyeste først),
- * `P+id+':ko'` og `P+id+':ikkeLagret'` = notatene som venter, `P+id+':skall'` = { ms, versjon } for skallet i lageret.
+ * `P+id+':ko'` = notatene som venter ([{ moteId, punktId|null, fra, tekst, skrevet }], ett per notat, med den FØRSTE
+ * `fra`), `P+id+':ikkeLagret'` = notater serveren ikke tok imot (punktet er borte, for lang tekst), og `P+id+':skall'` =
+ * { ms, versjon } for skallet i lageret. Det lagrede møtet har serverens tekst; det som venter, legges oppå når skallet tegnes.
  *
- * Ingen tekst her: alt som vises, kommer fra `data-tekster` (skallet) eller `data-tekst` (møtesiden).
+ * Ingen tekst her: alt som vises, kommer fra `data-tekster` (skallet, møtesiden) eller `data-tekst` (møtesiden).
  */
 (function () {
     'use strict';
@@ -27,6 +29,9 @@
     const LAGER = 'uten-nett-1';
     const HENT_HVER_MS = 5 * 60 * 1000;
     const SKALL_HVER_MS = 6 * 60 * 60 * 1000;
+    const SEND_HVER_MS = 15 * 1000;
+    const LAGRE_ETTER_MS = 400;
+    const LAST_PA_NYTT_MS = 30 * 1000;
     const MAKS_APNET = 10;
 
     function les(navn) {
@@ -44,6 +49,12 @@
         } catch (e) {
             return false;
         }
+    }
+    /** En liste: tom fjerner nøkkelen, så «Logg ut» ikke tror at noe venter. */
+    function skrivListe(navn, liste) {
+        if (liste.length) return skriv(navn, liste);
+        try { localStorage.removeItem(P + navn); } catch (e) { /* lagringen er stengt */ }
+        return true;
     }
 
     /** Notater som ikke er sendt, slettes aldri her (designet, punkt 7). */
@@ -101,6 +112,183 @@
         }
     }
 
+    function el(tag, egenskaper, ...barn) {
+        const e = document.createElement(tag);
+        for (const [n, v] of Object.entries(egenskaper || {})) {
+            if (v == null || v === false) continue;
+            if (n === 'tekst') e.textContent = v;
+            else e.setAttribute(n, v === true ? '' : v);
+        }
+        for (const b of barn) if (b) e.appendChild(b);
+        return e;
+    }
+    function tekster(e) {
+        try { return JSON.parse((e && e.getAttribute('data-tekster')) || '{}'); } catch (feil) { return {}; }
+    }
+
+    // --------------------------------------------------------------- henting
+    /**
+     * Møtene fra serveren. Gir 'ok' (lagret), 'annen' (serveren svarte, men for en annen person: ingenting lagres),
+     * 'logginn' (ikke JSON: innloggingen er ute, eller et nett som sender et annet sted) eller 'nett'.
+     */
+    let henter = null;
+    function hentData(id) {
+        if (henter) return henter;
+        const apnet = id ? les(id + ':apnet') || [] : [];
+        henter = (async () => {
+            let svar;
+            try {
+                svar = await fetch(base + '/uten-nett/data?apnet=' + encodeURIComponent(apnet.join(',')), {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                });
+            } catch (e) {
+                return 'nett';
+            }
+            if (svar.status >= 500) return 'nett';
+            if (!svar.ok || svar.redirected || !/json/.test(svar.headers.get('content-type') || '')) return 'logginn';
+            const data = await svar.json().catch(() => null);
+            if (!data || !Array.isArray(data.moter)) return 'logginn';
+            if (!id || String(data.brukerId) !== String(id)) return 'annen';
+            data.hentetMs = Date.now();
+            return skriv(id + ':moter', data) ? 'ok' : 'nett';
+        })().finally(() => { henter = null; });
+        return henter;
+    }
+
+    // ------------------------------------------------------------------ køen
+    function lagretTekst(id, moteId, punktId) {
+        const data = les(id + ':moter');
+        const mote = data && Array.isArray(data.moter) ? data.moter.find((m) => m.id === moteId) : null;
+        if (!mote) return '';
+        return punktId == null ? mote.mittMoteNotat || '' : (mote.mineNotater || {})[punktId] || '';
+    }
+    function iKo(id, moteId, punktId) {
+        return (les(id + ':ko') || []).find((e) => e.moteId === moteId && e.punktId === punktId) || null;
+    }
+    /** Én per notat: en ny endring beholder den første `fra`, så det ikke blir «Skrevet uten nett» når serveren ikke var endret. */
+    function leggIKo(id, moteId, punktId, tekst) {
+        const ko = les(id + ':ko') || [];
+        const e = ko.find((x) => x.moteId === moteId && x.punktId === punktId);
+        if (e) {
+            e.tekst = tekst;
+            e.skrevet = Date.now();
+        } else {
+            ko.push({ moteId: moteId, punktId: punktId, fra: lagretTekst(id, moteId, punktId), tekst: tekst, skrevet: Date.now() });
+        }
+        return skriv(id + ':ko', ko);
+    }
+    function sammeNotat(a, b) {
+        return a.moteId === b.moteId && a.punktId === b.punktId;
+    }
+    function oppdaterLagret(id, moteId, punktId, tekst) {
+        const data = les(id + ':moter');
+        const mote = data && Array.isArray(data.moter) ? data.moter.find((m) => m.id === moteId) : null;
+        if (!mote) return;
+        if (punktId == null) mote.mittMoteNotat = tekst;
+        else {
+            mote.mineNotater = mote.mineNotater || {};
+            if (tekst) mote.mineNotater[punktId] = tekst;
+            else delete mote.mineNotater[punktId];
+        }
+        skriv(id + ':moter', data);
+    }
+
+    /**
+     * Sender køen, ett notat om gangen, med CSRF-tokenet fra lagringen. Gir 'tom' (alt er sendt), 'nett' (stopp, køen
+     * står) eller 'logginn' (innloggingen er ute: køen står til personen logger inn). `vedSvar(notat, svar)` for hvert
+     * notat som er ferdig (`svar.ikkeLagret` når det ble lagt under «Kunne ikke lagres»).
+     */
+    let sender = null;
+    function sendKo(id, vedSvar) {
+        if (sender) return sender;
+        sender = sendKoNa(id, vedSvar || function () {}).finally(() => { sender = null; });
+        return sender;
+    }
+    async function sendKoNa(id, vedSvar) {
+        let nyttToken = false;
+        const fornyToken = async () => {
+            if (nyttToken) return 'logginn';
+            nyttToken = true;
+            const r = await hentData(id);
+            return r === 'ok' ? null : r === 'annen' ? 'logginn' : r;
+        };
+        for (let runde = 0; runde < 100; runde++) {
+            const ko = les(id + ':ko') || [];
+            if (!ko.length) return 'tom';
+            const data = les(id + ':moter');
+            if (!data || !data.csrf) {
+                const stopp = await fornyToken();
+                if (stopp) return stopp;
+                continue;
+            }
+            const e = ko[0];
+            let svar;
+            try {
+                svar = await fetch(base + '/mote/' + e.moteId + '/notat/synk', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ csrf: data.csrf, punktId: e.punktId == null ? '' : String(e.punktId), fra: e.fra, tekst: e.tekst, skrevet: e.skrevet }),
+                });
+            } catch (feil) {
+                return 'nett';
+            }
+            if (svar.redirected) return 'logginn';
+            if (svar.status === 403) {
+                const stopp = await fornyToken();
+                if (stopp) return stopp;
+                continue;
+            }
+            const json = /json/.test(svar.headers.get('content-type') || '') ? await svar.json().catch(() => null) : null;
+            if (!json) return svar.status >= 500 ? 'nett' : 'logginn';
+            const naa = les(id + ':ko') || [];
+            const her = naa.find((x) => sammeNotat(x, e));
+            const uendret = !!her && her.tekst === e.tekst && her.skrevet === e.skrevet;
+            if (svar.status === 400 || svar.status === 404 || (svar.ok && json.ok === false)) {
+                // Endret mens det ble sendt: den nye teksten prøves i neste runde, og havner her selv.
+                if (uendret) {
+                    skrivListe(id + ':ko', naa.filter((x) => !sammeNotat(x, e)));
+                    skriv(id + ':ikkeLagret', (les(id + ':ikkeLagret') || []).concat([{ moteId: e.moteId, punktId: e.punktId, tekst: e.tekst, skrevet: e.skrevet }]));
+                    vedSvar(e, { ikkeLagret: true });
+                }
+                continue;
+            }
+            if (svar.ok && json.ok) {
+                if (uendret) skrivListe(id + ':ko', naa.filter((x) => !sammeNotat(x, e)));
+                else if (her) {
+                    // Skrevet videre mens det ble sendt: serveren har nå det som ble sendt.
+                    her.fra = json.tekst;
+                    skriv(id + ':ko', naa);
+                }
+                oppdaterLagret(id, e.moteId, e.punktId, json.tekst);
+                vedSvar(e, json);
+                continue;
+            }
+            return 'nett';
+        }
+        return 'nett';
+    }
+
+    /** «Kunne ikke lagres»: teksten i et skrivebeskyttet felt, så den kan kopieres, og «Fjern». */
+    function tegnIkkeLagret(boks, id, T) {
+        if (!boks) return;
+        const liste = les(id + ':ikkeLagret') || [];
+        boks.textContent = '';
+        boks.hidden = liste.length === 0;
+        for (const e of liste) {
+            const felt = el('textarea', { readonly: true, rows: '3', 'aria-label': T.kunneIkkeLagres });
+            felt.style.width = '100%';
+            felt.value = e.tekst;
+            const knapp = el('button', { type: 'button', class: 'knapp liten', tekst: T.fjern });
+            knapp.addEventListener('click', () => {
+                skrivListe(id + ':ikkeLagret', (les(id + ':ikkeLagret') || []).filter((x) => !(sammeNotat(x, e) && x.skrevet === e.skrevet && x.tekst === e.tekst)));
+                tegnIkkeLagret(boks, id, T);
+            });
+            boks.appendChild(el('div', { class: 'melding feil' }, el('p', { tekst: T.kunneIkkeLagres }), felt, knapp));
+        }
+    }
+
     // ------------------------------------------------------------------ rydd
     if (modus === 'rydd') {
         rydd(null);
@@ -114,6 +302,8 @@
         // En annen person på samme enhet: det de lagret, skal ikke ligge igjen (bare notatene deres som ikke er sendt).
         rydd(id);
         skriv('sist', id);
+        // Den ekte siden virker: sperren mot at skallet laster på nytt i en løkke (gaTilEkte) trengs ikke lenger.
+        try { sessionStorage.removeItem(P + 'lastet'); } catch (e) { /* ingen sessionStorage */ }
         const sw = 'serviceWorker' in navigator
             ? navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => null)
             : Promise.resolve(null);
@@ -124,25 +314,10 @@
             const apnet = (les(id + ':apnet') || []).filter((x) => x !== moteId && Number.isInteger(x));
             skriv(id + ':apnet', [moteId].concat(apnet).slice(0, MAKS_APNET));
         }
-
-        let henter = null;
-        function hent() {
-            if (henter) return henter;
-            const apnet = les(id + ':apnet') || [];
-            henter = fetch(base + '/uten-nett/data?apnet=' + encodeURIComponent(apnet.join(',')), {
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json' },
-            }).then((svar) => {
-                // En utgått innlogging gir innloggingssiden, ikke JSON: da beholdes det som er lagret.
-                if (!svar.ok || svar.redirected || !/json/.test(svar.headers.get('content-type') || '')) return null;
-                return svar.json();
-            }).then((data) => {
-                if (!data || String(data.brukerId) !== String(id) || !Array.isArray(data.moter)) return false;
-                data.hentetMs = Date.now();
-                return skriv(id + ':moter', data);
-            }).catch(() => false).finally(() => { henter = null; });
-            return henter;
-        }
+        const ikkeBoks = document.getElementById('uten-nett-ikke-lagret');
+        const TA = tekster(ikkeBoks);
+        tegnIkkeLagret(ikkeBoks, id, TA);
+        const send = () => sendKo(id, () => tegnIkkeLagret(ikkeBoks, id, TA));
 
         /** Skallet og filene det bruker. Aldri lenker (a[href]): de kan være personlige sider. */
         async function lagreSkall() {
@@ -183,9 +358,9 @@
         }
 
         function visStatus() {
-            if (!status || status.hasAttribute('data-skjult')) return;
+            if (!status) return;
             const data = les(id + ':moter');
-            const mote = data && data.moter.find((m) => m.id === moteId);
+            const mote = data && Array.isArray(data.moter) ? data.moter.find((m) => m.id === moteId) : null;
             if (!mote || mote.planSkjult) {
                 status.hidden = true;
                 return;
@@ -196,37 +371,58 @@
 
         const data = les(id + ':moter');
         const gammel = !data || !(Date.now() - (data.hentetMs || 0) < HENT_HVER_MS);
-        const hentet = moteId > 0 || gammel ? hent() : Promise.resolve(true);
+        const hentet = moteId > 0 || gammel ? hentData(id) : Promise.resolve('ok');
+        hentet.then(send);
         Promise.all([hentet, lagreSkall(), sw]).then((r) => {
             if (r[1] && r[2]) visStatus();
         });
         window.addEventListener('online', () => {
-            Promise.all([hent(), lagreSkall()]).then(visStatus);
+            hentData(id).then(send);
+            lagreSkall().then(visStatus);
         });
         return;
     }
 
     // ----------------------------------------------------------------- skall
     if (modus !== 'skall') return;
-    let T = {};
-    try { T = JSON.parse(skript.getAttribute('data-tekster') || '{}'); } catch (e) { T = {}; }
-
-    function el(tag, egenskaper, ...barn) {
-        const e = document.createElement(tag);
-        for (const [n, v] of Object.entries(egenskaper || {})) {
-            if (v == null || v === false) continue;
-            if (n === 'tekst') e.textContent = v;
-            else e.setAttribute(n, v === true ? '' : v);
-        }
-        for (const b of barn) if (b) e.appendChild(b);
-        return e;
-    }
-
+    const T = tekster(skript);
     const id = les('sist');
-    const data = id ? les(id + ':moter') : null;
-    const moter = data && Array.isArray(data.moter) ? data.moter : [];
     const innhold = document.getElementById('un-innhold');
     const banner = document.getElementById('un-banner');
+    const ikkeBoks = document.getElementById('un-ikke-lagret');
+    let visesMote = 0;
+    let navigerer = false;
+    /** Notater som er skrevet, men ikke lagret i køen ennå (de 400 ms etter siste tastetrykk). */
+    const ventende = new Map();
+
+    function lagreNa(nokkel) {
+        const v = ventende.get(nokkel);
+        if (!v) return;
+        clearTimeout(v.tidtaker);
+        ventende.delete(nokkel);
+        if (leggIKo(id, v.moteId, v.punktId, v.felt.value)) v.status.textContent = T.lagretLokalt || '';
+    }
+    function lagreAlle() {
+        for (const nokkel of Array.from(ventende.keys())) lagreNa(nokkel);
+    }
+    window.addEventListener('pagehide', lagreAlle);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lagreAlle(); });
+
+    /** Et tekstfelt for et notat: det som venter i køen, ellers det som er lagret. */
+    function notatFelt(mote, punktId, feltId, plassholder) {
+        const venterHer = id ? iKo(id, mote.id, punktId) : null;
+        const felt = el('textarea', { id: feltId, rows: '2', placeholder: plassholder, 'data-punkt': punktId == null ? '' : String(punktId) });
+        felt.value = venterHer ? venterHer.tekst : punktId == null ? mote.mittMoteNotat || '' : (mote.mineNotater || {})[punktId] || '';
+        const status = el('p', { class: 'hjelpetekst un-status', 'aria-live': 'polite', tekst: venterHer ? T.lagretLokalt : '' });
+        const nokkel = mote.id + ':' + (punktId == null ? '' : punktId);
+        felt.addEventListener('input', () => {
+            if (!id) return;
+            const forrige = ventende.get(nokkel);
+            if (forrige) clearTimeout(forrige.tidtaker);
+            ventende.set(nokkel, { moteId: mote.id, punktId: punktId, felt: felt, status: status, tidtaker: setTimeout(() => lagreNa(nokkel), LAGRE_ETTER_MS) });
+        });
+        return { felt: felt, status: status };
+    }
 
     function minutter(n) {
         return String(T.minutter || '{n}').replace('{n}', n);
@@ -239,13 +435,12 @@
             const li = el('li', { class: 'mote-rad' + (bolk ? ' punkt-bolk' : p.bolkId ? ' punkt-i-bolk' : ''), id: 'punkt-' + p.id });
             li.style.flexDirection = 'column';
             li.style.alignItems = 'stretch';
-            const hode = el('div', {},
+            li.appendChild(el('div', {},
                 p.start ? el('span', { class: 'punkt-klokke', tekst: p.start }) : null,
                 p.varighetMin && !bolk ? el('span', { class: 'tag', tekst: minutter(p.varighetMin) }) : null,
                 bolk ? null : el('span', { class: 'tag', tekst: p.typeNavn }),
                 el('div', { class: 'mote-dato', tekst: p.tittel }),
-                p.notat ? el('div', { class: 'hjelpetekst', tekst: p.notat }) : null);
-            li.appendChild(hode);
+                p.notat ? el('div', { class: 'hjelpetekst', tekst: p.notat }) : null));
             const delte = (mote.delteNotater || {})[p.id] || [];
             if (delte.length) {
                 const d = el('ul', { class: 'delte-notater', 'aria-label': T.delteMedDeg });
@@ -256,12 +451,9 @@
                 }
                 li.appendChild(d);
             }
-            const mitt = (mote.mineNotater || {})[p.id];
-            if (mitt) {
-                li.appendChild(el('div', { class: 'mitt-notat' },
-                    el('div', { class: 'mitt-notat-hode' }, el('span', { class: 'mitt-notat-tittel', tekst: T.mittNotat })),
-                    el('p', { class: 'mitt-notat-tekst', tekst: mitt })));
-            }
+            const f = notatFelt(mote, p.id, 'un-notat-' + p.id, T.mittNotatPunkt);
+            li.appendChild(el('div', { class: 'mitt-notat punkt-notat-skjema' },
+                el('label', { for: 'un-notat-' + p.id, class: 'mitt-notat-tittel', tekst: T.mittNotat }), f.felt, f.status));
             ul.appendChild(li);
         }
         return ul;
@@ -276,22 +468,24 @@
     }
 
     function tegnMote(mote) {
-        const topp = el('div', { class: 'kort' },
+        innhold.appendChild(el('div', { class: 'kort' },
             el('h2', {}, document.createTextNode((mote.tittel || dato(mote.dato)) + ' '), el('span', { class: 'mote-tid', tekst: mote.tid })),
             mote.tittel ? el('p', { class: 'undertekst', tekst: dato(mote.dato) }) : null,
-            mote.info ? el('div', { class: 'plan-info' }, el('strong', { class: 'plan-info-tittel', tekst: T.info }), el('p', { tekst: mote.info })) : null);
-        innhold.appendChild(topp);
+            mote.info ? el('div', { class: 'plan-info' }, el('strong', { class: 'plan-info-tittel', tekst: T.info }), el('p', { tekst: mote.info })) : null));
         if (mote.ovelse) {
             const tid = (mote.ovelse.dato !== mote.dato ? dato(mote.ovelse.dato) + ' · ' : '') + (mote.ovelse.tid || '');
             innhold.appendChild(planKort(mote, T.ovelse, tid, mote.ovelse.punkter || []));
         }
         innhold.appendChild(planKort(mote, T.kjoreplan, '', mote.punkter || []));
-        if (mote.mittMoteNotat) {
-            innhold.appendChild(el('div', { class: 'kort' }, el('h2', { tekst: T.mineNotater }), el('p', { class: 'mitt-notat-tekst', tekst: mote.mittMoteNotat })));
+        if (!mote.planSkjult) {
+            const f = notatFelt(mote, null, 'un-mote-notat', T.notatPlassholder);
+            f.felt.rows = 4;
+            innhold.appendChild(el('div', { class: 'kort punkt-notat-skjema' },
+                el('h2', {}, el('label', { for: 'un-mote-notat', tekst: T.mineNotater })), f.felt, f.status));
         }
     }
 
-    function tegnListe() {
+    function tegnListe(moter) {
         const kort = el('div', { class: 'kort' }, el('h2', { tekst: T.lagredeMoter }));
         if (!moter.length) {
             kort.appendChild(el('div', { class: 'tom-tilstand', tekst: T.ingenMoter }));
@@ -309,23 +503,91 @@
     }
 
     function tegn() {
+        const data = id ? les(id + ':moter') : null;
+        const moter = data && Array.isArray(data.moter) ? data.moter : [];
         innhold.textContent = '';
         if (data && data.hentet) {
             banner.textContent = String(T.banner || '').replace('{tid}', tidspunkt(data.hentet));
             banner.hidden = false;
         }
+        if (id) tegnIkkeLagret(ikkeBoks, id, T);
         const sti = location.pathname.slice(base.length);
         const treff = sti.match(/^\/mote\/(\d+)(\/|$)/);
         const onsket = treff ? Number(treff[1]) : Number(new URLSearchParams(location.search).get('mote')) || 0;
         const mote = onsket ? moter.find((m) => m.id === onsket) : null;
         if (mote) {
+            visesMote = mote.id;
             if (mote.tittel) document.title = mote.tittel + ' – ' + (T.tittel || '');
             tegnMote(mote);
             return;
         }
         if (onsket) innhold.appendChild(el('p', { class: 'melding', tekst: T.ikkeLagret }));
-        tegnListe();
+        tegnListe(moter);
+    }
+
+    /** Et notat er sendt: «Sendt», eller at begge tekstene er tatt vare på. Feltet får serverens tekst når ingen skriver i det. */
+    function vedSvar(e, svar) {
+        if (svar.ikkeLagret) {
+            tegnIkkeLagret(ikkeBoks, id, T);
+        }
+        if (e.moteId !== visesMote) return;
+        const felt = document.getElementById(e.punktId == null ? 'un-mote-notat' : 'un-notat-' + e.punktId);
+        if (!felt) return;
+        const status = felt.parentNode.querySelector('.un-status');
+        if (svar.ikkeLagret) {
+            if (status) status.textContent = '';
+            return;
+        }
+        if (status) status.textContent = svar.slattSammen ? T.slattSammen : T.sendt;
+        const nokkel = e.moteId + ':' + (e.punktId == null ? '' : e.punktId);
+        if (document.activeElement !== felt && !ventende.has(nokkel) && !iKo(id, e.moteId, e.punktId)) felt.value = svar.tekst || '';
+    }
+
+    function visLoggInn() {
+        if (document.getElementById('un-logg-inn')) return;
+        const p = el('p', { class: 'melding', id: 'un-logg-inn' }, el('a', { href: base + '/logg-inn', tekst: T.loggInn }));
+        banner.parentNode.insertBefore(p, banner.nextSibling);
+    }
+
+    /** Den ekte siden, høyst én gang i halvminuttet: en server som svarer på data, men ikke på sider, gir ingen løkke. */
+    function gaTilEkte() {
+        try {
+            if (Date.now() - Number(sessionStorage.getItem(P + 'lastet') || 0) < LAST_PA_NYTT_MS) return;
+            sessionStorage.setItem(P + 'lastet', String(Date.now()));
+        } catch (e) {
+            return;
+        }
+        lagreAlle();
+        navigerer = true;
+        if (location.pathname === base + '/uten-nett') {
+            const m = Number(new URLSearchParams(location.search).get('mote')) || 0;
+            location.replace(m ? base + '/mote/' + m : base + '/');
+        } else {
+            location.reload();
+        }
+    }
+
+    let tikker = false;
+    async function tikk() {
+        if (navigerer || tikker) return;
+        tikker = true;
+        try {
+            if (id) {
+                lagreAlle();
+                const r = await sendKo(id, vedSvar);
+                if (r === 'nett') return;
+                if (r === 'logginn') visLoggInn();
+            }
+            const h = await hentData(id);
+            if (h === 'ok' || h === 'annen') gaTilEkte();
+            else if (h === 'logginn') visLoggInn();
+        } finally {
+            tikker = false;
+        }
     }
 
     tegn();
+    tikk();
+    setInterval(tikk, SEND_HVER_MS);
+    window.addEventListener('online', tikk);
 })();

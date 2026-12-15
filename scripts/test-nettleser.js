@@ -24,6 +24,8 @@ const meetingsRepo = require('../src/repos/meetings');
 const staffingRolesRepo = require('../src/repos/staffingRoles');
 const sangerRepo = require('../src/repos/sanger');
 const vedleggRepo = require('../src/repos/kjoreplanVedlegg');
+const punktNotaterRepo = require('../src/repos/punktNotater');
+const moteNotaterRepo = require('../src/repos/moteNotater');
 const { iDag } = require('../src/helpers');
 const nb = require('../locales/nb.json');
 const { lagTeller, ventPaaServer, startServer } = require('./testhjelp');
@@ -148,78 +150,193 @@ async function loggInn(side, basis, o, nokkel) {
  * Gir serveren som går etterpå (den stoppes og startes igjen på samme port).
  */
 async function kjorUtenNett(nettleser, basis, port, o, server, konsollfeil) {
-    const { tilgjengelighetsfunn } = require('./test-crawl');
-    const P = `showflow-uten-nett:${o.B}:`;
-    const forTekst = (nokkel) => nb[nokkel].split('{tid}')[0];
-    await staffingRolesRepo.opprett(o.tenantId, 'Uten nett-lyd');
-    const lyd = (await staffingRolesRepo.hentAlle(o.tenantId)).find((r) => r.navn === 'Uten nett-lyd').id;
-    const unMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '18:00', tittel: 'Uten nett-møte', notat: 'Kom tidlig' });
-    for (const [tittel, varighetMin] of [['Første', 5], ['Andre', 10], ['Tredje', 30], ['Slettes', 5]]) {
-        await meetingsRepo.leggTilPunkt(o.tenantId, unMote, { tittel, type: 'annet', varighetMin });
+    // Stopper testen her med en feil, må serveren den har startet på nytt, også stoppes: kjor() kjenner bare den gamle.
+    try {
+        const { tilgjengelighetsfunn } = require('./test-crawl');
+        const P = `showflow-uten-nett:${o.B}:`;
+        const forTekst = (nokkel) => nb[nokkel].split('{tid}')[0];
+        await staffingRolesRepo.opprett(o.tenantId, 'Uten nett-lyd');
+        const lyd = (await staffingRolesRepo.hentAlle(o.tenantId)).find((r) => r.navn === 'Uten nett-lyd').id;
+        const unMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '18:00', tittel: 'Uten nett-møte', notat: 'Kom tidlig' });
+        for (const [tittel, varighetMin] of [['Første', 5], ['Andre', 10], ['Tredje', 30], ['Slettes', 5]]) {
+            await meetingsRepo.leggTilPunkt(o.tenantId, unMote, { tittel, type: 'annet', varighetMin });
+        }
+        await meetingsRepo.settTildelinger(o.tenantId, unMote, [{ roleId: lyd, userId: o.medlem }]);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
+        const MOTE = `${basis}${o.B}/mote/${unMote}`;
+
+        const k = await nettleser.newContext();
+        const side = await k.newPage();
+        side.on('pageerror', (f) => konsollfeil.push(`uten nett: ${f.message}`));
+        await loggInn(side, basis, o, 'medlem');
+        /** Det som er lagret på enheten for organisasjonen: { nøkkel: verdi }. */
+        const lagret = () => side.evaluate((p) => Object.fromEntries(Object.keys(localStorage).filter((n) => n.startsWith(p)).map((n) => [n.slice(p.length), localStorage.getItem(n)])), P);
+        const lagretMote = async () => {
+            const alt = await lagret();
+            const data = alt[`${o.medlem}:moter`] ? JSON.parse(alt[`${o.medlem}:moter`]) : null;
+            return data ? data.moter.find((m) => m.id === unMote) || null : null;
+        };
+
+        // ---------------------------------------------------------------
+        overskrift('Notater uten nett (v1.107): lagret på enheten, og skallet');
+        // ---------------------------------------------------------------
+        await side.goto(MOTE);
+        const klar = await side.waitForFunction((t) => { const e = document.getElementById('uten-nett-status'); return e && !e.hidden && e.textContent.startsWith(t); },
+            forTekst('utenNett.klar'), { timeout: 15000 }).then(() => true, () => false);
+        sjekk('møtesiden sier «Klar uten nett» når møtet er lagret på enheten', klar, true);
+        await bilde(side, 'uten-nett-klar');
+        const m = await lagretMote();
+        sjekk('...møtet med punktene ligger i nettleseren', m && m.punkter.map((p) => p.tittel), ['Første', 'Andre', 'Tredje', 'Slettes']);
+        const skall = await side.evaluate(async (base) => (await caches.has('uten-nett-1')) && !!(await (await caches.open('uten-nett-1')).match(base + '/uten-nett')), o.B);
+        sjekk('...og skallet ligger i service workerens lager', skall, true);
+        sjekk('...og service workeren er aktiv (neste side går gjennom den)', await side.evaluate(async () => !!((await navigator.serviceWorker.getRegistration()) || {}).active), true);
+
+        await server.stopp();
+        await k.setOffline(true);
+        await side.goto(MOTE).catch(() => null);
+        const tegnet = await side.waitForFunction(() => /Andre/.test(document.getElementById('un-innhold') ? document.getElementById('un-innhold').textContent : ''), null, { timeout: 10000 }).then(() => true, () => false);
+        sjekk('uten nett: møtesiden blir skallet, med punktene fra enheten', [tegnet, await side.evaluate(() => [...document.querySelectorAll('#un-innhold .mote-dato')].map((e) => e.textContent))],
+            [true, ['Første', 'Andre', 'Tredje', 'Slettes']]);
+        sjekk('...og banneret sier hvor gammel kjøreplanen er', await side.evaluate((t) => { const b = document.getElementById('un-banner'); return !!b && !b.hidden && b.textContent.startsWith(t); }, forTekst('utenNett.banner')), true);
+        sjekk('...med landemerker, ledetekster og en vei tilbake', tilgjengelighetsfunn(await side.content()), []);
+        await bilde(side, 'uten-nett-mote');
+        await side.goto(`${basis}${o.B}/`).catch(() => null);
+        const liste = await side.waitForSelector(`#un-innhold a[href$="/mote/${unMote}"]`, { timeout: 10000 }).then(() => true, () => false);
+        sjekk('forsiden uten nett: lista over lagrede møter', liste, true);
+        await bilde(side, 'uten-nett-liste');
+        if (liste) {
+            await side.click(`#un-innhold a[href$="/mote/${unMote}"]`);
+            const apnet = await side.waitForFunction(() => /Tredje/.test(document.getElementById('un-innhold').textContent), null, { timeout: 10000 }).then(() => true, () => false);
+            sjekk('...et trykk på møtet åpner det', apnet, true);
+        }
+        server = await startPaPort(port);
+        await k.setOffline(false);
+        const tilbake = await side.waitForSelector('#uten-nett-status', { state: 'attached', timeout: 20000 }).then(() => true, () => false);
+        sjekk('nettet tilbake: skallet laster den ekte møtesiden', [tilbake, new URL(side.url()).pathname], [true, `${o.B}/mote/${unMote}`]);
+
+        await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [unMote]);
+        await side.goto(MOTE);
+        const skjultLagret = await ventPa(async () => { const mm = await lagretMote(); return mm && mm.planSkjult ? mm : null; }, 10000);
+        sjekk('kjøreplanen blir et utkast: neste henting tar punktene bort fra enheten',
+            [!!skjultLagret, skjultLagret && skjultLagret.punkter.length, JSON.stringify(await lagret()).includes('Tredje')], [true, 0, false]);
+        const klarForUtkast = await side.waitForFunction(() => { const e = document.getElementById('uten-nett-status'); return !!e && !e.hidden; }, null, { timeout: 3000 }).then(() => true, () => false);
+        sjekk('...og møtesiden sier ikke «Klar uten nett» om en kjøreplan medlemmet ikke får se', klarForUtkast, false);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
+
+        await side.goto(`${basis}${o.B}/logg-ut`);
+        await side.waitForLoadState('load');
+        sjekk('utlogging: ingenting lagret for uten nett igjen', await ventPa(async () => Object.keys(await lagret()).length === 0, 5000), true);
+
+        // ---------------------------------------------------------------
+        overskrift('Notater uten nett (v1.107): skrive og sende');
+        // ---------------------------------------------------------------
+        const feilFor = konsollfeil.length;
+        const punkt = Object.fromEntries((await meetingsRepo.finn(o.tenantId, unMote)).kjoreplan.map((p) => [p.tittel, p.id]));
+        const notatIDb = async (pid) => ((await pool.query('SELECT notat FROM punkt_notater WHERE user_id = ? AND kjoreplan_item_id = ?', [o.medlem, pid]))[0][0] || {}).notat || null;
+        const ko = async () => JSON.parse((await lagret())[`${o.medlem}:ko`] || '[]');
+        const felt = (tittel) => `#punkt-${punkt[tittel]} textarea`;
+        await loggInn(side, basis, o, 'medlem');
+        await side.goto(MOTE);
+        await side.waitForFunction(() => { const e = document.getElementById('uten-nett-status'); return e && !e.hidden; }, null, { timeout: 15000 }).catch(() => null);
+        await server.stopp();
+        await k.setOffline(true);
+        await side.goto(MOTE).catch(() => null);
+        const harFelt = await side.waitForSelector(felt('Andre'), { timeout: 10000 }).then(() => true, () => false);
+        sjekk('uten nett: «Mitt notat» er et tekstfelt på hvert punkt', harFelt, true);
+        if (!harFelt) {
+            server = await startPaPort(port);
+            await k.close();
+            return server;
+        }
+        await side.fill(felt('Andre'), 'Ipad-notat');
+        const lokalt = await side.waitForFunction(([sel, t]) => { const e = document.querySelector(sel); return e && e.textContent === t; },
+            [`#punkt-${punkt.Andre} .un-status`, nb['utenNett.lagretLokalt']], { timeout: 3000 }).then(() => true, () => false);
+        sjekk('...skrevet på «Andre»: «Lagret på enheten – sendes når nettet er tilbake»', lokalt, true);
+        await side.reload().catch(() => null);
+        await side.waitForSelector(felt('Andre'), { timeout: 10000 }).catch(() => null);
+        sjekk('...siden lastet på nytt uten nett: teksten står', await side.inputValue(felt('Andre')).catch(() => null), 'Ipad-notat');
+        await side.fill(felt('Andre'), 'x');
+        await vent(600);
+        await side.fill(felt('Andre'), 'Ipad-notat 2');
+        await vent(600);
+        sjekk('...endret to ganger: ett notat i køen for punktet, med teksten det startet fra',
+            (await ko()).filter((e) => e.punktId === punkt.Andre).map((e) => [e.moteId, e.fra, e.tekst]), [[unMote, '', 'Ipad-notat 2']]);
+        // Samtidig, på telefonen (rett i databasen, serveren er nede): det samme notatet endres der.
+        await punktNotaterRepo.settNotat(o.tenantId, o.medlem, punkt['Første'], 'Fra telefonen', { meetingId: unMote });
+        await side.fill(felt('Første'), 'Fra ipaden');
+        await side.fill(felt('Slettes'), 'Til et punkt som slettes');
+        await side.fill('#un-mote-notat', 'Batterier uten nett');
+        await vent(600);
+        await bilde(side, 'uten-nett-skriver');
+        await meetingsRepo.slettPunkt(o.tenantId, unMote, punkt.Slettes);
+        server = await startPaPort(port);
+        await k.setOffline(false);
+        const fram = await ventPa(async () => (await notatIDb(punkt.Andre)) === 'Ipad-notat 2', 20000);
+        sjekk('nettet tilbake: notatet på «Andre» kommer i databasen (innen 20 s), uten «Skrevet uten nett»', [!!fram, await notatIDb(punkt.Andre)], [true, 'Ipad-notat 2']);
+        const forste = (await ventPa(async () => { const n = await notatIDb(punkt['Første']); return n && n.endsWith('Fra ipaden') ? n : null; }, 10000)) || '';
+        sjekk('...«Første» var endret på telefonen: begge tekstene, med «Skrevet uten nett» mellom',
+            [forste.startsWith('Fra telefonen'), forste.includes(nb['utenNett.skrevetUtenNett'].split('{tid}')[0]), forste.endsWith('Fra ipaden')], [true, true, true]);
+        sjekk('...notatet for hele møtet også', await ventPa(async () => (await moteNotaterRepo.hent(o.medlem, unMote)) === 'Batterier uten nett', 5000), true);
+        const ekte = await side.waitForSelector('#uten-nett-status', { state: 'attached', timeout: 15000 }).then(() => true, () => false);
+        sjekk('...og skallet laster den ekte møtesiden', [ekte, new URL(side.url()).pathname], [true, `${o.B}/mote/${unMote}`]);
+        const ikke = await side.waitForFunction(() => {
+            const b = document.getElementById('uten-nett-ikke-lagret');
+            return b && !b.hidden ? [...b.querySelectorAll('textarea')].map((f) => f.value) : null;
+        }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => null);
+        sjekk('notatet på punktet som ble slettet: under «Kunne ikke lagres» på møtesiden, med teksten', ikke, ['Til et punkt som slettes']);
+        sjekk('...med tilgjengelige felt og knapper', tilgjengelighetsfunn(await side.content()), []);
+        await bilde(side, 'uten-nett-ikke-lagret');
+        if (ikke) await side.click('#uten-nett-ikke-lagret button');
+        sjekk('...«Fjern» tar det bort', [await side.evaluate(() => (document.getElementById('uten-nett-ikke-lagret') || {}).hidden),
+            JSON.parse((await lagret())[`${o.medlem}:ikkeLagret`] || '[]').length], [true, 0]);
+        sjekk('...og køen er tom', (await ko()).length, 0);
+
+        // Innloggingen går ut mens notater venter: køen står gjennom «Logg ut», og sendes når samme person logger inn igjen.
+        await side.route('**/notat/synk', (r) => r.abort());
+        await server.stopp();
+        await k.setOffline(true);
+        await side.goto(MOTE).catch(() => null);
+        await side.waitForSelector(felt('Tredje'), { timeout: 10000 }).catch(() => null);
+        await side.fill(felt('Tredje'), 'Sendes etter ny innlogging').catch(() => null);
+        await vent(600);
+        server = await startPaPort(port);
+        await k.setOffline(false);
+        await vent(2000);
+        sjekk('sendingen feiler i nettet: notatet står i køen', (await ko()).map((e) => e.tekst), ['Sendes etter ny innlogging']);
+        await side.goto(`${basis}${o.B}/logg-ut`);
+        await side.waitForLoadState('load');
+        await vent(500);
+        const etterUt = await lagret();
+        sjekk('...«Logg ut»: møtene er borte fra enheten, men køen står',
+            [Object.keys(etterUt).some((n) => n.endsWith(':moter')), JSON.parse(etterUt[`${o.medlem}:ko`] || '[]').map((e) => e.tekst)], [false, ['Sendes etter ny innlogging']]);
+        await side.unroute('**/notat/synk');
+        await loggInn(side, basis, o, 'medlem');
+        sjekk('...logget inn igjen: notatet sendes (med et nytt token)', !!(await ventPa(async () => (await notatIDb(punkt.Tredje)) === 'Sendes etter ny innlogging', 10000)), true);
+        sjekk('...og køen er tom', !!(await ventPa(async () => (await ko()).length === 0, 5000)), true);
+
+        // CSRF-tokenet i lagringen er byttet (en ny økt): 403, nytt token fra /uten-nett/data, og notatet sendes likevel.
+        // Forsiden henter ikke møtene på nytt når de er ferske, så det er sendingen selv som må hente tokenet.
+        const leggInn = (ko, csrf) => side.evaluate(([p, id, liste, nytt]) => {
+            const d = JSON.parse(localStorage.getItem(p + id + ':moter'));
+            if (nytt) d.csrf = nytt;
+            localStorage.setItem(p + id + ':moter', JSON.stringify(d));
+            localStorage.setItem(p + id + ':ko', JSON.stringify(liste));
+        }, [P, String(o.medlem), ko, csrf]);
+        await leggInn([{ moteId: unMote, punktId: punkt.Tredje, fra: 'Sendes etter ny innlogging', tekst: 'Etter nytt token', skrevet: Date.now() }], 'utdatert');
+        await side.goto(`${basis}${o.B}/`);
+        sjekk('utdatert CSRF-token: nytt token hentes, og notatet sendes', !!(await ventPa(async () => (await notatIDb(punkt.Tredje)) === 'Etter nytt token', 10000)), true);
+        // En sammenslått tekst lengre enn 5000 tegn: serveren tar ikke imot den, og notatet legges under «Kunne ikke lagres».
+        await leggInn([{ moteId: unMote, punktId: punkt.Tredje, fra: 'Noe annet', tekst: 'x'.repeat(4990), skrevet: Date.now() }]);
+        await side.goto(`${basis}${o.B}/`);
+        const forLang = await ventPa(async () => { const l = JSON.parse((await lagret())[`${o.medlem}:ikkeLagret`] || '[]'); return l.length ? l.map((e) => e.tekst.length) : null; }, 10000);
+        sjekk('for lang sammen med serverens tekst: under «Kunne ikke lagres», serverens tekst står', [forLang, (await ko()).length, await notatIDb(punkt.Tredje)], [[4990], 0, 'Etter nytt token']);
+        sjekk('ingen feil i skriptene mens det skrives og sendes', konsollfeil.slice(feilFor), []);
+        await k.close();
+        return server;
+    } catch (feil) {
+        await server.stopp().catch(() => {});
+        throw feil;
     }
-    await meetingsRepo.settTildelinger(o.tenantId, unMote, [{ roleId: lyd, userId: o.medlem }]);
-    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
-    const MOTE = `${basis}${o.B}/mote/${unMote}`;
-
-    const k = await nettleser.newContext();
-    const side = await k.newPage();
-    side.on('pageerror', (f) => konsollfeil.push(`uten nett: ${f.message}`));
-    await loggInn(side, basis, o, 'medlem');
-    /** Det som er lagret på enheten for organisasjonen: { nøkkel: verdi }. */
-    const lagret = () => side.evaluate((p) => Object.fromEntries(Object.keys(localStorage).filter((n) => n.startsWith(p)).map((n) => [n.slice(p.length), localStorage.getItem(n)])), P);
-    const lagretMote = async () => {
-        const alt = await lagret();
-        const data = alt[`${o.medlem}:moter`] ? JSON.parse(alt[`${o.medlem}:moter`]) : null;
-        return data ? data.moter.find((m) => m.id === unMote) || null : null;
-    };
-
-    // ---------------------------------------------------------------
-    overskrift('Notater uten nett (v1.107): lagret på enheten, og skallet');
-    // ---------------------------------------------------------------
-    await side.goto(MOTE);
-    const klar = await side.waitForFunction((t) => { const e = document.getElementById('uten-nett-status'); return e && !e.hidden && e.textContent.startsWith(t); },
-        forTekst('utenNett.klar'), { timeout: 15000 }).then(() => true, () => false);
-    sjekk('møtesiden sier «Klar uten nett» når møtet er lagret på enheten', klar, true);
-    await bilde(side, 'uten-nett-klar');
-    const m = await lagretMote();
-    sjekk('...møtet med punktene ligger i nettleseren', m && m.punkter.map((p) => p.tittel), ['Første', 'Andre', 'Tredje', 'Slettes']);
-    const skall = await side.evaluate(async (base) => (await caches.has('uten-nett-1')) && !!(await (await caches.open('uten-nett-1')).match(base + '/uten-nett')), o.B);
-    sjekk('...og skallet ligger i service workerens lager', skall, true);
-    sjekk('...og service workeren er aktiv (neste side går gjennom den)', await side.evaluate(async () => !!((await navigator.serviceWorker.getRegistration()) || {}).active), true);
-
-    await server.stopp();
-    await k.setOffline(true);
-    await side.goto(MOTE).catch(() => null);
-    const tegnet = await side.waitForFunction(() => /Andre/.test(document.getElementById('un-innhold') ? document.getElementById('un-innhold').textContent : ''), null, { timeout: 10000 }).then(() => true, () => false);
-    sjekk('uten nett: møtesiden blir skallet, med punktene fra enheten', [tegnet, await side.evaluate(() => [...document.querySelectorAll('#un-innhold .mote-dato')].map((e) => e.textContent))],
-        [true, ['Første', 'Andre', 'Tredje', 'Slettes']]);
-    sjekk('...og banneret sier hvor gammel kjøreplanen er', await side.evaluate((t) => { const b = document.getElementById('un-banner'); return !b.hidden && b.textContent.startsWith(t); }, forTekst('utenNett.banner')), true);
-    sjekk('...med landemerker, ledetekster og en vei tilbake', tilgjengelighetsfunn(await side.content()), []);
-    await bilde(side, 'uten-nett-mote');
-    await side.goto(`${basis}${o.B}/`).catch(() => null);
-    const liste = await side.waitForSelector(`#un-innhold a[href$="/mote/${unMote}"]`, { timeout: 10000 }).then(() => true, () => false);
-    sjekk('forsiden uten nett: lista over lagrede møter', liste, true);
-    await bilde(side, 'uten-nett-liste');
-    if (liste) {
-        await side.click(`#un-innhold a[href$="/mote/${unMote}"]`);
-        const apnet = await side.waitForFunction(() => /Tredje/.test(document.getElementById('un-innhold').textContent), null, { timeout: 10000 }).then(() => true, () => false);
-        sjekk('...et trykk på møtet åpner det', apnet, true);
-    }
-    server = await startPaPort(port);
-    await k.setOffline(false);
-
-    await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [unMote]);
-    await side.goto(MOTE);
-    const skjultLagret = await ventPa(async () => { const mm = await lagretMote(); return mm && mm.planSkjult ? mm : null; }, 10000);
-    sjekk('kjøreplanen blir et utkast: neste henting tar punktene bort fra enheten',
-        [!!skjultLagret, skjultLagret && skjultLagret.punkter.length, JSON.stringify(await lagret()).includes('Tredje')], [true, 0, false]);
-    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
-
-    await side.goto(`${basis}${o.B}/logg-ut`);
-    await side.waitForLoadState('load');
-    sjekk('utlogging: ingenting lagret for uten nett igjen', await ventPa(async () => Object.keys(await lagret()).length === 0, 5000), true);
-    await k.close();
-    return server;
 }
 
 async function kjor(chromium, o) {

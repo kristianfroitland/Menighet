@@ -24,11 +24,15 @@
         <h2><%= mote.tittel || formaterDato(mote.dato, t) %> <span class="mote-tid"><%= mote.tid %></span></h2>
         <% if (mote.tittel) { %><p class="undertekst" style="margin:0 0 0.75rem;"><%= formaterDato(mote.dato, t) %></p><% } %>
         <%- include('partials/planInfo', { tekst: mote.notat }) %>
-        <%# «Klar uten nett» (v1.107, public/uten-nett.js): vises når møtet er lagret på enheten. Står også når planen er skjult
-            (data-skjult, aldri vist), for den sier at dette er en møteside: møtet hentes da på nytt, og et utkast tar punktene
-            bort fra enheten. %>
+        <%# «Klar uten nett» (v1.107, public/uten-nett.js): vises når møtet er lagret på enheten med kjøreplanen. Står også når
+            planen er skjult (skriptet viser den ikke da), for den sier at dette er en møteside: møtet hentes da på nytt, og et
+            utkast tar punktene bort fra enheten. %>
         <% if (harModul(tenant, 'kjoreplan')) { %>
-            <p id="uten-nett-status" class="hjelpetekst" style="margin:0 0 0.6rem;" data-mote-id="<%= mote.id %>" data-tekst="<%= t('utenNett.klar') %>"<% if (mote.planSkjult) { %> data-skjult<% } %> hidden></p>
+            <p id="uten-nett-status" class="hjelpetekst" style="margin:0 0 0.6rem;" data-mote-id="<%= mote.id %>" data-tekst="<%= t('utenNett.klar') %>" hidden></p>
+            <%# Notater skrevet uten nett som serveren ikke tok imot (punktet er borte, for lang tekst): uten-nett.js fyller
+                den med teksten i et skrivebeskyttet felt og «Fjern». Alle personens, ikke bare dette møtets: et slettet møte
+                har ingen side å vise dem på. %>
+            <div id="uten-nett-ikke-lagret" hidden data-tekster="<%= JSON.stringify({ kunneIkkeLagres: t('utenNett.kunneIkkeLagres'), fjern: t('utenNett.fjern') }) %>"></div>
         <% } %>
         <%
             /* Hovedknappen etter rolle (v1.84): den som står i en musikerrolle (Innstillinger → Roller), får notestativet
