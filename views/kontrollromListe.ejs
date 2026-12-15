@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: t('kontrollrom.tittel') + ' – ' + tenant.settings.siteNavn, manifest: tenant.basePath + '/kontrollrom/manifest.webmanifest' }) %>
+<%- include('partials/head', { tittel: t('kontrollrom.tittel') + ' – ' + tenant.settings.siteNavn, manifest: tenant.basePath + '/kontrollrom/manifest.webmanifest', utenNettAv: true }) %>
 </head>
 <%# Kontrollrommets startside (v1.72): appen åpner her. Service workeren tar vare på den, og skriptet merker møtene
     som er lagret på maskinen, så det er lett å se hva som kan styres uten nett. %>

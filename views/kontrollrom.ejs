@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
 <head>
-<%- include('partials/head', { tittel: t('kontrollrom.tittel') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)), manifest: tenant.basePath + '/kontrollrom/manifest.webmanifest' }) %>
+<%- include('partials/head', { tittel: t('kontrollrom.tittel') + ' – ' + (mote.tittel || formaterDato(mote.dato, t)), manifest: tenant.basePath + '/kontrollrom/manifest.webmanifest', utenNettAv: true }) %>
 </head>
 <%# Kontrollrommet (v1.72). Siden er bare et skall: public/kontrollrom.js henter møtet, tegner det og husker det på
     maskinen. Ingenting personlig eller hemmelig her (heller ikke CSRF), for service workeren tar vare på siden. %>

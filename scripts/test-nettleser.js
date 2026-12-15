@@ -60,7 +60,8 @@ async function lagOrganisasjon() {
     const tenantId = await tenantsRepo.opprett({ slug, navn: 'Nettlesertest', kalenderDomene: 'test.local', opprettetAv: null });
     const hash = bcrypt.hashSync(PASSORD, 4);
     const o = { tenantId, slug, B: `/t/${slug}` };
-    for (const [nokkel, visNavn, rolle] of [['admin', 'Admin', 'admin'], ['moteleder', 'Møteleder', 'moteleder']]) {
+    // Medlemmet (v1.107) står bare på møtet i «Notater uten nett», så det rører ingen av de andre testene.
+    for (const [nokkel, visNavn, rolle] of [['admin', 'Admin', 'admin'], ['moteleder', 'Møteleder', 'moteleder'], ['medlem', 'Mia Medlem', 'member']]) {
         const u = await usersRepo.opprettInvitasjon(tenantId, { navn: visNavn, epost: `${nokkel}@${slug}.local`, rolle });
         await usersRepo.settPassordOgAktiver(u.id, hash);
         o[nokkel] = u.id;
@@ -141,6 +142,86 @@ async function loggInn(side, basis, o, nokkel) {
     await Promise.all([side.waitForNavigation(), side.click('button[type="submit"]')]);
 }
 
+/**
+ * Notater i kjøreplanen uten nett (v1.107): møtet lagres på enheten når møtesiden åpnes med nett, og uten nett (serveren
+ * stoppet og nettleseren uten nett) sender service workeren møtesiden til skallet, som tegner møtet fra lagringen.
+ * Gir serveren som går etterpå (den stoppes og startes igjen på samme port).
+ */
+async function kjorUtenNett(nettleser, basis, port, o, server, konsollfeil) {
+    const { tilgjengelighetsfunn } = require('./test-crawl');
+    const P = `showflow-uten-nett:${o.B}:`;
+    const forTekst = (nokkel) => nb[nokkel].split('{tid}')[0];
+    await staffingRolesRepo.opprett(o.tenantId, 'Uten nett-lyd');
+    const lyd = (await staffingRolesRepo.hentAlle(o.tenantId)).find((r) => r.navn === 'Uten nett-lyd').id;
+    const unMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '18:00', tittel: 'Uten nett-møte', notat: 'Kom tidlig' });
+    for (const [tittel, varighetMin] of [['Første', 5], ['Andre', 10], ['Tredje', 30], ['Slettes', 5]]) {
+        await meetingsRepo.leggTilPunkt(o.tenantId, unMote, { tittel, type: 'annet', varighetMin });
+    }
+    await meetingsRepo.settTildelinger(o.tenantId, unMote, [{ roleId: lyd, userId: o.medlem }]);
+    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
+    const MOTE = `${basis}${o.B}/mote/${unMote}`;
+
+    const k = await nettleser.newContext();
+    const side = await k.newPage();
+    side.on('pageerror', (f) => konsollfeil.push(`uten nett: ${f.message}`));
+    await loggInn(side, basis, o, 'medlem');
+    /** Det som er lagret på enheten for organisasjonen: { nøkkel: verdi }. */
+    const lagret = () => side.evaluate((p) => Object.fromEntries(Object.keys(localStorage).filter((n) => n.startsWith(p)).map((n) => [n.slice(p.length), localStorage.getItem(n)])), P);
+    const lagretMote = async () => {
+        const alt = await lagret();
+        const data = alt[`${o.medlem}:moter`] ? JSON.parse(alt[`${o.medlem}:moter`]) : null;
+        return data ? data.moter.find((m) => m.id === unMote) || null : null;
+    };
+
+    // ---------------------------------------------------------------
+    overskrift('Notater uten nett (v1.107): lagret på enheten, og skallet');
+    // ---------------------------------------------------------------
+    await side.goto(MOTE);
+    const klar = await side.waitForFunction((t) => { const e = document.getElementById('uten-nett-status'); return e && !e.hidden && e.textContent.startsWith(t); },
+        forTekst('utenNett.klar'), { timeout: 15000 }).then(() => true, () => false);
+    sjekk('møtesiden sier «Klar uten nett» når møtet er lagret på enheten', klar, true);
+    await bilde(side, 'uten-nett-klar');
+    const m = await lagretMote();
+    sjekk('...møtet med punktene ligger i nettleseren', m && m.punkter.map((p) => p.tittel), ['Første', 'Andre', 'Tredje', 'Slettes']);
+    const skall = await side.evaluate(async (base) => (await caches.has('uten-nett-1')) && !!(await (await caches.open('uten-nett-1')).match(base + '/uten-nett')), o.B);
+    sjekk('...og skallet ligger i service workerens lager', skall, true);
+    sjekk('...og service workeren er aktiv (neste side går gjennom den)', await side.evaluate(async () => !!((await navigator.serviceWorker.getRegistration()) || {}).active), true);
+
+    await server.stopp();
+    await k.setOffline(true);
+    await side.goto(MOTE).catch(() => null);
+    const tegnet = await side.waitForFunction(() => /Andre/.test(document.getElementById('un-innhold') ? document.getElementById('un-innhold').textContent : ''), null, { timeout: 10000 }).then(() => true, () => false);
+    sjekk('uten nett: møtesiden blir skallet, med punktene fra enheten', [tegnet, await side.evaluate(() => [...document.querySelectorAll('#un-innhold .mote-dato')].map((e) => e.textContent))],
+        [true, ['Første', 'Andre', 'Tredje', 'Slettes']]);
+    sjekk('...og banneret sier hvor gammel kjøreplanen er', await side.evaluate((t) => { const b = document.getElementById('un-banner'); return !b.hidden && b.textContent.startsWith(t); }, forTekst('utenNett.banner')), true);
+    sjekk('...med landemerker, ledetekster og en vei tilbake', tilgjengelighetsfunn(await side.content()), []);
+    await bilde(side, 'uten-nett-mote');
+    await side.goto(`${basis}${o.B}/`).catch(() => null);
+    const liste = await side.waitForSelector(`#un-innhold a[href$="/mote/${unMote}"]`, { timeout: 10000 }).then(() => true, () => false);
+    sjekk('forsiden uten nett: lista over lagrede møter', liste, true);
+    await bilde(side, 'uten-nett-liste');
+    if (liste) {
+        await side.click(`#un-innhold a[href$="/mote/${unMote}"]`);
+        const apnet = await side.waitForFunction(() => /Tredje/.test(document.getElementById('un-innhold').textContent), null, { timeout: 10000 }).then(() => true, () => false);
+        sjekk('...et trykk på møtet åpner det', apnet, true);
+    }
+    server = await startPaPort(port);
+    await k.setOffline(false);
+
+    await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [unMote]);
+    await side.goto(MOTE);
+    const skjultLagret = await ventPa(async () => { const mm = await lagretMote(); return mm && mm.planSkjult ? mm : null; }, 10000);
+    sjekk('kjøreplanen blir et utkast: neste henting tar punktene bort fra enheten',
+        [!!skjultLagret, skjultLagret && skjultLagret.punkter.length, JSON.stringify(await lagret()).includes('Tredje')], [true, 0, false]);
+    await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [unMote]);
+
+    await side.goto(`${basis}${o.B}/logg-ut`);
+    await side.waitForLoadState('load');
+    sjekk('utlogging: ingenting lagret for uten nett igjen', await ventPa(async () => Object.keys(await lagret()).length === 0, 5000), true);
+    await k.close();
+    return server;
+}
+
 async function kjor(chromium, o) {
     const tilstand = async () => (await pool.query('SELECT aktivt_punkt_id AS punkt, aktivt_punkt_startet_at AS startet FROM meetings WHERE id = ?', [o.mote]))[0][0];
     const aktivt = async () => (await tilstand()).punkt;
@@ -163,6 +244,12 @@ async function kjor(chromium, o) {
         side.on('pageerror', (f) => konsollfeil.push(f.message));
         await loggInn(side, basis, o, 'admin');
         const KR = `${basis}${o.B}/kontrollrom/${o.mote}`;
+        // NETTLESER_BARE=uten-nett kjører bare «Notater uten nett» (rundt 20 s i stedet for nesten tre minutter), til arbeidet med den.
+        if (process.env.NETTLESER_BARE === 'uten-nett') {
+            server = await kjorUtenNett(nettleser, basis, port, o, server, konsollfeil);
+            sjekk('ingen feil i skriptene på sidene', konsollfeil, []);
+            return;
+        }
         /** En egen nettleser (uten noe felles med de andre), logget inn som personen. */
         const kontekstFor = async (nokkel) => {
             const k = await nettleser.newContext();
@@ -173,7 +260,11 @@ async function kjor(chromium, o) {
         };
 
         overskrift('Nettleserfeil i chatten og notestativet');
-        const feilSide = await kontekst.newPage();
+        // Feilen legges inn med route(), og den ser ikke forespørsler som service workeren tar (alle innloggede har den fra
+        // 1.107, «Notater uten nett»). Derfor en egen nettleser der service workere er sperret.
+        const feilKontekst = await nettleser.newContext({ serviceWorkers: 'block' });
+        const feilSide = await feilKontekst.newPage();
+        await loggInn(feilSide, basis, o, 'admin');
         try {
             for (const [sti, sideNavn, kode, hendelse, type] of [
                 ['/chat', 'chatInnboks', 'throw new TypeError("privat feilmelding")', 'feil', 'TypeError'],
@@ -200,7 +291,7 @@ async function kjor(chromium, o) {
                     [204, sideNavn, hendelse, type, '', true, false, false]);
             }
         } finally {
-            await feilSide.close();
+            await feilKontekst.close();
         }
 
         // Et eget møte, så resten av testene fortsatt har sin faste kjøreplan.
@@ -1975,6 +2066,8 @@ async function kjor(chromium, o) {
             sjekk('app-ikonet: tallet settes til antallet uleste, og fjernes når «Merk alle som lest» er trykket',
                 [uleste >= 2, medUleste, etterLest], [true, [['satt', uleste]], [['fjernet']]]);
         }
+
+        server = await kjorUtenNett(nettleser, basis, port, o, server, konsollfeil);
 
         // ---------------------------------------------------------------
         overskrift('Filer på iPhone som app på hjemskjermen');

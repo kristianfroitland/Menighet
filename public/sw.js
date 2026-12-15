@@ -20,9 +20,13 @@
  * Sidene er bare skall uten noe personlig i seg; møtet selv ligger i
  * localStorage (public/kontrollrom.js). Stilarket, skriptet og ikonene lagres
  * også, siden et skall uten dem ikke er til å bruke.
+ *
+ * Det samme gjelder notatene i kjøreplanen uten nett (v1.107): en side i en organisasjon som ikke kan hentes, blir
+ * skallet `/uten-nett` (uten noe personlig i seg; public/uten-nett.js tegner møtet fra localStorage). Siden legger
+ * skallet og filene i lageret selv, så service workeren lagrer ingen sider her.
  */
 
-const VERSJON = 'v2';
+const VERSJON = 'v3';
 const SKALL = 'skall-' + VERSJON;
 // Uten versjon i navnet: en ny service worker skal ikke slette det kontrollrommet trenger uten nett.
 const KONTROLLROM = 'kontrollrom-1';
@@ -30,6 +34,11 @@ const KONTROLLROM = 'kontrollrom-1';
 const KONTROLLROM_SIDE = /^(\/t\/[^/]+)?\/kontrollrom(\/|$)/;
 const KONTROLLROM_FILER = ['/style.css', '/kontrollrom.js', '/handlinger.js', '/favicon.svg', '/ikon.svg', '/ikon-192.png', '/ikon-512.png'];
 const MAKS_SIDER = 60;
+// Notater i kjøreplanen uten nett (v1.107, public/uten-nett.js): skallet og filene det bruker. Siden fyller lageret selv.
+const UTEN_NETT = 'uten-nett-1';
+const UTEN_NETT_FILER = ['/style.css', '/uten-nett.js', '/handlinger.js', '/favicon.svg', '/ikon.svg'];
+// /t/<organisasjon>, eller ingenting på et egendomene.
+const ORGANISASJON = /^(\/t\/[^/]+)(\/|$)/;
 
 /**
  * Tekstene i offline-siden og i et varsel uten egen tekst. En service worker
@@ -89,7 +98,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys()
-            .then((navn) => Promise.all(navn.filter((n) => n !== SKALL && n !== KONTROLLROM).map((n) => caches.delete(n))))
+            .then((navn) => Promise.all(navn.filter((n) => n !== SKALL && n !== KONTROLLROM && n !== UTEN_NETT).map((n) => caches.delete(n))))
             .then(() => self.clients.claim())
     );
 });
@@ -132,7 +141,32 @@ async function kontrollromFil(foresporsel) {
         }
         return svar;
     } catch (feil) {
-        return (await lager.match(foresporsel)) || (await lager.match(foresporsel, { ignoreSearch: true })) || Response.error();
+        return (await lager.match(foresporsel)) || (await lager.match(foresporsel, { ignoreSearch: true }))
+            || (await reserve(foresporsel)) || Response.error();
+    }
+}
+
+/** En fil fra et hvilket som helst av lagrene, helst nøyaktig samme versjon. */
+async function reserve(foresporsel) {
+    return (await caches.match(foresporsel)) || (await caches.match(foresporsel, { ignoreSearch: true }));
+}
+
+/**
+ * En side uten nett (v1.107): i en organisasjon er det skallet for uten nett når enheten har det (det tegner møtet fra
+ * lagringen i nettleseren), ellers «Ingen forbindelse».
+ */
+async function sideUtenNett(url) {
+    const treff = url.pathname.match(ORGANISASJON);
+    const base = treff ? treff[1] : '';
+    return (await caches.match(base + '/uten-nett', { cacheName: UTEN_NETT })) || (await caches.match('/offline')) || Response.error();
+}
+
+/** Filene skallet bruker: fra nettet når det går, ellers fra lageret. */
+async function utenNettFil(foresporsel) {
+    try {
+        return await fetch(foresporsel);
+    } catch (feil) {
+        return (await reserve(foresporsel)) || Response.error();
     }
 }
 
@@ -148,12 +182,11 @@ self.addEventListener('fetch', (e) => {
             e.respondWith(kontrollromSide(e.request));
             return;
         }
-        e.respondWith(
-            fetch(e.request).catch(() => caches.match('/offline'))
-        );
+        e.respondWith(fetch(e.request).catch(() => sideUtenNett(url)));
         return;
     }
     if (KONTROLLROM_FILER.includes(url.pathname)) e.respondWith(kontrollromFil(e.request));
+    else if (UTEN_NETT_FILER.includes(url.pathname)) e.respondWith(utenNettFil(e.request));
 });
 
 // ---------- Push ----------
