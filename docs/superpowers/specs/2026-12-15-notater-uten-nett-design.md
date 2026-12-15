@@ -76,7 +76,10 @@ notater uten nett.
    hele møtet.
 6. **Deling:** som i live-visningen: et notat som finnes, beholder delingen, og et nytt får det huskede valget
    (`settNotat` uten `deling`). Kringkasting til live som i dag når et delt notat endres.
-7. **Utlogging sletter** alt som er lagret for uten nett på den enheten. CSRF-tokenet lagres med møtene (som i kontrollrommet).
+7. **Utlogging sletter** alt som er lagret for uten nett på den enheten, **unntatt notater som ikke er sendt ennå**: de
+   sendes neste gang samme person logger inn på enheten (ellers ville en utløpt innlogging slettet det teknikeren skrev
+   under møtet). Unntaket gjelder bare køen, aldri de lagrede møtene. CSRF-tokenet lagres med møtene (som i
+   kontrollrommet).
 8. **Språk:** norsk og engelsk ordentlig; de seks andre kort.
 9. **Personvernerklæringen** (begge språk) får med at møtene og notatene kan lagres på enheten for bruk uten nett, i punkt 4
    «Informasjonskapsler og lagring i nettleseren». Dokumentene er fortsatt utkast.
