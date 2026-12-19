@@ -3771,3 +3771,7 @@ mark { background: var(--lampe-lys); color: #2b1c04; border-radius: 3px; padding
 .gjest-tittel { margin: 0 0 0.2rem; }
 .gjest-tid { margin: 0 0 1rem; color: var(--tekst-lys); }
 .gjest-virker-ikke { margin-top: 1rem; }
+.gjest-live { border-left: 4px solid var(--grantre); }
+.gjest-live p { margin: 0.2rem 0; }
+.gjest-live-etikett { color: var(--tekst-lys); margin-right: 0.3rem; }
+.gjest-punkter .punkt-aktiv { background: var(--ok-bg); color: var(--ok-tekst); border-radius: 6px; box-shadow: inset 4px 0 0 var(--ok-tekst); }

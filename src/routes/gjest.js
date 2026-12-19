@@ -19,6 +19,7 @@ const planUtkast = require('../planUtkast');
 const { lagOversetter, tilgjengeligeSprak } = require('../i18n');
 const { innenfor } = require('../ratelimit');
 const { iDag, formaterDato } = require('../helpers');
+const { lagGjesteToken } = require('../liveAuth');
 
 const MAKS_FEIL = 60;
 
@@ -32,25 +33,52 @@ function sprakFor(req, res) {
     return valgt === 'no' || valgt === 'nn' ? 'nb' : valgt || 'nb';
 }
 
-router.get('/:nokkel', async (req, res) => {
-    res.set('X-Robots-Tag', 'noindex');
-    res.set('Cache-Control', 'private, no-store');
-    const t = lagOversetter(sprakFor(req, res));
-    res.locals.t = t;
-    res.locals.valgtSprak = t.sprak;
-
+/**
+ * Møtet lenken gjelder, eller null: nøkkelen finnes, hører til DENNE organisasjonen og virker i dag. Feil nøkler teller mot
+ * takstgrensen (`forMange` er da sann). Felles for siden og tokenet til live.
+ */
+async function finnMote(req) {
     const nokkel = req.params.nokkel;
     const treff = gjestelenke.erNokkel(nokkel) ? await meetingsRepo.finnVedGjestNokkel(nokkel) : null;
     const gyldig = !!treff && treff.tenantId === req.tenant.id && gjestelenke.erGyldig(treff.dato, iDag());
     const mote = gyldig ? await meetingsRepo.finn(req.tenant.id, treff.moteId) : null;
+    if (mote) return { mote, forMange: false };
+    return { mote: null, forMange: !(await innenfor(`gjest:${req.ip}`, MAKS_FEIL, 60000)) };
+}
+
+function hoder(res) {
+    res.set('X-Robots-Tag', 'noindex');
+    res.set('Cache-Control', 'private, no-store');
+}
+
+router.get('/:nokkel', async (req, res) => {
+    hoder(res);
+    const t = lagOversetter(sprakFor(req, res));
+    res.locals.t = t;
+    res.locals.valgtSprak = t.sprak;
+
+    const { mote, forMange } = await finnMote(req);
     if (!mote) {
-        if (!(await innenfor(`gjest:${req.ip}`, MAKS_FEIL, 60000))) {
-            return res.status(429).render('gjest', { side: null, melding: 'forMange', formaterDato });
-        }
-        return res.status(410).render('gjest', { side: null, melding: 'virkerIkke', formaterDato });
+        return res.status(forMange ? 429 : 410).render('gjest', { side: null, melding: forMange ? 'forMange' : 'virkerIkke', formaterDato });
     }
     const side = gjestelenke.tilSide(planUtkast.forLeser(mote, 'gjest', false, false), { t });
-    res.render('gjest', { side, melding: null, formaterDato });
+    res.render('gjest', {
+        side,
+        melding: null,
+        formaterDato,
+        tokenUrl: `${req.tenant.basePath}/gjest/${req.params.nokkel}/token`,
+        wsUrl: wsAdresse(mote.id, req.params.nokkel, t.sprak),
+    });
 });
+
+/** Live (v1.109): et token bundet til møtet og lenkens avtrykk, med sidens språk. Siden henter nytt før hvert nytt forsøk. */
+router.get('/:nokkel/token', async (req, res) => {
+    hoder(res);
+    const { mote, forMange } = await finnMote(req);
+    if (!mote) return res.status(forMange ? 429 : 410).json({ ok: false });
+    res.json({ ok: true, wsUrl: wsAdresse(mote.id, req.params.nokkel, sprakFor(req, res)) });
+});
+
+const wsAdresse = (moteId, nokkel, sprak) => `/ws/live?id=${encodeURIComponent(moteId)}&token=${encodeURIComponent(lagGjesteToken(moteId, nokkel, sprak))}`;
 
 module.exports = router;

@@ -5,7 +5,10 @@ const punktNotaterRepo = require('./repos/punktNotater');
 const usersRepo = require('./repos/users');
 const { kjoreplanTypeNavn } = require('./helpers');
 const { lagOversetter } = require('./i18n');
-const { verifiserLiveToken, verifiserChatToken } = require('./liveAuth');
+const { verifiserLiveToken, verifiserChatToken, verifiserGjesteToken } = require('./liveAuth');
+const gjestelenke = require('./gjestelenke');
+const { harModul } = require('./moduler');
+const { iDag } = require('./helpers');
 const samtalerRepo = require('./repos/samtaler');
 const standSync = require('./standSync');
 const samtidig = require('./samtidig');
@@ -128,7 +131,9 @@ async function oppkobling(wss, req, socket, head) {
     // erstatter den gamle delte nøkkelen, siden vi nå må vite HVEM som
     // kobler til (for å vise deres egne private notater).
     const verifisert = verifiserLiveToken(token, moteId);
-    if (!verifisert) return avvis(socket, 401);
+    // En gjest (v1.109) har sitt eget token, bundet til møtet og lenkens avtrykk (src/liveAuth.js).
+    const gjest = verifisert ? null : verifiserGjesteToken(token, moteId);
+    if (!verifisert && !gjest) return avvis(socket, 401);
 
     let moteMedTenant;
     try {
@@ -137,6 +142,27 @@ async function oppkobling(wss, req, socket, head) {
         return avvis(socket, 503);
     }
     if (!moteMedTenant) return avvis(socket, 404);
+
+    if (gjest) {
+        // Lenken må finnes, ha det samme avtrykket (ikke byttet eller slått av) og virke i dag, og organisasjonen må ha
+        // Kjøreplan og ikke være en demo (gjestesiden er stengt der). Det samme sjekkes hvert minutt (sjekkTilkoblede).
+        let lenke = null;
+        let gjesteTenant = null;
+        try {
+            lenke = await meetingsRepo.gjestelenkeFor(moteMedTenant.tenantId, moteId);
+            gjesteTenant = await tenantsRepo.hentTenantVedId(moteMedTenant.tenantId);
+        } catch {
+            return avvis(socket, 503);
+        }
+        if (!gjesteLenkeGjelder(lenke, gjest.avtrykk) || !gjesteTenant || gjesteTenant.demo || !harModul(gjesteTenant, 'kjoreplan')) {
+            return avvis(socket, 403);
+        }
+        return oppgrader(wss, req, socket, head, (ws) => {
+            ws.gjest = true;
+            ws.avtrykk = gjest.avtrykk;
+            kobleTilMotet(ws, moteId, moteMedTenant, { userId: null, sprak: gjest.sprak, rolle: 'gjest', lovsang: false });
+        });
+    }
 
     // Tokenet beviser HVEM du er og HVILKET møte det gjelder, men ikke at
     // de to hører sammen. Rutene som utsteder token er tenant-scopet, så
@@ -162,44 +188,54 @@ async function oppkobling(wss, req, socket, head) {
     if (!bruker || bruker.status !== 'active') return avvis(socket, 403);
 
     oppgrader(wss, req, socket, head, (ws) => {
-        ws.moteId = moteId;
-        ws.tenantId = moteMedTenant.tenantId;
-        ws.userId = verifisert.userId;
-        ws.sprak = bruker.sprak;
         // Kjøreplanen som utkast (v1.82): bare møteredigerere ser den før den er publisert, og Lovsang (v1.106).
-        ws.rolle = bruker.rolle;
-        ws.lovsang = harLovsang(bruker, tenant);
-        if (!klienterPerMote.has(moteId)) {
-            klienterPerMote.set(moteId, new Set());
+        kobleTilMotet(ws, moteId, moteMedTenant, { userId: verifisert.userId, sprak: bruker.sprak, rolle: bruker.rolle, lovsang: harLovsang(bruker, tenant) });
+    });
+}
+
+/** Virker gjestens lenke (v1.109): finnes, samme avtrykk som tokenet, og gyldig i dag (norsk dato)? */
+function gjesteLenkeGjelder(lenke, avtrykk) {
+    return !!lenke && gjestelenke.avtrykk(lenke.nokkel) === avtrykk && gjestelenke.erGyldig(lenke.dato, iDag());
+}
+
+/** En tilkobling til live, for en person eller en gjest (v1.109): lista over møtets klienter, samtidig bruk, første status. */
+function kobleTilMotet(ws, moteId, moteMedTenant, { userId, sprak, rolle, lovsang }) {
+    ws.moteId = moteId;
+    ws.tenantId = moteMedTenant.tenantId;
+    ws.userId = userId;
+    ws.sprak = sprak;
+    ws.rolle = rolle;
+    ws.lovsang = lovsang;
+    if (!klienterPerMote.has(moteId)) {
+        klienterPerMote.set(moteId, new Set());
+    }
+    klienterPerMote.get(moteId).add(ws);
+    // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
+    const frakoble = samtidig.koble(moteMedTenant.tenantId);
+
+    ws.on('close', () => {
+        frakoble();
+        const settet = klienterPerMote.get(moteId);
+        if (settet) {
+            settet.delete(ws);
+            if (settet.size === 0) klienterPerMote.delete(moteId);
         }
-        klienterPerMote.get(moteId).add(ws);
-        // Samtidig bruk per organisasjon (v1.60, se src/samtidig.js).
-        const frakoble = samtidig.koble(moteMedTenant.tenantId);
+        // Var denne fanen lederen for Notestativ-sidesynken, slippes
+        // ledelsen automatisk — ellers ville resten av bandet stått
+        // fast på siste side for alltid fordi ingen kan ta over.
+        const forVarSomLeder = standSync.hent(moteId);
+        if (forVarSomLeder && forVarSomLeder.lederUserId === ws.userId) {
+            standSync.fjernHvisLeder(moteId, ws.userId);
+            kringkastOppdatering(moteId).catch(() => {});
+        }
+    });
+    ws.on('error', () => ws.close());
 
-        ws.on('close', () => {
-            frakoble();
-            const settet = klienterPerMote.get(moteId);
-            if (settet) {
-                settet.delete(ws);
-                if (settet.size === 0) klienterPerMote.delete(moteId);
-            }
-            // Var denne fanen lederen for Notestativ-sidesynken, slippes
-            // ledelsen automatisk — ellers ville resten av bandet stått
-            // fast på siste side for alltid fordi ingen kan ta over.
-            const forVarSomLeder = standSync.hent(moteId);
-            if (forVarSomLeder && forVarSomLeder.lederUserId === ws.userId) {
-                standSync.fjernHvisLeder(moteId, ws.userId);
-                kringkastOppdatering(moteId).catch(() => {});
-            }
-        });
-        ws.on('error', () => ws.close());
-
-        // .catch() som i kringkastOppdatering — feiler DB-oppslaget av det
-        // private notatet her, skal klienten stå igjen med en åpen socket
-        // og få neste kringkasting, ikke gi en ufanget avvisning.
-        sendStatusTil(ws, moteMedTenant).catch((feil) => {
-            console.error('Klarte ikke sende første live-status:', feil.message);
-        });
+    // .catch() som i kringkastOppdatering — feiler DB-oppslaget av det
+    // private notatet her, skal klienten stå igjen med en åpen socket
+    // og få neste kringkasting, ikke gi en ufanget avvisning.
+    sendStatusTil(ws, moteMedTenant).catch((feil) => {
+        console.error('Klarte ikke sende første live-status:', feil.message);
     });
 }
 
@@ -209,8 +245,10 @@ async function sjekkTilkoblede() {
     for (const settet of klienterPerMote.values()) for (const ws of settet) alle.push(ws);
     for (const settet of chatKlienter.values()) for (const ws of settet) alle.push(ws);
     const perTenant = new Map();
+    // Gjestene (v1.109) har ingen person: de sjekkes mot lenken (under).
+    const gjester = alle.filter((ws) => ws.gjest);
     for (const ws of alle) {
-        if (!ws.tenantId) continue;
+        if (!ws.tenantId || ws.gjest) continue;
         if (!perTenant.has(ws.tenantId)) perTenant.set(ws.tenantId, new Set());
         perTenant.get(ws.tenantId).add(ws.userId);
     }
@@ -220,7 +258,7 @@ async function sjekkTilkoblede() {
         // Lovsang (v1.106) avhenger også av modulene.
         const tenant = await tenantsRepo.hentTenantVedId(tenantId);
         for (const ws of alle) {
-            if (ws.tenantId !== tenantId) continue;
+            if (ws.tenantId !== tenantId || ws.gjest) continue;
             const p = personer.get(ws.userId);
             if (!p || p.status !== 'active') {
                 try { ws.close(4001); } catch { /* lukket */ }
@@ -229,6 +267,16 @@ async function sjekkTilkoblede() {
                 ws.lovsang = harLovsang(p, tenant);
                 endrede.add(ws);
             }
+        }
+    }
+    // En gjest mister live når lenken er slått av, byttet eller utløpt (v1.109). 4001: siden laster seg på nytt (sanntid.js)
+    // og viser at lenken ikke virker lenger.
+    const lenker = new Map();
+    for (const ws of gjester) {
+        const nokkel = `${ws.tenantId}:${ws.moteId}`;
+        if (!lenker.has(nokkel)) lenker.set(nokkel, await meetingsRepo.gjestelenkeFor(ws.tenantId, ws.moteId));
+        if (!gjesteLenkeGjelder(lenker.get(nokkel), ws.avtrykk)) {
+            try { ws.close(4001); } catch { /* lukket */ }
         }
     }
     const perMote = new Map();
@@ -296,12 +344,15 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
         return { feil: t('feilside.mote') };
     }
     // Ikke publisert (v1.82, src/planUtkast.js): ingen punkter, bare beskjeden. Live-visningen og sceneklokka viser den.
+    // En gjest (v1.109, src/gjestelenke.js) får det et medlem ser, uten noe som hører til personer: ingen notater (egne eller
+    // delte), roller, beskjed til scenen eller notestativets side.
+    const erGjest = rolle === 'gjest';
     if (planUtkast.erSkjult(mote, rolle, false, lovsang)) {
         return {
             planSkjult: true, aktivtPunktId: null, del: mote.del || 'mote', start: mote.start || null, mineRolleIder: [],
             kjoreplan: [], aktivt: null, neste: null, standSide: null,
             // Beskjeden på sceneklokka (v1.97) gjelder også mens kjøreplanen er et utkast.
-            sceneBeskjed: mote.sceneBeskjed || null,
+            sceneBeskjed: erGjest ? null : mote.sceneBeskjed || null,
         };
     }
     const indeks = mote.kjoreplan.findIndex((k) => k.id === mote.aktivtPunktId);
@@ -325,7 +376,7 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
     // mens «nå»-visningen fylte seg fint, siden den alltid har kommet herfra.
     // Egne notater med delingen, og det ANDRE har delt med denne personen (v1.88). Hvem som får se et delt notat,
     // står i spørringen i repos/punktNotater.js: statusen bygges per tilkobling, så ingen får andres private notater.
-    const [egne, delte] = await Promise.all([
+    const [egne, delte] = erGjest ? [{ perPunkt: {}, husket: null }, {}] : await Promise.all([
         punktNotaterRepo.hentEgneMedDeling(mote.tenantId, userId, mote.id),
         punktNotaterRepo.hentDelteForLeser(mote.tenantId, userId, mote.id),
     ]);
@@ -333,20 +384,20 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
     for (const [punktId, n] of Object.entries(egne.perPunkt)) mineNotater[punktId] = n.notat;
     const mittNotat = aktivt ? mineNotater[aktivt.id] || '' : '';
     // Hvem notatet på det aktive punktet deles med. Uten notat: det huskede valget, som et nytt notat herfra får.
-    const minDeling = aktivt ? egne.perPunkt[aktivt.id] || egne.husket : null;
+    const minDeling = aktivt && !erGjest ? egne.perPunkt[aktivt.id] || egne.husket : null;
 
     // Rollene DENNE brukeren er satt opp på i møtet. Sendes med slik at
     // klienten kan slå «vis kun mine punkter» av og på uten å spørre serveren
     // på nytt — dataene er de samme uansett, hele kjøreplanen er allerede
     // synlig for alle med tilgang til møtet.
-    const mineRolleIder = (mote.tildelinger || [])
+    const mineRolleIder = erGjest ? [] : (mote.tildelinger || [])
         .filter((tl) => tl.userId === userId)
         .map((tl) => tl.roleId);
 
     return {
         aktivtPunktId: mote.aktivtPunktId,
         // Beskjeden på sceneklokka (v1.97, src/sceneBeskjed.js). Sceneklokka viser den; live-visningen bruker den ikke.
-        sceneBeskjed: mote.sceneBeskjed || null,
+        sceneBeskjed: erGjest ? null : mote.sceneBeskjed || null,
         // Møtet eller øvelsen før det (v1.75), og når det begynner. Lista under er den som kjøres.
         del: mote.del || 'mote',
         start: mote.start || null,
@@ -358,8 +409,8 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
             typeKey: k.type,
             notat: k.notat || null,
             varighetMin: k.varighetMin || null,
-            rolleIder: k.rolleIder || [],
-            rolleNavn: k.rolleNavn || [],
+            rolleIder: erGjest ? [] : k.rolleIder || [],
+            rolleNavn: erGjest ? [] : k.rolleNavn || [],
             mittNotat: mineNotater[k.id] || null,
             delteNotater: delte[k.id] || [],
             // Bolken punktet står i (v1.106): { id, tittel, nr, antall }, vist over punktet.
@@ -376,7 +427,7 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
                   startetAt: mote.aktivtPunktStartetAt,
                   mittNotat: mittNotat || null,
                   delteNotater: delte[aktivt.id] || [],
-                  minDeling: { alle: minDeling.alle, roller: minDeling.rolleNavn },
+                  minDeling: minDeling ? { alle: minDeling.alle, roller: minDeling.rolleNavn } : null,
                   bolk: aktivt.bolk || null,
               }
             : null,
@@ -390,7 +441,7 @@ async function byggStatus(mote, userId, sprak, rolle, lovsang = false) {
         // Tas med i SAMME statusmelding som alt annet (i stedet for en egen
         // kanal), slik at både live-visningen (som bare ignorerer feltet) og
         // Notestativet leser fra én og samme kringkasting.
-        standSide: standSync.hent(mote.id),
+        standSide: erGjest ? null : standSync.hent(mote.id),
     };
 }
 

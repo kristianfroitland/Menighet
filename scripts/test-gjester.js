@@ -486,6 +486,69 @@ async function main() {
         await tenantsRepo.settModulerAv(A.tenantId, 'master', []);
         sjekk('uten Kjøreplan: 404 på siden og knappen, og lenken står', [...utenModul, await nokkelNa()], [404, 404, tredje]);
 
+        overskrift('Live for gjesten (v1.109)');
+        const WebSocket = require('ws');
+        const wsBasis = basis.replace(/^http/, 'ws');
+        await meetingsRepo.settSceneBeskjed(A.tenantId, M4, { tekst: 'Hemmelig beskjed til scenen', id: 'k1' });
+        const tokenSvar = async (nokkel, org = A) => {
+            const r2 = await lagOkt(basis).hent(`${org.B}/gjest/${nokkel}/token`);
+            let d = null;
+            try { d = JSON.parse(r2.tekst); } catch (e) { /* ikke JSON */ }
+            return { status: r2.status, d };
+        };
+        const tok = await tokenSvar(tredje);
+        sjekk('tokenruta gir en adresse til live for møtet', [tok.status, tok.d && tok.d.ok, !!(tok.d && new RegExp(`^/ws/live\\?id=${M4}&token=`).test(tok.d.wsUrl))], [200, true, true]);
+        /** En tilkobling som samler meldingene og husker hvordan den ble lukket. */
+        const koble = (adresse) => new Promise((ferdig) => {
+            const k = { meldinger: [], lukket: null, avvist: null };
+            const ws = new WebSocket(wsBasis + adresse);
+            k.ws = ws;
+            ws.on('message', (m) => { try { k.meldinger.push(JSON.parse(m.toString())); } catch (e) { /* ikke JSON */ } });
+            ws.on('unexpected-response', (req2, svar) => { k.avvist = svar.statusCode; ferdig(k); });
+            ws.on('open', () => ferdig(k));
+            ws.on('close', (kode) => { k.lukket = kode; });
+            ws.on('error', () => ferdig(k));
+            setTimeout(() => ferdig(k), 4000);
+        });
+        const vent = (ms) => new Promise((r3) => setTimeout(r3, ms));
+        const ventPa = async (fn, ms = 4000) => { const slutt = Date.now() + ms; while (Date.now() < slutt) { if (fn()) return true; await vent(50); } return false; };
+        const gk = await koble(tok.d ? tok.d.wsUrl : '/ws/live');
+        await ventPa(() => gk.meldinger.length > 0);
+        const st = gk.meldinger[0] || {};
+        sjekk('en gjest kobler til og får statusen med punktene', [gk.avvist, (st.kjoreplan || []).map((k) => k.tittel)], [null, ['Velkommen inn', 'Gjestesangen']]);
+        const stJson = JSON.stringify(st);
+        sjekk('...uten notater fra personer, roller, navn, scenebeskjed eller notestativ',
+            [/Delt privat notat|Medlemmets eget|Mona Medlem|Hemmelig beskjed/.test(stJson), stJson.includes(GJEST), st.sceneBeskjed, st.standSide, st.mineRolleIder,
+                (st.kjoreplan || []).every((k) => k.mittNotat === null && k.delteNotater.length === 0 && k.rolleIder.length === 0 && k.rolleNavn.length === 0)],
+            [false, false, null, null, [], true]);
+        const apiNokkel = await usersRepo.lagApiNokkel(A.tenantId, A.admin);
+        const neste = await fetch(`${basis}${A.B}/api/v1/live/neste?mote=${M4}`, { method: 'POST', headers: { Authorization: `Bearer ${apiNokkel}` } });
+        const forstePunkt = m4.kjoreplan[0].id;
+        const fikkNeste = await ventPa(() => gk.meldinger.some((m) => m.aktivtPunktId === forstePunkt));
+        const medAktivt = gk.meldinger.find((m) => m.aktivtPunktId === forstePunkt) || {};
+        sjekk('«Neste» i styringen: gjesten får det aktive punktet med én gang, også det aktive punktet uten notater',
+            [neste.status, fikkNeste, medAktivt.aktivt && medAktivt.aktivt.tittel, medAktivt.aktivt && medAktivt.aktivt.mittNotat, medAktivt.aktivt && medAktivt.aktivt.minDeling,
+                medAktivt.neste && medAktivt.neste.tittel],
+            [200, true, 'Velkommen inn', null, null, 'Gjestesangen']);
+
+        const annetMote = await meetingsRepo.opprett(A.tenantId, { dato: iDag(), tid: '12:00', tittel: 'Et annet møte', notat: '' });
+        const feilMote = await koble((tok.d ? tok.d.wsUrl : '').replace(`id=${M4}`, `id=${annetMote}`));
+        const { lagLiveToken, lagGjesteToken } = require('../src/liveAuth');
+        const vanlig = await koble(`/ws/live?id=${M4}&token=${encodeURIComponent(lagLiveToken(0, M4))}`);
+        const somPerson = require('../src/liveAuth').verifiserLiveToken(new URL(wsBasis + (tok.d ? tok.d.wsUrl : '/x')).searchParams.get('token') || '', M4);
+        const somGjest = require('../src/liveAuth').verifiserGjesteToken(lagLiveToken(A.admin, M4), M4);
+        sjekk('et gjestetoken mot et annet møte avvises (401), et live-token uten person (403), og tokenene godtas aldri som hverandre',
+            [feilMote.avvist, vanlig.avvist, somPerson, somGjest], [401, 403, null, null]);
+        const gammelt = await koble(`/ws/live?id=${M4}&token=${encodeURIComponent(lagGjesteToken(M4, andre, 'nb'))}`);
+        sjekk('et gjestetoken for en lenke som er byttet ut, avvises (403)', gammelt.avvist, 403);
+
+        // Slå av: den åpne tilkoblingen lukkes med 4001 ved minuttsjekken (300 ms her), og tokenruta gir 410.
+        await lenke(admin, 'admin', 'av');
+        const lukket = await ventPa(() => gk.lukket !== null, 5000);
+        const etterAv = await tokenSvar(tredje);
+        sjekk('«Slå av»: den åpne gjestetilkoblingen lukkes med 4001, og tokenruta gir 410', [lukket, gk.lukket, etterAv.status, etterAv.d], [true, 4001, 410, { ok: false }]);
+        await lenke(admin, 'admin', 'lag');
+
         // En demo: knappen og siden er stengt (en åpen side med tekst hvem som helst har skrevet, kan misbrukes).
         const C = await lagOrganisasjon('c', [['admin', 'Admin C', 'admin']]);
         const adminC = await loggInn(basis, C, 'admin');

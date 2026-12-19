@@ -2208,5 +2208,7 @@
   "gjest.virkerIkkeTittel": "Lenken virker ikke lenger",
   "gjest.virkerIkke": "Lenken er slått av, byttet ut eller utløpt. Be den som sendte den, om en ny.",
   "gjest.forMangeTittel": "For mange forsøk",
-  "gjest.forMange": "Vent et minutt og prøv igjen."
+  "gjest.forMange": "Vent et minutt og prøv igjen.",
+  "gjest.naa": "Nå:",
+  "gjest.neste": "Neste:"
 }

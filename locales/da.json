@@ -2208,5 +2208,7 @@
   "gjest.virkerIkkeTittel": "Linket virker ikke længere",
   "gjest.virkerIkke": "Linket er slået fra, udskiftet eller udløbet. Bed afsenderen om et nyt.",
   "gjest.forMangeTittel": "For mange forsøg",
-  "gjest.forMange": "Vent et minut og prøv igen."
+  "gjest.forMange": "Vent et minut og prøv igen.",
+  "gjest.naa": "Nu:",
+  "gjest.neste": "Næste:"
 }

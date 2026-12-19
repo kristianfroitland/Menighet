@@ -18,6 +18,12 @@
             <h1 class="gjest-tittel"><%= side.tittel || formaterDato(side.dato, t) %></h1>
             <p class="gjest-tid"><%= formaterDato(side.dato, t) %><% if (side.tid) { %> · <%= side.tid %><% } %></p>
             <%- include('partials/planInfo', { tekst: side.info }) %>
+            <%# Live (v1.109, public/gjest.js): punktet som går nå og det neste, fra den samme sanntidskanalen som live-visningen. %>
+            <div class="kort gjest-live" id="gjest-live" aria-live="polite" hidden
+                 data-ws-url="<%= wsUrl %>" data-token-url="<%= tokenUrl %>" data-plan-skjult="<%= side.planSkjult ? '1' : '0' %>">
+                <p class="gjest-live-naa"><span class="gjest-live-etikett"><%= t('gjest.naa') %></span> <strong id="gjest-naa"></strong></p>
+                <p class="gjest-live-neste" id="gjest-neste-rad" hidden><span class="gjest-live-etikett"><%= t('gjest.neste') %></span> <span id="gjest-neste"></span></p>
+            </div>
             <% if (side.ovelse) { %>
                 <div class="kort" id="ovelse">
                     <h2><%= t('ovelse.tittel') %> <span class="mote-tid"><%= side.ovelse.dato !== side.dato ? formaterDato(side.ovelse.dato, t) + ' · ' : '' %><%= side.ovelse.tid %></span></h2>
@@ -41,5 +47,9 @@
         <% } %>
     </main>
 </div>
+<% if (side) { %>
+<script src="<%= eiendel('/sanntid.js') %>"></script>
+<script src="<%= eiendel('/gjest.js') %>"></script>
+<% } %>
 </body>
 </html>

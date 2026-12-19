@@ -6,7 +6,8 @@
  * nytt forsøk hentes en ny adresse fra `tokenUrl`, med økende ventetid (1,5 s, 2,25 s, … høyst 15 s, ±20 % så ikke
  * alle kommer samtidig etter en ny versjon). Før prøvde sidene den samme adressen igjen og igjen.
  *
- * Svarer `tokenUrl` at økta er borte (sendt til innloggingen) eller at siden ikke finnes lenger (401/403/404), eller
+ * Svarer `tokenUrl` at økta er borte (sendt til innloggingen) eller at siden ikke finnes lenger (401/403/404, og 410 for
+ * en gjestelenke som er slått av eller utløpt, v1.109), eller
  * lukker serveren med 4001 (personen er deaktivert), lastes siden på nytt, høyst én gang i minuttet: da ser personen
  * innloggingen eller feilsiden i stedet for en side som aldri oppdateres. Uten svar fra serveren (nettet er borte, eller
  * 5xx) prøves den gamle adressen, så siden kommer seg av seg selv når nettet er tilbake. Sceneklokka og intercomen har
@@ -47,7 +48,7 @@
             if (!valg.tokenUrl) return Promise.resolve();
             return fetch(valg.tokenUrl, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
                 .then(function (svar) {
-                    if (svar.redirected || svar.status === 401 || svar.status === 403 || svar.status === 404) {
+                    if (svar.redirected || svar.status === 401 || svar.status === 403 || svar.status === 404 || svar.status === 410) {
                         lastPaNytt();
                         return null;
                     }

@@ -114,4 +114,39 @@ function verifiserIntercomToken(token) {
     }
 }
 
-module.exports = { lagLiveToken, verifiserLiveToken, lagChatToken, verifiserChatToken, lagIntercomToken, verifiserIntercomToken };
+/**
+ * Gjestens live (v1.109, src/gjestelenke.js): bundet til MØTET og AVTRYKKET av lenkens nøkkel, ikke til en person (gjesten
+ * har ingen konto). Byttes eller slås lenken av, stemmer ikke avtrykket lenger, og ws.js avviser tokenet (og lukker en åpen
+ * tilkobling ved minuttsjekken). Egen forstavelse i signaturen og fem deler, så et gjestetoken aldri er et live-token, og
+ * omvendt. `sprak` er sidens språk, for typenavnene i statusen.
+ */
+function lagGjesteToken(meetingId, nokkel, sprak) {
+    const { avtrykk } = require('./gjestelenke');
+    const kode = require('./i18n').erGyldig(sprak) ? sprak : 'nb';
+    const utlop = Date.now() + GYLDIGHET_MS;
+    const nyttelast = `${Number(meetingId)}.${avtrykk(nokkel)}.${kode}.${utlop}`;
+    const sig = crypto.createHmac('sha256', config.sessionSecret).update('gjest:' + nyttelast).digest('hex');
+    return Buffer.from(`${nyttelast}.${sig}`).toString('base64url');
+}
+
+/** { avtrykk, sprak } hvis tokenet er gyldig for akkurat dette møtet, ellers null. Lenken sjekkes av kallstedet. */
+function verifiserGjesteToken(token, meetingId) {
+    try {
+        const deler = Buffer.from(String(token), 'base64url').toString('utf8').split('.');
+        if (deler.length !== 5) return null;
+        const [moteIdStr, avtrykk, sprak, utlopStr, sig] = deler;
+        if (Number(moteIdStr) !== Number(meetingId)) return null;
+        if (!(Date.now() <= Number(utlopStr))) return null;
+        if (!/^[a-f0-9]{32}$/.test(avtrykk) || !require('./i18n').erGyldig(sprak)) return null;
+        const nyttelast = `${moteIdStr}.${avtrykk}.${sprak}.${utlopStr}`;
+        const forventet = crypto.createHmac('sha256', config.sessionSecret).update('gjest:' + nyttelast).digest('hex');
+        const a = Buffer.from(sig);
+        const b = Buffer.from(forventet);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+        return { avtrykk, sprak };
+    } catch {
+        return null;
+    }
+}
+
+module.exports = { lagLiveToken, verifiserLiveToken, lagGjesteToken, verifiserGjesteToken, lagChatToken, verifiserChatToken, lagIntercomToken, verifiserIntercomToken };

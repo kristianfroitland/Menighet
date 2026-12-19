@@ -2208,5 +2208,7 @@
   "gjest.virkerIkkeTittel": "This link no longer works",
   "gjest.virkerIkke": "The link has been turned off, replaced or has expired. Ask the person who sent it for a new one.",
   "gjest.forMangeTittel": "Too many attempts",
-  "gjest.forMange": "Wait a minute and try again."
+  "gjest.forMange": "Wait a minute and try again.",
+  "gjest.naa": "Now:",
+  "gjest.neste": "Next:"
 }

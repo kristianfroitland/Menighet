@@ -148,7 +148,7 @@ async function loggInn(side, basis, o, nokkel) {
  * Gjester i bemanningen (v1.109): et navn som ikke er noen, kan legges til som gjest (uten konto) fra søket på møtets
  * redigering (med tastaturet) og fra velgeren i matrisen. `side` er logget inn som admin.
  */
-async function kjorGjest(side, basis, o) {
+async function kjorGjest(side, basis, o, nettleser, konsollfeil) {
     overskrift('Gjest i bemanningen (v1.109)');
     await staffingRolesRepo.opprett(o.tenantId, 'Gjestelyd');
     await staffingRolesRepo.opprett(o.tenantId, 'Gjestelys');
@@ -197,6 +197,49 @@ async function kjorGjest(side, basis, o) {
     await side.click('[data-velger] [data-lagre]');
     const lagret = await ventPa(async () => (await tildelt('Gjestelys')).length > 0);
     sjekk('...og «Lagre» setter gjesten på rollen', [!!lagret, await tildelt('Gjestelys')], [true, [['Matrisegjest', 'gjest', null, 'bekreftet']]]);
+
+    // Gjestesiden (v1.109): live uten innlogging, i en nettleser som ikke deler noe med de andre.
+    const liveMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '21:00', tittel: 'Gjestelive', notat: 'Velkommen, gjester' });
+    for (const [tittel, varighetMin] of [['Åpning', 5], ['Hovedpunkt', 20]]) await meetingsRepo.leggTilPunkt(o.tenantId, liveMote, { tittel, type: 'annet', varighetMin });
+    const [pa, pb] = (await meetingsRepo.finn(o.tenantId, liveMote)).kjoreplan.map((p) => p.id);
+    const nokkel = require('../src/gjestelenke').lagNokkel();
+    await meetingsRepo.settGjestNokkel(o.tenantId, liveMote, nokkel);
+    const gjestKontekst = await nettleser.newContext();
+    try {
+        const gs = await gjestKontekst.newPage();
+        gs.on('pageerror', (f) => konsollfeil.push(f.message));
+        await gs.goto(`${basis}${o.B}/gjest/${nokkel}`);
+        await bilde(gs, 'gjest-for');
+        const apiNokkel = await usersRepo.lagApiNokkel(o.tenantId, o.admin);
+        const neste = await fetch(`${basis}${o.B}/api/v1/live/neste?mote=${liveMote}`, { method: 'POST', headers: { Authorization: `Bearer ${apiNokkel}` } });
+        const merket = await gs.waitForFunction((id) => {
+            const li = document.querySelector(`[data-punkt="${id}"]`);
+            return !!li && li.classList.contains('punkt-aktiv') && !document.getElementById('gjest-live').hidden;
+        }, pa, { timeout: 8000 }).then(() => true, () => false);
+        const vist = await gs.evaluate((id) => ({
+            naa: document.getElementById('gjest-naa').textContent,
+            neste: document.getElementById('gjest-neste').textContent,
+            aktive: [...document.querySelectorAll('.punkt-aktiv')].map((li) => li.getAttribute('data-punkt')),
+            current: document.querySelector(`[data-punkt="${id}"]`).getAttribute('aria-current'),
+        }), pa);
+        await bilde(gs, 'gjest-live');
+        sjekk('gjestesiden uten innlogging: når styreren starter et punkt, merkes det, med «Nå» og «Neste»',
+            [neste.status, merket, vist.naa, vist.neste, vist.aktive, vist.current], [200, true, 'Åpning', 'Hovedpunkt', [String(pa)], 'step']);
+        await fetch(`${basis}${o.B}/api/v1/live/neste?mote=${liveMote}`, { method: 'POST', headers: { Authorization: `Bearer ${apiNokkel}` } });
+        const videre = await gs.waitForFunction((id) => {
+            const li = document.querySelector(`[data-punkt="${id}"]`);
+            return !!li && li.classList.contains('punkt-aktiv');
+        }, pb, { timeout: 8000 }).then(() => true, () => false);
+        sjekk('...«Neste» igjen flytter merket', [videre, await gs.textContent('#gjest-naa'), await gs.isHidden('#gjest-neste-rad')], [true, 'Hovedpunkt', true]);
+        await meetingsRepo.settGjestNokkel(o.tenantId, liveMote, null);
+        const svar = await gs.reload();
+        // Nettleseren her sender engelsk (en-US), og gjestesiden følger nettleserens språk.
+        const en = require('../locales/en.json');
+        sjekk('...lenken slått av: siden sier (på nettleserens språk) at lenken ikke virker lenger (410)',
+            [svar && svar.status(), (await gs.textContent('main')).includes(en['gjest.virkerIkke']), (await gs.textContent('main')).includes('Åpning')], [410, true, false]);
+    } finally {
+        await gjestKontekst.close();
+    }
 }
 
 /**
@@ -564,7 +607,7 @@ async function kjor(chromium, o) {
         }
         // NETTLESER_BARE=gjest kjører bare «Gjest i bemanningen» (v1.109).
         if (process.env.NETTLESER_BARE === 'gjest') {
-            await kjorGjest(side, basis, o);
+            await kjorGjest(side, basis, o, nettleser, konsollfeil);
             sjekk('ingen feil i skriptene på sidene', konsollfeil, []);
             return;
         }
@@ -2385,7 +2428,7 @@ async function kjor(chromium, o) {
                 [uleste >= 2, medUleste, etterLest], [true, [['satt', uleste]], [['fjernet']]]);
         }
 
-        await kjorGjest(side, basis, o);
+        await kjorGjest(side, basis, o, nettleser, konsollfeil);
 
         server = await kjorUtenNett(nettleser, basis, port, o, server, konsollfeil);
 

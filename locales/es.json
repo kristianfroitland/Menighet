@@ -2208,5 +2208,7 @@
   "gjest.virkerIkkeTittel": "Este enlace ya no funciona",
   "gjest.virkerIkke": "El enlace se ha desactivado, reemplazado o ha caducado. Pide uno nuevo a quien te lo envió.",
   "gjest.forMangeTittel": "Demasiados intentos",
-  "gjest.forMange": "Espera un minuto y vuelve a intentarlo."
+  "gjest.forMange": "Espera un minuto y vuelve a intentarlo.",
+  "gjest.naa": "Ahora:",
+  "gjest.neste": "Siguiente:"
 }

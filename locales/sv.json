@@ -2208,5 +2208,7 @@
   "gjest.virkerIkkeTittel": "Länken fungerar inte längre",
   "gjest.virkerIkke": "Länken är avstängd, utbytt eller har gått ut. Be avsändaren om en ny.",
   "gjest.forMangeTittel": "För många försök",
-  "gjest.forMange": "Vänta en minut och försök igen."
+  "gjest.forMange": "Vänta en minut och försök igen.",
+  "gjest.naa": "Nu:",
+  "gjest.neste": "Nästa:"
 }

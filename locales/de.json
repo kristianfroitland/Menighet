@@ -2208,5 +2208,7 @@
   "gjest.virkerIkkeTittel": "Dieser Link funktioniert nicht mehr",
   "gjest.virkerIkke": "Der Link wurde deaktiviert, ersetzt oder ist abgelaufen. Bitten Sie den Absender um einen neuen.",
   "gjest.forMangeTittel": "Zu viele Versuche",
-  "gjest.forMange": "Warten Sie eine Minute und versuchen Sie es erneut."
+  "gjest.forMange": "Warten Sie eine Minute und versuchen Sie es erneut.",
+  "gjest.naa": "Jetzt:",
+  "gjest.neste": "Als Nächstes:"
 }

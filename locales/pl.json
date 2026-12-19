@@ -2214,5 +2214,7 @@
   "gjest.virkerIkkeTittel": "Ten link już nie działa",
   "gjest.virkerIkke": "Link został wyłączony, zastąpiony lub wygasł. Poproś nadawcę o nowy.",
   "gjest.forMangeTittel": "Zbyt wiele prób",
-  "gjest.forMange": "Poczekaj minutę i spróbuj ponownie."
+  "gjest.forMange": "Poczekaj minutę i spróbuj ponownie.",
+  "gjest.naa": "Teraz:",
+  "gjest.neste": "Następnie:"
 }
