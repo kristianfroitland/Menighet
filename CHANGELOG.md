@@ -2,6 +2,32 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.109.0 – 19. desember 2026
+
+**Gjester og lenke til kjøreplanen.** Ønsket av en menighet: talere, gjesteband og andre som er med på et møte uten å være
+en del av teamet, skal kunne stå i bemanningen og se kjøreplanen uten å ha en konto.
+
+- **Legg til som gjest.** Der dere setter bemanningen (møtets redigering, matrisen og søndagsskolen), kan dere skrive et
+  navn som ikke finnes og velge «Legg til «Ola Nordmann» som gjest». Gjesten står på møtet som alle andre: i programmet,
+  PDF-en, live og matrisen. På redigeringen velger Enter i søkefeltet valget. Neste gang dere skriver navnet, står gjesten i
+  lista, merket «Gjest». Samme navn to ganger (også et dobbeltklikk) blir den samme gjesten.
+- En gjest har ingen konto: den logger aldri inn og får ingen e-post, varsler eller påminnelser, og står ikke i chatten. Den
+  står som bekreftet med én gang, også i menigheter som bruker ja og nei.
+- **Under Personer** står gjestene i en egen del, «Gjester (ikke lagt til som bruker)». Der kan dere endre navnet, slette
+  gjesten (den fjernes da fra møtene den står på), eller invitere den med e-post. Da blir gjesten en vanlig bruker med de
+  samme møtene, og invitasjonen går som for andre: har personen en konto fra før, er den med med én gang.
+- **Del med gjester.** Møtesiden har en boks for den som kan redigere møtet: «Lag lenke», «Kopier», «Lag ny lenke» og «Slå
+  av». Lenken viser møtets tittel, tid, informasjonen til alle som er med, kjøreplanen med klokkeslett, punktenes notater og
+  tonearten på sangene, og øvelsen, uten innlogging, på gjestens språk. Under møtet viser den hvilket punkt som går nå og hva
+  som kommer etter.
+- Lenken viser ikke navn på dem som er med (heller ikke gjestens), personlige eller delte notater, sangtekster eller vedlegg,
+  og ingen lenker inn i appen. Mens kjøreplanen er et utkast, viser den bare møtet og tiden.
+- Lenken slutter å virke av seg selv to dager etter møtet. «Lag ny lenke» og «Slå av» gjør at den gamle slutter å virke med én
+  gang, også på en side som står åpen (innen ett minutt). En lenke som ikke virker, sier det uten å si hvilket møte den gjaldt.
+- Lenken er stengt i demoene. Gjester kan legges til der.
+- API-et gir gjestene med `status: "gjest"` og uten e-post, og skrive-API-et kan sette dem på bemanningen. Lenkens nøkkel er
+  aldri med i API-et, webhookene eller utleveringen. Dokumentasjonen og personvernerklæringen (utkast) er oppdatert.
+
 ## 1.108.0 – 19. desember 2026
 
 **Fyll ut sangene dere har, med akkorder fra lovsang.no.**

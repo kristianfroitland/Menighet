@@ -53,6 +53,8 @@ At du står i en menighets Showflow, kan si noe om tro eller tilhørighet. Menig
 
 **Kalenderlenken din** er personlig og hemmelig. Den som har lenken, kan se vaktene dine. Du kan når som helst lage en ny under Min konto, og da slutter den gamle å virke.
 
+**Gjester og lenken til et møte.** Menigheten kan føre opp en gjest, for eksempel en gjestetaler, med bare navnet: uten konto og uten e-post. En gjest logger aldri inn og får ingen varsler, og kan inviteres som vanlig bruker senere. Den som kan redigere et møte, kan lage en hemmelig lenke til møtet for gjester. Den som har lenken, ser møtets tittel, tid, informasjon og kjøreplan og hvor langt møtet har kommet, uten å logge inn, til og med to dager etter møtet. Lenken viser ikke navn på dem som er med, eller notater fra personer, og kan slås av eller byttes før det.
+
 **Intercom og kamera.** Lyden i intercomen sendes direkte videre til dem som lytter, og lagres aldri. Bildet fra et kamera i sceneklokka vises bare på skjermen din og sendes aldri til oss.
 
 ## 3. Opplysninger vi er ansvarlige for

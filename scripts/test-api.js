@@ -92,7 +92,7 @@ async function main() {
         const tekst = await svar.text();
         let json = null;
         try { json = JSON.parse(tekst); } catch (e) { /* ikke JSON */ }
-        return { status: svar.status, json, cache: svar.headers.get('cache-control') };
+        return { status: svar.status, json, tekst, cache: svar.headers.get('cache-control') };
     };
     try {
         overskrift('Nøkkelen under Min konto');
@@ -410,6 +410,22 @@ async function main() {
         sjekk('sanger: tittel og toneart, men aldri teksten', [r.status, r.json.sanger.map((s) => [s.tittel, s.toneart]), JSON.stringify(r.json).includes('Opphavsrettslig')],
             [200, [['Store Gud', 'A']], false]);
         sjekk('...og møtene får den ikke lese', (await api(A, 'moter', { nokkel: altNokkel })).json.feil, 'omfang');
+        // Gjester (v1.109): med status «gjest» og uten e-post, og lenkens nøkkel står aldri i et svar.
+        const apiGjest = (await usersRepo.opprettGjest(A.tenantId, 'Api Gjest')).id;
+        const gjData = ((await api(A, 'personer', { nokkel: altNokkel })).json.personer || []).find((p) => p.id === apiGjest);
+        sjekk('personer: en gjest har status «gjest», ingen e-post og ingen telefon', [gjData && gjData.navn, gjData && gjData.status, gjData && gjData.epost, gjData && gjData.telefon],
+            ['Api Gjest', 'gjest', null, '']);
+        const gjesteNokkel = require('../src/gjestelenke').lagNokkel();
+        await pool.query('UPDATE meetings SET gjest_nokkel = ? WHERE id = ?', [gjesteNokkel, mote]);
+        const moteSvar = [await api(A, 'moter?fra=2020-01-01&til=2020-12-31', { nokkel: orgNokkel }), await api(A, 'moter', { nokkel: orgNokkel }), await api(A, `moter/${mote}`, { nokkel: orgNokkel })];
+        await pool.query('UPDATE meetings SET gjest_nokkel = NULL WHERE id = ?', [mote]);
+        sjekk('...og ingen svar om møter har lenkens nøkkel eller et felt for den', moteSvar.map((x) => [x.status, x.tekst.includes(gjesteNokkel), /gjest_?nokkel/i.test(x.tekst)]),
+            moteSvar.map(() => [200, false, false]));
+        for (const sprak of ['nb', 'en']) {
+            const dok = require('fs').readFileSync(require('path').join(__dirname, '..', 'juss', sprak, 'api.md'), 'utf8');
+            sjekk(`dokumentasjonen (${sprak}): \`gjest\` blant verdiene for status, og at bemanningen kan settes på gjester`,
+                [/`gjest`/.test(dok), sprak === 'nb' ? /og gjester kan settes på/.test(dok) : /and guests can be scheduled/.test(dok)], [true, true]);
+        }
 
         await pool.query("INSERT INTO tenant_moduler_av (tenant_id, modul, niva) VALUES (?, 'sanger', 'master')", [A.tenantId]);
         sjekk('uten modulen Sanger: 404 for sangene', [(await api(A, 'sanger', { nokkel: altNokkel })).status, (await api(A, 'sanger', { nokkel: altNokkel })).json.feil], [404, 'modul']);

@@ -109,6 +109,7 @@ A service from `GET /moter/{id}` looks like this (shortened):
 - `start` is when the item begins, calculated from the durations. It is `null` when no items have a duration.
 - A section (`type` is `bolk`) is a box with items inside, for example the worship. The items inside come right after the section and have the section's id in `bolkId` (otherwise `null`). The section's `varighetMin` is the time set aside for it. When the section has items, they are what count in the times, and the section has the first item's `start`. `lovsangFyller` is `true` on a section that people with the Worship access can fill.
 - `planPublisert` is `false` when the run sheet is a draft. The key sees the draft, as an administrator does.
+- A person from `GET /personer` has `status` `active`, `invited`, `disabled` or `gjest` (guest). A guest is on the staffing without an account: they have only a name (`epost` is `null`), never sign in and get no notifications. In the staffing, a guest appears like everyone else.
 
 ## Writing
 
@@ -160,7 +161,7 @@ PUT /moter/42/bemanning
 ```
 
 - `rolle` is an id from `GET /roller` or from the service's `bemanning`. `personer` are ids from `GET /personer`. An empty list empties the role.
-- Only active and invited people can be scheduled. A yes or no that has been given stands as long as the person stays in the role.
+- Only active and invited people and guests can be scheduled. A guest is confirmed straight away. A yes or no that has been given stands as long as the person stays in the role.
 - Someone who has registered an absence that day is not scheduled and is listed in `oversett` in the response. One person in two roles is allowed, and is listed in `dobbeltbooket`.
 
 ### Run sheet

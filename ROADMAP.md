@@ -409,7 +409,8 @@ valg under toppbildet · egen tekst på siste linje · «Under møtet»-meny · 
 kontrollrommet (skjerm 2 og uten nett) · live-API-et dokumentert og en egen Companion-modul (ikke publisert) ·
 notatet som tekst i punktet, med «Del notatet» · push-varsler som merkes lest og tallet på app-ikonet · bjella med bare uleste ·
 beskjed til scenen · tidsbruk per møte · intercomen kobler seg opp igjen av seg selv · skrive-API for møter, bemanning,
-kjøreplaner og sanger · notater i kjøreplanen uten nett.
+kjøreplaner og sanger · notater i kjøreplanen uten nett · gjester uten konto i bemanningen, og en lenke til
+kjøreplanen og live for gjestene (1.109).
 
 ---
 

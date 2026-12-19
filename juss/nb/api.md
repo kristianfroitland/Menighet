@@ -109,6 +109,7 @@ Et møte fra `GET /moter/{id}` ser slik ut (forkortet):
 - `start` er når punktet begynner, regnet fra varighetene. Den er `null` når ingen punkter har varighet.
 - En bolk (`type` er `bolk`) er en boks med punkter inni, for eksempel lovsangen. Punktene inni står rett etter bolken og har bolkens id i `bolkId` (ellers `null`). Bolkens `varighetMin` er tiden satt av til den. Har bolken punkter, er det de som teller i klokkeslettene, og bolken har det første punktets `start`. `lovsangFyller` er `true` på en bolk de med tilgangen Lovsang kan fylle.
 - `planPublisert` er `false` når kjøreplanen er et utkast. Nøkkelen ser utkastet, som en administrator gjør.
+- En person fra `GET /personer` har `status` `active`, `invited`, `disabled` eller `gjest`. En gjest er ført opp i bemanningen uten konto: den har bare et navn (`epost` er `null`), logger aldri inn og får ingen varsler. I bemanningen står gjesten som alle andre.
 
 ## Skrive
 
@@ -160,7 +161,7 @@ PUT /moter/42/bemanning
 ```
 
 - `rolle` er en id fra `GET /roller` eller fra møtets `bemanning`. `personer` er id-er fra `GET /personer`. En tom liste tømmer rollen.
-- Bare aktive og inviterte personer kan settes på. Et ja eller nei som er gitt, står så lenge personen står i rollen.
+- Bare aktive og inviterte personer og gjester kan settes på. En gjest står som bekreftet med én gang. Et ja eller nei som er gitt, står så lenge personen står i rollen.
 - En som har meldt fravær den dagen, settes ikke på og står i `oversett` i svaret. En person i to roller er lov, og står i `dobbeltbooket`.
 
 ### Kjøreplanen

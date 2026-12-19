@@ -55,6 +55,8 @@ Being listed in a church's Showflow can say something about faith or affiliation
 
 **Your calendar link** is personal and secret. Anyone who has the link can see your shifts. You can create a new one at any time under My account, and the old one then stops working.
 
+**Guests and the link to a service.** The church can list a guest, for example a guest speaker, with just a name: without an account and without an email address. A guest never signs in and gets no notifications, and can be invited as an ordinary user later. Whoever can edit a service can create a secret link to the service for guests. Anyone who has the link can see the service's title, time, information and run sheet and how far the service has got, without signing in, until two days after the service. The link does not show the names of those taking part or notes from people, and can be turned off or replaced before then.
+
 **Intercom and camera.** The sound in the intercom is passed straight on to those who are listening, and is never stored. The picture from a camera in the stage clock is only shown on your screen and is never sent to us.
 
 ## 3. Data we are responsible for
