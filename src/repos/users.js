@@ -723,6 +723,48 @@ async function settNavnPaaSkjultBruker(tenantId, id, navn) {
     );
 }
 
+// ---------- Gjester (v1.109, migrering 096) ----------
+
+const GJEST_MAKS_NAVN = 255;
+
+/** Navnet slik en gjest lagres: uten mellomrom rundt, kortet til kolonnens lengde (tegn, ikke UTF-16-enheter). */
+function rensGjestNavn(navn) {
+    const t = String(navn == null ? '' : navn).trim();
+    return Array.from(t).slice(0, GJEST_MAKS_NAVN).join('').trim();
+}
+
+/**
+ * En gjest: en person uten konto og uten e-post (status 'gjest', alltid rollen member). Finnes det en gjest med nøyaktig
+ * samme navn (uten forskjell på store og små bokstaver), gis den i stedet (`ny: false`), så et dobbeltklikk aldri gir to.
+ * Under en navngitt lås per organisasjon (på en egen tilkobling, sluppet før den går tilbake til poolen): ellers kunne to
+ * samtidige begge ha sett at gjesten manglet. Tomt navn gir null.
+ *
+ * Sammenligningen gjøres i koden: `users.navn` har en sortering der «Åse» og «Ase» er like.
+ */
+async function opprettGjest(tenantId, navn) {
+    const rent = rensGjestNavn(navn);
+    if (!rent) return null;
+    const laas = `teknikerkalender:gjest:${Number(tenantId)}`;
+    const tilkobling = await pool.getConnection();
+    try {
+        const [[{ fikk }]] = await tilkobling.query('SELECT GET_LOCK(?, 5) AS fikk', [laas]);
+        if (Number(fikk) !== 1) throw new Error('Fikk ikke låsen for gjester innen 5 s');
+        try {
+            const [like] = await tilkobling.query(
+                "SELECT id, navn FROM users WHERE tenant_id = ? AND status = 'gjest' AND navn = ? ORDER BY id", [tenantId, rent]);
+            const finnes = like.find((r) => r.navn.toLowerCase() === rent.toLowerCase());
+            if (finnes) return { id: finnes.id, ny: false };
+            const [resultat] = await tilkobling.query(
+                "INSERT INTO users (tenant_id, navn, epost, rolle, status) VALUES (?, ?, NULL, 'member', 'gjest')", [tenantId, rent]);
+            return { id: resultat.insertId, ny: true };
+        } finally {
+            await tilkobling.query('SELECT RELEASE_LOCK(?)', [laas]);
+        }
+    } finally {
+        tilkobling.release();
+    }
+}
+
 module.exports = {
     lagApiNokkel, slettApiNokkel, apiNokkelInfo, finnVedApiNokkel,
     finnVedSso, ssoKobling, kobleSso, hentSsoKoblinger, fjernSsoKoblinger,
@@ -730,6 +772,8 @@ module.exports = {
     merkLenke, fjernPassordLenke, sjekkKontoPassord, ryddKontoer, aktiverRad, glemUbekreftetPassord, registrerFeiletKonto, nullstillKonto, settReservekoderKonto,
     hentEllerLagKalenderNokkel, byttKalenderNokkel, finnVedKalenderNokkel,
     settNavnPaaSkjultBruker,
+    opprettGjest,
+    rensGjestNavn,
     hentAlle,
     finn,
     finnVedEpost,

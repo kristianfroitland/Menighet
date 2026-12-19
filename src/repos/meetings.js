@@ -497,6 +497,12 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
             [meetingId]
         );
         const tidligereSvar = new Map(gamle.map((g) => [`${g.role_id}:${g.user_id}`, g]));
+        // En gjest (v1.109) er bekreftet med én gang, også der menigheten bruker ja/nei: ingen kan svare for dem.
+        const ider = [...new Set(tildelinger.map((t) => Number(t.userId)))].filter(Number.isInteger);
+        const [gjesteRader] = ider.length
+            ? await tilkobling.query("SELECT id FROM users WHERE tenant_id = ? AND status = 'gjest' AND id IN (?)", [tenantId, ider])
+            : [[]];
+        const gjester = new Set(gjesteRader.map((g) => g.id));
 
         await tilkobling.query('DELETE FROM tildelinger WHERE meeting_id = ?', [meetingId]);
         for (const t of tildelinger) {
@@ -508,7 +514,7 @@ async function settTildelinger(tenantId, meetingId, tildelinger) {
                     meetingId,
                     t.roleId,
                     t.userId,
-                    før ? før.svar : startsvar,
+                    før ? før.svar : (gjester.has(Number(t.userId)) ? 'bekreftet' : startsvar),
                     før ? før.svar_tidspunkt : null,
                     før ? før.svar_notat : null,
                 ]

@@ -3,6 +3,9 @@ const router = lagRouter();
 
 const samtalerRepo = require('../repos/samtaler');
 const usersRepo = require('../repos/users');
+
+// En gjest (v1.109) har ingen konto og logger aldri inn: den står aldri blant personene man kan skrive til.
+const erGjest = (p) => p.status === 'gjest';
 const staffingRepo = require('../repos/staffingRoles');
 const vedleggRepo = require('../repos/samtaleVedlegg');
 const vedlegg = require('../vedlegg');
@@ -55,7 +58,7 @@ router.get('/', async (req, res) => {
         aktivFane: 'chat',
         csrf: sikreCsrf(req),
         samtaler,
-        personer: personer.filter((p) => p.id !== bruker.id),
+        personer: personer.filter((p) => p.id !== bruker.id && !erGjest(p)),
         roller,
         chatToken: lagChatToken(bruker.id, req.tenant.id),
         tokenUrl: `${req.tenant.basePath}/chat/token`,
@@ -73,7 +76,7 @@ router.post('/direkte', async (req, res) => {
     // skjemaet åpnet en samtale mot en bruker hos en annen kunde.
     const motpart = Number.isInteger(motpartId)
         ? await usersRepo.finn(req.tenant.id, motpartId) : null;
-    if (!motpart) return res.redirect(`${req.tenant.basePath}/chat`);
+    if (!motpart || erGjest(motpart)) return res.redirect(`${req.tenant.basePath}/chat`);
 
     const id = await samtalerRepo.finnEllerOpprettDirekte(req.tenant.id, bruker.id, motpart.id);
     res.redirect(id ? `${req.tenant.basePath}/chat/${id}` : `${req.tenant.basePath}/chat`);
@@ -139,7 +142,7 @@ router.get('/:id', async (req, res) => {
         csrf: sikreCsrf(req),
         samtale,
         meldinger,
-        personer,
+        personer: personer.filter((p) => !erGjest(p)),
         opplastingsfeil: req.query.feil || '',
         maksMb: vedlegg.MAKS_MB,
         chatToken: lagChatToken(bruker.id, req.tenant.id),

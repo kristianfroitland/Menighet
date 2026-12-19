@@ -183,10 +183,10 @@ async function opprettGruppe(tenantId, userId, navn, deltakerIder, fraRolleId) {
 
         // Oppretteren er alltid med, og er eier. Deltakerlisten siles mot
         // organisasjonens egne brukere — en id fra skjemaet skal aldri kunne
-        // dra inn noen fra en annen kunde.
+        // dra inn noen fra en annen kunde, eller en gjest (v1.109).
         const unike = [...new Set([Number(userId), ...deltakerIder.map(Number)])].filter(Number.isInteger);
         const [gyldige] = await tilkobling.query(
-            'SELECT id FROM users WHERE tenant_id = ? AND id IN (?)',
+            "SELECT id FROM users WHERE tenant_id = ? AND status <> 'gjest' AND id IN (?)",
             [tenantId, unike.length ? unike : [0]]
         );
         for (const u of gyldige) {
@@ -348,8 +348,9 @@ async function markerLest(samtaleId, userId, sisteId) {
 async function leggTilDeltakere(tenantId, samtaleId, brukerIder) {
     const ider = [...new Set(brukerIder.map(Number))].filter(Number.isInteger);
     if (ider.length === 0) return;
+    // Aldri en gjest (v1.109): de har ingen konto og kan ikke lese samtalen.
     const [gyldige] = await pool.query(
-        'SELECT id FROM users WHERE tenant_id = ? AND id IN (?)', [tenantId, ider]
+        "SELECT id FROM users WHERE tenant_id = ? AND status <> 'gjest' AND id IN (?)", [tenantId, ider]
     );
     for (const u of gyldige) {
         await pool.query(

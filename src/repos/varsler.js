@@ -24,11 +24,15 @@ async function opprett(tenantId, { userId, fraUserId, type, nokkel, verdier, tek
     if (!userId) return;
     if (fraUserId && Number(fraUserId) === Number(userId)) return;
     const norskTekst = nokkel ? lagVarselTekst({ nokkel, verdier }, norsk) : String(tekst || '');
+    // Bare til en person i organisasjonen, og aldri til en gjest (v1.109): de logger aldri inn, og bjella ville bare
+    // fylt seg opp. Én spørring, så det er ingen luke mellom sjekken og innsettingen.
     const [ny] = await pool.query(
-        'INSERT INTO varsler (tenant_id, user_id, fra_user_id, type, nokkel, verdier, tekst, lenke) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [tenantId, userId, fraUserId || null, type, nokkel || null, verdier ? JSON.stringify(verdier) : null,
-            norskTekst.slice(0, 500), lenke ? lenke.slice(0, 500) : null]
+        `INSERT INTO varsler (tenant_id, user_id, fra_user_id, type, nokkel, verdier, tekst, lenke)
+         SELECT ?, u.id, ?, ?, ?, ?, ?, ? FROM users u WHERE u.id = ? AND u.tenant_id = ? AND u.status <> 'gjest'`,
+        [tenantId, fraUserId || null, type, nokkel || null, verdier ? JSON.stringify(verdier) : null,
+            norskTekst.slice(0, 500), lenke ? lenke.slice(0, 500) : null, userId, tenantId]
     );
+    if (!ny.affectedRows) return;
 
     // Push henges på HER, ikke i hvert enkelt kallsted i varsling.js. Hvert
     // eneste varsel i appen går gjennom denne funksjonen, så da kan ingen

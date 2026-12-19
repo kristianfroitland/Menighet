@@ -71,7 +71,8 @@ router.post('/send', async (req, res) => {
     // Varsling skal aldri kunne velte selve meldingen — den er allerede lagret.
     try {
         const tenant = req.tenant.basePath !== undefined ? req.tenant : await tenantsRepo.hentTenantVedId(req.tenant.id);
-        const personer = await usersRepo.hentAlle(req.tenant.id);
+        // Gjester (v1.109) kan ikke nevnes: de leser aldri chatten.
+        const personer = (await usersRepo.hentAlle(req.tenant.id)).filter((p) => p.status !== 'gjest');
 
         // Er du @-nevnt, skal du få vite det selv om samtalen allerede har et
         // ulest varsel liggende — en direkte tagg er en henvendelse til DEG,
