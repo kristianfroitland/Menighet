@@ -77,6 +77,46 @@ async function main() {
         ['ssleder', 'Siri Søndagsskole', 'sondagsskoleleder'], ['medlem', 'Mona Medlem', 'member'], ['annen', 'Anders Annen', 'member']]);
     const Bo = await lagOrganisasjon('b', [['admin', 'Admin B', 'admin']]);
 
+    overskrift('Gjestelenken uten database (v1.109)');
+    const gjestelenke = require('../src/gjestelenke');
+    const nokkel1 = gjestelenke.lagNokkel();
+    sjekk('lagNokkel: 64 heks, ny hver gang; avtrykk: 32 heks, likt for samme nøkkel',
+        [/^[a-f0-9]{64}$/.test(nokkel1), nokkel1 !== gjestelenke.lagNokkel(), /^[a-f0-9]{32}$/.test(gjestelenke.avtrykk(nokkel1)),
+            gjestelenke.avtrykk(nokkel1) === gjestelenke.avtrykk(nokkel1), gjestelenke.avtrykk(nokkel1) !== gjestelenke.avtrykk(gjestelenke.lagNokkel())],
+        [true, true, true, true, true]);
+    sjekk('gyldigTil: to dager etter møtet (over nyttår), erGyldig til og med den dagen',
+        [gjestelenke.gyldigTil('2026-12-31'), gjestelenke.erGyldig('2026-12-31', '2026-12-31'), gjestelenke.erGyldig('2026-12-31', '2027-01-02'),
+            gjestelenke.erGyldig('2026-12-31', '2027-01-03'), gjestelenke.erGyldig('2026-12-31', '2026-11-01')],
+        ['2027-01-02', true, true, false, true]);
+    const proveMote = {
+        id: 1, dato: '2026-12-20', tid: '11:00', tittel: 'Prøvemøte', notat: 'Kom i god tid', planPublisert: true, serieId: 9,
+        tildelinger: [{ id: 1, roleId: 2, userId: 5, svar: 'avslatt', svarNotat: 'syk, ring kari@zz-gjs.test' }],
+        kjoreplan: [
+            { id: 10, tittel: 'Velkommen', type: 'annet', varighetMin: 5, notat: 'Mikrofon 2', toneart: 'D', bolkId: null, rolleIder: [3] },
+            { id: 11, tittel: 'Lovsang', type: 'bolk', varighetMin: 15, notat: '', toneart: '', bolkId: null, lovsangFyller: true },
+            { id: 12, tittel: 'Amazing Grace', type: 'sang', varighetMin: 4, notat: '', toneart: 'G', bolkId: 11, chordproTekst: '[G]Amazing grace, how sweet', artist: 'John Newton', ccliNummer: '22025', sangId: 7 },
+            { id: 13, tittel: 'Tale', type: 'tale', varighetMin: 25, notat: '', toneart: '', bolkId: null },
+        ],
+        ovelse: { dato: '2026-12-20', tid: '09:00', punkter: [{ id: 20, tittel: 'Lydsjekk', type: 'annet', varighetMin: 30, notat: 'Alle kanaler', toneart: '', bolkId: null }] },
+    };
+    const side1 = gjestelenke.tilSide(proveMote, { t: (k) => `[${k}]` });
+    const PUNKT = ['bolkId', 'id', 'notat', 'start', 'tittel', 'toneart', 'typeKey', 'typeNavn', 'varighetMin'];
+    sjekk('tilSide: nøyaktig feltene i GjesteData og Punkt (en hviteliste)',
+        [Object.keys(side1).sort(), [...new Set(side1.punkter.map((x) => Object.keys(x).sort().join()))], Object.keys(side1.ovelse).sort(),
+            Object.keys(side1.ovelse.punkter[0]).sort()],
+        [['dato', 'info', 'ovelse', 'planSkjult', 'punkter', 'tid', 'tittel'], [PUNKT.join()], ['dato', 'punkter', 'tid'], PUNKT]);
+    sjekk('...klokkeslett som programmet (bolken får sitt første punkt), toneart bare på sanger, typenavn fra t(), bolken og punktene inni',
+        side1.punkter.map((x) => [x.tittel, x.start, x.typeKey, x.typeNavn, x.toneart, x.bolkId]),
+        [['Velkommen', '11:00', 'annet', '[type.annet]', null, null], ['Lovsang', '11:05', 'bolk', '[type.bolk]', null, null],
+            ['Amazing Grace', '11:05', 'sang', '[type.sang]', 'G', 11], ['Tale', '11:09', 'tale', '[type.tale]', null, null]]);
+    sjekk('...møtet, informasjonen og øvelsen', [side1.tittel, side1.dato, side1.tid, side1.info, side1.planSkjult, side1.ovelse.tid, side1.ovelse.punkter[0].start],
+        ['Prøvemøte', '2026-12-20', '11:00', 'Kom i god tid', false, '09:00', '09:00']);
+    const json1 = JSON.stringify(side1);
+    sjekk('...ingen bemanning, e-post, sangtekst, artist, CCLI eller roller', [/@|tildelinger|Amazing grace, how|Newton|22025|rolleIder|serieId|sangId/.test(json1)], [false]);
+    const skjultSide = gjestelenke.tilSide({ ...proveMote, kjoreplan: [], ovelse: { ...proveMote.ovelse, punkter: [] }, planSkjult: true }, { t: (k) => k });
+    sjekk('...en skjult kjøreplan (utkast): ingen punkter og ingen øvelse, men møtet og informasjonen',
+        [skjultSide.planSkjult, skjultSide.punkter, skjultSide.ovelse, skjultSide.tittel, skjultSide.info], [true, [], null, 'Prøvemøte', 'Kom i god tid']);
+
     overskrift('Gjesten i databasen (v1.109)');
     const [kolonner] = await pool.query('SHOW FULL COLUMNS FROM users');
     const kol = (navn) => kolonner.find((k) => k.Field === navn) || {};
@@ -342,6 +382,125 @@ async function main() {
         sjekk('slett: gjesten og plassene er borte, og loggen har «gjest slettet» (ikke «person slettet»)',
             [r.status, await rad(slettGjest), await plasser(slettGjest), (await logg('gjest.slettet')).includes('Slettgjest'), (await logg('person.slettet')).includes('Slettgjest')],
             [302, null, [], true, false]);
+
+        overskrift('Lenken til gjestene (v1.109)');
+        const { iDag } = require('../src/helpers');
+        const { leggTilDager } = require('../src/moteserie');
+        const sangerRepo = require('../src/repos/sanger');
+        const punktNotaterRepo = require('../src/repos/punktNotater');
+        const sang = await sangerRepo.opprett(A.tenantId, { tittel: 'Gjestesangen', artist: 'Låtskriver Lund', standardToneart: 'A', chordproTekst: '[A]Hemmelig sangtekst her' }, null);
+        const M4 = await meetingsRepo.opprett(A.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Møtet gjestene ser', notat: 'Informasjon til gjestene' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, M4, { tittel: 'Velkommen inn', type: 'annet', varighetMin: 5, notat: 'Husk mikrofon to' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, M4, { tittel: 'Gjestesangen', type: 'sang', sangId: sang, varighetMin: 4 });
+        const m4 = await meetingsRepo.finn(A.tenantId, M4);
+        await meetingsRepo.settTildelinger(A.tenantId, M4, [{ roleId: tale, userId: g1.id }, { roleId: tale, userId: A.medlem }]);
+        await punktNotaterRepo.settNotat(A.tenantId, A.admin, m4.kjoreplan[0].id, 'Delt privat notat fra admin', { meetingId: M4, deling: { alle: true } });
+        await punktNotaterRepo.settNotat(A.tenantId, A.medlem, m4.kjoreplan[0].id, 'Medlemmets eget notat', { meetingId: M4 });
+        const nokkelNa = async () => (await pool.query('SELECT gjest_nokkel FROM meetings WHERE id = ?', [M4]))[0][0].gjest_nokkel;
+        const lenke = (okt, hvem, handling, ekstra = {}) => okt.post(`${A.B}/mote/${M4}/gjestelenke`, { csrf: csrfFor[hvem], handling, ...ekstra });
+
+        r = await lenke(admin, 'admin', 'lag');
+        const forste = await nokkelNa();
+        sjekk('«Lag lenke»: en nøkkel på 64 heks, tilbake til boksen på møtesiden', [r.status, (r.sted || '').endsWith(`/mote/${M4}#gjestelenke`), /^[a-f0-9]{64}$/.test(forste || '')],
+            [302, true, true]);
+        await lenke(admin, 'admin', 'lag');
+        sjekk('...«Lag lenke» igjen endrer ingenting (det finnes en)', await nokkelNa(), forste);
+        let moteside = (await admin.hent(`${A.B}/mote/${M4}`)).tekst;
+        const { gyldigTil } = require('../src/gjestelenke');
+        const { datoISetning } = require('../src/helpers');
+        const tOss = require('../src/i18n').lagOversetter('nb');
+        sjekk('møtesiden (admin): boksen «Del med gjester» med lenken og når den slutter å virke',
+            [moteside.includes('id="gjestelenke"'), moteside.includes(`${A.B}/gjest/${forste}`), moteside.includes(datoISetning(gyldigTil(iDag()), tOss))], [true, true, true]);
+        const medlemSide = (await okter.medlem.hent(`${A.B}/mote/${M4}`)).tekst;
+        sjekk('...et medlem ser verken boksen eller nøkkelen', [medlemSide.includes('id="gjestelenke"'), medlemSide.includes(forste)], [false, false]);
+
+        // Gjestesiden, uten innlogging.
+        const gjesteOkt = () => lagOkt(basis);
+        const gjesteside = async (nokkel, org = A, headers = {}) => gjesteOkt().hent(`${org.B}/gjest/${nokkel}`, { headers });
+        let g = await gjesteside(forste);
+        sjekk('gjestesiden uten innlogging: 200, punktene, informasjonen, punktets notat og sangens toneart',
+            [g.status, g.tekst.includes('Velkommen inn'), g.tekst.includes('Gjestesangen'), g.tekst.includes('Informasjon til gjestene'), g.tekst.includes('Husk mikrofon to'),
+                />A</.test(g.tekst)],
+            [200, true, true, true, true, true]);
+        sjekk('...ingen navn fra bemanningen (heller ikke gjestens), ingen personlige eller delte notater, ingen sangtekst, artist, e-post eller CSRF',
+            [g.tekst.includes(GJEST), g.tekst.includes('Mona Medlem'), g.tekst.includes('Delt privat notat'), g.tekst.includes('Medlemmets eget'),
+                g.tekst.includes('Hemmelig sangtekst'), g.tekst.includes('Låtskriver Lund'), g.tekst.includes('@'), /csrf/i.test(g.tekst)],
+            [false, false, false, false, false, false, false, false]);
+        sjekk('...hodene: noindex, private no-store, ingen informasjonskapsel',
+            [g.headers.get('x-robots-tag'), g.headers.get('cache-control'), g.headers.get('set-cookie')], ['noindex', 'private, no-store', null]);
+        sjekk('...ingen lenker inn i appen', (g.tekst.match(/href="[^"]*"/g) || []).filter((h) => h.includes(`${A.B}/`) && !h.includes('/style.css') && !h.includes('/manifest')), []);
+        const engelsk = await gjesteside(forste, A, { 'Accept-Language': 'en-GB,en;q=0.9' });
+        const ukjent = await gjesteside(forste, A, { 'Accept-Language': 'fi' });
+        sjekk('...på nettleserens språk (engelsk), ellers norsk', [/<html lang="en"/.test(engelsk.tekst), /<html lang="nb"/.test(ukjent.tekst)], [true, true]);
+        const innlogget = (await admin.hent(`${A.B}/gjest/${forste}`)).tekst;
+        sjekk('...en innlogget person som åpner den, får ikke uten-nett.js (personens id i lageret)', innlogget.includes('uten-nett.js'), false);
+
+        // Bytte, slå av, roller og tilgang.
+        r = await lenke(okter.ansatt, 'ansatt', 'bytt');
+        const andre = await nokkelNa();
+        g = await gjesteside(forste);
+        sjekk('«Lag ny lenke» (ansatt): ny nøkkel, og den gamle gir 410 uten møtets navn',
+            [andre !== forste && /^[a-f0-9]{64}$/.test(andre || ''), g.status, g.tekst.includes(nb['gjest.virkerIkke']), g.tekst.includes('Møtet gjestene ser')], [true, 410, true, false]);
+        r = await lenke(okter.leder, 'leder', 'av');
+        sjekk('«Slå av» (møteleder): ingen nøkkel, og lenken gir 410', [await nokkelNa(), (await gjesteside(andre)).status], [null, 410]);
+        await lenke(okter.leder, 'leder', 'lag');
+        const tredje = await nokkelNa();
+        await lenke(okter.medlem, 'medlem', 'bytt');
+        await admin.post(`${A.B}/mote/${M4}/gjestelenke`, { handling: 'bytt' });
+        await admin.post(`${A.B}/mote/${M4}/gjestelenke`, { csrf: 'feil', handling: 'av' });
+        await adminB.post(`${Bo.B}/mote/${M4}/gjestelenke`, { csrf: csrfB, handling: 'av' });
+        sjekk('...et medlem, uten eller med feil CSRF og en annen organisasjon endrer ingenting', [await nokkelNa(), /^[a-f0-9]{64}$/.test(tredje || '')], [tredje, true]);
+        const loggLenke = (await pool.query("SELECT handling FROM aktivitetslogg WHERE tenant_id = ? AND handling LIKE 'mote.gjestelenke%' ORDER BY id", [A.tenantId]))[0].map((x) => x.handling);
+        sjekk('aktivitetsloggen: laget, byttet, slått av, laget', loggLenke,
+            ['mote.gjestelenkeLaget', 'mote.gjestelenkeByttet', 'mote.gjestelenkeAv', 'mote.gjestelenkeLaget']);
+
+        // Gyldigheten følger møtets dato.
+        await pool.query('UPDATE meetings SET dato = ? WHERE id = ?', [leggTilDager(iDag(), -2), M4]);
+        const toDager = (await gjesteside(tredje)).status;
+        await pool.query('UPDATE meetings SET dato = ? WHERE id = ?', [leggTilDager(iDag(), -3), M4]);
+        const treDager = (await gjesteside(tredje)).status;
+        await pool.query('UPDATE meetings SET dato = ? WHERE id = ?', [iDag(), M4]);
+        sjekk('gyldig til og med to dager etter møtet: to dager etter 200, tre dager etter 410', [toDager, treDager], [200, 410]);
+
+        // Utkast: møtet og informasjonen, ikke punktene.
+        await pool.query('UPDATE meetings SET plan_publisert = 0 WHERE id = ?', [M4]);
+        g = await gjesteside(tredje);
+        await pool.query('UPDATE meetings SET plan_publisert = 1 WHERE id = ?', [M4]);
+        sjekk('kjøreplanen som utkast: «ikke publisert», møtet og informasjonen, ingen punkter',
+            [g.status, g.tekst.includes(nb['utkast.ikkePublisert']), g.tekst.includes('Møtet gjestene ser'), g.tekst.includes('Informasjon til gjestene'), g.tekst.includes('Velkommen inn')],
+            [200, true, true, true, false]);
+
+        sjekk('den samme nøkkelen under en annen organisasjons adresse: 410', (await gjesteside(tredje, Bo)).status, 410);
+        sjekk('en nøkkel som ikke er 64 heks: 410', [(await gjesteside('abc')).status, (await gjesteside(tredje.toUpperCase())).status], [410, 410]);
+
+        // Takstgrensen: feil nøkler fra én adresse (X-Forwarded-For fra maskinen selv godtas, som bak nginx).
+        const ipHode = { 'X-Forwarded-For': '203.0.113.77' };
+        const svar61 = [];
+        for (let i = 0; i < 61; i++) svar61.push((await gjesteside(crypto.randomBytes(32).toString('hex'), A, ipHode)).status);
+        sjekk('61 feil nøkler i minuttet fra samme adresse: 410 de første 60, 429 på den siste, og en riktig nøkkel virker fortsatt',
+            [svar61.slice(0, 60).every((x) => x === 410), svar61[60], (await gjesteside(tredje, A, ipHode)).status], [true, 429, 200]);
+
+        // Modulen Kjøreplan av: lenken og knappen finnes ikke.
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', ['kjoreplan']);
+        const utenModul = [(await gjesteside(tredje)).status, (await lenke(admin, 'admin', 'av')).status];
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', []);
+        sjekk('uten Kjøreplan: 404 på siden og knappen, og lenken står', [...utenModul, await nokkelNa()], [404, 404, tredje]);
+
+        // En demo: knappen og siden er stengt (en åpen side med tekst hvem som helst har skrevet, kan misbrukes).
+        const C = await lagOrganisasjon('c', [['admin', 'Admin C', 'admin']]);
+        const adminC = await loggInn(basis, C, 'admin');
+        const csrfC = csrfFra((await adminC.hent(C.B + '/min-konto')).tekst);
+        const MC = await meetingsRepo.opprett(C.tenantId, { dato: iDag(), tid: '11:00', tittel: 'Demomøte', notat: '' });
+        const demoNokkel = crypto.randomBytes(32).toString('hex');
+        await pool.query('UPDATE meetings SET gjest_nokkel = ? WHERE id = ?', [demoNokkel, MC]);
+        await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 1 DAY WHERE id = ?', [C.tenantId]);
+        const demoKnapp = await adminC.post(`${C.B}/mote/${MC}/gjestelenke`, { csrf: csrfC, handling: 'av' });
+        const demoSide = await gjesteside(demoNokkel, C);
+        const demoMoteside = (await adminC.hent(`${C.B}/mote/${MC}`)).tekst;
+        await pool.query('UPDATE tenants SET demo_utloper = NULL WHERE id = ?', [C.tenantId]);
+        sjekk('i en demo: 403 på knappen og siden, ingen boks på møtesiden, og lenken står',
+            [demoKnapp.status, demoSide.status, demoMoteside.includes('id="gjestelenke"'),
+                (await pool.query('SELECT gjest_nokkel FROM meetings WHERE id = ?', [MC]))[0][0].gjest_nokkel], [403, 403, false, demoNokkel]);
     } finally {
         await server.stopp();
         await ryddBort();

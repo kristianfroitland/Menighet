@@ -3764,3 +3764,10 @@ mark { background: var(--lampe-lys); color: #2b1c04; border-radius: 3px; padding
         color-scheme: light;
     }
 }
+
+/* ---------- Gjestesiden (v1.109, views/gjest.ejs): uten meny, bare møtet. ---------- */
+.gjest-side main { max-width: 46rem; margin: 0 auto; }
+.gjest-org { margin: 1rem 0 0.2rem; font-size: 0.85rem; color: var(--tekst-lys); }
+.gjest-tittel { margin: 0 0 0.2rem; }
+.gjest-tid { margin: 0 0 1rem; color: var(--tekst-lys); }
+.gjest-virker-ikke { margin-top: 1rem; }

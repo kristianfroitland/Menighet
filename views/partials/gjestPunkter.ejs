@@ -1,0 +1,17 @@
+<%# Punktene på gjestesiden (v1.109): `punkter` fra gjestelenke.tilSide (hvitelisten). En bolk med innhold er en overskrift
+    med punktene inni rykket inn, som på møtesiden. `data-punkt` brukes av live-delen til å merke punktet som går nå. %>
+<ul class="mote-liste plan-punkter gjest-punkter">
+    <% punkter.forEach(function (p) { %>
+        <% var _bolk = p.typeKey === 'bolk' && punkter.some(function (x) { return x.bolkId === p.id; }); %>
+        <li class="mote-rad<% if (_bolk) { %> punkt-bolk<% } else if (p.bolkId) { %> punkt-i-bolk<% } %>" data-punkt="<%= p.id %>" style="flex-direction:column; align-items:stretch;">
+            <div>
+                <% if (p.start) { %><span class="punkt-klokke"><%= p.start %></span><% } %>
+                <% if (p.varighetMin && !_bolk) { %><span class="tag"><%= t('felles.antallMinutter', { n: p.varighetMin }) %></span><% } %>
+                <% if (!_bolk) { %><span class="tag"><%= p.typeNavn %></span><% } %>
+                <% if (p.toneart) { %><span class="tag" title="<%= t('stand.toneart') %>"><%= p.toneart %></span><% } %>
+                <div class="mote-dato" style="margin-top:0.3rem;"><%= p.tittel %></div>
+                <% if (p.notat) { %><div class="hjelpetekst"><%= p.notat %></div><% } %>
+            </div>
+        </li>
+    <% }); %>
+</ul>

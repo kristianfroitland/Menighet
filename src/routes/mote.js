@@ -35,6 +35,7 @@ const intercom = require('../intercom');
 const liveTiderRepo = require('../repos/liveTider');
 const tidsbruk = require('../tidsbruk');
 const sceneBeskjed = require('../sceneBeskjed');
+const gjestelenke = require('../gjestelenke');
 
 router.use(kreverMoteRedigering);
 
@@ -63,6 +64,8 @@ for (const [sti, modul] of [
     ['/:id/planbilde-visning', 'kjoreplan'],
     ['/:id/slutt-tekst', 'kjoreplan'],
     ['/:id/publiser', 'kjoreplan'],
+    // Lenken til gjestene (v1.109).
+    ['/:id/gjestelenke', 'kjoreplan'],
     ['/:id/program', 'kjoreplan'],
     ['/:id/program.pdf', 'kjoreplan'],
     // Kanalene på møtet (v1.93).
@@ -516,6 +519,35 @@ router.post('/:id/publiser', async (req, res) => {
         }
         await aktivitet.logg(req, res, publisert ? 'mote.planPublisert' : 'mote.planUtkast', { mote: aktivitet.moteVerdi(mote) });
         await kringkastOppdatering(mote.id);
+    }
+    res.redirect(tilbake);
+});
+
+/**
+ * Lenken til gjestene (v1.109, src/gjestelenke.js): «Lag lenke» (bare når det ikke finnes en), «Lag ny lenke» (den gamle
+ * slutter å virke, også i en åpen live-visning ved neste minuttsjekk) og «Slå av». Stengt i en demo: siden er åpen for alle
+ * med lenken, med tekst hvem som helst har skrevet.
+ */
+router.post('/:id/gjestelenke', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/mote/${req.params.id}#gjestelenke`;
+    if (req.tenant.demo) return visFeil(res, 403, 'feilside.demo');
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const mote = await hentMoteEllerSendTilAdmin(req, res);
+    if (!mote) return;
+    const verdi = { mote: aktivitet.moteVerdi(mote) };
+    const handling = req.body.handling;
+    if (handling === 'lag') {
+        if (await meetingsRepo.settGjestNokkel(req.tenant.id, mote.id, gjestelenke.lagNokkel(), { hvisIngen: true })) {
+            await aktivitet.logg(req, res, 'mote.gjestelenkeLaget', verdi);
+        }
+    } else if (handling === 'bytt') {
+        if (await meetingsRepo.gjestelenkeFor(req.tenant.id, mote.id) && await meetingsRepo.settGjestNokkel(req.tenant.id, mote.id, gjestelenke.lagNokkel())) {
+            await aktivitet.logg(req, res, 'mote.gjestelenkeByttet', verdi);
+        }
+    } else if (handling === 'av') {
+        if (await meetingsRepo.gjestelenkeFor(req.tenant.id, mote.id) && await meetingsRepo.settGjestNokkel(req.tenant.id, mote.id, null)) {
+            await aktivitet.logg(req, res, 'mote.gjestelenkeAv', verdi);
+        }
     }
     res.redirect(tilbake);
 });

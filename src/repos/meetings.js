@@ -1002,8 +1002,40 @@ async function hentForWs(meetingId) {
     };
 }
 
+// ---------- Lenken til gjestene (v1.109, src/gjestelenke.js) ----------
+// Nøkkelen er IKKE med i tilMoteObjekt: møteobjektet går til API-et, webhooks, live-statusen og maler for alle som ser møtet.
+// Den leses bare her, av møtesiden for den som kan redigere og av gjestesiden.
+
+/**
+ * Setter (eller fjerner, med null) møtets nøkkel. `hvisIngen`: bare når møtet ikke har en («Lag lenke», så to trykk ikke lager
+ * to lenker der den første aldri ble vist). Gir true når noe ble endret.
+ */
+async function settGjestNokkel(tenantId, moteId, nokkel, { hvisIngen = false } = {}) {
+    const [r] = await pool.query(
+        `UPDATE meetings SET gjest_nokkel = ? WHERE tenant_id = ? AND id = ?${hvisIngen ? ' AND gjest_nokkel IS NULL' : ''}`,
+        [nokkel, tenantId, moteId]
+    );
+    return r.affectedRows > 0;
+}
+
+/** Møtet en nøkkel hører til: { tenantId, moteId, dato }, eller null. Kallstedet sjekker organisasjonen og gyldigheten. */
+async function finnVedGjestNokkel(nokkel) {
+    if (typeof nokkel !== 'string' || !/^[a-f0-9]{64}$/.test(nokkel)) return null;
+    const [[rad]] = await pool.query('SELECT id, tenant_id, dato FROM meetings WHERE gjest_nokkel = ?', [nokkel]);
+    return rad ? { tenantId: rad.tenant_id, moteId: rad.id, dato: rad.dato } : null;
+}
+
+/** Lenken på et møte: { nokkel, dato }, eller null når møtet ikke har en (eller ikke finnes i organisasjonen). */
+async function gjestelenkeFor(tenantId, moteId) {
+    const [[rad]] = await pool.query('SELECT gjest_nokkel, dato FROM meetings WHERE tenant_id = ? AND id = ?', [tenantId, moteId]);
+    return rad && rad.gjest_nokkel ? { nokkel: rad.gjest_nokkel, dato: rad.dato } : null;
+}
+
 module.exports = {
     PUNKTTYPER,
+    settGjestNokkel,
+    finnVedGjestNokkel,
+    gjestelenkeFor,
     hentLovsangsbolker,
     settSceneBeskjed,
     settPlanPublisert,

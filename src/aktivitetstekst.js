@@ -23,6 +23,10 @@ const HANDLINGER = {
     'mote.bemanning': { nokkel: 'aktivitet.moteBemanning', kategori: 'moter' },
     'mote.planPublisert': { nokkel: 'aktivitet.planPublisert', kategori: 'kjoreplaner' },
     'mote.planUtkast': { nokkel: 'aktivitet.planUtkast', kategori: 'kjoreplaner' },
+    // Lenken til gjestene (v1.109).
+    'mote.gjestelenkeLaget': { nokkel: 'aktivitet.gjestelenkeLaget', kategori: 'kjoreplaner' },
+    'mote.gjestelenkeByttet': { nokkel: 'aktivitet.gjestelenkeByttet', kategori: 'kjoreplaner' },
+    'mote.gjestelenkeAv': { nokkel: 'aktivitet.gjestelenkeAv', kategori: 'kjoreplaner' },
     'plan.punktLagtTil': { nokkel: 'aktivitet.planPunktLagtTil', kategori: 'kjoreplaner' },
     'plan.punktEndret': { nokkel: 'aktivitet.planPunktEndret', kategori: 'kjoreplaner' },
     'plan.punktFlyttet': { nokkel: 'aktivitet.planPunktFlyttet', kategori: 'kjoreplaner' },

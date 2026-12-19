@@ -112,7 +112,9 @@ async function kjor(basis, o) {
             // Siden for en bolk (v1.106): Kjøreplan og Sanger.
             ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`],
             // Notater uten nett (v1.107): skallet og møtene til enheten.
-            ['GET', '/uten-nett'], ['GET', '/uten-nett/data']],
+            ['GET', '/uten-nett'], ['GET', '/uten-nett/data'],
+            // Lenken til gjestene og gjestesiden (v1.109): med modulen på gir en ukjent nøkkel 410, ikke 404.
+            ['GET', `/gjest/${'a'.repeat(64)}`], ['POST', `/mote/${o.M}/gjestelenke`]],
         sanger: [['GET', '/admin-sanger'], ['GET', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent/fyll-ut'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
             ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`],
             ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/sorter`]],

@@ -196,7 +196,10 @@ function navigasjonsfunn(html, basis, sti) {
     // En lenke med ← foran, eller en lukkeknapp merket `data-tilbake` (✕ på live, styring og notestativ).
     const harTilbake = /<a\b[^>]*>\s*(?:<[^>]+>\s*)*←/.test(ren) || /<a\b[^>]*\sdata-tilbake[\s>=]/.test(ren);
     // /master er startsiden i master-panelet: der er det ikke noe å gå tilbake til.
-    if (!harMeny && !harTilbake && sti !== '/master') funn.push('ingen meny og ingen lenke tilbake (← eller data-tilbake)');
+    // Gjestesiden (v1.109) er heller ingen del av appen: gjesten har ingenting å gå tilbake til.
+    if (!harMeny && !harTilbake && sti !== '/master' && !/^\/t\/[^/]+\/gjest\/[^/]+$/.test(sti.split('?')[0])) {
+        funn.push('ingen meny og ingen lenke tilbake (← eller data-tilbake)');
+    }
     for (const m of ren.matchAll(/<a\b([^>]*)\bhref="([^"]+)"([^>]*)>/gi)) {
         const raa = m[2].replace(/&amp;/g, '&');
         if (/^(mailto|tel|webcal|javascript|data):/i.test(raa) || raa.startsWith('#')) continue;
@@ -396,9 +399,14 @@ async function lagOrganisasjon() {
     await icRepo.lagreMoteKanal(T, kommende, moteKanal, { navn: 'Kamera/TV', rolleIder: [lyd] });
     await meetingsRepo.settPlanbilde(T, kommende, 'toppbilde', 'a.png');
     await tenantsRepo.settPlanbilde(T, 'logo', 'b.png');
+    // Gjester (v1.109): en gjest på møtet (delen under Personer tegnes) og lenken til gjestene, så crawleren når gjestesiden
+    // fra møtesiden. Forrige søndags lenke er utløpt (teksten for det tegnes, og siden gir 410).
+    const gjest = (await usersRepo.opprettGjest(T, 'Crawl Gjest æøå')).id;
     await meetingsRepo.settTildelinger(T, kommende, [
         { roleId: lyd, userId: brukere.medlem }, { roleId: kjokken, userId: brukere.kokk }, { roleId: hobby, userId: brukere.sondagsskoleleder },
+        { roleId: lyd, userId: gjest },
     ]);
+    await meetingsRepo.settGjestNokkel(T, kommende, require('../src/gjestelenke').lagNokkel());
     await matRepo.kopierMalTilMote(T, kommende);
     // Møtet er «i gang»: ellers tegnes aldri styringens aktive rad (og id-en den
     // ruller til), og en feil i den kunne ikke fanges (1.51).
@@ -406,6 +414,7 @@ async function lagOrganisasjon() {
 
     const tidligere = await meetingsRepo.opprett(T, { dato: leggTilDager(idag, -7), tid: '11:00', tittel: 'Forrige søndag', notat: '' });
     await meetingsRepo.settTildelinger(T, tidligere, [{ roleId: lyd, userId: brukere.medlem }]);
+    await meetingsRepo.settGjestNokkel(T, tidligere, require('../src/gjestelenke').lagNokkel());
     await besokRepo.settForMote(T, tidligere, { [kategori]: '42' }, brukere.admin);
 
     const serie = await serierRepo.opprett(T, {

@@ -305,6 +305,8 @@ tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/bolk'));
 tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/mote'));
 tenantRouter.use('/feed.ics', kreverModul('bemanning'), require('./src/routes/feed'));
 tenantRouter.use('/live', kreverModul('kjoreplan'), require('./src/routes/moteLive'));
+// Gjestesiden (v1.109): uten innlogging, med møtets hemmelige lenke. Stengt i demoene (DEMO_SPERRET).
+tenantRouter.use('/gjest', kreverModul('kjoreplan'), require('./src/routes/gjest'));
 tenantRouter.use('/kontrollrom', kreverModul('kjoreplan'), require('./src/routes/kontrollrom'));
 // Notater i kjøreplanen uten nett (v1.107): møtene til enheten og skallet service workeren tar vare på.
 tenantRouter.use('/uten-nett', kreverModul('kjoreplan'), require('./src/routes/utenNett'));

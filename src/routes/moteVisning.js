@@ -8,7 +8,8 @@ const punktNotaterRepo = require('../repos/punktNotater');
 const moteNotaterRepo = require('../repos/moteNotater');
 const { kreverInnlogget, kreverModul } = require('../middleware/tenant');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
-const { punktTider, formaterDato, kjoreplanTypeNavn, iDag, lagKortDato, tilId } = require('../helpers');
+const { punktTider, formaterDato, kjoreplanTypeNavn, iDag, lagKortDato, tilId, datoISetning, grunnUrlFraForesporsel } = require('../helpers');
+const gjestelenke = require('../gjestelenke');
 const utenNett = require('../utenNett');
 const planbilder = require('../planbilder');
 const staffing = require('../repos/staffingRoles');
@@ -200,7 +201,20 @@ router.get('/:id', async (req, res) => {
         ])
         : [[], { meny: '', forventetAntall: null }, null];
 
+    // Lenken til gjestene (v1.109): bare for den som kan redigere møtet, med Kjøreplan, og ikke i en demo. Nøkkelen er ikke
+    // en del av møteobjektet (det går mange steder), og leses bare her.
+    const visGjestelenke = kanRegistrere && harModul(req.tenant, 'kjoreplan') && !req.tenant.demo;
+    const lenkeRad = visGjestelenke ? await meetingsRepo.gjestelenkeFor(req.tenant.id, mote.id) : null;
+    const gjestelenkeVis = lenkeRad ? {
+        sti: `${req.tenant.basePath}/gjest/${lenkeRad.nokkel}`,
+        url: `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/gjest/${lenkeRad.nokkel}`,
+        til: datoISetning(gjestelenke.gyldigTil(lenkeRad.dato), t),
+        gyldig: gjestelenke.erGyldig(lenkeRad.dato, iDag()),
+    } : null;
+
     res.render('moteVisning', {
+        visGjestelenke,
+        gjestelenke: gjestelenkeVis,
         visEasyWorship: kanEksportereEasyWorship(req, res, mote, roller) && mote.kjoreplan.some((p) => p.type === 'sang' || p.chordproTekst),
         matTilgang,
         matOppgaver,

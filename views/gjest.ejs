@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>">
+<head>
+<%# Gjestesiden (v1.109, src/routes/gjest.js): uten innlogging, uten meny og uten lenker inn i appen. `utenNettAv`: ingen
+    uten-nett.js (den lagrer en innlogget persons møter på enheten, og hører ikke hjemme på en side som deles). %>
+<%- include('partials/head', { tittel: (side ? (side.tittel || formaterDato(side.dato, t)) + ' – ' : '') + tenant.settings.siteNavn, utenNettAv: true }) %>
+</head>
+<body>
+<div class="side gjest-side">
+    <main id="innhold">
+        <p class="gjest-org"><%= tenant.settings.siteNavn %></p>
+        <% if (!side) { %>
+            <div class="kort gjest-virker-ikke">
+                <h1><%= t(melding === 'forMange' ? 'gjest.forMangeTittel' : 'gjest.virkerIkkeTittel') %></h1>
+                <p><%= t(melding === 'forMange' ? 'gjest.forMange' : 'gjest.virkerIkke') %></p>
+            </div>
+        <% } else { %>
+            <h1 class="gjest-tittel"><%= side.tittel || formaterDato(side.dato, t) %></h1>
+            <p class="gjest-tid"><%= formaterDato(side.dato, t) %><% if (side.tid) { %> · <%= side.tid %><% } %></p>
+            <%- include('partials/planInfo', { tekst: side.info }) %>
+            <% if (side.ovelse) { %>
+                <div class="kort" id="ovelse">
+                    <h2><%= t('ovelse.tittel') %> <span class="mote-tid"><%= side.ovelse.dato !== side.dato ? formaterDato(side.ovelse.dato, t) + ' · ' : '' %><%= side.ovelse.tid %></span></h2>
+                    <% if (side.ovelse.punkter.length === 0) { %>
+                        <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
+                    <% } else { %>
+                        <%- include('partials/gjestPunkter', { punkter: side.ovelse.punkter }) %>
+                    <% } %>
+                </div>
+            <% } %>
+            <div class="kort" id="kjoreplan">
+                <h2><%= t('mote.kjoreplan') %></h2>
+                <% if (side.planSkjult) { %>
+                    <div class="tom-tilstand"><%= t('utkast.ikkePublisert') %></div>
+                <% } else if (side.punkter.length === 0) { %>
+                    <div class="tom-tilstand"><%= t('mote.ingenPunkter') %></div>
+                <% } else { %>
+                    <%- include('partials/gjestPunkter', { punkter: side.punkter }) %>
+                <% } %>
+            </div>
+        <% } %>
+    </main>
+</div>
+</body>
+</html>

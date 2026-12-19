@@ -193,6 +193,38 @@
     <% if (harModul(tenant, 'kjoreplan')) { %>
     <%# Kjøreplanen som utkast (v1.82): møteredigerere ser den og kan publisere; andre ser beskjeden (mote.planSkjult). %>
     <% if (kanRegistrere) { %><%- include('partials/planUtkast', { tilbake: 'mote' }) %><% } %>
+    <%# Del med gjester (v1.109, src/gjestelenke.js): én hemmelig lenke per møte, uten innlogging, til to dager etter møtet. %>
+    <% if (visGjestelenke) { %>
+    <div class="kort" id="gjestelenke">
+        <h2><%= t('gjest.delTittelLenke') %></h2>
+        <p class="hjelpetekst"><%= t('gjest.delForklaring') %></p>
+        <% if (gjestelenke) { %>
+            <div class="lenke-boks">
+                <input type="text" id="gjestelenke-felt" value="<%= gjestelenke.url %>" readonly aria-label="<%= t('gjest.lenkeEtikett') %>">
+                <button type="button" class="knapp liten" data-kopier="gjestelenke-felt" data-kopiert="<%= t('moter.kopiert') %>"><%= t('felles.kopier') %></button>
+            </div>
+            <p class="hjelpetekst"><a href="<%= gjestelenke.sti %>" target="_blank" rel="noopener"><%= t('gjest.apne') %></a> · <%= t(gjestelenke.gyldig ? 'gjest.virkerTil' : 'gjest.utlopt', { dato: gjestelenke.til }) %></p>
+            <div class="rad-knapper">
+                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/gjestelenke" data-bekreft="<%= t('gjest.byttBekreft') %>" style="margin:0;">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <input type="hidden" name="handling" value="bytt">
+                    <button type="submit" class="knapp liten sekundaer"><%= t('gjest.byttLenke') %></button>
+                </form>
+                <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/gjestelenke" data-bekreft="<%= t('gjest.slaAvBekreft') %>" style="margin:0;">
+                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                    <input type="hidden" name="handling" value="av">
+                    <button type="submit" class="knapp liten faresone"><%= t('gjest.slaAv') %></button>
+                </form>
+            </div>
+        <% } else { %>
+            <form method="post" action="<%= tenant.basePath %>/mote/<%= mote.id %>/gjestelenke" style="margin:0;">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="handling" value="lag">
+                <button type="submit" class="knapp"><%= t('gjest.lagLenke') %></button>
+            </form>
+        <% } %>
+    </div>
+    <% } %>
     <% if (mote.ovelse) { %>
     <div class="kort" id="ovelse">
         <h2><%= t('ovelse.tittel') %> <span class="mote-tid"><%= mote.ovelse.dato !== mote.dato ? formaterDato(mote.ovelse.dato, t) + ' · ' : '' %><%= mote.ovelse.tid %></span></h2>
