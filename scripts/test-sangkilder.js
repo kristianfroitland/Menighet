@@ -495,10 +495,63 @@ async function importen() {
         sjekk('den andre organisasjonen fyller sin egen sang, og den første røres ikke',
             [inneholder(s && s.chordpro_tekst, 'Oppdiktet 1'), await antall(A), await antall(Bo)], [true, forAntall + 1, 2]);
 
+        // ---- «Fyll ut sangene vi har»: bare sangene menigheten har, aldri nye ----
+        await katalograd(10, 'Dobbel');
+        await katalograd(11, 'Dobbel', { artist: 'Andrebandet' });
+        const C = await lagOrganisasjon('c', [['admin', 'admin']]);
+        const SC = {
+            utenAkkorder: await sang(C, 'Uten akkorder', { chordproTekst: '{comment: Vers}\nBare vår tekst' }),
+            medAkkorder: await sang(C, 'Med akkorder', { artist: 'Prøvebandet', chordproTekst: '[G]Egen tekst', notat: 'Vårt notat' }),
+            komplett: await sang(C, 'Komplett', { artist: 'Prøvebandet', standardToneart: 'E', standardTempoBpm: 70, standardTaktart: '3/4',
+                chordproTekst: '[E]Hel', notat: 'Ferdig' }),
+            tvetydig1: await sang(C, 'Tvetydig'),
+            tvetydig2: await sang(C, 'Tvetydig'),
+            dobbel: await sang(C, 'Dobbel'),
+        };
+        const cFor = {};
+        for (const [navn, id] of Object.entries(SC)) cFor[navn] = await radFor(id);
+        const cUendret = (navn) => radFor(SC[navn]).then((x) => JSON.stringify(x) === JSON.stringify(cFor[navn]));
+        const FYLL = `${C.B}/admin-sanger/hent/fyll-ut`;
+        const cAdmin = await loggInn(basis, C, 'admin');
+        r = await cAdmin.hent(`${C.B}/admin-sanger/hent?kilde=${KILDE}`);
+        sjekk('siden tilbyr å fylle ut de to sangene som kan få mer (ikke de tvetydige, ikke den to sanger passer)',
+            [r.tekst.includes(`action="${FYLL}"`), r.tekst.includes(nb['sangkilde.fyllUtTekst'].replace('{antall}', 2).replace('{kilde}', prove.visningsnavn(KILDE)))],
+            [true, true]);
+        const cCsrf = csrfFra(r.tekst);
+        const [aFor, boFor] = [await antall(A), await antall(Bo)];
+        r = await cAdmin.post(FYLL, { kilde: KILDE });
+        sjekk('utfylling uten CSRF gjør ingenting', [r.status, await cUendret('utenAkkorder'), await cUendret('medAkkorder')], [302, true, true]);
+        sjekk('medlem kan ikke fylle ut', (await medlem.post(`${SIDE}/fyll-ut`, { csrf, kilde: KILDE })).status, 403);
+
+        r = await cAdmin.post(FYLL, { csrf: cCsrf, kilde: KILDE });
+        const fylt = new URL(r.sted, basis);
+        sjekk('utfyllingen: én fikk akkorder, én fikk mer, én hoppet over fordi to sanger passer',
+            [r.status, fylt.pathname, fylt.searchParams.get('fylt'), fylt.searchParams.get('akkorder'), fylt.searchParams.get('felt'), fylt.searchParams.get('hoppet')],
+            [302, `${C.B}/admin-sanger/hent`, '1', '1', '1', '1']);
+        sjekk('ingen nye sanger, og de andre organisasjonene er urørt', [await antall(C), await antall(A), await antall(Bo)], [6, aFor, boFor]);
+        s = await radFor(SC.utenAkkorder);
+        sjekk('sangen uten akkorder fikk akkordarket, artisten, notatet og koblingen', [s.chordpro_tekst, s.artist, inneholder(s.notat, 'Ola Nordmann'), s.kilde_id],
+            ['{key: D}\n\n{comment: Vers 1}\n[D]Oppdiktet 2\n', 'Prøvebandet', true, `${PREFIKS}${MERKE}-2`]);
+        s = await radFor(SC.medAkkorder);
+        sjekk('sangen med akkorder beholdt teksten og notatet, og fikk toneart, tempo og taktart',
+            [s.chordpro_tekst, s.notat, s.standard_toneart, s.standard_tempo_bpm, s.standard_taktart], ['[G]Egen tekst', 'Vårt notat', 'D', 76, '4/4']);
+        sjekk('komplett, tvetydige og den to sanger passer, er urørt',
+            [await cUendret('komplett'), await cUendret('tvetydig1'), await cUendret('tvetydig2'), await cUendret('dobbel')], [true, true, true, true]);
+        const [cLogg] = await pool.query('SELECT user_id, handling, verdier FROM aktivitetslogg WHERE tenant_id = ?', [C.tenantId]);
+        sjekk('utfyllingen står i aktivitetsloggen', cLogg.map((l) => [l.user_id, l.handling, JSON.parse(l.verdier)]),
+            [[C.admin, 'sang.importert', { kilde: prove.visningsnavn(KILDE), ny: 0, endret: 2 }]]);
+        r = await cAdmin.hent(fylt.pathname + fylt.search);
+        sjekk('siden sier hva som ble fylt ut, og har ikke knappen lenger',
+            [r.tekst.includes(nb['sangkilde.fyltUt'].replace('{akkorder}', 1).replace('{felt}', 1)), r.tekst.includes(`action="${FYLL}"`)], [true, false]);
+        r = await cAdmin.post(FYLL, { csrf: cCsrf, kilde: KILDE });
+        const igjenFylt = new URL(r.sted, basis).searchParams;
+        sjekk('utfylling igjen endrer ingenting', [igjenFylt.get('akkorder'), igjenFylt.get('felt'), await antall(C)], ['0', '0', 6]);
+
         await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 1 DAY WHERE id = ?', [A.tenantId]);
         try {
             r = await admin.hent(`${A.B}/admin-sanger`);
             sjekk('i en demo: ingen lenke, og siden er stengt', [r.status, r.tekst.includes(SIDE), (await admin.hent(SIDE)).status], [200, false, 403]);
+            sjekk('i en demo: utfyllingen er stengt', (await admin.post(`${SIDE}/fyll-ut`, { kilde: KILDE })).status, 403);
         } finally {
             await pool.query('UPDATE tenants SET demo_utloper = NULL WHERE id = ?', [A.tenantId]);
         }
@@ -508,8 +561,9 @@ async function importen() {
         const avAdmin = await loggInn(server.basis, A, 'admin');
         r = await avAdmin.hent(`${A.B}/admin-sanger`);
         sjekk('SANGKILDER_AV: ingen lenke, og siden og lagringen finnes ikke',
-            [r.status, r.tekst.includes(SIDE), (await avAdmin.hent(SIDE)).status, (await avAdmin.post(SIDE, { csrf, kilde: 'lovsang', valgt: [K.ny] })).status],
-            [200, false, 404, 404]);
+            [r.status, r.tekst.includes(SIDE), (await avAdmin.hent(SIDE)).status, (await avAdmin.post(SIDE, { csrf, kilde: 'lovsang', valgt: [K.ny] })).status,
+                (await avAdmin.post(`${SIDE}/fyll-ut`, { csrf, kilde: KILDE })).status],
+            [200, false, 404, 404, 404]);
     } finally {
         await server.stopp();
     }

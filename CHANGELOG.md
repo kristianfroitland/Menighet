@@ -2,6 +2,17 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.108.0 – 19. desember 2026
+
+**Fyll ut sangene dere har, med akkorder fra lovsang.no.**
+
+- «Hent sanger fra sangbibliotek» har fått knappen «Fyll ut sangene vi har». Den gir sangene dere har fra før akkorder og
+  informasjon fra lovsang.no, uten å legge inn nye sanger. Over knappen står det hvor mange av sangene deres som kan få noe.
+- Det dere har skrevet selv, blir stående. Har sangen akkorder, beholder den teksten sin, og notatet deres blir ikke endret.
+  Sanger uten akkorder får akkordarket, og tomme felt som toneart, tempo, taktart og artist blir fylt ut.
+- Har lovsang.no flere sanger med samme navn, for eksempel to forskjellige sanger som heter «Hellig», og sangen deres har
+  ingen artist, hoppes den over, så den ikke får feil akkorder. Da kan dere velge riktig sang i lista selv.
+
 ## 1.107.0 – 15. desember 2026
 
 **Notater i kjøreplanen uten nett.** Ønsket av en menighet: iPaden med lydmiksen står på miksepultens trådløse nett, som

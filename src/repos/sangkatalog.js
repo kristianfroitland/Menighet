@@ -96,4 +96,10 @@ async function hentForIder(kilde, ider) {
     return rader.map(somSang).sort((a, b) => a.tittel.localeCompare(b.tittel, 'nb'));
 }
 
-module.exports = { hentForJobben, lagre, merkFeil, merkBorte, status, settStatus, hentListe, hentForIder };
+/** Hele katalogen fra en kilde med akkordarkene, uten sangene som er borte («Fyll ut sangene vi har»). */
+async function hentAlle(kilde) {
+    const [rader] = await pool.query('SELECT * FROM sangkatalog WHERE kilde = ? AND borte = FALSE ORDER BY id', [kilde]);
+    return rader.map(somSang);
+}
+
+module.exports = { hentForJobben, lagre, merkFeil, merkBorte, status, settStatus, hentListe, hentForIder, hentAlle };

@@ -99,6 +99,25 @@ async function settKilde(tenantId, id, kilde, kildeId) {
 }
 
 /**
+ * Skriver endringene til en sang menigheten har, og kobler den til sangen i katalogen når den ikke er koblet fra før.
+ * `rad` oppdateres i minnet, så den kan brukes videre. Gir true når sangen ble koblet nå.
+ */
+async function fyllSang(tenantId, sang, rad, endringer) {
+    await sangerRepo.oppdater(tenantId, rad.id, { ...sangerRepo.somData(rad), ...endringer });
+    Object.assign(rad, {
+        artist: endringer.artist ?? rad.artist, ccli_nummer: endringer.ccliNummer ?? rad.ccli_nummer,
+        standard_toneart: endringer.standardToneart ?? rad.standard_toneart,
+        standard_tempo_bpm: endringer.standardTempoBpm ?? rad.standard_tempo_bpm,
+        standard_taktart: endringer.standardTaktart ?? rad.standard_taktart, notat: endringer.notat ?? rad.notat,
+        chordpro_tekst: endringer.chordproTekst ?? rad.chordpro_tekst,
+    });
+    if (rad.kilde_id) return false;
+    await settKilde(tenantId, rad.id, sang.kilde, sang.kildeId);
+    Object.assign(rad, { kilde: sang.kilde, kilde_id: sang.kildeId });
+    return true;
+}
+
+/**
  * Legger sangene inn i organisasjonens bibliotek, én om gangen og med biblioteket slik det er etter de forrige (så to
  * versjoner av samme sang i ett valg blir én). Under `sangerRepo.medSynkLaas`, så to importer samtidig ikke lager samme
  * sang to ganger. Gir antallet per status, eller null når låsen ikke kom.
@@ -116,23 +135,51 @@ async function utfor(tenantId, sanger, { notatFor, brukerId }) {
                 const [[ny]] = await pool.query('SELECT * FROM sanger WHERE tenant_id = ? AND id = ?', [tenantId, id]);
                 indeks.leggTil(ny);
             } else if (status === 'akkorder' || status === 'felt') {
-                await sangerRepo.oppdater(tenantId, rad.id, { ...sangerRepo.somData(rad), ...endringer });
-                Object.assign(rad, {
-                    artist: endringer.artist ?? rad.artist, ccli_nummer: endringer.ccliNummer ?? rad.ccli_nummer,
-                    standard_toneart: endringer.standardToneart ?? rad.standard_toneart,
-                    standard_tempo_bpm: endringer.standardTempoBpm ?? rad.standard_tempo_bpm,
-                    standard_taktart: endringer.standardTaktart ?? rad.standard_taktart, notat: endringer.notat ?? rad.notat,
-                    chordpro_tekst: endringer.chordproTekst ?? rad.chordpro_tekst,
-                });
-                if (!rad.kilde_id) {
-                    await settKilde(tenantId, rad.id, sang.kilde, sang.kildeId);
-                    Object.assign(rad, { kilde: sang.kilde, kilde_id: sang.kildeId });
-                    indeks.leggTil(rad);
-                }
+                if (await fyllSang(tenantId, sang, rad, endringer)) indeks.leggTil(rad);
             }
         }
         return tall;
     });
 }
 
-module.exports = { hentBiblioteket, planlegg, utfor, vurder, lagIndeks };
+/**
+ * «Fyll ut sangene vi har» (v1.105.1): sangene menigheten har fra før og som kan få noe fra katalogen, med det de får. Nye
+ * sanger er aldri med. En sang som flere sanger i katalogen passer (samme tittel og tom artist, som «Hellig» fra to
+ * forskjellige band), hoppes over: da vet vi ikke hvilken av dem det er, og feil akkorder er verre enn ingen. Gir
+ * { planer: [{ sang, rad, status, endringer }], tvetydige } der `tvetydige` er sangene som ble hoppet over av den grunn.
+ */
+function planleggUtfylling(katalog, bibliotek, notatFor) {
+    const indeks = lagIndeks(bibliotek);
+    const perSang = new Map();
+    for (const sang of katalog) {
+        const plan = vurder(sang, indeks, notatFor(sang));
+        if (!plan.rad) continue;
+        if (!perSang.has(plan.rad.id)) perSang.set(plan.rad.id, []);
+        perSang.get(plan.rad.id).push({ sang, ...plan });
+    }
+    const planer = [];
+    let tvetydige = 0;
+    for (const kandidater of perSang.values()) {
+        if (kandidater.length > 1) {
+            if (kandidater.some((k) => k.status !== 'har')) tvetydige++;
+        } else if (kandidater[0].status !== 'har') {
+            planer.push(kandidater[0]);
+        }
+    }
+    return { planer, tvetydige };
+}
+
+/** Fyller ut sangene menigheten har, fra hele katalogen, under låsen. Gir { akkorder, felt, tvetydig }, eller null uten lås. */
+async function fyllUt(tenantId, katalog, { notatFor }) {
+    return sangerRepo.medSynkLaas(tenantId, async () => {
+        const { planer, tvetydige } = planleggUtfylling(katalog, await hentBiblioteket(tenantId), notatFor);
+        const tall = { akkorder: 0, felt: 0, tvetydig: tvetydige };
+        for (const { sang, rad, status, endringer } of planer) {
+            await fyllSang(tenantId, sang, rad, endringer);
+            tall[status]++;
+        }
+        return tall;
+    });
+}
+
+module.exports = { hentBiblioteket, planlegg, planleggUtfylling, utfor, fyllUt, vurder, lagIndeks };

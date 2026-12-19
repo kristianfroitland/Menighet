@@ -113,7 +113,7 @@ async function kjor(basis, o) {
             ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`],
             // Notater uten nett (v1.107): skallet og møtene til enheten.
             ['GET', '/uten-nett'], ['GET', '/uten-nett/data']],
-        sanger: [['GET', '/admin-sanger'], ['GET', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
+        sanger: [['GET', '/admin-sanger'], ['GET', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent'], ['POST', '/admin-sanger/hent/fyll-ut'], ['GET', '/notestativ'], ['GET', `/mote/${o.M}/stand`], ['GET', `/mote/${o.M}/stand-presentasjon`],
             ['GET', `/mote/${o.M}/easyworship.ewsx`], ['POST', `/mote/${o.M}/punkt/${o.P}/min-toneart`],
             ['GET', `/mote/${o.M}/bolk/${o.BOLK}`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/legg-til`], ['POST', `/mote/${o.M}/bolk/${o.BOLK}/sorter`]],
         chat: [['GET', '/chat'], ['GET', '/chat/token'], ['GET', `/mote/${o.M}/chat/meldinger`]],

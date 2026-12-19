@@ -49,13 +49,17 @@ router.get('/', async (req, res) => {
         kilde: { navn: kilde.navn, visningsnavn: kilde.visningsnavn, nettsted: kilde.nettsted },
         kilder: aktive.map((k) => ({ navn: k.navn, visningsnavn: k.visningsnavn })),
         planer: importer.planlegg(valgte, bibliotek, notatFor(res.locals.t)),
+        // Hele katalogen, ikke bare det søket viser: knappen fyller ut alle sangene menigheten har.
+        kanFyllesUt: importer.planleggUtfylling(liste, bibliotek, notatFor(res.locals.t)).planer.length,
         antallIKatalogen: liste.length,
         temaer,
         sok,
         valgtTema,
         // «YYYY-MM-DD HH:MM:SS» fra databasen (dateStrings); formaterDato vil ha datoen alene.
         sistSjekket: status.sistSjekket ? String(status.sistSjekket).slice(0, 10) : null,
-        resultat: req.query.ny !== undefined ? { ny: tall(req.query.ny), akkorder: tall(req.query.akkorder), felt: tall(req.query.felt), hoppet: tall(req.query.hoppet) } : null,
+        resultat: req.query.ny !== undefined || req.query.fylt === '1' ? {
+            fylt: req.query.fylt === '1', ny: tall(req.query.ny), akkorder: tall(req.query.akkorder), felt: tall(req.query.felt), hoppet: tall(req.query.hoppet),
+        } : null,
         ingenValgt: req.query.ingen === '1',
         opptatt: req.query.opptatt === '1',
         formaterDato,
@@ -84,6 +88,24 @@ router.post('/', async (req, res) => {
         await aktivitet.logg(req, res, 'sang.importert', { kilde: kilde.visningsnavn, ny: resultat.ny, endret });
     }
     res.redirect(`${tilbake}&ny=${resultat.ny}&akkorder=${resultat.akkorder}&felt=${resultat.felt}&hoppet=${resultat.har + resultat.tvetydig}`);
+});
+
+/**
+ * «Fyll ut sangene vi har»: sangene menigheten har fra før, får det som mangler fra hele katalogen. Ingen nye sanger.
+ * Søket og temaet står etterpå, som ved importen.
+ */
+router.post('/fyll-ut', async (req, res) => {
+    const kilde = kilder.finn(req.body.kilde);
+    if (!sjekkCsrf(req) || !kilde) return res.redirect(BASE(req));
+    const filter = ['sok', 'tema'].map((k) => (req.body[k] ? `&${k}=${encodeURIComponent(String(req.body[k]).slice(0, 100))}` : '')).join('');
+    const tilbake = `${BASE(req)}?kilde=${encodeURIComponent(kilde.navn)}${filter}`;
+
+    const resultat = await importer.fyllUt(req.tenant.id, await katalogRepo.hentAlle(kilde.navn), { notatFor: notatFor(res.locals.t) });
+    if (!resultat) return res.redirect(`${tilbake}&opptatt=1`);
+
+    const endret = resultat.akkorder + resultat.felt;
+    if (endret > 0) await aktivitet.logg(req, res, 'sang.importert', { kilde: kilde.visningsnavn, ny: 0, endret });
+    res.redirect(`${tilbake}&fylt=1&akkorder=${resultat.akkorder}&felt=${resultat.felt}&hoppet=${resultat.tvetydig}`);
 });
 
 module.exports = router;

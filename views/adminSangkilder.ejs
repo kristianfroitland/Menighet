@@ -16,7 +16,9 @@
 
     <main id="innhold">
 
-    <% if (resultat) { %>
+    <% if (resultat && resultat.fylt) { %>
+        <div class="melding"><%= t('sangkilde.fyltUt', { akkorder: resultat.akkorder, felt: resultat.felt }) %><% if (resultat.hoppet > 0) { %> <%= t('sangkilde.fyltUtHoppet', { antall: resultat.hoppet, kilde: kilde.visningsnavn }) %><% } %></div>
+    <% } else if (resultat) { %>
         <div class="melding"><%= t('sangkilde.resultat', { ny: resultat.ny, akkorder: resultat.akkorder, felt: resultat.felt }) %><% if (resultat.hoppet > 0) { %> <%= t('sangkilde.hoppetOver', { antall: resultat.hoppet }) %><% } %></div>
     <% } %>
     <% if (ingenValgt) { %><div class="melding feil"><%= t('sangkilde.ingenValgt') %></div><% } %>
@@ -28,6 +30,17 @@
         <p class="hjelpetekst"><%= t('sangkilde.opphavsrett') %></p>
         <% if (sistSjekket) { %>
             <p class="hjelpetekst"><%= t('sangkilde.sistSjekket', { dato: formaterDato(sistSjekket, t) }) %> · <a href="<%= kilde.nettsted %>" target="_blank" rel="noopener"><%= kilde.visningsnavn %></a></p>
+        <% } %>
+
+        <% if (kanFyllesUt > 0) { %>
+            <form method="post" action="<%= tenant.basePath %>/admin-sanger/hent/fyll-ut" class="sangkilde-fyll-ut">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="kilde" value="<%= kilde.navn %>">
+                <input type="hidden" name="sok" value="<%= sok %>">
+                <input type="hidden" name="tema" value="<%= valgtTema %>">
+                <p><%= t('sangkilde.fyllUtTekst', { antall: kanFyllesUt, kilde: kilde.visningsnavn }) %></p>
+                <button type="submit" class="knapp"><%= t('sangkilde.fyllUt') %></button>
+            </form>
         <% } %>
 
         <form method="get" action="<%= tenant.basePath %>/admin-sanger/hent" class="sang-sok-skjema sangkilde-filter">
