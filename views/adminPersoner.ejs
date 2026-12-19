@@ -310,6 +310,51 @@
         <% } %>
     </div>
 
+    <%# Gjester (v1.109): lagt til i bemanningen uten konto. Navnet kan endres, og en gjest kan inviteres med e-post
+        (samme rad, så møtene følger med) eller slettes (plassene på møtene forsvinner). src/routes/adminUsers.js. %>
+    <% if (gjester.length > 0) { %>
+        <div class="kort" id="gjester">
+            <h2><%= t('gjest.delTittel') %></h2>
+            <p class="hjelpetekst"><%= t('gjest.delHjelp') %></p>
+            <ul class="mote-liste">
+                <% gjester.forEach(function(g) { %>
+                    <li class="mote-rad gjest-rad">
+                        <div>
+                            <div class="mote-dato"><%= g.navn %> <span class="tag gjest-merke"><%= t('gjest.merke') %></span></div>
+                            <details class="gjest-handling">
+                                <summary class="knapp liten"><%= t('gjest.endreNavn') %></summary>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/gjest-navn" class="gjest-skjema">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= g.id %>">
+                                    <label for="gjest-navn-<%= g.id %>"><%= t('felles.navn') %></label>
+                                    <input type="text" id="gjest-navn-<%= g.id %>" name="navn" value="<%= g.navn %>" maxlength="255" required>
+                                    <button type="submit" class="knapp liten"><%= t('felles.lagre') %></button>
+                                </form>
+                            </details>
+                            <details class="gjest-handling">
+                                <summary class="knapp liten"><%= t('gjest.inviter') %></summary>
+                                <form method="post" action="<%= tenant.basePath %>/admin-personer/gjest-inviter" class="gjest-skjema">
+                                    <input type="hidden" name="csrf" value="<%= csrf %>">
+                                    <input type="hidden" name="id" value="<%= g.id %>">
+                                    <label for="gjest-epost-<%= g.id %>"><%= t('gjest.epost') %></label>
+                                    <input type="email" id="gjest-epost-<%= g.id %>" name="epost" maxlength="254" autocomplete="off" required>
+                                    <button type="submit" class="knapp liten"><%= t('pers.sendInvitasjon') %></button>
+                                </form>
+                            </details>
+                        </div>
+                        <div class="rad-knapper">
+                            <form method="post" action="<%= tenant.basePath %>/admin-personer/slett" data-bekreft="<%= t('gjest.slettBekreft') %>" style="margin:0;">
+                                <input type="hidden" name="csrf" value="<%= csrf %>">
+                                <input type="hidden" name="id" value="<%= g.id %>">
+                                <button type="submit" class="knapp liten faresone"><%= t('felles.slett') %></button>
+                            </form>
+                        </div>
+                    </li>
+                <% }); %>
+            </ul>
+        </div>
+    <% } %>
+
 <p class="bunntekst"><%= tenant.settings.siteNavn %></p>
 </main>
     <%- include('partials/footer') %>

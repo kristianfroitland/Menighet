@@ -2053,6 +2053,8 @@
   "aktivitet.personReaktivert": "Genaktiverede {navn}",
   "aktivitet.personSlettet": "Slettede {navn}",
   "aktivitet.gjestLagtTil": "Tilføjede gæsten {navn}",
+  "aktivitet.gjestInvitert": "Inviterede gæsten {navn}",
+  "aktivitet.gjestSlettet": "Slettede gæsten {navn}",
   "aktivitet.rolleOpprettet": "Oprettede rollen «{navn}»",
   "aktivitet.rolleEndret": "Ændrede rollen «{navn}»",
   "aktivitet.rolleSlettet": "Slettede rollen «{navn}»",
@@ -2182,5 +2184,11 @@
   "gjest.nyLabel": "Ny gæst (uden konto)",
   "gjest.nyHint": "Navn på en gæstetaler, et band …",
   "gjest.leggTilKnapp": "Tilføj som gæst",
-  "gjest.feilet": "Kunne ikke tilføje gæsten. Prøv igen."
+  "gjest.feilet": "Kunne ikke tilføje gæsten. Prøv igen.",
+  "gjest.delTittel": "Gæster (ikke tilføjet som brugere)",
+  "gjest.delHjelp": "Gæster står i bemandingen uden konto. De kan ikke logge ind og får ingen notifikationer. Inviter med e-mail for at gøre dem til almindelige brugere.",
+  "gjest.endreNavn": "Omdøb",
+  "gjest.inviter": "Inviter",
+  "gjest.epost": "E-mail til invitationen",
+  "gjest.slettBekreft": "Slette gæsten? Gæsten fjernes også fra møderne."
 }

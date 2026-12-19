@@ -2053,6 +2053,8 @@
   "aktivitet.personReaktivert": "Reactivó a {navn}",
   "aktivitet.personSlettet": "Eliminó a {navn}",
   "aktivitet.gjestLagtTil": "Añadió al invitado {navn}",
+  "aktivitet.gjestInvitert": "Invitó al invitado {navn}",
+  "aktivitet.gjestSlettet": "Eliminó al invitado {navn}",
   "aktivitet.rolleOpprettet": "Creó el rol «{navn}»",
   "aktivitet.rolleEndret": "Cambió el rol «{navn}»",
   "aktivitet.rolleSlettet": "Eliminó el rol «{navn}»",
@@ -2182,5 +2184,11 @@
   "gjest.nyLabel": "Nuevo invitado (sin cuenta)",
   "gjest.nyHint": "Nombre de un orador invitado, un grupo …",
   "gjest.leggTilKnapp": "Añadir como invitado",
-  "gjest.feilet": "No se pudo añadir al invitado. Inténtalo de nuevo."
+  "gjest.feilet": "No se pudo añadir al invitado. Inténtalo de nuevo.",
+  "gjest.delTittel": "Invitados (no añadidos como usuarios)",
+  "gjest.delHjelp": "Los invitados están en el equipo sin cuenta. No pueden iniciar sesión ni reciben avisos. Invítalos por correo para convertirlos en usuarios normales.",
+  "gjest.endreNavn": "Cambiar nombre",
+  "gjest.inviter": "Invitar",
+  "gjest.epost": "Correo para la invitación",
+  "gjest.slettBekreft": "¿Eliminar al invitado? También se quitará de las reuniones."
 }

@@ -2053,6 +2053,8 @@
   "aktivitet.personReaktivert": "Aktiverade {navn} igen",
   "aktivitet.personSlettet": "Raderade {navn}",
   "aktivitet.gjestLagtTil": "Lade till gästen {navn}",
+  "aktivitet.gjestInvitert": "Bjöd in gästen {navn}",
+  "aktivitet.gjestSlettet": "Raderade gästen {navn}",
   "aktivitet.rolleOpprettet": "Skapade rollen «{navn}»",
   "aktivitet.rolleEndret": "Ändrade rollen «{navn}»",
   "aktivitet.rolleSlettet": "Raderade rollen «{navn}»",
@@ -2182,5 +2184,11 @@
   "gjest.nyLabel": "Ny gäst (utan konto)",
   "gjest.nyHint": "Namn på en gästtalare, ett band …",
   "gjest.leggTilKnapp": "Lägg till som gäst",
-  "gjest.feilet": "Kunde inte lägga till gästen. Försök igen."
+  "gjest.feilet": "Kunde inte lägga till gästen. Försök igen.",
+  "gjest.delTittel": "Gäster (inte tillagda som användare)",
+  "gjest.delHjelp": "Gäster står i bemanningen utan konto. De kan inte logga in och får inga aviseringar. Bjud in med e-post för att göra dem till vanliga användare.",
+  "gjest.endreNavn": "Byt namn",
+  "gjest.inviter": "Bjud in",
+  "gjest.epost": "E-post för inbjudan",
+  "gjest.slettBekreft": "Radera gästen? Gästen tas också bort från mötena."
 }

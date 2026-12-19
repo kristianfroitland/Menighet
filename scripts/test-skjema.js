@@ -100,6 +100,8 @@ async function lagOrganisasjon(navn) {
     o.invitert = await bruker('invitert', 'Ivar Invitert', 'member', false);
     o.borte = await bruker('borte', 'Bodil Borte', 'member');
     await usersRepo.settStatus(tenantId, o.borte, 'disabled');
+    // En gjest (v1.109): «Endre navn» og «Inviter» under Personer.
+    o.gjest = (await usersRepo.opprettGjest(tenantId, 'Gerd Gjest')).id;
 
     await staffingRepo.opprett(tenantId, 'Lyd');
     await staffingRepo.opprett(tenantId, 'Kjøkken', null, true);
@@ -1114,6 +1116,9 @@ async function kjor(basis, A, Bo) {
         { sti: '/deaktiver', felter: { id: A.fri } },
         { sti: '/reaktiver', felter: { id: A.borte } },
         { sti: '/slett', felter: { id: A.fri } },
+        // Gjestene (v1.109).
+        { sti: '/gjest-navn', felter: { id: A.gjest, navn: 'Gerd Omdøpt' } },
+        { sti: '/gjest-inviter', felter: { id: A.gjest, epost: `gerd@${A.slug}.local` } },
     ].map((r) => ({ ...r, avvist: ['moteleder', 'medlem'], far: 'admin' }));
     // Låst og med tofaktor, så «lås opp» og «tofaktor av» har noe å endre.
     const [[friKonto]] = await pool.query('SELECT konto_id FROM users WHERE id = ?', [A.fri]);

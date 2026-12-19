@@ -2053,6 +2053,8 @@
   "aktivitet.personReaktivert": "Hat {navn} wieder aktiviert",
   "aktivitet.personSlettet": "Hat {navn} gelöscht",
   "aktivitet.gjestLagtTil": "Hat den Gast {navn} hinzugefügt",
+  "aktivitet.gjestInvitert": "Hat den Gast {navn} eingeladen",
+  "aktivitet.gjestSlettet": "Hat den Gast {navn} gelöscht",
   "aktivitet.rolleOpprettet": "Hat die Rolle «{navn}» angelegt",
   "aktivitet.rolleEndret": "Hat die Rolle «{navn}» geändert",
   "aktivitet.rolleSlettet": "Hat die Rolle «{navn}» gelöscht",
@@ -2182,5 +2184,11 @@
   "gjest.nyLabel": "Neuer Gast (ohne Konto)",
   "gjest.nyHint": "Name eines Gastredners, einer Band …",
   "gjest.leggTilKnapp": "Als Gast hinzufügen",
-  "gjest.feilet": "Der Gast konnte nicht hinzugefügt werden. Bitte erneut versuchen."
+  "gjest.feilet": "Der Gast konnte nicht hinzugefügt werden. Bitte erneut versuchen.",
+  "gjest.delTittel": "Gäste (nicht als Benutzer hinzugefügt)",
+  "gjest.delHjelp": "Gäste stehen ohne Konto in der Besetzung. Sie können sich nicht anmelden und erhalten keine Benachrichtigungen. Per E-Mail einladen, um sie zu normalen Benutzern zu machen.",
+  "gjest.endreNavn": "Umbenennen",
+  "gjest.inviter": "Einladen",
+  "gjest.epost": "E-Mail für die Einladung",
+  "gjest.slettBekreft": "Gast löschen? Der Gast wird auch aus den Gottesdiensten entfernt."
 }

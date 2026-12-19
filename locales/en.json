@@ -2053,6 +2053,8 @@
   "aktivitet.personReaktivert": "Reactivated {navn}",
   "aktivitet.personSlettet": "Deleted {navn}",
   "aktivitet.gjestLagtTil": "Added the guest {navn}",
+  "aktivitet.gjestInvitert": "Invited the guest {navn}",
+  "aktivitet.gjestSlettet": "Deleted the guest {navn}",
   "aktivitet.rolleOpprettet": "Created the role “{navn}”",
   "aktivitet.rolleEndret": "Changed the role “{navn}”",
   "aktivitet.rolleSlettet": "Deleted the role “{navn}”",
@@ -2182,5 +2184,11 @@
   "gjest.nyLabel": "New guest (no account)",
   "gjest.nyHint": "Name of a guest speaker, a band …",
   "gjest.leggTilKnapp": "Add as a guest",
-  "gjest.feilet": "Could not add the guest. Please try again."
+  "gjest.feilet": "Could not add the guest. Please try again.",
+  "gjest.delTittel": "Guests (not added as users)",
+  "gjest.delHjelp": "Guests can have assignments without an account. They cannot sign in and get no notifications. Invite a guest by email to make them an ordinary user with the same assignments.",
+  "gjest.endreNavn": "Rename",
+  "gjest.inviter": "Invite",
+  "gjest.epost": "Email for the invitation",
+  "gjest.slettBekreft": "Delete the guest? They will also be removed from the services they are on."
 }

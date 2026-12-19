@@ -2062,6 +2062,8 @@
   "aktivitet.personReaktivert": "Знову активував(ла) {navn}",
   "aktivitet.personSlettet": "Видалив(ла) {navn}",
   "aktivitet.gjestLagtTil": "Додано гостя {navn}",
+  "aktivitet.gjestInvitert": "Запросив(-ла) гостя {navn}",
+  "aktivitet.gjestSlettet": "Видалив(-ла) гостя {navn}",
   "aktivitet.rolleOpprettet": "Створив(ла) роль «{navn}»",
   "aktivitet.rolleEndret": "Змінив(ла) роль «{navn}»",
   "aktivitet.rolleSlettet": "Видалив(ла) роль «{navn}»",
@@ -2191,5 +2193,11 @@
   "gjest.nyLabel": "Новий гість (без облікового запису)",
   "gjest.nyHint": "Ім’я гостя, гурту …",
   "gjest.leggTilKnapp": "Додати як гостя",
-  "gjest.feilet": "Не вдалося додати гостя. Спробуйте ще раз."
+  "gjest.feilet": "Не вдалося додати гостя. Спробуйте ще раз.",
+  "gjest.delTittel": "Гості (не додані як користувачі)",
+  "gjest.delHjelp": "Гості є в складі без облікового запису. Вони не можуть увійти й не отримують сповіщень. Запросіть електронною поштою, щоб зробити їх звичайними користувачами.",
+  "gjest.endreNavn": "Перейменувати",
+  "gjest.inviter": "Запросити",
+  "gjest.epost": "Ел. пошта для запрошення",
+  "gjest.slettBekreft": "Видалити гостя? Його також буде прибрано з богослужінь."
 }

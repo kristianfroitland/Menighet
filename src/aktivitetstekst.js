@@ -49,6 +49,8 @@ const HANDLINGER = {
     'person.slettet': { nokkel: 'aktivitet.personSlettet', kategori: 'personer' },
     // Gjester (v1.109): personer uten konto.
     'gjest.lagtTil': { nokkel: 'aktivitet.gjestLagtTil', kategori: 'personer' },
+    'gjest.invitert': { nokkel: 'aktivitet.gjestInvitert', kategori: 'personer' },
+    'gjest.slettet': { nokkel: 'aktivitet.gjestSlettet', kategori: 'personer' },
     'rolle.opprettet': { nokkel: 'aktivitet.rolleOpprettet', kategori: 'innhold' },
     'rolle.endret': { nokkel: 'aktivitet.rolleEndret', kategori: 'innhold' },
     'rolle.slettet': { nokkel: 'aktivitet.rolleSlettet', kategori: 'innhold' },

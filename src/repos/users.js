@@ -167,12 +167,13 @@ async function ryddKontoer({ bare = null } = {}) {
  * mekanisme, så vi kan ikke kreve status='invited' her lenger. Deaktiverte
  * kontoer utelates bevisst: en gammel lenke skal ikke kunne vekke opp igjen
  * en konto en admin har stengt (eller som ble låst av gjettingssperren). Fra 1.64 ligger
- * sperren på kontoen (`sperret`), og den sjekkes her av samme grunn.
+ * sperren på kontoen (`sperret`), og den sjekkes her av samme grunn. En gjest (v1.109) har aldri
+ * en lenke, og en som likevel står på raden, virker ikke: gjesten skal aldri kunne logge inn.
  */
 async function finnVedInviteToken(token) {
     if (!token) return null;
     const [rader] = await pool.query(
-        `${MED_KONTO} WHERE u.invite_token = ? AND u.status <> 'disabled' AND u.invite_expires_at > NOW()
+        `${MED_KONTO} WHERE u.invite_token = ? AND u.status NOT IN ('disabled', 'gjest') AND u.invite_expires_at > NOW()
            AND (k.sperret IS NULL OR k.sperret = FALSE)`,
         [token]
     );
@@ -765,6 +766,44 @@ async function opprettGjest(tenantId, navn) {
     }
 }
 
+/** Nytt navn på en gjest (v1.109). Bare en rad som er gjest; tomt navn endrer ingenting. */
+async function endreGjestNavn(tenantId, id, navn) {
+    const rent = rensGjestNavn(navn);
+    if (!rent) return false;
+    const [r] = await pool.query("UPDATE users SET navn = ? WHERE tenant_id = ? AND id = ? AND status = 'gjest'", [rent, tenantId, id]);
+    return r.affectedRows > 0;
+}
+
+/**
+ * En gjest inviteres med e-post (v1.109): SAMME rad (id, møtene, historikken) blir invitert, med en lenke som
+ * `opprettInvitasjon` og knyttet til kontoen for adressen. Betinget på at raden fortsatt er en gjest, så to samtidige
+ * invitasjoner gir én. Gir tokenet, eller null når raden ikke (lenger) er en gjest.
+ */
+async function gjestTilInvitert(tenantId, id, epost) {
+    const token = crypto.randomBytes(32).toString('hex');
+    const utlopstid = new Date(Date.now() + INVITASJON_VARIGHET_MS);
+    const kontoId = await sikreKonto(tenantId, epost);
+    const [r] = await pool.query(
+        `UPDATE users SET epost = ?, konto_id = ?, status = 'invited', invite_token = ?, invite_expires_at = ?, lenke_kun_epost = FALSE
+          WHERE tenant_id = ? AND id = ? AND status = 'gjest'`,
+        [epost, kontoId, token, utlopstid, tenantId, id]
+    );
+    return r.affectedRows > 0 ? token : null;
+}
+
+/**
+ * En gjest med en bekreftet konto (eller master-adminen selv) blir aktiv med én gang (v1.109), som
+ * `leggTilEksisterende` for en ny person. Betinget på at raden fortsatt er en gjest.
+ */
+async function gjestTilAktiv(tenantId, id, kontoId, epost) {
+    const [r] = await pool.query(
+        `UPDATE users SET epost = ?, konto_id = ?, status = 'active', invite_token = NULL, invite_expires_at = NULL
+          WHERE tenant_id = ? AND id = ? AND status = 'gjest'`,
+        [epost, kontoId, tenantId, id]
+    );
+    return r.affectedRows > 0;
+}
+
 module.exports = {
     lagApiNokkel, slettApiNokkel, apiNokkelInfo, finnVedApiNokkel,
     finnVedSso, ssoKobling, kobleSso, hentSsoKoblinger, fjernSsoKoblinger,
@@ -773,6 +812,9 @@ module.exports = {
     hentEllerLagKalenderNokkel, byttKalenderNokkel, finnVedKalenderNokkel,
     settNavnPaaSkjultBruker,
     opprettGjest,
+    endreGjestNavn,
+    gjestTilInvitert,
+    gjestTilAktiv,
     rensGjestNavn,
     hentAlle,
     finn,

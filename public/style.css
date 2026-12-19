@@ -2917,6 +2917,14 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
 .matrise-velger-gjest label { margin: 0 0 0.25rem; font-size: 0.8rem; }
 .matrise-velger-gjest .verktoy-rad-felt { display: flex; gap: 0.4rem; }
 .matrise-velger-gjest input[type="text"] { margin: 0; min-width: 0; flex: 1; }
+/* Gjestene under Personer (v1.109): «Endre navn» og «Inviter» åpnes på raden. */
+.gjest-rad .gjest-handling { display: inline-block; margin: 0.35rem 0.35rem 0 0; vertical-align: top; }
+.gjest-rad .gjest-handling > summary { list-style: none; }
+.gjest-rad .gjest-handling > summary::-webkit-details-marker { display: none; }
+.gjest-rad .gjest-handling[open] { display: block; }
+.gjest-skjema { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.4rem; margin-top: 0.4rem; }
+.gjest-skjema label { flex-basis: 100%; margin: 0; font-size: 0.85rem; }
+.gjest-skjema input { margin: 0; flex: 1 1 14rem; min-width: 0; }
 
 /* ---------- Fordeling ---------- */
 .fordeling-liste { list-style: none; margin: 0; padding: 0; }

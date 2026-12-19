@@ -2053,6 +2053,8 @@
   "aktivitet.personReaktivert": "Aktiverte {navn} igjen",
   "aktivitet.personSlettet": "Slettet {navn}",
   "aktivitet.gjestLagtTil": "La til gjesten {navn}",
+  "aktivitet.gjestInvitert": "Inviterte gjesten {navn}",
+  "aktivitet.gjestSlettet": "Slettet gjesten {navn}",
   "aktivitet.rolleOpprettet": "Opprettet rollen «{navn}»",
   "aktivitet.rolleEndret": "Endret rollen «{navn}»",
   "aktivitet.rolleSlettet": "Slettet rollen «{navn}»",
@@ -2182,5 +2184,11 @@
   "gjest.nyLabel": "Ny gjest (uten konto)",
   "gjest.nyHint": "Navnet på en gjestetaler, et band …",
   "gjest.leggTilKnapp": "Legg til som gjest",
-  "gjest.feilet": "Kunne ikke legge til gjesten. Prøv igjen."
+  "gjest.feilet": "Kunne ikke legge til gjesten. Prøv igjen.",
+  "gjest.delTittel": "Gjester (ikke lagt til som bruker)",
+  "gjest.delHjelp": "Gjester står i bemanningen uten konto. De kan ikke logge inn og får ingen varsler. Inviter en gjest med e-post, så blir den en vanlig bruker med de samme møtene.",
+  "gjest.endreNavn": "Endre navn",
+  "gjest.inviter": "Inviter",
+  "gjest.epost": "E-post til invitasjonen",
+  "gjest.slettBekreft": "Slette gjesten? Gjesten fjernes også fra møtene den står på."
 }

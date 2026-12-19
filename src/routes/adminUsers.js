@@ -8,7 +8,7 @@ const usersRepo = require('../repos/users');
 const staffingRolesRepo = require('../repos/staffingRoles');
 const { sikreCsrf, sjekkCsrf } = require('../auth');
 const { kreverAnsattEllerHoyere } = require('../middleware/tenant');
-const { grunnUrlFraForesporsel } = require('../helpers');
+const { grunnUrlFraForesporsel, tilId } = require('../helpers');
 const { sendInvitasjon, sendPassordLenke, sendLagtTil, kanSende } = require('../mailer');
 
 
@@ -143,6 +143,70 @@ function lesPersonfelt(req) {
     };
 }
 
+/**
+ * Avgjørelsen for en invitasjon, felles for en ny person og en gjest som inviteres (v1.109). Gir adressen svaret skal sende til.
+ * `gjestId`: raden finnes (en gjest), og den SAMME raden blir invitert eller aktiv, så møtene og historikken følger med. Er den ikke
+ * lenger en gjest (to samtidige invitasjoner), skjer ingenting. `etterpa(id)` setter det skjemaet for en ny person har mer av.
+ * Kallstedet har sjekket CSRF, tilgangen og at e-posten ikke finnes i organisasjonen.
+ */
+async function inviter(req, res, { navn, epost, telefon, notat, rolle, gjestId = null, etterpa = async () => {} }) {
+    const tilbake = `${req.tenant.basePath}/admin-personer`;
+    // Handlingene står som tekst i hvert kall: test-oversettelser sjekker dem.
+    const loggLagtTil = () => (gjestId ? aktivitet.logg(req, res, 'gjest.invitert', { navn }) : aktivitet.logg(req, res, 'person.lagtTil', { navn }));
+    const loggInvitert = () => (gjestId ? aktivitet.logg(req, res, 'gjest.invitert', { navn }) : aktivitet.logg(req, res, 'person.invitert', { navn }));
+    const leggTil = async (kontoId) => {
+        if (!gjestId) return usersRepo.leggTilEksisterende(req.tenant.id, kontoId, { navn, epost, telefon, notat, rolle });
+        return (await usersRepo.gjestTilAktiv(req.tenant.id, gjestId, kontoId, epost)) ? gjestId : null;
+    };
+
+    // Master-adminen legger til seg selv (v1.64.4), for eksempel som designer hos en kunde: innloggingen
+    // beviser hvem det er, så det trengs ingen invitasjon. Raden gjelder med én gang (se
+    // settEffektivMasterAdminBruker). Inviterer en ANNEN den samme adressen, går det som vanlig under.
+    const master = res.locals.session.masterAdmin;
+    if (master && usersRepo.sammeEpost(epost, master.epost)) {
+        const kontoId = await usersRepo.sikreKonto(req.tenant.id, epost);
+        const id = await leggTil(kontoId);
+        if (!id) return tilbake;
+        await loggLagtTil();
+        await etterpa(id);
+        return `${tilbake}?lagtTilSelv=1`;
+    }
+
+    // Har personen allerede en BEKREFTET konto (v1.64), legges de til med én gang og logger inn
+    // med passordet de har — ingen invitasjon, intet nytt passord (valgt av brukeren). En konto
+    // som ikke er bekreftet, kan en admin ha laget selv; da går det som en vanlig invitasjon.
+    // Ikke i en demo: den er åpen for hvem som helst, og skal verken koble seg til ekte kontoer
+    // eller røpe hvem som har en.
+    const konto = req.tenant.demo ? null : await usersRepo.finnKontoVedEpost(epost);
+    if (konto && konto.bekreftet && konto.passord_hash && !konto.sperret) {
+        const id = await leggTil(konto.id);
+        if (!id) return tilbake;
+        await loggLagtTil();
+        await etterpa(id);
+        await sendLagtTil(req.tenant, { til: epost, mottakerNavn: navn, lenke: `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/logg-inn`, t: res.locals.t });
+        return `${tilbake}?lagtTilId=${id}`;
+    }
+
+    let id;
+    let inviteToken;
+    if (gjestId) {
+        inviteToken = await usersRepo.gjestTilInvitert(req.tenant.id, gjestId, epost);
+        if (!inviteToken) return tilbake;
+        id = gjestId;
+    } else {
+        ({ id, inviteToken } = await usersRepo.opprettInvitasjon(req.tenant.id, { navn, epost, telefon, notat, rolle }));
+    }
+    await loggInvitert();
+    await etterpa(id);
+
+    const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${inviteToken}`;
+    // En ny person har ikke valgt språk ennå — invitasjonen går på språket til den som inviterer.
+    const { sendt } = await sendInvitasjon(req.tenant, { til: epost, mottakerNavn: navn, lenke, t: res.locals.t });
+    // Gikk den på e-post, vises den ikke for admin (v1.64): da beviser den at personen eier adressen.
+    await usersRepo.merkLenke(req.tenant.id, id, sendt);
+    return `${tilbake}?invitertId=${id}${sendt ? '&epostSendt=1' : ''}`;
+}
+
 router.post('/inviter', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-personer`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
@@ -154,7 +218,7 @@ router.post('/inviter', async (req, res) => {
     // Samme person to ganger i samme organisasjon ville gitt to rader for samme konto.
     if (await usersRepo.finnVedEpost(req.tenant.id, epost)) return res.redirect(`${tilbake}?feil=finnes`);
 
-    const settRollerOgDesign = async (id) => {
+    const etterpa = async (id) => {
         await usersRepo.settEkstraTilganger(req.tenant.id, id, ekstra);
         const vanlige = lesValgteRoller(req);
         if (vanlige) await usersRepo.settVanligeRoller(req.tenant.id, id, vanlige);
@@ -163,43 +227,37 @@ router.post('/inviter', async (req, res) => {
         const base = lesIntercomBase(req, res);
         if (base !== null) await usersRepo.settIntercomBase(req.tenant.id, id, base);
     };
+    res.redirect(await inviter(req, res, { navn, epost, telefon, notat, rolle, etterpa }));
+});
 
-    // Master-adminen legger til seg selv (v1.64.4), for eksempel som designer hos en kunde: innloggingen
-    // beviser hvem det er, så det trengs ingen invitasjon. Raden gjelder med én gang (se
-    // settEffektivMasterAdminBruker). Inviterer en ANNEN den samme adressen, går det som vanlig under.
-    const master = res.locals.session.masterAdmin;
-    if (master && usersRepo.sammeEpost(epost, master.epost)) {
-        const kontoId = await usersRepo.sikreKonto(req.tenant.id, epost);
-        const id = await usersRepo.leggTilEksisterende(req.tenant.id, kontoId, { navn, epost, telefon, notat, rolle });
-        await aktivitet.logg(req, res, 'person.lagtTil', { navn });
-        await settRollerOgDesign(id);
-        return res.redirect(`${tilbake}?lagtTilSelv=1`);
-    }
+/** En gjest (v1.109), eller null: bare raden som finnes i organisasjonen og fortsatt er en gjest. */
+async function finnGjest(req) {
+    const id = tilId(req.body.id);
+    const rad = id ? await usersRepo.finn(req.tenant.id, id) : null;
+    return rad && rad.status === 'gjest' ? rad : null;
+}
 
-    // Har personen allerede en BEKREFTET konto (v1.64), legges de til med én gang og logger inn
-    // med passordet de har — ingen invitasjon, intet nytt passord (valgt av brukeren). En konto
-    // som ikke er bekreftet, kan en admin ha laget selv; da går det som en vanlig invitasjon.
-    // Ikke i en demo: den er åpen for hvem som helst, og skal verken koble seg til ekte kontoer
-    // eller røpe hvem som har en.
-    const konto = req.tenant.demo ? null : await usersRepo.finnKontoVedEpost(epost);
-    if (konto && konto.bekreftet && konto.passord_hash && !konto.sperret) {
-        const id = await usersRepo.leggTilEksisterende(req.tenant.id, konto.id, { navn, epost, telefon, notat, rolle });
-        await aktivitet.logg(req, res, 'person.lagtTil', { navn });
-        await settRollerOgDesign(id);
-        await sendLagtTil(req.tenant, { til: epost, mottakerNavn: navn, lenke: `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/logg-inn`, t: res.locals.t });
-        return res.redirect(`${tilbake}?lagtTilId=${id}`);
-    }
+/** Nytt navn på en gjest (v1.109). Samme tilgang som resten av siden: en gjest er alltid et medlem. */
+router.post('/gjest-navn', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/admin-personer`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const gjest = await finnGjest(req);
+    if (gjest && typeof req.body.navn === 'string') await usersRepo.endreGjestNavn(req.tenant.id, gjest.id, req.body.navn);
+    res.redirect(`${tilbake}#gjester`);
+});
 
-    const { id, inviteToken } = await usersRepo.opprettInvitasjon(req.tenant.id, { navn, epost, telefon, notat, rolle });
-    await aktivitet.logg(req, res, 'person.invitert', { navn });
-    await settRollerOgDesign(id);
-
-    const lenke = `${grunnUrlFraForesporsel(req)}${req.tenant.basePath}/invite/${inviteToken}`;
-    // En ny person har ikke valgt språk ennå — invitasjonen går på språket til den som inviterer.
-    const { sendt } = await sendInvitasjon(req.tenant, { til: epost, mottakerNavn: navn, lenke, t: res.locals.t });
-    // Gikk den på e-post, vises den ikke for admin (v1.64): da beviser den at personen eier adressen.
-    await usersRepo.merkLenke(req.tenant.id, id, sendt);
-    res.redirect(`${tilbake}?invitertId=${id}${sendt ? '&epostSendt=1' : ''}`);
+/**
+ * Inviter en gjest med e-post (v1.109): samme avgjørelse som for en ny person (`inviter`), men på raden som finnes, så
+ * møtene og historikken følger med. Gjesten blir et medlem; tilgangen endres etterpå som for alle andre.
+ */
+router.post('/gjest-inviter', async (req, res) => {
+    const tilbake = `${req.tenant.basePath}/admin-personer`;
+    if (!sjekkCsrf(req)) return res.redirect(tilbake);
+    const gjest = await finnGjest(req);
+    const { epost } = lesPersonfelt(req);
+    if (!gjest || !epost) return res.redirect(`${tilbake}#gjester`);
+    if (await usersRepo.finnVedEpost(req.tenant.id, epost)) return res.redirect(`${tilbake}?feil=finnes#gjester`);
+    res.redirect(await inviter(req, res, { navn: gjest.navn, epost, rolle: 'member', gjestId: gjest.id }));
 });
 
 router.post('/inviter-pa-nytt', async (req, res) => {
@@ -207,7 +265,8 @@ router.post('/inviter-pa-nytt', async (req, res) => {
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
     const id = req.body.id || '';
     const bruker = await usersRepo.finn(req.tenant.id, id);
-    if (!bruker) return res.redirect(tilbake);
+    // En gjest (v1.109) har ingen e-post og inviteres under «Gjester».
+    if (!bruker || bruker.status === 'gjest') return res.redirect(tilbake);
     // En ny invitasjonslenke gir tilgang til kontoen — må derfor være like
     // beskyttet som å redigere den.
     if (!kanEndreBruker(res, bruker)) return res.redirect(`${tilbake}?feil=rolle`);
@@ -228,7 +287,8 @@ router.post('/lagre', async (req, res) => {
     if (!id || !navn || !epost) return res.redirect(tilbake);
 
     const mal = await usersRepo.finn(req.tenant.id, id);
-    if (!mal) return res.redirect(tilbake);
+    // En gjest (v1.109) endres under «Gjester»: dette skjemaet ville gitt den en e-post uten en invitasjon.
+    if (!mal || mal.status === 'gjest') return res.redirect(tilbake);
     const { rolle, ekstra } = tilgangerFraSkjema(req, mal);
     // Både den EKSISTERENDE rollen (kan du røre denne brukeren i det hele
     // tatt?) og den ØNSKEDE (har du lov å gi bort dette nivået?) må sjekkes.
@@ -272,10 +332,14 @@ router.post('/lagre', async (req, res) => {
     res.redirect(tilbake);
 });
 
-/** Felles sjekk for handlingene som rammer én eksisterende bruker. */
-async function hentMalOmTillatt(req, res) {
+/**
+ * Felles sjekk for handlingene som rammer én eksisterende bruker. En gjest (v1.109) har ingen konto, e-post eller
+ * innlogging å endre: bare slettingen gjelder den (`medGjest`).
+ */
+async function hentMalOmTillatt(req, res, { medGjest = false } = {}) {
     const mal = await usersRepo.finn(req.tenant.id, req.body.id || '');
     if (!mal) return null;
+    if (mal.status === 'gjest' && !medGjest) return null;
     if (!kanEndreBruker(res, mal)) return null;
     return mal;
 }
@@ -381,23 +445,28 @@ router.post('/reaktiver', async (req, res) => {
 router.post('/slett', async (req, res) => {
     const tilbake = `${req.tenant.basePath}/admin-personer`;
     if (!sjekkCsrf(req)) return res.redirect(tilbake);
-    const mal = await hentMalOmTillatt(req, res);
+    const mal = await hentMalOmTillatt(req, res, { medGjest: true });
     if (!mal) return res.redirect(`${tilbake}?feil=rolle`);
     // Tildelinger for denne brukeren fjernes automatisk (ON DELETE CASCADE)
     await usersRepo.slett(req.tenant.id, mal.id);
-    await aktivitet.logg(req, res, 'person.slettet', { navn: mal.navn });
+    if (mal.status === 'gjest') await aktivitet.logg(req, res, 'gjest.slettet', { navn: mal.navn });
+    else await aktivitet.logg(req, res, 'person.slettet', { navn: mal.navn });
     res.redirect(tilbake);
 });
 
 router.get('/', async (req, res) => {
-    const [personer, roller, vanligeRoller, ssoKoblinger] = await Promise.all([
+    const [alle, roller, vanligeRoller, ssoKoblinger] = await Promise.all([
         usersRepo.hentAlle(req.tenant.id),
         staffingRolesRepo.hentAlle(req.tenant.id),
         usersRepo.hentVanligeRoller(req.tenant.id),
         usersRepo.hentSsoKoblinger(req.tenant.id),
     ]);
+    // Gjestene (v1.109) står i en egen del, ikke i lista over personer, og har ikke personskjemaet.
+    const personer = alle.filter((p) => p.status !== 'gjest');
+    const gjester = alle.filter((p) => p.status === 'gjest');
     const redigerId = req.query.rediger || '';
-    const redigerPerson = redigerId ? await usersRepo.finn(req.tenant.id, redigerId) : null;
+    const redigerRad = redigerId ? await usersRepo.finn(req.tenant.id, redigerId) : null;
+    const redigerPerson = redigerRad && redigerRad.status !== 'gjest' ? redigerRad : null;
     const redigerVanligeRoller = redigerPerson ? vanligeRoller[redigerPerson.id] || [] : [];
 
     let invitasjonsLenke = null;
@@ -433,6 +502,7 @@ router.get('/', async (req, res) => {
 
     res.render('adminPersoner', {
         personer,
+        gjester,
         ssoKoblinger,
         roller,
         vanligeRoller,

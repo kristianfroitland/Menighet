@@ -2059,6 +2059,8 @@
   "aktivitet.personReaktivert": "Ponownie aktywował(a) {navn}",
   "aktivitet.personSlettet": "Usunął/usunęła {navn}",
   "aktivitet.gjestLagtTil": "Dodano gościa {navn}",
+  "aktivitet.gjestInvitert": "Zaprosił(a) gościa {navn}",
+  "aktivitet.gjestSlettet": "Usunął(-ęła) gościa {navn}",
   "aktivitet.rolleOpprettet": "Utworzył(a) rolę «{navn}»",
   "aktivitet.rolleEndret": "Zmienił(a) rolę «{navn}»",
   "aktivitet.rolleSlettet": "Usunął/usunęła rolę «{navn}»",
@@ -2188,5 +2190,11 @@
   "gjest.nyLabel": "Nowy gość (bez konta)",
   "gjest.nyHint": "Imię gościa, zespołu …",
   "gjest.leggTilKnapp": "Dodaj jako gościa",
-  "gjest.feilet": "Nie udało się dodać gościa. Spróbuj ponownie."
+  "gjest.feilet": "Nie udało się dodać gościa. Spróbuj ponownie.",
+  "gjest.delTittel": "Goście (nie dodani jako użytkownicy)",
+  "gjest.delHjelp": "Goście są w obsadzie bez konta. Nie mogą się zalogować i nie dostają powiadomień. Zaproś e-mailem, aby stali się zwykłymi użytkownikami.",
+  "gjest.endreNavn": "Zmień nazwę",
+  "gjest.inviter": "Zaproś",
+  "gjest.epost": "E-mail do zaproszenia",
+  "gjest.slettBekreft": "Usunąć gościa? Zostanie też usunięty z nabożeństw."
 }

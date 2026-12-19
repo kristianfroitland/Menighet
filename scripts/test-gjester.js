@@ -20,6 +20,7 @@ const meetingsRepo = require('../src/repos/meetings');
 const staffingRepo = require('../src/repos/staffingRoles');
 const varslerRepo = require('../src/repos/varsler');
 const { lagTeller, lagOkt, csrfFra, startServer } = require('./testhjelp');
+const nb = require('../locales/nb.json');
 
 const PREFIKS = 'zz-gjs-';
 const PASSORD = 'Testpassord123!';
@@ -234,6 +235,113 @@ async function main() {
             body: JSON.stringify({ roller: [{ rolle: tale, personer: [fraAnsatt] }] }),
         });
         sjekk('skrive-API-et setter en gjest på bemanningen', [rr.status, (await paMotet(M2)).filter((x) => x[0] === tale).map((x) => x[1])], [200, [fraAnsatt]]);
+
+        overskrift('Gjestene under Personer (v1.109)');
+        const P = `${A.B}/admin-personer`;
+        const rad = async (id) => ((await pool.query(
+            'SELECT id, navn, epost, status, konto_id, invite_token, lenke_kun_epost FROM users WHERE id = ?', [id]))[0][0]) || null;
+        const ny = async (navn) => (await usersRepo.opprettGjest(A.tenantId, navn)).id;
+        const plasser = async (userId) => (await pool.query('SELECT meeting_id, role_id FROM tildelinger WHERE user_id = ? ORDER BY 1, 2', [userId]))[0]
+            .map((x) => [x.meeting_id, x.role_id]);
+        const logg = async (handling) => (await pool.query('SELECT verdier FROM aktivitetslogg WHERE tenant_id = ? AND handling = ? ORDER BY id', [A.tenantId, handling]))[0]
+            .map((x) => JSON.parse(x.verdier).navn);
+        // Delen for gjester står etter lista over personer, i et eget kort.
+        const deler = (html) => {
+            const [forGjester, gjestedel] = html.split('id="gjester"');
+            return { liste: (forGjester.split(nb['persadm.allePersoner'])[1] || ''), gjester: gjestedel || '' };
+        };
+        let pers = deler((await admin.hent(P)).tekst);
+        sjekk('personsiden: gjesten står i delen «Gjester (ikke lagt til som bruker)», ikke i lista over personer (en vanlig person gjør)',
+            [pers.gjester.includes(nb['gjest.delTittel']), pers.gjester.includes(GJEST), pers.liste.includes(GJEST), pers.liste.includes('Anders Annen'), pers.gjester.includes('Anders Annen')],
+            [true, true, false, true, false]);
+        sjekk('...med «Endre navn», «Inviter» og «Slett» (med en advarsel om møtene)',
+            [pers.gjester.includes(`${P}/gjest-navn`), pers.gjester.includes(`${P}/gjest-inviter`), pers.gjester.includes(`${P}/slett`),
+                pers.gjester.includes(`data-bekreft="${nb['gjest.slettBekreft']}"`)],
+            [true, true, true, true]);
+        const redigerSide = (await admin.hent(`${P}?rediger=${g1.id}`)).tekst;
+        sjekk('...og ?rediger= med en gjest viser ikke skjemaet for en vanlig person', redigerSide.includes(nb['persadm.redigerPerson']), false);
+
+        // Endre navn.
+        const navneGjest = await ny('Navnegjest');
+        r = await admin.post(`${P}/gjest-navn`, { csrf: csrfFor.admin, id: String(navneGjest), navn: '  Navnegjest Omdøpt  ' });
+        sjekk('endre navn: lagres (uten mellomrom rundt), tilbake til gjestene på personsiden', [r.status, (r.sted || '').endsWith('/admin-personer#gjester'), (await rad(navneGjest)).navn],
+            [302, true, 'Navnegjest Omdøpt']);
+        await admin.post(`${P}/gjest-navn`, { csrf: csrfFor.admin, id: String(navneGjest), navn: '   ' });
+        await admin.post(`${P}/gjest-navn`, { csrf: csrfFor.admin, id: String(A.annen), navn: 'Kapret navn' });
+        await admin.post(`${P}/gjest-navn`, { csrf: csrfFor.admin, id: String(iB.id), navn: 'Kapret navn' });
+        sjekk('...ikke til et tomt navn, ikke på en vanlig person, og ikke på en gjest i en annen organisasjon',
+            [(await rad(navneGjest)).navn, (await rad(A.annen)).navn, (await rad(iB.id)).navn], ['Navnegjest Omdøpt', 'Anders Annen', GJEST]);
+        await okter.ansatt.post(`${P}/gjest-navn`, { csrf: csrfFor.ansatt, id: String(navneGjest), navn: 'Navnegjest fra ansatt' });
+        r = await okter.leder.post(`${P}/gjest-navn`, { csrf: csrfFor.leder, id: String(navneGjest), navn: 'Navnegjest fra leder' });
+        sjekk('...en ansatt kan (som med andre personer), en møteleder ikke (403)', [(await rad(navneGjest)).navn, r.status], ['Navnegjest fra ansatt', 403]);
+
+        // Inviter med en ny adresse: samme rad, invitert, plassene står.
+        const invGjest = await ny('Invitasjonsgjest');
+        const M3 = await meetingsRepo.opprett(A.tenantId, { dato: '2099-11-15', tid: '11:00', tittel: 'Møte med invitert gjest', notat: '' });
+        const slettGjest = await ny('Slettgjest');
+        await meetingsRepo.settTildelinger(A.tenantId, M3, [{ roleId: tale, userId: invGjest }, { roleId: tale, userId: slettGjest }]);
+        const invEpost = `invitert@${A.slug}.local`;
+        r = await admin.post(`${P}/gjest-inviter`, { csrf: csrfFor.admin, id: String(invGjest), epost: invEpost });
+        let etter = await rad(invGjest);
+        sjekk('inviter: samme rad blir invitert med e-posten, en konto og en lenke (vist for admin: e-post går ikke ut her)',
+            [(r.sted || '').includes(`invitertId=${invGjest}`), etter.status, etter.epost, !!etter.konto_id, /^[a-f0-9]{64}$/.test(etter.invite_token || ''), Number(etter.lenke_kun_epost)],
+            [true, 'invited', invEpost, true, true, 0]);
+        sjekk('...plassene på møtene står, og invitasjonslenken vises', [await plasser(invGjest), !!(r.sted && etter.invite_token && (await admin.hent(r.sted)).tekst.includes(`/invite/${etter.invite_token}`))],
+            [[[M3, tale]], true]);
+        sjekk('...og aktivitetsloggen har «gjest invitert»', (await logg('gjest.invitert')).includes('Invitasjonsgjest'), true);
+        pers = deler((await admin.hent(P)).tekst);
+        sjekk('...nå står den i lista over personer, ikke blant gjestene', [pers.liste.includes('Invitasjonsgjest'), pers.gjester.includes('Invitasjonsgjest')], [true, false]);
+
+        const finnesGjest = await ny('Finnesgjest');
+        r = await admin.post(`${P}/gjest-inviter`, { csrf: csrfFor.admin, id: String(finnesGjest), epost: `medlem@${A.slug}.local` });
+        etter = await rad(finnesGjest);
+        sjekk('...en adresse som alt finnes i menigheten: ?feil=finnes, og gjesten står urørt',
+            [/feil=finnes/.test(r.sted || ''), etter.status, etter.epost, etter.invite_token], [true, 'gjest', null, null]);
+        for (const epost of ['', 'a'.repeat(300) + '@zz.local']) await admin.post(`${P}/gjest-inviter`, { csrf: csrfFor.admin, id: String(finnesGjest), epost });
+        await admin.post(`${P}/gjest-inviter`, { csrf: csrfFor.admin, id: String(A.annen), epost: `annen2@${A.slug}.local` });
+        sjekk('...uten adresse eller for lang: ingenting; og en vanlig person «inviteres» ikke på nytt her',
+            [(await rad(finnesGjest)).status, (await rad(A.annen)).epost, (await rad(A.annen)).status], ['gjest', `annen@${A.slug}.local`, 'active']);
+
+        const toGjest = await ny('Samtidiggjest');
+        const toEpost = [`samtidig1@${A.slug}.local`, `samtidig2@${A.slug}.local`];
+        const to = await Promise.all(toEpost.map((epost) => admin.post(`${P}/gjest-inviter`, { csrf: csrfFor.admin, id: String(toGjest), epost })));
+        const [[{ rader: medAdressene }]] = await pool.query('SELECT COUNT(*) AS rader FROM users WHERE tenant_id = ? AND epost IN (?)', [A.tenantId, toEpost]);
+        etter = await rad(toGjest);
+        sjekk('...to samtidige invitasjoner av samme gjest: ingen feilside, én invitasjon med én lenke (logget én gang), og ingen ny rad',
+            [to.map((x) => x.status), etter.status, toEpost.includes(etter.epost), /^[a-f0-9]{64}$/.test(etter.invite_token || ''), medAdressene,
+                (await logg('gjest.invitert')).filter((n) => n === 'Samtidiggjest').length],
+            [[302, 302], 'invited', true, true, 1, 1]);
+
+        // En bekreftet konto (her personen i den andre menigheten) legges til med én gang, som en vanlig invitasjon.
+        await pool.query('UPDATE kontoer SET bekreftet = TRUE WHERE id = (SELECT konto_id FROM users WHERE id = ?)', [Bo.admin]);
+        const kontoGjest = await ny('Kontogjest');
+        r = await admin.post(`${P}/gjest-inviter`, { csrf: csrfFor.admin, id: String(kontoGjest), epost: `admin@${Bo.slug}.local` });
+        etter = await rad(kontoGjest);
+        const boKonto = (await rad(Bo.admin)).konto_id;
+        sjekk('...en bekreftet konto: aktiv med én gang med kontoen den har, uten lenke (som når en ny person legges til)',
+            [(r.sted || '').includes(`lagtTilId=${kontoGjest}`), etter.status, etter.konto_id === boKonto, etter.invite_token, (await logg('gjest.invitert')).includes('Kontogjest')],
+            [true, 'active', true, null, true]);
+
+        // De andre knappene for en person rører aldri en gjest (de ville brutt regelen om e-post, eller gitt gjesten en lenke).
+        const urortGjest = await ny('Urørtgjest');
+        const statuser = [];
+        for (const [sti, felter] of [['/lagre', { navn: 'Urørt endret', epost: `urort@${A.slug}.local`, rolle: 'admin' }], ['/deaktiver', {}], ['/reaktiver', {}],
+            ['/inviter-pa-nytt', {}], ['/nytt-passord', {}], ['/las-opp', {}], ['/tofaktor-av', {}], ['/fjern-sso', {}]]) {
+            statuser.push([sti, (await admin.post(`${P}${sti}`, { csrf: csrfFor.admin, id: String(urortGjest), ...felter })).status]);
+        }
+        etter = await rad(urortGjest);
+        sjekk('lagre, deaktiver, aktiver, ny invitasjon, nytt passord, lås opp, tofaktor av og fjern SSO på en gjest: ingen feilside, gjesten står urørt',
+            [statuser.filter(([, s]) => s !== 302), etter.navn, etter.status, etter.epost, etter.invite_token], [[], 'Urørtgjest', 'gjest', null, null]);
+        const gjesteToken = crypto.randomBytes(32).toString('hex');
+        await pool.query('UPDATE users SET invite_token = ?, invite_expires_at = NOW() + INTERVAL 1 DAY WHERE id = ?', [gjesteToken, urortGjest]);
+        sjekk('en lenke på en gjest (lagt inn rett i databasen) virker ikke', (await lagOkt(basis).hent(`${A.B}/invite/${gjesteToken}`)).status, 404);
+        await pool.query('UPDATE users SET invite_token = NULL, invite_expires_at = NULL WHERE id = ?', [urortGjest]);
+
+        // Slette: raden og plassene borte, og loggen sier «gjest slettet».
+        r = await admin.post(`${P}/slett`, { csrf: csrfFor.admin, id: String(slettGjest) });
+        sjekk('slett: gjesten og plassene er borte, og loggen har «gjest slettet» (ikke «person slettet»)',
+            [r.status, await rad(slettGjest), await plasser(slettGjest), (await logg('gjest.slettet')).includes('Slettgjest'), (await logg('person.slettet')).includes('Slettgjest')],
+            [302, null, [], true, false]);
     } finally {
         await server.stopp();
         await ryddBort();
