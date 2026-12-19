@@ -2058,6 +2058,7 @@
   "aktivitet.personDeaktivert": "Dezaktywował(a) {navn}",
   "aktivitet.personReaktivert": "Ponownie aktywował(a) {navn}",
   "aktivitet.personSlettet": "Usunął/usunęła {navn}",
+  "aktivitet.gjestLagtTil": "Dodano gościa {navn}",
   "aktivitet.rolleOpprettet": "Utworzył(a) rolę «{navn}»",
   "aktivitet.rolleEndret": "Zmienił(a) rolę «{navn}»",
   "aktivitet.rolleSlettet": "Usunął/usunęła rolę «{navn}»",
@@ -2181,5 +2182,11 @@
   "utenNett.kunneIkkeLagres": "Nie udało się zapisać. Skopiuj tekst, zanim go usuniesz:",
   "utenNett.fjern": "Usuń",
   "utenNett.loggInn": "Zaloguj się, aby wysłać notatki.",
-  "utenNett.mittNotat": "Moja notatka"
+  "utenNett.mittNotat": "Moja notatka",
+  "gjest.merke": "Gość",
+  "gjest.leggTil": "Dodaj „{navn}” jako gościa",
+  "gjest.nyLabel": "Nowy gość (bez konta)",
+  "gjest.nyHint": "Imię gościa, zespołu …",
+  "gjest.leggTilKnapp": "Dodaj jako gościa",
+  "gjest.feilet": "Nie udało się dodać gościa. Spróbuj ponownie."
 }

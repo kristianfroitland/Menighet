@@ -104,6 +104,14 @@
                     <button type="button" class="matrise-velger-lukk" data-lukk aria-label="<%= t('matrise.lukk') %>">✕</button>
                 </div>
                 <div class="matrise-velger-liste" data-velger-liste></div>
+                <%# «Legg til som gjest» (v1.109): en person uten konto, rett fra velgeren (src/routes/gjester.js, public/personvelger.js). %>
+                <div class="matrise-velger-gjest">
+                    <label for="matrise-gjest-navn"><%= t('gjest.nyLabel') %></label>
+                    <div class="verktoy-rad-felt">
+                        <input type="text" id="matrise-gjest-navn" maxlength="255" autocomplete="off" data-gjest-navn placeholder="<%= t('gjest.nyHint') %>">
+                        <button type="button" class="knapp liten" data-gjest-legg-til><%= t('gjest.leggTilKnapp') %></button>
+                    </div>
+                </div>
                 <div class="matrise-velger-bunn">
                     <span class="hjelpetekst" data-velger-status></span>
                     <button type="button" class="knapp liten" data-lagre><%= t('felles.lagre') %></button>
@@ -163,7 +171,10 @@
         bekreftet: t('svar.tagBekreftet'),
         avslatt: t('svar.tagAvslatt'),
         venter: t('svar.tagVenter'),
+        gjestMerke: t('gjest.merke'),
+        gjestFeilet: t('gjest.feilet'),
     }) %>;
+    var GJEST_URL = <%- jsonForScript(tenant.basePath + '/gjester') %>;
 
     var velger = document.querySelector('[data-velger]');
     var liste = velger.querySelector('[data-velger-liste]');
@@ -171,6 +182,7 @@
     var status = velger.querySelector('[data-velger-status]');
     var lagreKnapp = velger.querySelector('[data-lagre]');
     var apenCelle = null;
+    var leggTilRad = null; // raden for én person i cellen som er åpen (satt av apne)
 
     function celleFor(moteId, rolleId) {
         return tabell.querySelector('[data-mote-id="' + moteId + '"][data-rolle-id="' + rolleId + '"]');
@@ -257,6 +269,12 @@
             var navn = document.createElement('span');
             navn.textContent = p.navn;
             rad.appendChild(navn);
+            if (p.gjest) {
+                var merke = document.createElement('span');
+                merke.className = 'tag gjest-merke';
+                merke.textContent = TEKST.gjestMerke;
+                rad.appendChild(merke);
+            }
             if (merknad) {
                 var m = document.createElement('em');
                 m.textContent = merknad;
@@ -270,6 +288,7 @@
             o.textContent = tekst;
             liste.appendChild(o);
         };
+        leggTilRad = leggTil;
         var grupper = window.personerForRolle(PERSONER, rolleId);
         if (grupper.delt) gruppe(TEKST.vanligRolle);
         grupper.faste.forEach(leggTil);
@@ -310,6 +329,24 @@
 
     window.addEventListener('resize', plasser);
     window.addEventListener('scroll', plasser, true); // true: fanger også tabellens egen rulling
+
+    // «Legg til som gjest» (v1.109): gjesten legges i lista, krysset av, og lagres med «Lagre» som resten.
+    window.kobleGjestIVelger(velger, {
+        url: GJEST_URL,
+        csrf: CSRF,
+        lagtTil: function (p) {
+            if (!apenCelle) return;
+            if (!PERSONER.some(function (x) { return x.id === p.id; })) PERSONER.push(p);
+            var boks = liste.querySelector('input[type="checkbox"][value="' + p.id + '"]');
+            if (!boks && leggTilRad) {
+                leggTilRad(p);
+                boks = liste.querySelector('input[type="checkbox"][value="' + p.id + '"]');
+            }
+            if (boks && !boks.disabled) boks.checked = true;
+            status.textContent = '';
+        },
+        feilet: function () { status.textContent = TEKST.gjestFeilet; },
+    });
 
     function lukk() {
         velger.hidden = true;

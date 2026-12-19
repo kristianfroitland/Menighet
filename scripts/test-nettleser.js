@@ -145,6 +145,61 @@ async function loggInn(side, basis, o, nokkel) {
 }
 
 /**
+ * Gjester i bemanningen (v1.109): et navn som ikke er noen, kan legges til som gjest (uten konto) fra søket på møtets
+ * redigering (med tastaturet) og fra velgeren i matrisen. `side` er logget inn som admin.
+ */
+async function kjorGjest(side, basis, o) {
+    overskrift('Gjest i bemanningen (v1.109)');
+    await staffingRolesRepo.opprett(o.tenantId, 'Gjestelyd');
+    await staffingRolesRepo.opprett(o.tenantId, 'Gjestelys');
+    const roller = await staffingRolesRepo.hentAlle(o.tenantId);
+    const rolle = (navn) => roller.find((r) => r.navn === navn).id;
+    const gMote = await meetingsRepo.opprett(o.tenantId, { dato: iDag(), tid: '20:00', tittel: 'Gjestemøte', notat: '' });
+    const tildelt = async (rolleNavn) => (await pool.query(
+        `SELECT u.navn, u.status, u.epost, t.svar FROM tildelinger t JOIN users u ON u.id = t.user_id
+         WHERE t.meeting_id = ? AND t.role_id = ? ORDER BY u.navn`, [gMote, rolle(rolleNavn)]))[0]
+        .map((r) => [r.navn, r.status, r.epost, r.svar]);
+    const blokk = (navn) => side.locator('.rolle-blokk', { has: side.locator('.rolle-blokk-tittel', { hasText: navn }) });
+
+    await side.goto(`${basis}${o.B}/mote/${gMote}/rediger`);
+    const sok = blokk('Gjestelyd').locator('input[type="text"]');
+    await sok.click();
+    await sok.pressSequentially('Gjest Gjestesen');
+    const knapp = blokk('Gjestelyd').locator('.bemanning-sok-gjest');
+    const knappTekst = await knapp.textContent({ timeout: 5000 }).catch(() => null);
+    sjekk('redigeringen: et navn som ikke er noen, gir «Legg til … som gjest» nederst i søket',
+        knappTekst, nb['gjest.leggTil'].replace('{navn}', 'Gjest Gjestesen'));
+    await sok.press('Enter');
+    const tag = await blokk('Gjestelyd').locator('.tildeling-tag', { hasText: 'Gjest Gjestesen' }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+    sjekk('...Enter i søkefeltet legger til gjesten på rollen (uten å sende skjemaet), og feltet tømmes',
+        [tag, side.url().endsWith('/rediger'), await sok.inputValue()], [true, true, '']);
+    await Promise.all([side.waitForNavigation(), side.click('#bemanning-skjema button[type="submit"]')]);
+    sjekk('...lagret: gjesten (uten e-post) står på rollen, bekreftet', await tildelt('Gjestelyd'), [['Gjest Gjestesen', 'gjest', null, 'bekreftet']]);
+
+    // Samme navn med små bokstaver i en annen rolle: det er gjesten som finnes, merket «Gjest», ikke en ny.
+    const sok2 = blokk('Gjestelys').locator('input[type="text"]');
+    await sok2.click();
+    await sok2.pressSequentially('gjest gjestesen');
+    const rad = blokk('Gjestelys').locator('.bemanning-sok-rad', { hasText: 'Gjest Gjestesen' });
+    const merke = await rad.locator('.gjest-merke').textContent({ timeout: 5000 }).catch(() => null);
+    sjekk('...den samme gjesten (her med små bokstaver) står i søket, merket «Gjest», uten et nytt «Legg til som gjest»',
+        [merke, await blokk('Gjestelys').locator('.bemanning-sok-gjest').count()], [nb['gjest.merke'], 0]);
+
+    // Matrisen: feltet nederst i velgeren, Enter, krysset av, «Lagre».
+    await side.goto(`${basis}${o.B}/admin/matrise`);
+    await side.click(`td[data-celle][data-mote-id="${gMote}"][data-rolle-id="${rolle('Gjestelys')}"] [data-apne]`);
+    await side.waitForSelector('[data-velger]:not([hidden])');
+    await side.fill('[data-velger] [data-gjest-navn]', 'Matrisegjest');
+    await side.press('[data-velger] [data-gjest-navn]', 'Enter');
+    const kryss = side.locator('[data-velger-liste] label', { hasText: 'Matrisegjest' }).locator('input[type="checkbox"]');
+    const krysset = await kryss.waitFor({ timeout: 5000 }).then(() => kryss.isChecked(), () => null);
+    sjekk('matrisen: «Ny gjest» i velgeren legger gjesten i lista, krysset av', krysset, true);
+    await side.click('[data-velger] [data-lagre]');
+    const lagret = await ventPa(async () => (await tildelt('Gjestelys')).length > 0);
+    sjekk('...og «Lagre» setter gjesten på rollen', [!!lagret, await tildelt('Gjestelys')], [true, [['Matrisegjest', 'gjest', null, 'bekreftet']]]);
+}
+
+/**
  * Notater i kjøreplanen uten nett (v1.107): møtet lagres på enheten når møtesiden åpnes med nett, og uten nett (serveren
  * stoppet og nettleseren uten nett) sender service workeren møtesiden til skallet, som tegner møtet fra lagringen.
  * Gir serveren som går etterpå (den stoppes og startes igjen på samme port).
@@ -504,6 +559,12 @@ async function kjor(chromium, o) {
         // NETTLESER_BARE=uten-nett kjører bare «Notater uten nett» (rundt 20 s i stedet for nesten tre minutter), til arbeidet med den.
         if (process.env.NETTLESER_BARE === 'uten-nett') {
             server = await kjorUtenNett(nettleser, basis, port, o, server, konsollfeil);
+            sjekk('ingen feil i skriptene på sidene', konsollfeil, []);
+            return;
+        }
+        // NETTLESER_BARE=gjest kjører bare «Gjest i bemanningen» (v1.109).
+        if (process.env.NETTLESER_BARE === 'gjest') {
+            await kjorGjest(side, basis, o);
             sjekk('ingen feil i skriptene på sidene', konsollfeil, []);
             return;
         }
@@ -2323,6 +2384,8 @@ async function kjor(chromium, o) {
             sjekk('app-ikonet: tallet settes til antallet uleste, og fjernes når «Merk alle som lest» er trykket',
                 [uleste >= 2, medUleste, etterLest], [true, [['satt', uleste]], [['fjernet']]]);
         }
+
+        await kjorGjest(side, basis, o);
 
         server = await kjorUtenNett(nettleser, basis, port, o, server, konsollfeil);
 

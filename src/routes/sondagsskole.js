@@ -77,7 +77,7 @@ router.get('/', async (req, res) => {
         // møteoversikten, som alle innloggede kan åpne.
         kanRedigereMote: ['admin', 'ansatt', 'moteleder'].includes((res.locals.session.user || {}).rolle) || !!res.locals.session.masterAdmin,
         // `roller` er personens «Vanlige roller» (v1.88): velgeren setter dem som har cellens rolle, først.
-        personer: personer.map((p) => ({ id: p.id, navn: p.navn, roller: vanligeRoller[p.id] || [] })),
+        personer: personer.map((p) => ({ id: p.id, navn: p.navn, roller: vanligeRoller[p.id] || [], gjest: p.status === 'gjest' })),
         utilgjengelighet,
         opptatt: Object.fromEntries(moter.map((m) => [
             m.id, Object.fromEntries(m.tildelinger.map((t) => [t.userId, t.roleId])),

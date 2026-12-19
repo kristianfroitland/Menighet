@@ -147,6 +147,12 @@ async function kjor(basis, o) {
         for (const [metode, sti] of RUTER[modul]) if ((await kall(metode, sti, false)).status === 404) stengte.push(`${metode} ${sti}`);
         sjekk(`${modul}: av gir 404 på alt, på igjen gir svar på alt`, [apne, stengte], [[], []]);
     }
+    // «Legg til som gjest» (v1.109) står i velgerne til både Bemanning og Søndagsskole, så ruten er åpen
+    // så lenge én av dem er på. Derfor står den ikke i RUTER (løkka slår av én modul om gangen).
+    const gjesteRute = async () => (await admin.post(o.B + '/gjester', { csrf: csrf.admin, navn: '' })).status;
+    const gjestStatus = [];
+    for (const av of [['bemanning', 'sondagsskole'], ['bemanning'], ['sondagsskole'], []]) { await sett(av); gjestStatus.push(await gjesteRute()); }
+    sjekk('/gjester: 404 bare når både Bemanning og Søndagsskole er av', gjestStatus.map((s) => s === 404), [true, false, false, false]);
     await sett(['bemanning']);
     const oppsettUten = (await kall('GET', '/admin-oppsett')).tekst;
     await sett([]);

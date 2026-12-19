@@ -90,9 +90,11 @@
             <script nonce="<%= locals.nonce %>">
                 const BEMANNING_ROLLER = <%- jsonForScript(roller.map(function(r) { return { id: r.id, navn: r.navn }; })) %>;
                 const BEMANNING_PERSONER = <%- jsonForScript(personer.map(function(p) {
-                    return { id: p.id, navn: p.navn, utilgjengelig: utilgjengeligeUserIder.includes(p.id) };
+                    return { id: p.id, navn: p.navn, utilgjengelig: utilgjengeligeUserIder.includes(p.id), gjest: p.status === 'gjest' };
                 })) %>;
                 const FORSLAG_CSRF = <%- jsonForScript(csrf) %>;
+                <%# «Legg til som gjest» (v1.109): navnet som ikke finnes, blir en gjest uten konto (src/routes/gjester.js). %>
+                const GJEST_URL = <%- jsonForScript(tenant.basePath + '/gjester') %>;
                 const FORSLAG_TEKST = {
                     lagtInn: <%- jsonForScript(t('bemanning.forslagLagtInn')) %>,
                     aldriSatt: <%- jsonForScript(t('bemanning.aldriSatt')) %>,
@@ -227,7 +229,10 @@ var REDIGER_TEKST = {
     sokPerson: <%- jsonForScript(t('rediger.sokPerson')) %>,
     fjern: <%- jsonForScript(t('felles.fjern')) %>,
     utilgjengelig: <%- jsonForScript(t('rediger.utilgjengeligDato')) %>,
-    alleredeAnnenRolle: <%- jsonForScript(t('rediger.alleredeAnnenRolle')) %>
+    alleredeAnnenRolle: <%- jsonForScript(t('rediger.alleredeAnnenRolle')) %>,
+    gjestLeggTil: <%- jsonForScript(t('gjest.leggTil')) %>,
+    gjestMerke: <%- jsonForScript(t('gjest.merke')) %>,
+    gjestFeilet: <%- jsonForScript(t('gjest.feilet')) %>
 };
 </script>
 
@@ -309,15 +314,44 @@ var REDIGER_TEKST = {
             });
         }
 
+        // «Legg til som gjest» (v1.109): når det som er skrevet, ikke er navnet på noen, kan det bli en gjest (uten konto).
+        // En knapp, så den virker med tastaturet (Tab og Enter), og Enter i søkefeltet velger den.
+        let gjesteKnapp = null;
+        function leggTilGjest(navn) {
+            if (!gjesteKnapp) return;
+            gjesteKnapp.disabled = true;
+            fetch(GJEST_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ csrf: FORSLAG_CSRF, navn: navn }),
+            }).then((r) => {
+                if (!r.ok) throw new Error('avvist');
+                return r.json();
+            }).then((d) => {
+                if (!finnPerson(d.id)) BEMANNING_PERSONER.push({ id: d.id, navn: d.navn, utilgjengelig: false, gjest: true });
+                window.bemanningLeggTil(rolle.id, d.id);
+                sokInput.value = '';
+                resultater.style.display = 'none';
+                sokInput.focus();
+            }).catch(() => {
+                if (gjesteKnapp) {
+                    gjesteKnapp.disabled = false;
+                    gjesteKnapp.textContent = REDIGER_TEKST.gjestFeilet;
+                }
+            });
+        }
+
         function visResultater(sok) {
             const q = sok.trim().toLowerCase();
             resultater.innerHTML = '';
+            gjesteKnapp = null;
             const treff = BEMANNING_PERSONER.filter((p) => {
                 if (valgtPerRolle[rolle.id].has(p.id)) return false;
                 if (!p.navn.toLowerCase().includes(q)) return false;
                 return true;
             });
-            if (treff.length === 0) {
+            const finnes = q && BEMANNING_PERSONER.some((p) => p.navn.trim().toLowerCase() === q);
+            if (treff.length === 0 && (!q || finnes)) {
                 resultater.style.display = 'none';
                 return;
             }
@@ -326,6 +360,13 @@ var REDIGER_TEKST = {
                 const rad = document.createElement('div');
                 rad.className = 'bemanning-sok-rad' + (opptatt || p.utilgjengelig ? ' deaktivert' : '');
                 rad.textContent = p.navn + (p.utilgjengelig ? ' ' + REDIGER_TEKST.utilgjengelig : opptatt ? ' ' + REDIGER_TEKST.alleredeAnnenRolle : '');
+                if (p.gjest) {
+                    const merke = document.createElement('span');
+                    merke.className = 'tag gjest-merke';
+                    merke.textContent = REDIGER_TEKST.gjestMerke;
+                    rad.appendChild(document.createTextNode(' '));
+                    rad.appendChild(merke);
+                }
                 if (!opptatt && !p.utilgjengelig) {
                     rad.addEventListener('click', () => {
                         valgtPerRolle[rolle.id].add(p.id);
@@ -336,9 +377,25 @@ var REDIGER_TEKST = {
                 }
                 resultater.appendChild(rad);
             });
+            if (q && !finnes) {
+                const navn = sok.trim();
+                gjesteKnapp = document.createElement('button');
+                gjesteKnapp.type = 'button';
+                gjesteKnapp.className = 'bemanning-sok-rad bemanning-sok-gjest';
+                gjesteKnapp.textContent = REDIGER_TEKST.gjestLeggTil.replace('{navn}', navn);
+                gjesteKnapp.addEventListener('click', () => leggTilGjest(navn));
+                resultater.appendChild(gjesteKnapp);
+            }
             resultater.style.display = 'block';
         }
 
+        sokInput.addEventListener('keydown', (e) => {
+            // Enter i søkefeltet sendte bemanningsskjemaet. Med «Legg til som gjest» framme velger den det i stedet.
+            if (e.key === 'Enter' && gjesteKnapp && resultater.style.display !== 'none') {
+                e.preventDefault();
+                gjesteKnapp.click();
+            }
+        });
         sokInput.addEventListener('input', () => visResultater(sokInput.value));
         sokInput.addEventListener('focus', () => visResultater(sokInput.value));
         document.addEventListener('click', (e) => {

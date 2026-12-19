@@ -2052,6 +2052,7 @@
   "aktivitet.personDeaktivert": "Inaktiverade {navn}",
   "aktivitet.personReaktivert": "Aktiverade {navn} igen",
   "aktivitet.personSlettet": "Raderade {navn}",
+  "aktivitet.gjestLagtTil": "Lade till gästen {navn}",
   "aktivitet.rolleOpprettet": "Skapade rollen «{navn}»",
   "aktivitet.rolleEndret": "Ändrade rollen «{navn}»",
   "aktivitet.rolleSlettet": "Raderade rollen «{navn}»",
@@ -2175,5 +2176,11 @@
   "utenNett.kunneIkkeLagres": "Kunde inte sparas. Kopiera texten innan du tar bort den:",
   "utenNett.fjern": "Ta bort",
   "utenNett.loggInn": "Logga in för att skicka anteckningarna.",
-  "utenNett.mittNotat": "Min anteckning"
+  "utenNett.mittNotat": "Min anteckning",
+  "gjest.merke": "Gäst",
+  "gjest.leggTil": "Lägg till ”{navn}” som gäst",
+  "gjest.nyLabel": "Ny gäst (utan konto)",
+  "gjest.nyHint": "Namn på en gästtalare, ett band …",
+  "gjest.leggTilKnapp": "Lägg till som gäst",
+  "gjest.feilet": "Kunde inte lägga till gästen. Försök igen."
 }

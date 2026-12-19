@@ -296,6 +296,8 @@ tenantRouter.use('/admin-integrasjoner', kreverModul('integrasjoner'), require('
 tenantRouter.use('/chat', kreverModul('chat'), require('./src/routes/chat'));
 tenantRouter.use('/push', require('./src/routes/push'));
 tenantRouter.use('/sondagsskole', kreverModul('sondagsskole'), require('./src/routes/sondagsskole'));
+// Gjester (v1.109): «Legg til som gjest» fra bemanningsvelgerne (møtet, matrisen, søndagsskolen).
+tenantRouter.use('/gjester', kreverModul('bemanning', 'sondagsskole'), require('./src/routes/gjester'));
 tenantRouter.use('/mote/:moteId/chat', kreverModul('chat'), require('./src/routes/moteChat'));
 tenantRouter.use('/mote', kreverModul('moter'), require('./src/routes/moteVisning'));
 // Siden for en bolk (v1.106): før mote.js, som slipper inn bare møteredigerere. Lovsang fyller lovsangsbolkene her.

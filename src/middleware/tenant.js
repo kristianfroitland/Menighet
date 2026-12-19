@@ -487,6 +487,7 @@ module.exports = {
     kreverMoteRedigering,
     kreverSangbibliotek,
     kreverSondagsskole,
+    kreverRolle,
     kreverDesignTilgang,
     kreverIntercomBase,
     kreverMasterAdmin,

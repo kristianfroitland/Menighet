@@ -447,6 +447,14 @@ h1 {
     cursor: default;
 }
 .bemanning-sok-rad.deaktivert:hover { background: none; }
+/* «Legg til som gjest» (v1.109): en knapp nederst i søkeresultatene, så den virker med tastaturet. */
+.bemanning-sok-gjest {
+    display: block; width: 100%; text-align: left;
+    border: 0; border-top: 1px solid var(--skille); background: none;
+    font: inherit; font-size: 0.9rem; color: var(--lenke);
+}
+.bemanning-sok-gjest:focus-visible { outline: 2px solid var(--lenke); outline-offset: -2px; }
+.tag.gjest-merke { font-size: 0.72rem; padding: 0.05rem 0.4rem; }
 
 /* ---------- Live-nedtelling ---------- */
 
@@ -2902,6 +2910,13 @@ details.instruks ol { padding-left: 1.2rem; font-size: 0.92rem; color: var(--tek
     gap: 0.5rem; margin-top: 0.6rem; padding-top: 0.5rem;
     border-top: 1px solid var(--skille);
 }
+/* Ny gjest rett i velgeren (v1.109). */
+.matrise-velger-gjest {
+    margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--skille);
+}
+.matrise-velger-gjest label { margin: 0 0 0.25rem; font-size: 0.8rem; }
+.matrise-velger-gjest .verktoy-rad-felt { display: flex; gap: 0.4rem; }
+.matrise-velger-gjest input[type="text"] { margin: 0; min-width: 0; flex: 1; }
 
 /* ---------- Fordeling ---------- */
 .fordeling-liste { list-style: none; margin: 0; padding: 0; }

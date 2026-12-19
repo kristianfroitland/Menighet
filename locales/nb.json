@@ -2052,6 +2052,7 @@
   "aktivitet.personDeaktivert": "Deaktiverte {navn}",
   "aktivitet.personReaktivert": "Aktiverte {navn} igjen",
   "aktivitet.personSlettet": "Slettet {navn}",
+  "aktivitet.gjestLagtTil": "La til gjesten {navn}",
   "aktivitet.rolleOpprettet": "Opprettet rollen «{navn}»",
   "aktivitet.rolleEndret": "Endret rollen «{navn}»",
   "aktivitet.rolleSlettet": "Slettet rollen «{navn}»",
@@ -2175,5 +2176,11 @@
   "utenNett.kunneIkkeLagres": "Kunne ikke lagres. Kopier teksten før du fjerner den:",
   "utenNett.fjern": "Fjern",
   "utenNett.loggInn": "Logg inn for å sende notatene dine.",
-  "utenNett.mittNotat": "Mitt notat"
+  "utenNett.mittNotat": "Mitt notat",
+  "gjest.merke": "Gjest",
+  "gjest.leggTil": "Legg til «{navn}» som gjest",
+  "gjest.nyLabel": "Ny gjest (uten konto)",
+  "gjest.nyHint": "Navnet på en gjestetaler, et band …",
+  "gjest.leggTilKnapp": "Legg til som gjest",
+  "gjest.feilet": "Kunne ikke legge til gjesten. Prøv igjen."
 }

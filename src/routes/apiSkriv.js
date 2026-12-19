@@ -219,9 +219,9 @@ router.put('/moter/:id/bemanning', ...skriv('moter-skriv', ['bemanning'], async 
         utilgjengelighetRepo.hentUtilgjengeligeUserIder(req.tenant.id, mote.dato),
     ]);
     const rolleIder = new Set(roller.map((r) => r.id));
-    // Bare aktive og inviterte kan settes på en vakt gjennom API-et. En deaktivert person som står der fra før, i en
-    // rolle som ikke sendes, blir stående (som i appen).
-    const kanSettesPa = new Set(personer.filter((p) => p.status === 'active' || p.status === 'invited').map((p) => p.id));
+    // Bare aktive, inviterte og gjester (v1.109) kan settes på en vakt gjennom API-et. En deaktivert person som står der
+    // fra før, i en rolle som ikke sendes, blir stående (som i appen).
+    const kanSettesPa = new Set(personer.filter((p) => ['active', 'invited', 'gjest'].includes(p.status)).map((p) => p.id));
     const sendt = new Map();
     for (const rad of liste) {
         if (!rad || typeof rad !== 'object' || Array.isArray(rad)) ugyldig('roller');

@@ -342,7 +342,7 @@ router.get('/matrise', async (req, res) => {
         // hver celle rendrer sine egne avkryssingsbokser: 20 møter × 6 roller
         // × 20 personer ville vært 2400 skjulte felter i sida.
         // `roller` er personens «Vanlige roller» (v1.88): velgeren setter dem som har cellens rolle, først.
-        personer: personer.map((p) => ({ id: p.id, navn: p.navn, roller: vanligeRoller[p.id] || [] })),
+        personer: personer.map((p) => ({ id: p.id, navn: p.navn, roller: vanligeRoller[p.id] || [], gjest: p.status === 'gjest' })),
         utilgjengelighet,
         // Hvem som står på hvilken rolle, brukt til å gråne ut en person som
         // allerede er opptatt et annet sted i samme møte.

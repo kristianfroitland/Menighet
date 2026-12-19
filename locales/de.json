@@ -2052,6 +2052,7 @@
   "aktivitet.personDeaktivert": "Hat {navn} deaktiviert",
   "aktivitet.personReaktivert": "Hat {navn} wieder aktiviert",
   "aktivitet.personSlettet": "Hat {navn} gelöscht",
+  "aktivitet.gjestLagtTil": "Hat den Gast {navn} hinzugefügt",
   "aktivitet.rolleOpprettet": "Hat die Rolle «{navn}» angelegt",
   "aktivitet.rolleEndret": "Hat die Rolle «{navn}» geändert",
   "aktivitet.rolleSlettet": "Hat die Rolle «{navn}» gelöscht",
@@ -2175,5 +2176,11 @@
   "utenNett.kunneIkkeLagres": "Konnte nicht gespeichert werden. Kopiere den Text, bevor du ihn entfernst:",
   "utenNett.fjern": "Entfernen",
   "utenNett.loggInn": "Melde dich an, um deine Notizen zu senden.",
-  "utenNett.mittNotat": "Meine Notiz"
+  "utenNett.mittNotat": "Meine Notiz",
+  "gjest.merke": "Gast",
+  "gjest.leggTil": "„{navn}“ als Gast hinzufügen",
+  "gjest.nyLabel": "Neuer Gast (ohne Konto)",
+  "gjest.nyHint": "Name eines Gastredners, einer Band …",
+  "gjest.leggTilKnapp": "Als Gast hinzufügen",
+  "gjest.feilet": "Der Gast konnte nicht hinzugefügt werden. Bitte erneut versuchen."
 }

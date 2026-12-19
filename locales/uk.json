@@ -2061,6 +2061,7 @@
   "aktivitet.personDeaktivert": "Деактивував(ла) {navn}",
   "aktivitet.personReaktivert": "Знову активував(ла) {navn}",
   "aktivitet.personSlettet": "Видалив(ла) {navn}",
+  "aktivitet.gjestLagtTil": "Додано гостя {navn}",
   "aktivitet.rolleOpprettet": "Створив(ла) роль «{navn}»",
   "aktivitet.rolleEndret": "Змінив(ла) роль «{navn}»",
   "aktivitet.rolleSlettet": "Видалив(ла) роль «{navn}»",
@@ -2184,5 +2185,11 @@
   "utenNett.kunneIkkeLagres": "Не вдалося зберегти. Скопіюйте текст, перш ніж видалити:",
   "utenNett.fjern": "Видалити",
   "utenNett.loggInn": "Увійдіть, щоб надіслати нотатки.",
-  "utenNett.mittNotat": "Моя нотатка"
+  "utenNett.mittNotat": "Моя нотатка",
+  "gjest.merke": "Гість",
+  "gjest.leggTil": "Додати «{navn}» як гостя",
+  "gjest.nyLabel": "Новий гість (без облікового запису)",
+  "gjest.nyHint": "Ім’я гостя, гурту …",
+  "gjest.leggTilKnapp": "Додати як гостя",
+  "gjest.feilet": "Не вдалося додати гостя. Спробуйте ще раз."
 }

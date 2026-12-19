@@ -2052,6 +2052,7 @@
   "aktivitet.personDeaktivert": "Desactivó a {navn}",
   "aktivitet.personReaktivert": "Reactivó a {navn}",
   "aktivitet.personSlettet": "Eliminó a {navn}",
+  "aktivitet.gjestLagtTil": "Añadió al invitado {navn}",
   "aktivitet.rolleOpprettet": "Creó el rol «{navn}»",
   "aktivitet.rolleEndret": "Cambió el rol «{navn}»",
   "aktivitet.rolleSlettet": "Eliminó el rol «{navn}»",
@@ -2175,5 +2176,11 @@
   "utenNett.kunneIkkeLagres": "No se pudo guardar. Copia el texto antes de quitarlo:",
   "utenNett.fjern": "Quitar",
   "utenNett.loggInn": "Inicia sesión para enviar tus notas.",
-  "utenNett.mittNotat": "Mi nota"
+  "utenNett.mittNotat": "Mi nota",
+  "gjest.merke": "Invitado",
+  "gjest.leggTil": "Añadir «{navn}» como invitado",
+  "gjest.nyLabel": "Nuevo invitado (sin cuenta)",
+  "gjest.nyHint": "Nombre de un orador invitado, un grupo …",
+  "gjest.leggTilKnapp": "Añadir como invitado",
+  "gjest.feilet": "No se pudo añadir al invitado. Inténtalo de nuevo."
 }
