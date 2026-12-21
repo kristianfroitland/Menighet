@@ -431,6 +431,10 @@ async function lagOrganisasjon() {
     // En rolle fjernet fra ett møte: ellers tegnes aldri streken i matrisen og «Legg tilbake» (v1.69).
     const [[serieMote]] = await pool.query('SELECT id FROM meetings WHERE serie_id = ? ORDER BY dato LIMIT 1', [serie]);
     await staffingRepo.fjernFraMote(T, serieMote.id, lyd);
+    // Oversikten (v1.110): et utkast og en invitasjon som ikke er tatt i bruk, så kortene har linjer med lenker (bemanningen og
+    // møtene uten kjøreplan har det fra før). Uten dem ville ingen lenke i linjene blitt fulgt.
+    await pool.query('UPDATE meetings SET plan_publisert = FALSE WHERE id = ?', [serieMote.id]);
+    await usersRepo.opprettInvitasjon(T, { navn: 'Crawl invitert', epost: `invitert@${slug}.test`, rolle: 'member' });
 
     // Innboksen (v1.70): en feilmelding og et kontaktskjema, så samtalesidene nås. Et svar som ikke gikk ut: «Send på nytt».
     const feilmelding = await henvendelserRepo.opprettFeil(T, { id: brukere.medlem, navn: 'Medlem', epost: 'medlem@zz-crawl.test', rolle: 'member' },

@@ -219,6 +219,13 @@ async function kjor(basis, o) {
     const vis = (await admin.hent(`${o.B}/design/${bestilling}`)).tekst;
     sjekk('...og designbestillingen viser møtet som tekst, uten lenke til en møteside som er stengt',
         [vis.includes(`href="${M}"`), vis.includes('Modulmøtet')], [false, true]);
+    // Oversikten (v1.110) er ikke bak en modul, men hvert kort er: bare Design gir en hel side med Design og Personer.
+    const oversiktBareDesign = await admin.hent(o.B + '/oversikt');
+    const kortPa = (html) => [...html.matchAll(/<section[^>]*\sid="oversikt-([a-z]+)"|data-stille="([a-z]+)"/g)].map((m) => m[1] || m[2]);
+    sjekk('...og oversikten svarer med bare Design og Personer', [oversiktBareDesign.status, kortPa(oversiktBareDesign.tekst)], [200, ['design', 'personer']]);
+    await sett(MODULER.filter((m) => m !== 'bemanning'));
+    sjekk('bare Bemanning: oversikten har bemanningen og kalenderimporten (møtene finnes), ikke kjøreplanen eller design',
+        kortPa((await admin.hent(o.B + '/oversikt')).tekst), ['bemanning', 'kalender', 'personer']);
     await sett([]);
 
     // ---------------------------------------------------------------

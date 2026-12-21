@@ -17,6 +17,8 @@ const usersRepo = require('../src/repos/users');
 const meetingsRepo = require('../src/repos/meetings');
 const staffingRepo = require('../src/repos/staffingRoles');
 const { iDag, lagKortDato } = require('../src/helpers');
+const { MODULER, MOTEMODULER } = require('../src/moduler');
+const { byggOversikt } = require('../src/oversikt');
 const { oversett } = require('../src/i18n');
 const { lagTeller, lagOkt, startServer } = require('./testhjelp');
 
@@ -47,7 +49,21 @@ function stille(html) {
 }
 /** Alle kortene som vises, i rekkefølge (eget kort eller stille). */
 function synlige(html) {
-    return [...html.matchAll(/id="oversikt-([a-z-]+)"|data-stille="([a-z-]+)"/g)].map((m) => m[1] || m[2]);
+    return [...html.matchAll(/<section[^>]*\sid="oversikt-([a-z-]+)"|data-stille="([a-z-]+)"/g)].map((m) => m[1] || m[2]);
+}
+
+/** Innholdet i <main>: kortene og linja nederst (uten menyen og skjemaene rundt). */
+const hoved = (html) => (html.match(/<main[\s\S]*<\/main>/) || [''])[0];
+
+/** Hver lenke i <main> inn i organisasjonen, hentet med økten: de som ikke gir 200. */
+async function dodeLenker(okt, html, B) {
+    const doede = [];
+    for (const url of new Set([...hoved(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&')))) {
+        if (!url.startsWith(B + '/')) { doede.push(`utenfor: ${url}`); continue; }
+        const r = await okt.hent(url);
+        if (r.status !== 200) doede.push(`${r.status} ${url.slice(B.length)}`);
+    }
+    return doede;
 }
 
 async function ryddBort() {
@@ -296,6 +312,111 @@ async function main() {
         await besokRepo.settArkivert(A.tenantId, voksne, true);
         sjekk('alle kategoriene arkivert: stille', stille(await side('admin')).includes('besok'), true);
         await besokRepo.settArkivert(A.tenantId, voksne, false);
+
+        // ---------------------------------------------------------------
+        overskrift('Rollene inne i siden, og hver lenke virker');
+        // ---------------------------------------------------------------
+        const alleKort = ['bemanning', 'kjoreplan', 'kalender', 'design', 'besok', 'personer', 'integrasjoner'];
+        sjekk('kortene i fast rekkefølge: admin alle unntatt Design, ansatt (designer) uten Integrasjoner, møteleder (bestiller) bare sine fire',
+            [synlige(await side('admin')), synlige(await side('ansatt')), synlige(await side('leder')), synlige(await side('master'))],
+            [alleKort.filter((k) => k !== 'design'), alleKort.filter((k) => k !== 'integrasjoner'), ['bemanning', 'kjoreplan', 'design', 'besok'],
+                alleKort.filter((k) => k !== 'design')]);
+        for (const n of ['admin', 'ansatt', 'leder', 'master']) {
+            sjekk(`hver lenke på siden gir 200 for ${n}`, await dodeLenker(okt[n], await side(n), A.B), []);
+        }
+
+        // ---------------------------------------------------------------
+        overskrift('Modulene');
+        // ---------------------------------------------------------------
+        // Kortet og modulen(e) som tar det bort. Kalenderimporten hører til møtene: borte først når ingen møtemodul er på.
+        const MODULKORT = { bemanning: ['bemanning'], kjoreplan: ['kjoreplan'], besok: ['besok'], integrasjoner: ['integrasjoner'], kalender: MOTEMODULER };
+        const utenModul = {};
+        const doedeUten = {};
+        for (const [key, av] of Object.entries(MODULKORT)) {
+            await tenantsRepo.settModulerAv(A.tenantId, 'master', av);
+            const r = await okt.admin.hent(A.B + '/oversikt');
+            utenModul[key] = [r.status, synlige(r.tekst).includes(key)];
+            doedeUten[key] = await dodeLenker(okt.admin, r.tekst, A.B);
+        }
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', ['design']);
+        const utenDesign = await okt.ansatt.hent(A.B + '/oversikt');
+        utenModul.design = [utenDesign.status, synlige(utenDesign.tekst).includes('design')];
+        doedeUten.design = await dodeLenker(okt.ansatt, utenDesign.tekst, A.B);
+        sjekk('hver modul av: kortet er borte, og siden svarer', utenModul, Object.fromEntries(Object.keys(utenModul).map((k) => [k, [200, false]])));
+        sjekk('...og ingen lenke på siden gir noe annet enn 200', doedeUten, Object.fromEntries(Object.keys(doedeUten).map((k) => [k, []])));
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', MODULER.filter((m) => m !== 'design'));
+        const bareDesign = [await okt.admin.hent(A.B + '/oversikt'), await okt.ansatt.hent(A.B + '/oversikt')];
+        sjekk('bare Design: siden er hel, med Personer for admin og Design og Personer for designeren',
+            [bareDesign.map((r) => r.status), synlige(bareDesign[0].tekst), synlige(bareDesign[1].tekst)], [[200, 200], ['personer'], ['design', 'personer']]);
+        sjekk('...og lenkene virker', [await dodeLenker(okt.admin, bareDesign[0].tekst, A.B), await dodeLenker(okt.ansatt, bareDesign[1].tekst, A.B)], [[], []]);
+        await tenantsRepo.settModulerAv(A.tenantId, 'master', ['lys']);
+
+        // ---------------------------------------------------------------
+        overskrift('En annen organisasjon gir aldri tall her');
+        // ---------------------------------------------------------------
+        const bilde = async () => Promise.all(['admin', 'ansatt', 'leder'].map(async (n) => hoved(await side(n))));
+        const for_ = await bilde();
+        const Bo = await lagOrganisasjon('b', [['admin', 'Admin B', 'admin']]);
+        await usersRepo.settDesignTilgang(Bo.tenantId, Bo.admin, { kanBestille: true, erDesigner: true });
+        await staffingRepo.opprett(Bo.tenantId, 'Lyd');
+        const bRolle = (await staffingRepo.hentAlle(Bo.tenantId))[0].id;
+        const bMote = await meetingsRepo.opprett(Bo.tenantId, { dato: dag(2), tid: '11:00', tittel: 'B-møtet', notat: '' });
+        await meetingsRepo.settTildelinger(Bo.tenantId, bMote, [{ roleId: bRolle, userId: Bo.admin }]);
+        await pool.query('UPDATE meetings SET plan_publisert = FALSE WHERE id = ?', [bMote]);
+        await meetingsRepo.opprett(Bo.tenantId, { dato: dag(4), tid: '11:00', tittel: 'B-hull', notat: '' });
+        const bForbi = await meetingsRepo.opprett(Bo.tenantId, { dato: dag(-2), tid: '11:00', tittel: 'B-forbi', notat: '' });
+        const bForbi2 = await meetingsRepo.opprett(Bo.tenantId, { dato: dag(-9), tid: '11:00', tittel: 'B-forbi2', notat: '' });
+        const bKat = await besokRepo.opprettKategori(Bo.tenantId, 'Voksne');
+        await besokRepo.settForMote(Bo.tenantId, bForbi2, { [bKat]: '7' }, Bo.admin);
+        await pool.query('INSERT INTO kalender_forslag (tenant_id, ekstern_nokkel, tittel, dato, tid) VALUES (?, ?, ?, ?, ?)',
+            [Bo.tenantId, crypto.randomBytes(32).toString('hex'), 'B', dag(3), '11:00']);
+        await usersRepo.opprettInvitasjon(Bo.tenantId, { navn: 'B invitert', epost: `inv@${Bo.slug}.local`, rolle: 'member' });
+        const bHook = (await intRepo.lagWebhook(Bo.tenantId, { navn: 'B', url: 'https://hooks.ovs.invalid/b', vert: 'hooks.ovs.invalid', hendelser: ['mote.opprettet'] })).id;
+        await pool.query("UPDATE webhooks SET aktiv = FALSE, stoppet_grunn = 'feil' WHERE id = ?", [bHook]);
+        await designRepo.opprett(Bo.tenantId, { bestiltAv: Bo.admin, meetingId: null, type: 'plakat', tittel: 'B-plakat', beskrivelse: '', frist: dag(-1) });
+        const bSide = hoved(await (await loggInn(basis, Bo, 'admin')).hent(Bo.B + '/oversikt').then((r) => r.tekst));
+        sjekk('organisasjon B har sine egne tall (testdataene treffer)',
+            [bSide.includes(T('oversikt.bemanning.hull', { n: 1 })), bSide.includes(T('oversikt.kjoreplan.utkast', { n: 1 })), bSide.includes(`/mote/${bForbi}"`),
+                bSide.includes(T('oversikt.kalender.forslag', { n: 1 })), bSide.includes(T('oversikt.personer.invitert', { n: 1 })),
+                bSide.includes(T('oversikt.integrasjoner.stoppet', { n: 1 })), bSide.includes('id="oversikt-design"')], [true, true, true, true, true, true, true]);
+        sjekk('...og sidene i organisasjon A er nøyaktig som før', await bilde(), for_);
+
+        // ---------------------------------------------------------------
+        overskrift('Demoen');
+        // ---------------------------------------------------------------
+        const D = await lagOrganisasjon('demo', [['admin', 'Admin D', 'admin']]);
+        await pool.query('UPDATE tenants SET demo_utloper = NOW() + INTERVAL 2 HOUR WHERE id = ?', [D.tenantId]);
+        await pool.query('INSERT INTO kalender_forslag (tenant_id, ekstern_nokkel, tittel, dato, tid) VALUES (?, ?, ?, ?, ?)',
+            [D.tenantId, crypto.randomBytes(32).toString('hex'), 'D', dag(3), '11:00']);
+        const dHook = (await intRepo.lagWebhook(D.tenantId, { navn: 'D', url: 'https://hooks.ovs.invalid/d', vert: 'hooks.ovs.invalid', hendelser: ['mote.opprettet'] })).id;
+        await pool.query("UPDATE webhooks SET aktiv = FALSE, stoppet_grunn = 'feil' WHERE id = ?", [dHook]);
+        const dOkt = await loggInn(basis, D, 'admin');
+        const dSide = await dOkt.hent(D.B + '/oversikt');
+        sjekk('i en demo: siden svarer, uten Kalenderimport og Integrasjoner (de er stengt der), og lenkene virker',
+            [dSide.status, synlige(dSide.tekst).includes('kalender'), synlige(dSide.tekst).includes('integrasjoner'), synlige(dSide.tekst).includes('personer'),
+                await dodeLenker(dOkt, dSide.tekst, D.B)], [200, false, false, true, []]);
+
+        // ---------------------------------------------------------------
+        overskrift('Et kort som feiler, tar ikke ned siden');
+        // ---------------------------------------------------------------
+        const proveKort = (key, vis, hent) => ({ key, navn: () => key, lenke: () => ({ url: '/' + key, tekst: key }), vis: () => vis, hent });
+        const logget = [];
+        const ekte = console.error;
+        console.error = (...a) => logget.push(a.map(String).join(' '));
+        let bygget;
+        try {
+            bygget = await byggOversikt({ t: (n) => n }, [
+                proveKort('kaster', true, async () => { throw new Error('bom'); }),
+                proveKort('virker', true, async () => [{ tekst: 'en linje' }]),
+                proveKort('stille', true, async () => []),
+                proveKort('skjult', false, async () => [{ tekst: 'skal ikke vises' }]),
+            ]);
+        } finally {
+            console.error = ekte;
+        }
+        sjekk('kortet som kaster, sier at tallene ikke kunne hentes; de andre er som de skal; feilen går til feilloggen',
+            [bygget.aktive.map((c) => [c.key, c.linjer]), bygget.stille.map((c) => c.key), logget.some((l) => l.includes('kaster') && l.includes('bom'))],
+            [[['kaster', [{ tekst: 'oversikt.kunneIkkeHente' }]], ['virker', [{ tekst: 'en linje' }]]], ['stille'], true]);
     } finally {
         await server.stopp();
         await ryddBort();
