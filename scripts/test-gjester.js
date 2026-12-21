@@ -542,6 +542,20 @@ async function main() {
         const gammelt = await koble(`/ws/live?id=${M4}&token=${encodeURIComponent(lagGjesteToken(M4, andre, 'nb'))}`);
         sjekk('et gjestetoken for en lenke som er byttet ut, avvises (403)', gammelt.avvist, 403);
 
+        // Rullingen i notestativet («bla for alle») går på en egen kanal (kringkastStandSide) med lederens navn og id: aldri til gjesten.
+        const somAdmin = await koble(`/ws/live?id=${M4}&token=${encodeURIComponent(lagLiveToken(A.admin, M4))}`);
+        await ventPa(() => somAdmin.meldinger.length > 0);
+        const standSti = `${A.B}/mote/${M4}/punkt/${forstePunkt}/stand-side`;
+        const leder = await admin.post(standSti, { csrf: csrfFor.admin, aksjon: 'ta-lederskap' });
+        const rull = await admin.post(standSti, { csrf: csrfFor.admin, aksjon: 'sett-rulling', rullefraksjon: '0.5' });
+        const adminFikk = await ventPa(() => somAdmin.meldinger.some((m) => m.type === 'standSide' && m.standSide && m.standSide.lederUserId === A.admin));
+        await vent(300);
+        sjekk('rullingen i notestativet: en person i møtet får lederen, gjesten får ingenting (ikke navnet eller id-en)',
+            [leder.status, rull.status, adminFikk, gk.meldinger.some((m) => m.type === 'standSide'),
+                gk.meldinger.some((m) => m.standSide && (m.standSide.lederNavn || m.standSide.lederUserId))],
+            [200, 200, true, false, false]);
+        somAdmin.ws.close();
+
         // Slå av: den åpne tilkoblingen lukkes med 4001 ved minuttsjekken (300 ms her), og tokenruta gir 410.
         await lenke(admin, 'admin', 'av');
         const lukket = await ventPa(() => gk.lukket !== null, 5000);

@@ -315,6 +315,8 @@ function standSideHer(moteId) {
     if (!settet || settet.size === 0) return;
     const melding = JSON.stringify({ type: 'standSide', standSide: standSync.hent(moteId) });
     for (const klient of settet) {
+        // En gjest (v1.109) har ikke notestativet, og meldingen har lederens navn og id.
+        if (klient.gjest) continue;
         if (klient.readyState === 1 /* OPEN */) {
             try { klient.send(melding); } catch { /* klienten er på vei ned */ }
         }
