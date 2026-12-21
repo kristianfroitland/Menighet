@@ -2210,5 +2210,19 @@
   "gjest.forMangeTittel": "Too many attempts",
   "gjest.forMange": "Wait a minute and try again.",
   "gjest.naa": "Now:",
-  "gjest.neste": "Next:"
+  "gjest.neste": "Next:",
+  "nav.oversikt": "Overview",
+  "oversikt.tittel": "Overview",
+  "oversikt.forklaring": "What needs attention in the next four weeks.",
+  "oversikt.ingentingVenter": "Nothing is waiting in the next four weeks.",
+  "oversikt.stille": "Nothing waiting in",
+  "oversikt.kunneIkkeHente": "Couldn't load the figures just now. Try again shortly.",
+  "oversikt.mote": "{dato} at {tid}: {tittel}",
+  "oversikt.moteUtenTittel": "{dato} at {tid}",
+  "oversikt.personer.invitert": "{n} invitations not yet accepted",
+  "oversikt.personer.invitertEn": "{n} invitation not yet accepted",
+  "oversikt.personer.utlopt": "{n} of them have expired",
+  "oversikt.personer.utloptEn": "{n} of them has expired",
+  "oversikt.integrasjoner.stoppet": "{n} webhooks stopped after errors",
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook stopped after errors"
 }

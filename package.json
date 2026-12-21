@@ -28,7 +28,7 @@
     "test-skjema": "node scripts/test-skjema.js",
     "test-nettleser": "node scripts/test-nettleser.js",
     "test-prove": "node scripts/test-prove.js",
-    "test": "npm run test-bolker && npm run test-uten-nett && npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering && npm run test-moduler && npm run test-kontoer && npm run test-innboks && npm run test-skjema && npm run test-prove && npm run test-nettleser && npm run test-bakgrunn && npm run test-api && npm run test-lys && npm run test-besok && npm run test-intercom && npm run test-utkast && npm run test-gjester && npm run test-sangkilder && npm run test-sikkerhetsrettelser && npm run test-prosesser",
+    "test": "npm run test-bolker && npm run test-uten-nett && npm run test-oversettelser && npm run test-chordpro && npm run test-tilgang && npm run test-sikkerhet && npm run test-crawl && npm run test-nodedash && npm run test-flytting && npm run test-redigering && npm run test-moduler && npm run test-kontoer && npm run test-innboks && npm run test-skjema && npm run test-prove && npm run test-nettleser && npm run test-bakgrunn && npm run test-api && npm run test-lys && npm run test-besok && npm run test-intercom && npm run test-utkast && npm run test-gjester && npm run test-oversikt && npm run test-sangkilder && npm run test-sikkerhetsrettelser && npm run test-prosesser",
     "push-nokler": "node scripts/push-nokler.js",
     "lag-ikoner": "node scripts/lag-ikoner.js",
     "sjekk-vedlegg": "node scripts/sjekk-vedlegg.js",
@@ -41,6 +41,7 @@
     "test-intercom": "node scripts/test-intercom.js",
     "test-utkast": "node scripts/test-utkast.js",
     "test-gjester": "node scripts/test-gjester.js",
+    "test-oversikt": "node scripts/test-oversikt.js",
     "test-prosesser": "node scripts/test-prosesser.js",
     "test-sikkerhetsrettelser": "node scripts/test-sikkerhetsrettelser.js",
     "test-sangkilder": "node scripts/test-sangkilder.js"

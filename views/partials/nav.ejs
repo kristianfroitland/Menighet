@@ -42,6 +42,7 @@ const harInnstillinger = erAnsattEllerHoyere || session.masterAdmin;
    Android, iOS og Windows, og en meny som skifter utseende med plattformen
    ser uferdig ut. currentColor gjør at de arver aktiv/inaktiv-fargen. */
 const IKON = {
+    oversikt: '<rect x="3" y="3" width="6" height="6" rx="1.2"/><rect x="11" y="3" width="6" height="6" rx="1.2"/><rect x="3" y="11" width="6" height="6" rx="1.2"/><rect x="11" y="11" width="6" height="6" rx="1.2"/>',
     hjem:   '<path d="M3 9.5L10 4l7 5.5V16a1 1 0 0 1-1 1h-4v-4H8v4H4a1 1 0 0 1-1-1z"/>',
     datoer: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 3v3M13 3v3"/>',
     chat:   '<path d="M17 11.5a6.5 6.5 0 0 1-9.4 5.8L3 18.5l1.3-4.4A6.5 6.5 0 1 1 17 11.5z"/>',
@@ -62,9 +63,12 @@ function ikon(navn) {
 // `bunn: true` = viktig nok til å ligge i bunnmenyen på mobil. Resten
 // havner bak «Mer».
 const punkter = [
+    // Oversikten (v1.110): det som venter, for dem som planlegger. Først, så den er hjemmet i menyen for dem; forsiden er
+    // fortsatt det innloggingen sender til (valgt av brukeren 21. des 2026).
+    { key: 'oversikt',    url: `${tenant.basePath}/oversikt`,       tekst: t('nav.oversikt'),     ikon: 'oversikt', bunn: true, vis: erMoteredigererEllerHoyere },
     // Forsiden finnes alltid; uten møter er den ikke «Mine møter», men bare forsiden.
     { key: 'hjem',        url: `${tenant.basePath}/`,               tekst: harMoter ? t('nav.mineMoter') : t('nav.hjem'), kort: harMoter ? t('nav.kortMoter') : t('nav.hjem'), ikon: 'hjem', bunn: true, vis: true },
-    { key: 'datoer',      url: `${tenant.basePath}/mine-datoer`,    tekst: t('nav.mineDatoer'),   kort: t('nav.kortDatoer'),       ikon: 'datoer',  bunn: true,  vis: har('bemanning') },
+    { key: 'datoer',      url: `${tenant.basePath}/mine-datoer`,    tekst: t('nav.mineDatoer'),   kort: t('nav.kortDatoer'),       ikon: 'datoer',  bunn: !erMoteredigererEllerHoyere,  vis: har('bemanning') },
     { key: 'chat',        url: `${tenant.basePath}/chat`,           tekst: t('nav.chat'),         ikon: 'chat',    bunn: true,  vis: har('chat'), merke: uleste },
     { key: 'admin-moter', url: `${tenant.basePath}/admin`,          tekst: t('nav.planleggMote'), kort: t('nav.kortPlanlegg'),     ikon: 'plan',    bunn: true,  vis: erMoteredigererEllerHoyere && harMoter },
     { key: 'matrise',     url: `${tenant.basePath}/admin/matrise`,  tekst: t('nav.matrise'),      ikon: 'matrise', bunn: false, vis: erMoteredigererEllerHoyere && har('bemanning') },

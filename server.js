@@ -264,6 +264,8 @@ tenantRouter.use(proveSperre);
 tenantRouter.use('/', require('./src/routes/tenantAuth'));
 tenantRouter.use('/demo', require('./src/routes/demoRolle'));
 tenantRouter.use('/', require('./src/routes/index'));
+// Oversikten (v1.110): det som venter, for admin, ansatt og møteleder. Ikke bak en modul; kortene følger modulene selv.
+tenantRouter.use('/oversikt', require('./src/routes/oversikt'));
 // Moduler (v1.63): en del organisasjonen ikke har, gir 404 (kreverModul). «moter» er på når
 // minst én møtemodul er det; delene inni de felles møterutene stenges i rutene selv.
 // `/admin` er dit en admin sendes etter innlogging, fra valget av organisasjon og fra «Gå til admin» i /master.

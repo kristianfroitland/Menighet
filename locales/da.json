@@ -2210,5 +2210,19 @@
   "gjest.forMangeTittel": "For mange forsøg",
   "gjest.forMange": "Vent et minut og prøv igen.",
   "gjest.naa": "Nu:",
-  "gjest.neste": "Næste:"
+  "gjest.neste": "Næste:",
+  "nav.oversikt": "Overblik",
+  "oversikt.tittel": "Overblik",
+  "oversikt.forklaring": "Det, der kræver opmærksomhed de næste fire uger.",
+  "oversikt.ingentingVenter": "Intet venter de næste fire uger.",
+  "oversikt.stille": "Intet venter i",
+  "oversikt.kunneIkkeHente": "Kunne ikke hente tallene lige nu. Prøv igen om lidt.",
+  "oversikt.mote": "{dato} kl. {tid}: {tittel}",
+  "oversikt.moteUtenTittel": "{dato} kl. {tid}",
+  "oversikt.personer.invitert": "{n} invitationer er ikke taget i brug",
+  "oversikt.personer.invitertEn": "{n} invitation er ikke taget i brug",
+  "oversikt.personer.utlopt": "{n} af dem er udløbet",
+  "oversikt.personer.utloptEn": "{n} af dem er udløbet",
+  "oversikt.integrasjoner.stoppet": "{n} webhooks er stoppet efter fejl",
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook er stoppet efter fejl"
 }

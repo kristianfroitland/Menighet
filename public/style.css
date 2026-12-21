@@ -213,6 +213,59 @@ h1 {
     margin: 0 0 1.1rem;
 }
 
+/* Oversikten (v1.110, views/oversikt.ejs): kortene i to kolonner der det er plass, én på telefon. */
+.oversikt-kort {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+.oversikt-kort .kort {
+    margin-bottom: 0;
+    display: flex;
+    flex-direction: column;
+}
+.oversikt-linjer {
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+    flex: 1;
+}
+.oversikt-linje {
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--skille);
+    overflow-wrap: anywhere;
+}
+.oversikt-linje:first-child {
+    border-top: none;
+    padding-top: 0;
+}
+.oversikt-linje.under {
+    padding-left: 1rem;
+    font-size: 0.94rem;
+    color: var(--tekst-lys);
+}
+.oversikt-linje a,
+.oversikt-stille a,
+.oversikt-lenke {
+    color: var(--lenke);
+}
+.oversikt-tall {
+    margin-left: 0.35rem;
+}
+.oversikt-lenke {
+    align-self: flex-start;
+    font-weight: 600;
+    text-decoration: none;
+}
+.oversikt-lenke:hover {
+    text-decoration: underline;
+}
+.oversikt-stille {
+    color: var(--tekst-lys);
+    font-size: 0.94rem;
+}
+
 /* Kort forklaring rett under en knapp — f.eks. hvorfor man skulle trykke
    på den, for en funksjon som ikke er selvforklarende av knappeteksten
    alene (se «Åpne notestativ» i moteVisning.ejs). */

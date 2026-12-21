@@ -2216,5 +2216,22 @@
   "gjest.forMangeTittel": "Zbyt wiele prób",
   "gjest.forMange": "Poczekaj minutę i spróbuj ponownie.",
   "gjest.naa": "Teraz:",
-  "gjest.neste": "Następnie:"
+  "gjest.neste": "Następnie:",
+  "nav.oversikt": "Przegląd",
+  "oversikt.tittel": "Przegląd",
+  "oversikt.forklaring": "Co wymaga uwagi w ciągu najbliższych czterech tygodni.",
+  "oversikt.ingentingVenter": "Nic nie czeka w ciągu najbliższych czterech tygodni.",
+  "oversikt.stille": "Nic nie czeka w:",
+  "oversikt.kunneIkkeHente": "Nie udało się teraz pobrać danych. Spróbuj ponownie za chwilę.",
+  "oversikt.mote": "{dato}, {tid}: {tittel}",
+  "oversikt.moteUtenTittel": "{dato}, {tid}",
+  "oversikt.personer.invitert": "{n} zaproszeń nieprzyjętych",
+  "oversikt.personer.invitertEn": "{n} zaproszenie nieprzyjęte",
+  "oversikt.personer.invitertFaa": "{n} zaproszenia nieprzyjęte",
+  "oversikt.personer.utlopt": "{n} z nich wygasło",
+  "oversikt.personer.utloptEn": "{n} z nich wygasło",
+  "oversikt.personer.utloptFaa": "{n} z nich wygasły",
+  "oversikt.integrasjoner.stoppet": "{n} webhooków zatrzymanych po błędach",
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook zatrzymany po błędach",
+  "oversikt.integrasjoner.stoppetFaa": "{n} webhooki zatrzymane po błędach"
 }

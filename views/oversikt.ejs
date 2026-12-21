@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="<%= typeof t === 'function' && t.sprak ? t.sprak : 'nb' %>"<% if (typeof tema === 'string' && tema) { %> data-tema="<%= tema %>"<% } %>>
+<head>
+<%- include('partials/head', { tittel: t('oversikt.tittel') + ' – ' + tenant.settings.siteNavn }) %>
+</head>
+<body>
+<%- include('partials/hopplenke') %>
+<div class="side">
+
+    <div class="topplinje">
+        <div class="topp"><%- include('partials/logo') %><h1><%= t('oversikt.tittel') %></h1></div>
+        <%- include('partials/topphoyre') %>
+    </div>
+    <%- include('partials/nav') %>
+
+    <main id="innhold">
+
+    <p class="forklaring"><%= t('oversikt.forklaring') %></p>
+
+    <%# Kortene og linjene kommer ferdige fra src/oversikt.js (tekst, lenke, tall). Malen har ingen egne regler. %>
+    <% if (aktive.length === 0) { %>
+        <div class="kort oversikt-tom" role="status"><p><%= t('oversikt.ingentingVenter') %></p></div>
+    <% } else { %>
+        <div class="oversikt-kort">
+            <% aktive.forEach(function (k) { %>
+                <section class="kort oversikt-ett" id="oversikt-<%= k.key %>" aria-labelledby="oversikt-<%= k.key %>-tittel">
+                    <h2 id="oversikt-<%= k.key %>-tittel"><%= k.navn %></h2>
+                    <ul class="oversikt-linjer">
+                        <% k.linjer.forEach(function (l) { %>
+                            <li class="oversikt-linje<% if (l.under) { %> under<% } %>">
+                                <% if (l.url) { %><a href="<%= l.url %>"><%= l.tekst %></a><% } else { %><%= l.tekst %><% } %>
+                                <% if (l.tall !== undefined) { %><strong class="oversikt-tall"><%= l.tall %></strong><% } %>
+                            </li>
+                        <% }); %>
+                    </ul>
+                    <a class="oversikt-lenke" href="<%= k.lenke.url %>"><%= k.lenke.tekst %> <span aria-hidden="true">→</span></a>
+                </section>
+            <% }); %>
+        </div>
+    <% } %>
+
+    <%# Kortene der ingenting venter, som navn på én linje: de finnes, men tar ikke plass. %>
+    <% if (stille.length > 0) { %>
+        <p class="oversikt-stille"><%= t('oversikt.stille') %>
+            <% stille.forEach(function (k, i) { %><a href="<%= k.lenke.url %>" data-stille="<%= k.key %>"><%= k.navn %></a><% if (i < stille.length - 1) { %>, <% } %><% }); %>
+        </p>
+    <% } %>
+
+    </main>
+    <%- include('partials/footer') %>
+</div>
+
+</body>
+</html>

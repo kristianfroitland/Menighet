@@ -2210,5 +2210,19 @@
   "gjest.forMangeTittel": "Demasiados intentos",
   "gjest.forMange": "Espera un minuto y vuelve a intentarlo.",
   "gjest.naa": "Ahora:",
-  "gjest.neste": "Siguiente:"
+  "gjest.neste": "Siguiente:",
+  "nav.oversikt": "Resumen",
+  "oversikt.tittel": "Resumen",
+  "oversikt.forklaring": "Lo que necesita atención en las próximas cuatro semanas.",
+  "oversikt.ingentingVenter": "No hay nada pendiente en las próximas cuatro semanas.",
+  "oversikt.stille": "Nada pendiente en",
+  "oversikt.kunneIkkeHente": "No se pudieron cargar las cifras ahora. Inténtalo de nuevo en un momento.",
+  "oversikt.mote": "{dato}, {tid}: {tittel}",
+  "oversikt.moteUtenTittel": "{dato}, {tid}",
+  "oversikt.personer.invitert": "{n} invitaciones sin aceptar",
+  "oversikt.personer.invitertEn": "{n} invitación sin aceptar",
+  "oversikt.personer.utlopt": "{n} de ellas han caducado",
+  "oversikt.personer.utloptEn": "{n} de ellas ha caducado",
+  "oversikt.integrasjoner.stoppet": "{n} webhooks detenidos por errores",
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook detenido por errores"
 }

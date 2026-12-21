@@ -2219,5 +2219,22 @@
   "gjest.forMangeTittel": "Забагато спроб",
   "gjest.forMange": "Зачекайте хвилину й спробуйте знову.",
   "gjest.naa": "Зараз:",
-  "gjest.neste": "Далі:"
+  "gjest.neste": "Далі:",
+  "nav.oversikt": "Огляд",
+  "oversikt.tittel": "Огляд",
+  "oversikt.forklaring": "Що потребує уваги в найближчі чотири тижні.",
+  "oversikt.ingentingVenter": "У найближчі чотири тижні нічого не чекає.",
+  "oversikt.stille": "Нічого не чекає в:",
+  "oversikt.kunneIkkeHente": "Зараз не вдалося отримати дані. Спробуйте ще раз згодом.",
+  "oversikt.mote": "{dato}, {tid}: {tittel}",
+  "oversikt.moteUtenTittel": "{dato}, {tid}",
+  "oversikt.personer.invitert": "{n} запрошень не прийнято",
+  "oversikt.personer.invitertEn": "{n} запрошення не прийнято",
+  "oversikt.personer.invitertFaa": "{n} запрошення не прийнято",
+  "oversikt.personer.utlopt": "{n} з них прострочено",
+  "oversikt.personer.utloptEn": "{n} з них прострочено",
+  "oversikt.personer.utloptFaa": "{n} з них прострочено",
+  "oversikt.integrasjoner.stoppet": "{n} вебхуків зупинено через помилки",
+  "oversikt.integrasjoner.stoppetEn": "{n} вебхук зупинено через помилки",
+  "oversikt.integrasjoner.stoppetFaa": "{n} вебхуки зупинено через помилки"
 }
