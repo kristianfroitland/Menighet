@@ -154,14 +154,15 @@ async function main() {
         // ---------------------------------------------------------------
         sjekk('uten invitasjoner: Personer står i linja nederst', [kort(tom, 'personer'), stille(tom).includes('personer')], ['', true]);
         await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Inge Invitert', epost: `inge@${A.slug}.local`, rolle: 'member' });
+        await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Ivar Invitert', epost: `ivar@${A.slug}.local`, rolle: 'member' });
         const utlopt = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Ulla Utløpt', epost: `ulla@${A.slug}.local`, rolle: 'member' });
         await pool.query('UPDATE users SET invite_expires_at = NOW() - INTERVAL 1 DAY WHERE id = ?', [utlopt.id]);
         const skjult = await usersRepo.opprettInvitasjon(A.tenantId, { navn: 'Skjult Support', epost: `skjult@${A.slug}.local`, rolle: 'admin' });
         await pool.query('UPDATE users SET skjult = TRUE WHERE id = ?', [skjult.id]);
         await usersRepo.opprettGjest(A.tenantId, 'Gunnar Gjest');
         const personer = kort(await side('admin'), 'personer');
-        sjekk('to invitasjoner (ikke den skjulte, ikke gjesten), én av dem har gått ut, og lenken til Personer',
-            [personer.includes(T('oversikt.personer.invitert', { n: 2 })), personer.includes(T('oversikt.personer.utlopt', { n: 1 })),
+        sjekk('tre invitasjoner (ikke den skjulte, ikke gjesten), én av dem har gått ut, og lenken til Personer',
+            [personer.includes(T('oversikt.personer.invitert', { n: 3 })), personer.includes(T('oversikt.personer.utlopt', { n: 1 })),
                 personer.includes(`href="${A.B}/admin-personer"`)], [true, true, true]);
         sjekk('...en ansatt ser kortet, en møteleder ikke', [!!kort(await side('ansatt'), 'personer'), synlige(await side('leder')).includes('personer')], [true, false]);
 
@@ -202,8 +203,8 @@ async function main() {
         const M2 = await mote(5, 'Avbud <i>møtet</i> & co', [['Lyd', 'medlem'], ['Vert', 'ansatt']]);
         await svar(M2, 'Lyd', 'avslatt');
         await svar(M2, 'Vert', 'bekreftet');
-        // M3: uten tittel; Lyd er fjernet fra møtet (vakten som sto der, venter fortsatt i tildelinger), Vert mangler.
-        const M3 = await mote(9, '', [['Lyd', 'medlem']]);
+        // M3: uten tittel; Lyd er fjernet fra møtet, Vert mangler.
+        const M3 = await mote(9, '');
         await staffingRepo.fjernFraMote(A.tenantId, M3, rolle.Lyd);
         // M4: fullt bemannet.
         const M4 = await mote(14, 'Fjorten', [['Lyd', 'leder'], ['Vert', 'leder']]);
@@ -214,6 +215,12 @@ async function main() {
         const M6 = await mote(28, 'Utenfor', [['Lyd', 'medlem']]);
         const M7 = await mote(3, 'Avlyst', [['Lyd', 'medlem']]);
         await pool.query('UPDATE meetings SET kalender_avlyst = TRUE WHERE id = ?', [M7]);
+        // M8: noen sto i Lyd da rollen ble fjernet fra møtet. Svaret står i tildelinger og venter, men vakten gjelder ikke
+        // lenger. Vert har sagt ja, og møtet har en kjøreplan, så det står ikke noe annet sted.
+        const M8 = await mote(11, 'Fjernet vakt', [['Lyd', 'medlem'], ['Vert', 'leder']]);
+        await svar(M8, 'Vert', 'bekreftet');
+        await staffingRepo.fjernFraMote(A.tenantId, M8, rolle.Lyd);
+        await meetingsRepo.leggTilPunkt(A.tenantId, M8, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
         const bem = kort(await side('admin'), 'bemanning');
         sjekk('seks roller mangler folk (møtets egen rolle med, den fjernede, avlyste og etter perioden ikke), én etter avbud',
             [bem.includes(T('oversikt.bemanning.hull', { n: 6 })), bem.includes(T('oversikt.bemanning.avbud', { n: 1 }))], [true, true]);
@@ -407,7 +414,7 @@ async function main() {
         const logget = [];
         const ekte = console.error;
         console.error = (...a) => logget.push(a.map(String).join(' '));
-        let bygget;
+        let bygget = { aktive: [], stille: [] };
         try {
             bygget = await byggOversikt({ t: (n) => n }, [
                 proveKort('kaster', true, async () => { throw new Error('bom'); }),
@@ -415,6 +422,8 @@ async function main() {
                 proveKort('stille', true, async () => []),
                 proveKort('skjult', false, async () => [{ tekst: 'skal ikke vises' }]),
             ]);
+        } catch (feil) {
+            bygget = { aktive: [{ key: 'byggOversikt kastet selv', linjer: [String(feil.message)] }], stille: [] };
         } finally {
             console.error = ekte;
         }
