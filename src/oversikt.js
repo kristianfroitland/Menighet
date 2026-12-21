@@ -11,6 +11,7 @@
  * Spørringene står i repos/oversikt.js: bare tellinger og korte lister.
  */
 const oversiktRepo = require('./repos/oversikt');
+const designRepo = require('./repos/design');
 const { harModul } = require('./moduler');
 const { innstillingssider } = require('./innstillinger');
 const { iDag, lagKortDato } = require('./helpers');
@@ -85,6 +86,49 @@ const KORT = [
             if (utkast.length > 0) linjer.push({ tekst: k.t('oversikt.kjoreplan.utkast', { n: utkast.length }) }, ...moteLinjer(k, utkast, tilPlanen));
             if (utenPlan.length > 0) linjer.push({ tekst: k.t('oversikt.kjoreplan.utenPlan', { n: utenPlan.length }) }, ...moteLinjer(k, utenPlan, tilPlanen));
             return linjer;
+        },
+    },
+    {
+        key: 'kalender',
+        navn: (k) => k.t('oversikt.kalender.tittel'),
+        lenke: (k) => ({ url: `${k.basePath}/admin-kalender`, tekst: k.t('nav.import') }),
+        vis: (k) => k.sider.has('kalender'),
+        async hent(k) {
+            const { forslag, feil } = await oversiktRepo.kalenderStatus(k.tenant.id);
+            const linjer = [];
+            if (forslag > 0) linjer.push({ tekst: k.t('oversikt.kalender.forslag', { n: forslag }) });
+            if (feil) linjer.push({ tekst: k.t('oversikt.kalender.feil') });
+            return linjer;
+        },
+    },
+    {
+        key: 'design',
+        navn: (k) => k.t('design.tittel'),
+        lenke: (k) => ({ url: `${k.basePath}/design`, tekst: k.t('design.forside.seBestillinger') }),
+        // Som ellers i appen: bare den som er bestiller eller designer (lest fra databasen av lastVarsler), også for admin.
+        vis: (k) => k.har('design') && !!k.designTilgang && (k.designTilgang.kanBestille || k.designTilgang.erDesigner),
+        async hent(k) {
+            // Den samme som forsiden: synligheten står i spørringen, så tallene er bare for bestillinger personen ser.
+            const erDesigner = !!k.designTilgang.erDesigner;
+            const s = await designRepo.hentSammendrag(k.tenant.id, { id: k.bruker.id, erDesigner }, k.idag);
+            // Etikett med tallet bak, som forsidekortet (partials/designForside.ejs): «Nye 2» bøyes riktig på alle språk.
+            return [
+                { tekst: erDesigner ? k.t('design.forside.nye') : k.t('design.forside.venter'), tall: s.ny },
+                { tekst: k.t('design.status.pagar'), tall: s.pagar },
+                { tekst: k.t('design.forsinket'), tall: s.forsinket },
+            ].filter((l) => l.tall > 0);
+        },
+    },
+    {
+        key: 'besok',
+        navn: (k) => k.t('nav.besok'),
+        lenke: (k) => ({ url: `${k.basePath}/admin-besok`, tekst: k.t('nav.besok') }),
+        vis: (k) => k.sider.has('besok'),
+        async hent(k) {
+            // De siste fire ukene, til og med i går. Tallene registreres på møtesiden.
+            const moter = await oversiktRepo.besokMangler(k.tenant.id, leggTilDager(k.idag, -DAGER), leggTilDager(k.idag, -1));
+            if (!moter || moter.length === 0) return [];
+            return [{ tekst: k.t('oversikt.besok.mangler', { n: moter.length }) }, ...moteLinjer(k, moter, (id) => `/mote/${id}`)];
         },
     },
     {

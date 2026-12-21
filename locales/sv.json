@@ -2237,5 +2237,11 @@
   "oversikt.kjoreplan.utkast": "{n} körscheman är utkast",
   "oversikt.kjoreplan.utkastEn": "{n} körschema är utkast",
   "oversikt.kjoreplan.utenPlan": "{n} möten de kommande 14 dagarna har inget körschema",
-  "oversikt.kjoreplan.utenPlanEn": "{n} möte de kommande 14 dagarna har inget körschema"
+  "oversikt.kjoreplan.utenPlanEn": "{n} möte de kommande 14 dagarna har inget körschema",
+  "oversikt.kalender.tittel": "Kalenderimport",
+  "oversikt.kalender.forslag": "{n} möten från kalendern väntar på godkännande",
+  "oversikt.kalender.forslagEn": "{n} möte från kalendern väntar på godkännande",
+  "oversikt.kalender.feil": "Kalendern kunde inte hämtas senast",
+  "oversikt.besok.mangler": "{n} möten saknar besökssiffror",
+  "oversikt.besok.manglerEn": "{n} möte saknar besökssiffror"
 }

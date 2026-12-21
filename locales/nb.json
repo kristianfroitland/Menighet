@@ -2237,5 +2237,11 @@
   "oversikt.kjoreplan.utkast": "{n} kjøreplaner er utkast",
   "oversikt.kjoreplan.utkastEn": "{n} kjøreplan er utkast",
   "oversikt.kjoreplan.utenPlan": "{n} møter de neste 14 dagene har ingen kjøreplan",
-  "oversikt.kjoreplan.utenPlanEn": "{n} møte de neste 14 dagene har ingen kjøreplan"
+  "oversikt.kjoreplan.utenPlanEn": "{n} møte de neste 14 dagene har ingen kjøreplan",
+  "oversikt.kalender.tittel": "Kalenderimport",
+  "oversikt.kalender.forslag": "{n} møter fra kalenderen venter på godkjenning",
+  "oversikt.kalender.forslagEn": "{n} møte fra kalenderen venter på godkjenning",
+  "oversikt.kalender.feil": "Kalenderen kunne ikke hentes sist",
+  "oversikt.besok.mangler": "{n} møter mangler besøkstall",
+  "oversikt.besok.manglerEn": "{n} møte mangler besøkstall"
 }

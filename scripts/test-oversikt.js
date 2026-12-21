@@ -229,6 +229,73 @@ async function main() {
             [kp.includes(T('oversikt.kjoreplan.utenPlan', { n: 2 })), kp.includes(`href="${A.B}/mote/${M3}/kjoreplan"`),
                 kp.includes(`/mote/${M2}/`), kp.includes(`/mote/${M4}/`), kp.includes(`href="${A.B}/admin"`)], [true, true, false, false, true]);
         sjekk('en møteleder ser Kjøreplan', !!kort(await side('leder'), 'kjoreplan'), true);
+
+        // ---------------------------------------------------------------
+        overskrift('Kalenderen');
+        // ---------------------------------------------------------------
+        sjekk('ingen forslag og ingen feil: stille; en møteleder har ikke kalenderimporten',
+            [stille(await side('admin')).includes('kalender'), synlige(await side('leder')).includes('kalender')], [true, false]);
+        const forslag = (avvist) => pool.query('INSERT INTO kalender_forslag (tenant_id, ekstern_nokkel, tittel, dato, tid, avvist) VALUES (?, ?, ?, ?, ?, ?)',
+            [A.tenantId, crypto.randomBytes(32).toString('hex'), 'Fra kalenderen', dag(4), '18:00', avvist]);
+        await forslag(false);
+        await forslag(true);
+        const HEMMELIG_FEIL = 'getaddrinfo ENOTFOUND kalender.ovs.invalid';
+        await pool.query(`INSERT INTO tenant_kalender_feed (tenant_id, aktivert, siste_feil) VALUES (?, FALSE, ?)
+                          ON DUPLICATE KEY UPDATE aktivert = FALSE, siste_feil = VALUES(siste_feil)`, [A.tenantId, HEMMELIG_FEIL]);
+        let kal = kort(await side('admin'), 'kalender');
+        sjekk('ett forslag venter (ikke det avviste), med lenke til importen; en feil mens importen er av teller ikke',
+            [kal.includes(T('oversikt.kalender.forslag', { n: 1 })), kal.includes(`href="${A.B}/admin-kalender"`), kal.includes(T('oversikt.kalender.feil'))],
+            [true, true, false]);
+        await pool.query('UPDATE tenant_kalender_feed SET aktivert = TRUE WHERE tenant_id = ?', [A.tenantId]);
+        const medFeil = await side('admin');
+        sjekk('...importen på og feilen satt: feillinja, men aldri feilteksten selv',
+            [kort(medFeil, 'kalender').includes(T('oversikt.kalender.feil')), medFeil.includes('ENOTFOUND')], [true, false]);
+        sjekk('...en ansatt ser kortet', !!kort(await side('ansatt'), 'kalender'), true);
+
+        // ---------------------------------------------------------------
+        overskrift('Design');
+        // ---------------------------------------------------------------
+        const designRepo = require('../src/repos/design');
+        sjekk('ingen med designtilgang: kortet finnes ikke for admin', synlige(await side('admin')).includes('design'), false);
+        await usersRepo.settDesignTilgang(A.tenantId, A.ansatt, { kanBestille: false, erDesigner: true });
+        await usersRepo.settDesignTilgang(A.tenantId, A.leder, { kanBestille: true, erDesigner: false });
+        await designRepo.opprett(A.tenantId, { bestiltAv: A.leder, meetingId: null, type: 'plakat', tittel: 'Ledersplakat', beskrivelse: '', frist: '' });
+        await designRepo.opprett(A.tenantId, { bestiltAv: A.medlem, meetingId: null, type: 'plakat', tittel: 'Forsinket', beskrivelse: '', frist: dag(-1) });
+        const pagar = await designRepo.opprett(A.tenantId, { bestiltAv: A.medlem, meetingId: null, type: 'plakat', tittel: 'Pågår', beskrivelse: '', frist: '' });
+        await designRepo.settStatus(A.tenantId, pagar, ['ny'], 'pagar');
+        const tallFor = (html, etikett, n) => new RegExp(`${etikett}\\s*<strong class="oversikt-tall">${n}</strong>`).test(html);
+        const designer = kort(await side('ansatt'), 'design');
+        sjekk('designeren ser alle: 2 nye, 1 pågår, 1 forsinket, med lenke til bestillingene',
+            [tallFor(designer, T('design.forside.nye'), 2), tallFor(designer, T('design.status.pagar'), 1), tallFor(designer, T('design.forsinket'), 1),
+                designer.includes(`href="${A.B}/design"`)], [true, true, true, true]);
+        const bestiller = kort(await side('leder'), 'design');
+        sjekk('bestilleren (en møteleder) ser bare sin egen: 1 venter, ingenting pågår eller er forsinket',
+            [tallFor(bestiller, T('design.forside.venter'), 1), bestiller.includes(T('design.status.pagar')), bestiller.includes(T('design.forsinket'))], [true, false, false]);
+        sjekk('...og en admin uten avkrysning ser fortsatt ikke kortet', synlige(await side('admin')).includes('design'), false);
+
+        // ---------------------------------------------------------------
+        overskrift('Besøk');
+        // ---------------------------------------------------------------
+        const besokRepo = require('../src/repos/besokstall');
+        const forbi = async (n, tittel) => meetingsRepo.opprett(A.tenantId, { dato: dag(n), tid: '11:00', tittel, notat: '' });
+        const P1 = await forbi(-3, 'Forrige uke');
+        const P2 = await forbi(-10, 'To uker siden');
+        const P3 = await forbi(-29, 'For lenge siden');
+        const P4 = await forbi(-5, 'Avlyst før');
+        await pool.query('UPDATE meetings SET kalender_avlyst = TRUE WHERE id = ?', [P4]);
+        sjekk('uten kategorier: stille', stille(await side('admin')).includes('besok'), true);
+        const voksne = await besokRepo.opprettKategori(A.tenantId, 'Voksne');
+        sjekk('med en kategori, men ingen tall registrert noen gang: stille (menigheten teller ikke)', stille(await side('admin')).includes('besok'), true);
+        await besokRepo.settForMote(A.tenantId, P2, { [voksne]: '42' }, A.admin);
+        const bes = kort(await side('admin'), 'besok');
+        sjekk('ett møte de siste fire ukene mangler tall (ikke det med tall, det avlyste eller det for lenge siden), med lenke til møtet',
+            [bes.includes(T('oversikt.besok.mangler', { n: 1 })), bes.includes(`href="${A.B}/mote/${P1}">${moteTekst(dag(-3), '11:00', 'Forrige uke')}</a>`),
+                bes.includes(`/mote/${P2}"`), bes.includes(`/mote/${P3}"`), bes.includes(`/mote/${P4}"`), bes.includes(`href="${A.B}/admin-besok"`)],
+            [true, true, false, false, false, true]);
+        sjekk('...en møteleder ser kortet', !!kort(await side('leder'), 'besok'), true);
+        await besokRepo.settArkivert(A.tenantId, voksne, true);
+        sjekk('alle kategoriene arkivert: stille', stille(await side('admin')).includes('besok'), true);
+        await besokRepo.settArkivert(A.tenantId, voksne, false);
     } finally {
         await server.stopp();
         await ryddBort();

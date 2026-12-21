@@ -2237,5 +2237,11 @@
   "oversikt.kjoreplan.utkast": "{n} Abläufe sind Entwürfe",
   "oversikt.kjoreplan.utkastEn": "{n} Ablauf ist ein Entwurf",
   "oversikt.kjoreplan.utenPlan": "{n} Termine in den nächsten 14 Tagen haben keinen Ablauf",
-  "oversikt.kjoreplan.utenPlanEn": "{n} Termin in den nächsten 14 Tagen hat keinen Ablauf"
+  "oversikt.kjoreplan.utenPlanEn": "{n} Termin in den nächsten 14 Tagen hat keinen Ablauf",
+  "oversikt.kalender.tittel": "Kalenderimport",
+  "oversikt.kalender.forslag": "{n} Termine aus dem Kalender warten auf Freigabe",
+  "oversikt.kalender.forslagEn": "{n} Termin aus dem Kalender wartet auf Freigabe",
+  "oversikt.kalender.feil": "Der Kalender konnte zuletzt nicht abgerufen werden",
+  "oversikt.besok.mangler": "{n} Termine ohne Besucherzahlen",
+  "oversikt.besok.manglerEn": "{n} Termin ohne Besucherzahlen"
 }

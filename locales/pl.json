@@ -2251,5 +2251,13 @@
   "oversikt.kjoreplan.utkastFaa": "{n} plany to szkice",
   "oversikt.kjoreplan.utenPlan": "{n} spotkań w ciągu 14 dni nie ma planu",
   "oversikt.kjoreplan.utenPlanEn": "{n} spotkanie w ciągu 14 dni nie ma planu",
-  "oversikt.kjoreplan.utenPlanFaa": "{n} spotkania w ciągu 14 dni nie mają planu"
+  "oversikt.kjoreplan.utenPlanFaa": "{n} spotkania w ciągu 14 dni nie mają planu",
+  "oversikt.kalender.tittel": "Import kalendarza",
+  "oversikt.kalender.forslag": "{n} spotkań z kalendarza czeka na zatwierdzenie",
+  "oversikt.kalender.forslagEn": "{n} spotkanie z kalendarza czeka na zatwierdzenie",
+  "oversikt.kalender.forslagFaa": "{n} spotkania z kalendarza czekają na zatwierdzenie",
+  "oversikt.kalender.feil": "Ostatnio nie udało się pobrać kalendarza",
+  "oversikt.besok.mangler": "{n} spotkań bez frekwencji",
+  "oversikt.besok.manglerEn": "{n} spotkanie bez frekwencji",
+  "oversikt.besok.manglerFaa": "{n} spotkania bez frekwencji"
 }

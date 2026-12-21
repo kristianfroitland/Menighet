@@ -2237,5 +2237,11 @@
   "oversikt.kjoreplan.utkast": "{n} guiones son borradores",
   "oversikt.kjoreplan.utkastEn": "{n} guion es un borrador",
   "oversikt.kjoreplan.utenPlan": "{n} reuniones en los próximos 14 días no tienen guion",
-  "oversikt.kjoreplan.utenPlanEn": "{n} reunión en los próximos 14 días no tiene guion"
+  "oversikt.kjoreplan.utenPlanEn": "{n} reunión en los próximos 14 días no tiene guion",
+  "oversikt.kalender.tittel": "Importación de calendario",
+  "oversikt.kalender.forslag": "{n} reuniones del calendario esperan aprobación",
+  "oversikt.kalender.forslagEn": "{n} reunión del calendario espera aprobación",
+  "oversikt.kalender.feil": "No se pudo obtener el calendario la última vez",
+  "oversikt.besok.mangler": "{n} reuniones sin cifras de asistencia",
+  "oversikt.besok.manglerEn": "{n} reunión sin cifras de asistencia"
 }

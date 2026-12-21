@@ -84,4 +84,37 @@ async function utenKjoreplan(tenantId, fra, til) {
     return rader;
 }
 
-module.exports = { invitasjoner, stoppedeWebhooks, hullIBemanning, ventendeSvar, planUtkast, utenKjoreplan };
+/**
+ * Kalenderimporten: forslagene som venter (de samme `kalenderRepo.hentForslag` viser), og om siste henting feilet mens
+ * importen er på. Feilteksten selv gis ikke ut: den er en feilmelding fra serveren.
+ */
+async function kalenderStatus(tenantId) {
+    const [[forslag]] = await pool.query('SELECT COUNT(*) AS n FROM kalender_forslag WHERE tenant_id = ? AND avvist = FALSE', [tenantId]);
+    const [[feed]] = await pool.query(
+        'SELECT COUNT(*) AS n FROM tenant_kalender_feed WHERE tenant_id = ? AND aktivert = TRUE AND siste_feil IS NOT NULL', [tenantId]);
+    return { forslag: Number(forslag.n) || 0, feil: Number(feed.n) > 0 };
+}
+
+/**
+ * Møtene fra og med `fra` til og med `til` uten et eneste besøkstall, eller null når menigheten ikke teller besøk: ingen
+ * kategori som ikke er arkivert, eller aldri registrert et tall. Et manglende tall er ikke null (CLAUDE.md, «besokstall»),
+ * så et møte uten rader regnes aldri som 0 her heller.
+ */
+async function besokMangler(tenantId, fra, til) {
+    const [[bruk]] = await pool.query(
+        `SELECT EXISTS (SELECT 1 FROM besok_kategorier WHERE tenant_id = ? AND arkivert = FALSE) AS kategorier,
+                EXISTS (SELECT 1 FROM besokstall b JOIN meetings m ON m.id = b.meeting_id WHERE m.tenant_id = ?) AS tall`,
+        [tenantId, tenantId]
+    );
+    if (!Number(bruk.kategorier) || !Number(bruk.tall)) return null;
+    const [rader] = await pool.query(
+        `SELECT ${MOTE_FELT} FROM meetings m
+          WHERE ${I_PERIODEN}
+            AND NOT EXISTS (SELECT 1 FROM besokstall b WHERE b.meeting_id = m.id)
+          ORDER BY m.dato DESC, m.tid DESC, m.id DESC LIMIT 200`,
+        [tenantId, fra, til]
+    );
+    return rader;
+}
+
+module.exports = { invitasjoner, stoppedeWebhooks, hullIBemanning, ventendeSvar, planUtkast, utenKjoreplan, kalenderStatus, besokMangler };

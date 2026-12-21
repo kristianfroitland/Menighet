@@ -2237,5 +2237,11 @@
   "oversikt.kjoreplan.utkast": "{n} køreplaner er udkast",
   "oversikt.kjoreplan.utkastEn": "{n} køreplan er udkast",
   "oversikt.kjoreplan.utenPlan": "{n} møder de næste 14 dage har ingen køreplan",
-  "oversikt.kjoreplan.utenPlanEn": "{n} møde de næste 14 dage har ingen køreplan"
+  "oversikt.kjoreplan.utenPlanEn": "{n} møde de næste 14 dage har ingen køreplan",
+  "oversikt.kalender.tittel": "Kalenderimport",
+  "oversikt.kalender.forslag": "{n} møder fra kalenderen venter på godkendelse",
+  "oversikt.kalender.forslagEn": "{n} møde fra kalenderen venter på godkendelse",
+  "oversikt.kalender.feil": "Kalenderen kunne ikke hentes sidst",
+  "oversikt.besok.mangler": "{n} møder mangler besøgstal",
+  "oversikt.besok.manglerEn": "{n} møde mangler besøgstal"
 }

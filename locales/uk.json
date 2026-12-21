@@ -2254,5 +2254,13 @@
   "oversikt.kjoreplan.utkastFaa": "{n} плани є чернетками",
   "oversikt.kjoreplan.utenPlan": "{n} зустрічей у найближчі 14 днів не мають плану",
   "oversikt.kjoreplan.utenPlanEn": "{n} зустріч у найближчі 14 днів не має плану",
-  "oversikt.kjoreplan.utenPlanFaa": "{n} зустрічі у найближчі 14 днів не мають плану"
+  "oversikt.kjoreplan.utenPlanFaa": "{n} зустрічі у найближчі 14 днів не мають плану",
+  "oversikt.kalender.tittel": "Імпорт календаря",
+  "oversikt.kalender.forslag": "{n} зустрічей з календаря чекають на схвалення",
+  "oversikt.kalender.forslagEn": "{n} зустріч з календаря чекає на схвалення",
+  "oversikt.kalender.forslagFaa": "{n} зустрічі з календаря чекають на схвалення",
+  "oversikt.kalender.feil": "Минулого разу не вдалося отримати календар",
+  "oversikt.besok.mangler": "{n} зустрічей без відвідуваності",
+  "oversikt.besok.manglerEn": "{n} зустріч без відвідуваності",
+  "oversikt.besok.manglerFaa": "{n} зустрічі без відвідуваності"
 }

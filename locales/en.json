@@ -2237,5 +2237,11 @@
   "oversikt.kjoreplan.utkast": "{n} run sheets are drafts",
   "oversikt.kjoreplan.utkastEn": "{n} run sheet is a draft",
   "oversikt.kjoreplan.utenPlan": "{n} services in the next 14 days have no run sheet",
-  "oversikt.kjoreplan.utenPlanEn": "{n} service in the next 14 days has no run sheet"
+  "oversikt.kjoreplan.utenPlanEn": "{n} service in the next 14 days has no run sheet",
+  "oversikt.kalender.tittel": "Calendar import",
+  "oversikt.kalender.forslag": "{n} services from the calendar are waiting for approval",
+  "oversikt.kalender.forslagEn": "{n} service from the calendar is waiting for approval",
+  "oversikt.kalender.feil": "The calendar couldn't be fetched last time",
+  "oversikt.besok.mangler": "{n} services have no attendance figures",
+  "oversikt.besok.manglerEn": "{n} service has no attendance figures"
 }
