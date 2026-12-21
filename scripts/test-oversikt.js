@@ -393,6 +393,45 @@ async function main() {
         sjekk('...og sidene i organisasjon A er nøyaktig som før', await bilde(), for_);
 
         // ---------------------------------------------------------------
+        overskrift('Datogrensene: i dag er med, i går ikke');
+        // ---------------------------------------------------------------
+        // En egen organisasjon, så tallene over står. Møtet i dag er kl. 00:05, altså allerede over: det er med likevel, som i
+        // matrisen (hele dagen teller). Møtet i går har det samme, og skal ikke være med i noe av de fremtidige kortene.
+        const G = await lagOrganisasjon('grense', [['admin', 'Admin G', 'admin'], ['medlem', 'Medlem G', 'member']]);
+        await staffingRepo.opprett(G.tenantId, 'Lyd');
+        await staffingRepo.opprett(G.tenantId, 'Vert');
+        const gRolle = Object.fromEntries((await staffingRepo.hentAlle(G.tenantId)).map((r) => [r.navn, r.id]));
+        const grenseMote = async (n, tittel) => {
+            const id = await meetingsRepo.opprett(G.tenantId, { dato: dag(n), tid: '00:05', tittel, notat: '' });
+            await meetingsRepo.settTildelinger(G.tenantId, id, [{ roleId: gRolle.Vert, userId: G.medlem }]);
+            await pool.query('UPDATE meetings SET plan_publisert = FALSE WHERE id = ?', [id]);
+            return id;
+        };
+        const GI = await grenseMote(0, 'I dag');
+        const GG = await grenseMote(-1, 'I går');
+        const gOkt = await loggInn(basis, G, 'admin');
+        const gSide = hoved((await gOkt.hent(G.B + '/oversikt')).tekst);
+        sjekk('møtet i dag (allerede over) er med i hull, svar, utkast og «uten kjøreplan»; møtet i går ikke',
+            [gSide.includes(T('oversikt.bemanning.hull', { n: 1 })), gSide.includes(`href="${G.B}/mote/${GI}/rediger"`),
+                gSide.includes(T('oversikt.bemanning.venter', { n: 1 })), gSide.includes(T('oversikt.kjoreplan.utkast', { n: 1 })),
+                gSide.includes(T('oversikt.kjoreplan.utenPlan', { n: 1 })), gSide.includes(`href="${G.B}/mote/${GI}/kjoreplan"`),
+                gSide.includes(`/mote/${GG}/`)],
+            [true, true, true, true, true, true, false]);
+
+        // En som er deaktivert, kommer ikke og kan ikke svare: rollen mangler folk, og vakten venter ikke på noe svar.
+        const deaktivert = await usersRepo.opprettInvitasjon(G.tenantId, { navn: 'Dag Deaktivert', epost: `dag@${G.slug}.local`, rolle: 'member' });
+        const GD = await meetingsRepo.opprett(G.tenantId, { dato: dag(3), tid: '11:00', tittel: 'Med en som har sluttet', notat: '' });
+        await meetingsRepo.settTildelinger(G.tenantId, GD, [{ roleId: gRolle.Lyd, userId: deaktivert.id }, { roleId: gRolle.Vert, userId: G.admin }]);
+        await pool.query("UPDATE tildelinger SET svar = 'bekreftet' WHERE meeting_id = ? AND role_id = ?", [GD, gRolle.Vert]);
+        await meetingsRepo.leggTilPunkt(G.tenantId, GD, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
+        await usersRepo.settStatus(G.tenantId, deaktivert.id, 'disabled');
+        const gSide2 = hoved((await gOkt.hent(G.B + '/oversikt')).tekst);
+        sjekk('en rolle der bare en deaktivert person står, mangler folk (uten «etter avbud»), og vakten hans venter ikke på svar',
+            [gSide2.includes(T('oversikt.bemanning.hull', { n: 2 })), gSide2.includes(`href="${G.B}/mote/${GD}/rediger">`),
+                gSide2.includes(T('oversikt.bemanning.avbud', { n: 1 })), gSide2.includes(T('oversikt.bemanning.venter', { n: 1 }))],
+            [true, true, false, true]);
+
+        // ---------------------------------------------------------------
         overskrift('Demoen');
         // ---------------------------------------------------------------
         const D = await lagOrganisasjon('demo', [['admin', 'Admin D', 'admin']]);

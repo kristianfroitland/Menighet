@@ -31,8 +31,9 @@ const MOTE_FELT = "m.id, m.dato, TIME_FORMAT(m.tid, '%H:%i') AS tid, m.tittel";
 /**
  * Rollene som mangler folk på møtene fra og med `fra` til og med `til`: én rad per hull, i møtenes rekkefølge.
  * En rolle på et møte er organisasjonens eller møtets egen, minus dem som er fjernet fra møtet (mote_roller_av). Den mangler
- * folk når ingen står i den med et annet svar enn nei; `avbud` sier at noen har sagt nei. NB: matrisen regner en rolle med bare
- * et avbud som fylt (antallHull i routes/admin.js); her er det et hull, fordi det er det noen må gjøre noe med.
+ * folk når ingen står i den med et annet svar enn nei, eller bare noen som er deaktivert (de kommer ikke, og kan ikke svare);
+ * `avbud` sier at noen har sagt nei. NB: matrisen regner begge som fylt (antallHull i routes/admin.js); her er de hull, fordi
+ * det er det noen må gjøre noe med.
  */
 async function hullIBemanning(tenantId, fra, til) {
     const [rader] = await pool.query(
@@ -42,7 +43,8 @@ async function hullIBemanning(tenantId, fra, til) {
            JOIN staffing_roles r ON r.tenant_id = m.tenant_id AND (r.meeting_id IS NULL OR r.meeting_id = m.id)
           WHERE ${I_PERIODEN}
             AND NOT EXISTS (SELECT 1 FROM mote_roller_av a WHERE a.meeting_id = m.id AND a.role_id = r.id)
-            AND NOT EXISTS (SELECT 1 FROM tildelinger t WHERE t.meeting_id = m.id AND t.role_id = r.id AND t.svar <> 'avslatt')
+            AND NOT EXISTS (SELECT 1 FROM tildelinger t JOIN users u ON u.id = t.user_id
+                             WHERE t.meeting_id = m.id AND t.role_id = r.id AND t.svar <> 'avslatt' AND u.status <> 'disabled')
           ORDER BY m.dato, m.tid, m.id, r.meeting_id IS NOT NULL, r.rekkefolge, r.id
           LIMIT 500`,
         [tenantId, fra, til]
@@ -50,13 +52,14 @@ async function hullIBemanning(tenantId, fra, til) {
     return rader.map((r) => ({ id: r.id, dato: r.dato, tid: r.tid, tittel: r.tittel, navn: r.navn, avbud: !!Number(r.avbud) }));
 }
 
-/** Vaktene i perioden som venter på svar (i roller som fortsatt gjelder møtet). */
+/** Vaktene i perioden som venter på svar (i roller som fortsatt gjelder møtet, hos personer som ikke er deaktivert). */
 async function ventendeSvar(tenantId, fra, til) {
     const [[rad]] = await pool.query(
         `SELECT COUNT(*) AS n
            FROM tildelinger t
            JOIN meetings m ON m.id = t.meeting_id
-          WHERE ${I_PERIODEN} AND t.svar = 'venter'
+           JOIN users u ON u.id = t.user_id
+          WHERE ${I_PERIODEN} AND t.svar = 'venter' AND u.status <> 'disabled'
             AND NOT EXISTS (SELECT 1 FROM mote_roller_av a WHERE a.meeting_id = m.id AND a.role_id = t.role_id)`,
         [tenantId, fra, til]
     );

@@ -9,7 +9,8 @@ ukene, samlet på én side. Forsiden er som før, og det er fortsatt dit dere ko
 
 - **Bemanning:** hvor mange roller som mangler folk, hvor mange av dem som står tomme etter et avbud, og de tre første møtene
   med rollene som mangler (med lenke rett til møtet). I menigheter som bruker ja og nei står også hvor mange vakter som venter
-  på svar. En rolle der den eneste som sto der har sagt nei, regnes her som tom.
+  på svar. En rolle der den eneste som sto der har sagt nei, eller der bare en som er deaktivert står, regnes her som tom.
+  Møter tidligere i dag er med hele dagen, som i matrisen.
 - **Kjøreplan:** kjøreplaner som fortsatt er utkast, og møter de neste 14 dagene som ikke har noen kjøreplan ennå.
 - **Kalenderimport:** møter fra kalenderen som venter på godkjenning, og om kalenderen ikke kunne hentes sist.
 - **Design:** nye bestillinger, de som pågår og de som er forsinket, for den som er designer eller bestiller. Tallene gjelder
