@@ -2,6 +2,25 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.110.0 – 21. desember 2026
+
+**Oversikt.** Et nytt punkt først i menyen for admin, ansatte og møteledere: det som trenger oppmerksomhet de neste fire
+ukene, samlet på én side. Forsiden er som før, og det er fortsatt dit dere kommer etter innloggingen.
+
+- **Bemanning:** hvor mange roller som mangler folk, hvor mange av dem som står tomme etter et avbud, og de tre første møtene
+  med rollene som mangler (med lenke rett til møtet). I menigheter som bruker ja og nei står også hvor mange vakter som venter
+  på svar. En rolle der den eneste som sto der har sagt nei, regnes her som tom.
+- **Kjøreplan:** kjøreplaner som fortsatt er utkast, og møter de neste 14 dagene som ikke har noen kjøreplan ennå.
+- **Kalenderimport:** møter fra kalenderen som venter på godkjenning, og om kalenderen ikke kunne hentes sist.
+- **Design:** nye bestillinger, de som pågår og de som er forsinket, for den som er designer eller bestiller. Tallene gjelder
+  bare bestillinger du selv får se, som på forsiden.
+- **Besøkstall:** møter de siste fire ukene som mangler besøkstall, for menigheter som teller.
+- **Personer:** invitasjoner som ikke er tatt i bruk, og hvor mange av dem som har gått ut.
+- **Integrasjoner** (bare admin): webhooker som er stoppet etter feil.
+- Hvert kort viser bare det du har tilgang til og det menigheten har slått på. En møteleder ser bemanningen, kjøreplanen og
+  besøkstallene. Der ingenting venter, står kortet bare som et navn nederst.
+- På telefon ligger Oversikt i bunnmenyen for dem som har den, og «Fravær» har flyttet inn under «Mer».
+
 ## 1.109.0 – 19. desember 2026
 
 **Gjester og lenke til kjøreplanen.** Ønsket av en menighet: talere, gjesteband og andre som er med på et møte uten å være
