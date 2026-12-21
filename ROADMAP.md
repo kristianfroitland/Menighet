@@ -84,15 +84,9 @@ Funnene fra sikkerhetsgjennomgangen 21. september. **Alle fire er rettet**
 13. ~~**Færre knapper på møtet og ingen blindveier som app på telefonen**~~ — **gjort i 1.71.1**
     («Under møtet»-meny; kryss og «Lukk» der menyen mangler; filer i eget vindu; sjekket av test-crawl).
     Ikke prøvd på en ekte iPhone, bare i nettleseren på 375 px.
-14. **Emoji i PDF-en blir en firkant** (S–M) — fonten i PDF-en (Liberation Sans fra 1.66.1) har ingen emoji,
-    så «Julefest 🎄» i en møtetittel blir en tittel med en tom firkant bak. Det gjelder alt brukerne skriver som
-    havner i PDF-en: menighetens navn, tittelen, punktene, informasjonsboksen, personer og roller. Programsiden,
-    utskriften fra nettleseren og live-visningen viser emojien som før. To veier: **a)** ta bort tegnene fonten
-    mangler før teksten tegnes (S, ingen ny fil), eller **b)** en egen emojifont i svart-hvitt ved siden av (M:
-    pdfkit bytter ikke font midt i en tekst av seg selv, så teksten må deles i biter, og linjebrytingen må
-    fortsatt stemme; fargeemoji kan ikke pdfkit tegne). Kinesisk og arabisk gir også firkanter, men er ikke blant
-    appens åtte språk. test-redigering sjekker i dag at en tittel med «中文 🎵» gir en PDF med firkanter og ikke
-    en feil, så den sjekken må endres med det som velges.
+14. ~~**Emoji i PDF-en blir en firkant**~~ — **gjort i 1.110.1** (vei a: emoji og symboler fonten ikke har, tas bort
+    før teksten tegnes, med mellomrommet de etterlater; bokstaver den ikke har, som kinesisk, står fortsatt som firkanter,
+    så et navn aldri forsvinner). En emojifont i svart-hvitt (vei b) er ikke bygget.
 
 ---
 

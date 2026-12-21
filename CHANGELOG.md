@@ -2,6 +2,21 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.110.1 – 22. desember 2026
+
+**Emoji i program-PDF-en.** «Julefest 🎄» ble en tittel med en tom firkant bak, for fonten i PDF-en har ingen emoji.
+
+- Emoji og andre symboler fonten ikke har, tas nå bort før teksten tegnes, sammen med mellomrommet de etterlater:
+  «Julefest 🎄» blir «Julefest», og «Kari 👍, Ola» blir «Kari, Ola». Det gjelder alt som står i PDF-en: menighetens navn,
+  tittelen, informasjonsboksen, punktene, rollene og navnene.
+- Bokstaver fonten ikke har (kinesisk, japansk, arabisk), står fortsatt som firkanter, så et navn aldri forsvinner fra
+  «Medvirkende» uten at noen ser det.
+- Programsiden, «Skriv ut» og live-visningen viser emojiene som før.
+
+**Testene:** `test-oversettelser` lager PDF-en med emoji i hvert felt og krever at den blir nøyaktig lik PDF-en uten (også
+høyden på informasjonsboksen), og `test-redigering` sjekker det samme over HTTP. 15 sabotasjer, alle fanget av riktig sjekk,
+én først etter at testen fikk et tall fonten mangler.
+
 ## 1.110.0 – 21. desember 2026
 
 **Oversikt.** Et nytt punkt først i menyen for admin, ansatte og møteledere: det som trenger oppmerksomhet de neste fire

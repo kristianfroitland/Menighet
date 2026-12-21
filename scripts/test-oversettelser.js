@@ -32,6 +32,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const ROT = path.join(__dirname, '..');
 const SPRAK = ['nb', 'da', 'sv', 'en', 'de', 'es', 'pl', 'uk'];
@@ -450,7 +451,7 @@ sjekk('...og skanningen fant programmet og kallene (ellers beviser den ingenting
     [pdfFiler.map(rel).includes(path.join('src', 'programPdf.js')), antallTekstKall > 10], [true, true]);
 
 // Den ekte PDF-en på alle språk. Trenger verken database eller server.
-const { lagProgramPdf } = require(path.join(ROT, 'src', 'programPdf'));
+const { lagProgramPdf, utenManglendeTegn } = require(path.join(ROT, 'src', 'programPdf'));
 const { lagOversetter } = require(path.join(ROT, 'src', 'i18n'));
 const { formaterDato, kjoreplanTypeNavn, punktTider } = require(path.join(ROT, 'src', 'helpers'));
 const { pdfLinjer } = require('./testhjelp');
@@ -480,6 +481,56 @@ async function sjekkPdfPaaAlleSprak() {
     }
 }
 
+// Emoji og andre symboler fonten ikke har, tas bort før teksten tegnes (v1.110.1): til da ble «Julefest 🎄» en tittel med en
+// tom firkant bak. Mellomrommet emojien etterlater, tas bort med den. Bokstaver og tall fonten ikke har (et navn på kinesisk),
+// står som firkanter: da ser man at noe står der, og et navn forsvinner aldri fra «Medvirkende».
+function sjekkTegnFontenMangler() {
+    sjekk('programPdf har utenManglendeTegn', typeof utenManglendeTegn, 'function');
+    if (typeof utenManglendeTegn !== 'function') return;
+    const harTegn = (kodepunkt) => kodepunkt < 0x2000;
+    const tilfeller = [
+        ['Julefest 🎄', 'Julefest'], ['🎄 Julefest', 'Julefest'], ['Jul 🎄 fest', 'Jul fest'], ['🎄🎅 Jul', 'Jul'],
+        ['🎄 🎅 Jul', 'Jul'], ['Jul 🎄 🎅', 'Jul'], ['Julefest 🎄!', 'Julefest!'], ['Kari 👍🏽, Ola', 'Kari, Ola'],
+        ['(🎄 jul)', '(jul)'], ['Linje 🎄\n🎅 to', 'Linje\nto'], ['1️⃣ Første', '1 Første'], ['👨‍👩‍👧 Familie', 'Familie'],
+        ['🇳🇴 Nasjonaldag', 'Nasjonaldag'], ['王伟 🎄', '王伟'], ['Sang ① 🎄', 'Sang ①'], ['a\tb 🎄', 'a\tb'], ['🎄', ''],
+        ['  to mellomrom, ingen emoji ', '  to mellomrom, ingen emoji '], ['Æøå ŁĄ Їжак', 'Æøå ŁĄ Їжак'],
+    ];
+    sjekk('utenManglendeTegn: emoji og symboler borte, med mellomrommet de etterlater; bokstaver står',
+        tilfeller.filter(([inn, ut]) => utenManglendeTegn(inn, harTegn) !== ut).map(([inn, ut]) => [inn, utenManglendeTegn(inn, harTegn), ut]), []);
+}
+
+// Den ekte PDF-en: med emoji i alt brukerne skriver skal den bli NØYAKTIG den samme som uten. Det fanger også høyden pdfkit
+// regner ut for informasjonsboksen og radene i «Medvirkende», og et mellomrom som flytter en midtstilt overskrift.
+async function sjekkEmojiIPdfen() {
+    const strommer = (pdf) => [...pdf.toString('latin1').matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => {
+        try { return zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { return m[1]; }
+    });
+    const lag = ({ siteNavn, tittel, notat, punkter, rolle, kari }) => {
+        const kjoreplan = punkter.map(([tittelP, type, varighetMin, notatP]) => ({ tittel: tittelP, type, varighetMin, notat: notatP }));
+        const mote = { dato: '2099-12-24', tid: '16:00', tittel, notat, kjoreplan, tildelinger: [{ roleId: 1, userId: 2 }, { roleId: 1, userId: 3 }] };
+        return lagProgramPdf({
+            mote, roller: [{ id: 1, navn: rolle }], personer: [{ id: 2, navn: kari }, { id: 3, navn: '王伟' }], tenant: { settings: { siteNavn } },
+            formaterDato, kjoreplanTypeNavn, finnPerson: (personer, id) => personer.find((p) => p.id === id),
+            tider: punktTider(mote.tid, kjoreplan), t: lagOversetter('nb'),
+        });
+    };
+    const medEmoji = await lag({
+        siteNavn: 'Menighet 🎄', tittel: '🎄 Julefest 🎅🏽',
+        notat: `Ta med pepperkaker 🍪\n😀 og godt humør\n${'🎁'.repeat(300)}Takk`,
+        punkter: [['👨‍👩‍👧 Familiegudstjeneste', 'annet', 5, 'Husk ❤️ og 🇳🇴'], ['1️⃣ Første sang', 'sang', 4, ''], ['Bønn 🙏', 'bonn', 3, '☺️ smil']],
+        rolle: 'Lyd 🔊', kari: 'Kari 👍🏽',
+    });
+    const utenEmoji = await lag({
+        siteNavn: 'Menighet', tittel: 'Julefest', notat: 'Ta med pepperkaker\nog godt humør\nTakk',
+        punkter: [['Familiegudstjeneste', 'annet', 5, 'Husk og'], ['1 Første sang', 'sang', 4, ''], ['Bønn', 'bonn', 3, '☺ smil']],
+        rolle: 'Lyd', kari: 'Kari',
+    });
+    const [med, uten] = [strommer(medEmoji), strommer(utenEmoji)];
+    sjekk('PDF-en med emoji i navnet, tittelen, informasjonen, punktene, rollen og personen er den samme som uten',
+        [med.length === uten.length, med.filter((s, i) => s !== uten[i]).length], [true, 0]);
+    sjekk('...og et navn fonten ikke har bokstavene til, står der som firkanter', pdfLinjer(medEmoji).filter((l) => l.includes('\0')), ['Kari, \0\0']);
+}
+
 // Språkarkene (v1.95, scripts/sprakark.js): det appens CSV skriver, leses tilbake uendret, også semikolon, anførselstegn,
 // linjeskift og Excel-vernet foran «+», og salgssidens nøstede tekster blir flate nøkler med samme verdi.
 {
@@ -492,7 +543,7 @@ async function sjekkPdfPaaAlleSprak() {
     sjekk('språkark: salgssidens tekster som flate nøkler', flat({ a: { b: 'x', c: ['y', { d: 'z' }] } }), { 'a.b': 'x', 'a.c[0]': 'y', 'a.c[1].d': 'z' });
 }
 
-sjekkPdfPaaAlleSprak().catch((e) => sjekk(`PDF-en kunne lages: ${e.message}`, false, true)).then(() => {
+sjekkPdfPaaAlleSprak().then(sjekkTegnFontenMangler).then(sjekkEmojiIPdfen).catch((e) => sjekk(`PDF-en kunne lages: ${e.message}`, false, true)).then(() => {
     console.log('');
     if (feil === 0) {
         console.log(`Alle ${kjort} sjekker gikk gjennom.`);

@@ -17,7 +17,8 @@ const PDFDocument = require('pdfkit');
  *
  * Fontene er innebygd. pdfkits egen Helvetica har bare vesteuropeiske tegn: «Paweł» og
  * alt på ukrainsk ble stille til søppeltegn, også i titler og navn brukerne skriver selv.
- * Tegn fonten ikke har (kinesisk, arabisk, emoji), blir en firkant. Utskriftssiden viser dem.
+ * Emoji og andre symboler fonten ikke har, tas bort (se utenManglendeTegn). Bokstaver den ikke har
+ * (kinesisk, arabisk), blir en firkant. Utskriftssiden viser alt.
  */
 
 // Liberation Sans 2.1.5 (SIL OFL 1.1, src/fonter/LICENSE), filene urørt: samme bokstavbredder
@@ -49,6 +50,61 @@ function hentFonter() {
     return fontdata;
 }
 
+// Står alltid: bokstaver, tall og mellomrom (også linjeskift og tabulator).
+const BEHOLD = /[\p{L}\p{N}\s]/u;
+// Binder sammen emoji (👨‍👩‍👧). Fonten har den, så den går bare med når den står inni noe som tas bort.
+const ZWJ = '\u200D';
+// Mellomrommet foran det som tas bort, går med når dette kommer etter: «Julefest 🎄!» blir «Julefest!».
+const ETTER_MELLOMROM = /[\s,.;:!?)\]}»”]/;
+// Mellomrommet etter går med når teksten (eller linja) begynner med det som tas bort, eller dette står foran: «(🎄 jul)».
+const APNER = /[([{«“]/;
+
+/**
+ * Emoji og andre symboler fonten ikke har, tas bort før teksten tegnes (v1.110.1). pdfkit tegner dem som en tom firkant,
+ * og fargeemoji kan den ikke tegne i det hele tatt, så «Julefest 🎄» ble en tittel med en firkant bak. Mellomrommet de
+ * etterlater, går med: «Julefest » ville flyttet en midtstilt overskrift. Bokstaver og tall fonten ikke har (et navn på
+ * kinesisk), står som firkanter: da ser man at noe står der, og et navn forsvinner aldri fra «Medvirkende».
+ * `harTegn(kodepunkt)` sier om fonten har tegnet. Tekst uten noe å ta bort, gis tilbake urørt.
+ */
+function utenManglendeTegn(tekst, harTegn) {
+    const tegn = Array.from(tekst);
+    const tasBort = (c) => !BEHOLD.test(c) && !harTegn(c.codePointAt(0));
+    if (!tegn.some(tasBort)) return tekst;
+    let ut = '';
+    let i = 0;
+    while (i < tegn.length) {
+        if (!tasBort(tegn[i])) {
+            ut += tegn[i];
+            i += 1;
+            continue;
+        }
+        let j = i;
+        while (j < tegn.length && (tasBort(tegn[j]) || tegn[j] === ZWJ)) j += 1;
+        const etter = tegn[j];
+        if (ut.endsWith(' ') && (etter === undefined || ETTER_MELLOMROM.test(etter))) ut = ut.slice(0, -1);
+        else if ((ut === '' || ut.endsWith('\n') || APNER.test(ut.slice(-1))) && etter === ' ') j += 1;
+        i = j;
+    }
+    return ut;
+}
+
+/**
+ * Alt som tegnes i PDF-en, går gjennom utenManglendeTegn, med fonten som er valgt akkurat da. heightOfString må gjøre det
+ * samme som text, ellers regnes høyden av teksten MED firkantene, og informasjonsboksen blir høyere enn teksten i den.
+ * `doc._font.font` er pdfkits egen fontkit-font. Finnes den ikke (en annen utgave av pdfkit), tas ingenting bort, og
+ * test-oversettelser feiler.
+ */
+function utenTegnFontenMangler(doc) {
+    const harTegn = (kodepunkt) => {
+        const font = doc._font && doc._font.font;
+        return font && typeof font.hasGlyphForCodePoint === 'function' ? font.hasGlyphForCodePoint(kodepunkt) : true;
+    };
+    for (const metode of ['text', 'heightOfString']) {
+        const original = doc[metode].bind(doc);
+        doc[metode] = (tekst, ...resten) => original(typeof tekst === 'string' ? utenManglendeTegn(tekst, harTegn) : tekst, ...resten);
+    }
+}
+
 /**
  * `del` = 'ovelse' eller 'mote' lager en fil med bare den delen (v1.68). Øvelsens fil har øvelsens dato og
  * klokkeslett øverst, og ikke «Medvirkende»: det er hele møtets bemanning, også dem øvelsen ikke gjelder.
@@ -65,6 +121,7 @@ function lagProgramPdf({ mote, roller, personer, tenant, formaterDato, kjoreplan
 
         const doc = new PDFDocument({ size: 'A4', margin: 42 });
         hentFonter().forEach(([navn, data]) => doc.registerFont(navn, data));
+        utenTegnFontenMangler(doc);
         const biter = [];
         doc.on('data', (b) => biter.push(b));
         doc.on('end', () => resolve(Buffer.concat(biter)));
@@ -360,4 +417,4 @@ function kanApneBilde(data) {
     }
 }
 
-module.exports = { lagProgramPdf, kanApneBilde };
+module.exports = { lagProgramPdf, kanApneBilde, utenManglendeTegn };

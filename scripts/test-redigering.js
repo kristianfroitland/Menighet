@@ -2541,11 +2541,12 @@ async function kjor(basis, A, Bo) {
     sjekkSant(`...som delmengder: PDF-en er liten (${Math.round(fler.data.length / 1024)} KB, de tre fontfilene er 1,2 MB)`, fler.data.length < 100 * 1024);
     await pool.query('UPDATE tenant_settings SET site_navn = ? WHERE tenant_id = ?', [orgNavn.site_navn, A.tenantId]);
 
-    // Skrift fonten ikke har, skal bli en firkant, ikke en feilside.
-    const ukjentSkrift = await lagTidsmote('中文 🎵 Lovsang', [['日本語 Sang', 5]]);
+    // Bokstaver fonten ikke har (kinesisk, japansk), blir en firkant, ikke en feilside. Emoji tas bort, med mellomrommet (1.110.1).
+    const ukjentSkrift = await lagTidsmote('中文 🎵 Lovsang', [['日本語 Sang', 5], ['🎄 Julesang 🎅🏽', 4]]);
     const ukjent = await pdfTekst(admin, ukjentSkrift);
-    sjekk('tegn fonten ikke har: PDF-en lages likevel, og resten av teksten står der',
-        [ukjent.status, ukjent.linjer.some((l) => l.endsWith(' Lovsang')), ukjent.linjer.some((l) => l.includes('\0') && l.endsWith(' Sang'))], [200, true, true]);
+    sjekk('tegn fonten ikke har: PDF-en lages likevel, bokstavene som firkanter og emojiene borte',
+        [ukjent.status, ...['\0\0 Lovsang', '\0\0\0 Sang', 'Julesang'].map((l) => ukjent.linjer.includes(l)), ukjent.linjer.filter((l) => l.includes('\0')).length],
+        [200, true, true, true, 2]);
 
     // ---------------------------------------------------------------
     overskrift('Sangbiblioteket: hvem som får, og CSRF');
