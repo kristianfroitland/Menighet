@@ -17,12 +17,76 @@ const { iDag, lagKortDato } = require('./helpers');
 
 /** «De neste fire ukene»: fra i dag til og med i dag + 27, som lovsangsbolkene på forsiden. */
 const DAGER = 28;
+/** «Uten kjøreplan» gjelder bare de neste to ukene: et møte om tre uker skal ikke ha en plan ennå. */
+const UTEN_PLAN_DAGER = 14;
 
 function leggTilDager(dato, n) {
     return new Date(Date.parse(`${dato}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 }
 
+/** Høyst så mange møter listes under et tall; resten blir «og {n} møter til». */
+const MAKS_MOTER = 3;
+
+/**
+ * Møtene under et tall: de første `MAKS_MOTER` med lenke, og «og {n} møter til».
+ * `moter` er `[{ id, dato, tid, tittel, detalj? }]`; `sti(id)` gir adressen inne i organisasjonen.
+ */
+function moteLinjer(k, moter, sti) {
+    const linjer = moter.slice(0, MAKS_MOTER).map((m) => ({
+        tekst: m.detalj ? k.t('oversikt.moteMedRoller', { mote: k.moteTekst(m), roller: m.detalj }) : k.moteTekst(m),
+        url: k.basePath + sti(m.id),
+        under: true,
+    }));
+    if (moter.length > MAKS_MOTER) linjer.push({ tekst: k.t('oversikt.flereMoter', { n: moter.length - MAKS_MOTER }), under: true });
+    return linjer;
+}
+
 const KORT = [
+    {
+        key: 'bemanning',
+        navn: (k) => k.t('mote.bemanning'),
+        lenke: (k) => ({ url: `${k.basePath}/admin/matrise`, tekst: k.t('nav.matrise') }),
+        vis: (k) => k.har('bemanning'),
+        async hent(k) {
+            const [hull, venter] = await Promise.all([
+                oversiktRepo.hullIBemanning(k.tenant.id, k.idag, k.til),
+                k.tenant.settings.krevSvar ? oversiktRepo.ventendeSvar(k.tenant.id, k.idag, k.til) : 0,
+            ]);
+            const linjer = [];
+            if (hull.length > 0) {
+                linjer.push({ tekst: k.t('oversikt.bemanning.hull', { n: hull.length }) });
+                const avbud = hull.filter((h) => h.avbud).length;
+                if (avbud > 0) linjer.push({ tekst: k.t('oversikt.bemanning.avbud', { n: avbud }), under: true });
+                // Ett møte per linje, med rollene som mangler (møtets egne roller står bare på redigeringen, ikke i matrisen).
+                const moter = [];
+                for (const h of hull) {
+                    const forrige = moter[moter.length - 1];
+                    if (forrige && forrige.id === h.id) forrige.roller.push(h.navn);
+                    else moter.push({ ...h, roller: [h.navn] });
+                }
+                linjer.push(...moteLinjer(k, moter.map((m) => ({ ...m, detalj: m.roller.join(', ') })), (id) => `/mote/${id}/rediger`));
+            }
+            if (venter > 0) linjer.push({ tekst: k.t('oversikt.bemanning.venter', { n: venter }) });
+            return linjer;
+        },
+    },
+    {
+        key: 'kjoreplan',
+        navn: (k) => k.t('mote.kjoreplan'),
+        lenke: (k) => ({ url: `${k.basePath}/admin`, tekst: k.t('nav.planleggMote') }),
+        vis: (k) => k.har('kjoreplan'),
+        async hent(k) {
+            const [utkast, utenPlan] = await Promise.all([
+                oversiktRepo.planUtkast(k.tenant.id, k.idag, k.til),
+                oversiktRepo.utenKjoreplan(k.tenant.id, k.idag, leggTilDager(k.idag, UTEN_PLAN_DAGER - 1)),
+            ]);
+            const linjer = [];
+            const tilPlanen = (id) => `/mote/${id}/kjoreplan`;
+            if (utkast.length > 0) linjer.push({ tekst: k.t('oversikt.kjoreplan.utkast', { n: utkast.length }) }, ...moteLinjer(k, utkast, tilPlanen));
+            if (utenPlan.length > 0) linjer.push({ tekst: k.t('oversikt.kjoreplan.utenPlan', { n: utenPlan.length }) }, ...moteLinjer(k, utenPlan, tilPlanen));
+            return linjer;
+        },
+    },
     {
         key: 'personer',
         navn: (k) => k.t('nav.personer'),

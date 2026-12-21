@@ -2224,5 +2224,18 @@
   "oversikt.personer.utlopt": "{n} of them have expired",
   "oversikt.personer.utloptEn": "{n} of them has expired",
   "oversikt.integrasjoner.stoppet": "{n} webhooks stopped after errors",
-  "oversikt.integrasjoner.stoppetEn": "{n} webhook stopped after errors"
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook stopped after errors",
+  "oversikt.moteMedRoller": "{mote} – {roller}",
+  "oversikt.flereMoter": "and {n} more services",
+  "oversikt.flereMoterEn": "and {n} more service",
+  "oversikt.bemanning.hull": "{n} roles need people",
+  "oversikt.bemanning.hullEn": "{n} role needs people",
+  "oversikt.bemanning.avbud": "{n} of them after someone declined",
+  "oversikt.bemanning.avbudEn": "{n} of them after someone declined",
+  "oversikt.bemanning.venter": "{n} assignments awaiting a reply",
+  "oversikt.bemanning.venterEn": "{n} assignment awaiting a reply",
+  "oversikt.kjoreplan.utkast": "{n} run sheets are drafts",
+  "oversikt.kjoreplan.utkastEn": "{n} run sheet is a draft",
+  "oversikt.kjoreplan.utenPlan": "{n} services in the next 14 days have no run sheet",
+  "oversikt.kjoreplan.utenPlanEn": "{n} service in the next 14 days has no run sheet"
 }

@@ -14,6 +14,9 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
 const tenantsRepo = require('../src/repos/tenants');
 const usersRepo = require('../src/repos/users');
+const meetingsRepo = require('../src/repos/meetings');
+const staffingRepo = require('../src/repos/staffingRoles');
+const { iDag, lagKortDato } = require('../src/helpers');
 const { oversett } = require('../src/i18n');
 const { lagTeller, lagOkt, startServer } = require('./testhjelp');
 
@@ -26,6 +29,12 @@ const { overskrift, oppsummer } = teller;
 /** Teksten slik den står på siden: norsk, og escapet som EJS gjør. */
 const T = (nokkel, verdier) => oversett('nb', nokkel, verdier)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;').replace(/'/g, '&#39;');
+
+const IDAG = iDag();
+const dag = (n) => new Date(Date.parse(`${IDAG}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const kortDato = lagKortDato({ sprak: 'nb' });
+/** Et møte i en linje, som src/oversikt.js#moteTekst. */
+const moteTekst = (dato, tid, tittel) => (tittel ? T('oversikt.mote', { dato: kortDato(dato), tid, tittel }) : T('oversikt.moteUtenTittel', { dato: kortDato(dato), tid }));
 
 /** Ett kort på siden (`<section id="oversikt-<key>">`), eller '' når det ikke står der som eget kort. */
 function kort(html, key) {
@@ -152,6 +161,74 @@ async function main() {
         sjekk('én stoppet etter feil (ikke den admin stoppet), med lenke',
             [integ.includes(T('oversikt.integrasjoner.stoppet', { n: 1 })), integ.includes(`href="${A.B}/admin-integrasjoner"`)], [true, true]);
         sjekk('...en ansatt ser ikke Integrasjoner (siden er bare for admin)', synlige(await side('ansatt')).includes('integrasjoner'), false);
+
+        // ---------------------------------------------------------------
+        overskrift('Bemanning');
+        // ---------------------------------------------------------------
+        const tom2 = await side('admin');
+        sjekk('uten møter: Bemanning og Kjøreplan står i linja nederst', ['bemanning', 'kjoreplan'].map((k) => stille(tom2).includes(k)), [true, true]);
+        await staffingRepo.opprett(A.tenantId, 'Lyd');
+        await staffingRepo.opprett(A.tenantId, 'Vert');
+        const rolle = Object.fromEntries((await staffingRepo.hentAlle(A.tenantId)).map((r) => [r.navn, r.id]));
+        const mote = async (n, tittel, tildelinger = []) => {
+            const id = await meetingsRepo.opprett(A.tenantId, { dato: dag(n), tid: '11:00', tittel, notat: '' });
+            if (tildelinger.length) await meetingsRepo.settTildelinger(A.tenantId, id, tildelinger.map(([r, u]) => ({ roleId: rolle[r], userId: A[u] })));
+            return id;
+        };
+        const svar = (id, r, s) => pool.query('UPDATE tildelinger SET svar = ? WHERE meeting_id = ? AND role_id = ?', [s, id, rolle[r]]);
+        // M1: Vert og møtets egen Kamera mangler folk; Lyd venter på svar.
+        const M1 = await mote(2, 'Ovs Søndag', [['Lyd', 'medlem']]);
+        await staffingRepo.opprettForMote(A.tenantId, M1, 'Kamera');
+        // M2: den eneste på Lyd har sagt nei (et hull etter avbud); Vert har sagt ja.
+        const M2 = await mote(5, 'Avbud-møtet', [['Lyd', 'medlem'], ['Vert', 'ansatt']]);
+        await svar(M2, 'Lyd', 'avslatt');
+        await svar(M2, 'Vert', 'bekreftet');
+        // M3: uten tittel; Lyd er fjernet fra møtet, Vert mangler.
+        const M3 = await mote(9, '');
+        await staffingRepo.fjernFraMote(A.tenantId, M3, rolle.Lyd);
+        // M4: fullt bemannet.
+        const M4 = await mote(14, 'Fjorten', [['Lyd', 'leder'], ['Vert', 'leder']]);
+        await svar(M4, 'Lyd', 'bekreftet');
+        await svar(M4, 'Vert', 'bekreftet');
+        // M5: siste dag i perioden (i dag + 27), ingen bemanning. M6: dagen etter perioden. M7: avlyst i kalenderen.
+        const M5 = await mote(27, 'Siste dag');
+        const M6 = await mote(28, 'Utenfor', [['Lyd', 'medlem']]);
+        const M7 = await mote(3, 'Avlyst', [['Lyd', 'medlem']]);
+        await pool.query('UPDATE meetings SET kalender_avlyst = TRUE WHERE id = ?', [M7]);
+        const bem = kort(await side('admin'), 'bemanning');
+        sjekk('seks roller mangler folk (møtets egen rolle med, den fjernede, avlyste og etter perioden ikke), én etter avbud',
+            [bem.includes(T('oversikt.bemanning.hull', { n: 6 })), bem.includes(T('oversikt.bemanning.avbud', { n: 1 }))], [true, true]);
+        sjekk('de tre første møtene med rollene, i rekkefølge, med lenke til redigeringen, og «og 1 møte til»',
+            [bem.includes(`href="${A.B}/mote/${M1}/rediger">${T('oversikt.moteMedRoller', { mote: moteTekst(dag(2), '11:00', 'Ovs Søndag'), roller: 'Vert, Kamera' })}</a>`),
+                bem.includes(`href="${A.B}/mote/${M2}/rediger">${T('oversikt.moteMedRoller', { mote: moteTekst(dag(5), '11:00', 'Avbud-møtet'), roller: 'Lyd' })}</a>`),
+                bem.includes(`href="${A.B}/mote/${M3}/rediger">${T('oversikt.moteMedRoller', { mote: moteTekst(dag(9), '11:00', ''), roller: 'Vert' })}</a>`),
+                bem.includes(`/mote/${M5}/rediger`), bem.includes(T('oversikt.flereMoter', { n: 1 })),
+                bem.indexOf(`/mote/${M1}/`) < bem.indexOf(`/mote/${M2}/`) && bem.indexOf(`/mote/${M2}/`) < bem.indexOf(`/mote/${M3}/`)],
+            [true, true, true, false, true, true]);
+        sjekk('...ingen lenker til møtene utenfor (fullt, etter perioden, avlyst), og lenken til matrisen',
+            [bem.includes(`/mote/${M4}/`), bem.includes(`/mote/${M6}/`), bem.includes(`/mote/${M7}/`), bem.includes(`href="${A.B}/admin/matrise"`)], [false, false, false, true]);
+        sjekk('én vakt venter på svar (ikke den etter perioden eller på det avlyste møtet)', bem.includes(T('oversikt.bemanning.venter', { n: 1 })), true);
+        await tenantsRepo.settKrevSvar(A.tenantId, false);
+        sjekk('...og uten ja/nei i menigheten står ikke linja', kort(await side('admin'), 'bemanning').includes(T('oversikt.bemanning.venter', { n: 1 })), false);
+        await tenantsRepo.settKrevSvar(A.tenantId, true);
+        sjekk('en møteleder ser Bemanning', !!kort(await side('leder'), 'bemanning'), true);
+
+        // ---------------------------------------------------------------
+        overskrift('Kjøreplan');
+        // ---------------------------------------------------------------
+        await meetingsRepo.leggTilPunkt(A.tenantId, M2, { tittel: 'Velkommen', type: 'annet', varighetMin: 5 });
+        // M3 har bare øvelsen: selve møtet har fortsatt ingen kjøreplan.
+        await meetingsRepo.settOvelse(A.tenantId, M3, { dato: dag(9), tid: '09:00' });
+        await meetingsRepo.leggTilPunkt(A.tenantId, M3, { tittel: 'Lydsjekk', type: 'annet', varighetMin: 20, erOvelse: true });
+        await pool.query('UPDATE meetings SET plan_publisert = FALSE WHERE id IN (?)', [[M1, M6, M7]]);
+        const kp = kort(await side('admin'), 'kjoreplan');
+        sjekk('én kjøreplan er utkast (ikke etter perioden eller avlyst), med lenke til kjøreplanen',
+            [kp.includes(T('oversikt.kjoreplan.utkast', { n: 1 })), kp.includes(`href="${A.B}/mote/${M1}/kjoreplan">${moteTekst(dag(2), '11:00', 'Ovs Søndag')}</a>`),
+                kp.includes(`/mote/${M6}/`), kp.includes(`/mote/${M7}/`)], [true, true, false, false]);
+        sjekk('to møter de neste 14 dagene uten kjøreplan (M1, M3 med bare øvelse), ikke dag 14, ikke det med punkter',
+            [kp.includes(T('oversikt.kjoreplan.utenPlan', { n: 2 })), kp.includes(`href="${A.B}/mote/${M3}/kjoreplan"`),
+                kp.includes(`/mote/${M2}/`), kp.includes(`/mote/${M4}/`), kp.includes(`href="${A.B}/admin"`)], [true, true, false, false, true]);
+        sjekk('en møteleder ser Kjøreplan', !!kort(await side('leder'), 'kjoreplan'), true);
     } finally {
         await server.stopp();
         await ryddBort();

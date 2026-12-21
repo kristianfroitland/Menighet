@@ -2224,5 +2224,18 @@
   "oversikt.personer.utlopt": "{n} af dem er udløbet",
   "oversikt.personer.utloptEn": "{n} af dem er udløbet",
   "oversikt.integrasjoner.stoppet": "{n} webhooks er stoppet efter fejl",
-  "oversikt.integrasjoner.stoppetEn": "{n} webhook er stoppet efter fejl"
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook er stoppet efter fejl",
+  "oversikt.moteMedRoller": "{mote} – {roller}",
+  "oversikt.flereMoter": "og {n} møder mere",
+  "oversikt.flereMoterEn": "og {n} møde mere",
+  "oversikt.bemanning.hull": "{n} roller mangler folk",
+  "oversikt.bemanning.hullEn": "{n} rolle mangler folk",
+  "oversikt.bemanning.avbud": "{n} af dem efter afbud",
+  "oversikt.bemanning.avbudEn": "{n} af dem efter afbud",
+  "oversikt.bemanning.venter": "{n} vagter venter på svar",
+  "oversikt.bemanning.venterEn": "{n} vagt venter på svar",
+  "oversikt.kjoreplan.utkast": "{n} køreplaner er udkast",
+  "oversikt.kjoreplan.utkastEn": "{n} køreplan er udkast",
+  "oversikt.kjoreplan.utenPlan": "{n} møder de næste 14 dage har ingen køreplan",
+  "oversikt.kjoreplan.utenPlanEn": "{n} møde de næste 14 dage har ingen køreplan"
 }

@@ -2224,5 +2224,18 @@
   "oversikt.personer.utlopt": "{n} av dem har gått ut",
   "oversikt.personer.utloptEn": "{n} av dem har gått ut",
   "oversikt.integrasjoner.stoppet": "{n} webhooks har stoppats efter fel",
-  "oversikt.integrasjoner.stoppetEn": "{n} webhook har stoppats efter fel"
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook har stoppats efter fel",
+  "oversikt.moteMedRoller": "{mote} – {roller}",
+  "oversikt.flereMoter": "och {n} möten till",
+  "oversikt.flereMoterEn": "och {n} möte till",
+  "oversikt.bemanning.hull": "{n} roller saknar folk",
+  "oversikt.bemanning.hullEn": "{n} roll saknar folk",
+  "oversikt.bemanning.avbud": "{n} av dem efter återbud",
+  "oversikt.bemanning.avbudEn": "{n} av dem efter återbud",
+  "oversikt.bemanning.venter": "{n} pass väntar på svar",
+  "oversikt.bemanning.venterEn": "{n} pass väntar på svar",
+  "oversikt.kjoreplan.utkast": "{n} körscheman är utkast",
+  "oversikt.kjoreplan.utkastEn": "{n} körschema är utkast",
+  "oversikt.kjoreplan.utenPlan": "{n} möten de kommande 14 dagarna har inget körschema",
+  "oversikt.kjoreplan.utenPlanEn": "{n} möte de kommande 14 dagarna har inget körschema"
 }

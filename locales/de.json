@@ -2224,5 +2224,18 @@
   "oversikt.personer.utlopt": "{n} davon abgelaufen",
   "oversikt.personer.utloptEn": "{n} davon abgelaufen",
   "oversikt.integrasjoner.stoppet": "{n} Webhooks nach Fehlern gestoppt",
-  "oversikt.integrasjoner.stoppetEn": "{n} Webhook nach Fehlern gestoppt"
+  "oversikt.integrasjoner.stoppetEn": "{n} Webhook nach Fehlern gestoppt",
+  "oversikt.moteMedRoller": "{mote} – {roller}",
+  "oversikt.flereMoter": "und {n} weitere Termine",
+  "oversikt.flereMoterEn": "und {n} weiterer Termin",
+  "oversikt.bemanning.hull": "{n} Rollen ohne Besetzung",
+  "oversikt.bemanning.hullEn": "{n} Rolle ohne Besetzung",
+  "oversikt.bemanning.avbud": "{n} davon nach einer Absage",
+  "oversikt.bemanning.avbudEn": "{n} davon nach einer Absage",
+  "oversikt.bemanning.venter": "{n} Dienste warten auf Antwort",
+  "oversikt.bemanning.venterEn": "{n} Dienst wartet auf Antwort",
+  "oversikt.kjoreplan.utkast": "{n} Abläufe sind Entwürfe",
+  "oversikt.kjoreplan.utkastEn": "{n} Ablauf ist ein Entwurf",
+  "oversikt.kjoreplan.utenPlan": "{n} Termine in den nächsten 14 Tagen haben keinen Ablauf",
+  "oversikt.kjoreplan.utenPlanEn": "{n} Termin in den nächsten 14 Tagen hat keinen Ablauf"
 }

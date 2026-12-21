@@ -2224,5 +2224,18 @@
   "oversikt.personer.utlopt": "{n} de ellas han caducado",
   "oversikt.personer.utloptEn": "{n} de ellas ha caducado",
   "oversikt.integrasjoner.stoppet": "{n} webhooks detenidos por errores",
-  "oversikt.integrasjoner.stoppetEn": "{n} webhook detenido por errores"
+  "oversikt.integrasjoner.stoppetEn": "{n} webhook detenido por errores",
+  "oversikt.moteMedRoller": "{mote} – {roller}",
+  "oversikt.flereMoter": "y {n} reuniones más",
+  "oversikt.flereMoterEn": "y {n} reunión más",
+  "oversikt.bemanning.hull": "{n} roles sin personas",
+  "oversikt.bemanning.hullEn": "{n} rol sin personas",
+  "oversikt.bemanning.avbud": "{n} de ellos tras una baja",
+  "oversikt.bemanning.avbudEn": "{n} de ellos tras una baja",
+  "oversikt.bemanning.venter": "{n} turnos esperan respuesta",
+  "oversikt.bemanning.venterEn": "{n} turno espera respuesta",
+  "oversikt.kjoreplan.utkast": "{n} guiones son borradores",
+  "oversikt.kjoreplan.utkastEn": "{n} guion es un borrador",
+  "oversikt.kjoreplan.utenPlan": "{n} reuniones en los próximos 14 días no tienen guion",
+  "oversikt.kjoreplan.utenPlanEn": "{n} reunión en los próximos 14 días no tiene guion"
 }
