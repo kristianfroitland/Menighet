@@ -29,14 +29,17 @@ const sjekk = teller.sjekk.bind(teller);
 const { overskrift, oppsummer } = teller;
 
 /** Teksten slik den står på siden: norsk, og escapet som EJS gjør. */
-const T = (nokkel, verdier) => oversett('nb', nokkel, verdier)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;').replace(/'/g, '&#39;');
+const esc = (tekst) => tekst.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;').replace(/'/g, '&#39;');
+/** Teksten på norsk, escapet slik malen gjør (verdiene settes inn FØR escapingen, som i appen). */
+const T = (nokkel, verdier) => esc(oversett('nb', nokkel, verdier));
 
 const IDAG = iDag();
 const dag = (n) => new Date(Date.parse(`${IDAG}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const kortDato = lagKortDato({ sprak: 'nb' });
 /** Et møte i en linje, som src/oversikt.js#moteTekst. */
-const moteTekst = (dato, tid, tittel) => (tittel ? T('oversikt.mote', { dato: kortDato(dato), tid, tittel }) : T('oversikt.moteUtenTittel', { dato: kortDato(dato), tid }));
+/** Et møte i en linje, uescapet (`T` escaper når det settes inn i en annen tekst, `esc` når det står alene). */
+const moteRaa = (dato, tid, tittel) => oversett('nb', tittel ? 'oversikt.mote' : 'oversikt.moteUtenTittel', { dato: kortDato(dato), tid, tittel });
+const moteTekst = (dato, tid, tittel) => esc(moteRaa(dato, tid, tittel));
 
 /** Ett kort på siden (`<section id="oversikt-<key>">`), eller '' når det ikke står der som eget kort. */
 function kort(html, key) {
@@ -196,11 +199,11 @@ async function main() {
         const M1 = await mote(2, 'Ovs Søndag', [['Lyd', 'medlem']]);
         await staffingRepo.opprettForMote(A.tenantId, M1, 'Kamera');
         // M2: den eneste på Lyd har sagt nei (et hull etter avbud); Vert har sagt ja.
-        const M2 = await mote(5, 'Avbud-møtet', [['Lyd', 'medlem'], ['Vert', 'ansatt']]);
+        const M2 = await mote(5, 'Avbud <i>møtet</i> & co', [['Lyd', 'medlem'], ['Vert', 'ansatt']]);
         await svar(M2, 'Lyd', 'avslatt');
         await svar(M2, 'Vert', 'bekreftet');
-        // M3: uten tittel; Lyd er fjernet fra møtet, Vert mangler.
-        const M3 = await mote(9, '');
+        // M3: uten tittel; Lyd er fjernet fra møtet (vakten som sto der, venter fortsatt i tildelinger), Vert mangler.
+        const M3 = await mote(9, '', [['Lyd', 'medlem']]);
         await staffingRepo.fjernFraMote(A.tenantId, M3, rolle.Lyd);
         // M4: fullt bemannet.
         const M4 = await mote(14, 'Fjorten', [['Lyd', 'leder'], ['Vert', 'leder']]);
@@ -215,15 +218,16 @@ async function main() {
         sjekk('seks roller mangler folk (møtets egen rolle med, den fjernede, avlyste og etter perioden ikke), én etter avbud',
             [bem.includes(T('oversikt.bemanning.hull', { n: 6 })), bem.includes(T('oversikt.bemanning.avbud', { n: 1 }))], [true, true]);
         sjekk('de tre første møtene med rollene, i rekkefølge, med lenke til redigeringen, og «og 1 møte til»',
-            [bem.includes(`href="${A.B}/mote/${M1}/rediger">${T('oversikt.moteMedRoller', { mote: moteTekst(dag(2), '11:00', 'Ovs Søndag'), roller: 'Vert, Kamera' })}</a>`),
-                bem.includes(`href="${A.B}/mote/${M2}/rediger">${T('oversikt.moteMedRoller', { mote: moteTekst(dag(5), '11:00', 'Avbud-møtet'), roller: 'Lyd' })}</a>`),
-                bem.includes(`href="${A.B}/mote/${M3}/rediger">${T('oversikt.moteMedRoller', { mote: moteTekst(dag(9), '11:00', ''), roller: 'Vert' })}</a>`),
+            [bem.includes(`href="${A.B}/mote/${M1}/rediger">${T('oversikt.moteMedRoller', { mote: moteRaa(dag(2), '11:00', 'Ovs Søndag'), roller: 'Vert, Kamera' })}</a>`),
+                bem.includes(`href="${A.B}/mote/${M2}/rediger">${T('oversikt.moteMedRoller', { mote: moteRaa(dag(5), '11:00', 'Avbud <i>møtet</i> & co'), roller: 'Lyd' })}</a>`),
+                bem.includes(`href="${A.B}/mote/${M3}/rediger">${T('oversikt.moteMedRoller', { mote: moteRaa(dag(9), '11:00', ''), roller: 'Vert' })}</a>`),
                 bem.includes(`/mote/${M5}/rediger`), bem.includes(T('oversikt.flereMoter', { n: 1 })),
                 bem.indexOf(`/mote/${M1}/`) < bem.indexOf(`/mote/${M2}/`) && bem.indexOf(`/mote/${M2}/`) < bem.indexOf(`/mote/${M3}/`)],
             [true, true, true, false, true, true]);
+        sjekk('en tittel med HTML vises som tekst', [bem.includes('<i>møtet</i>'), bem.includes('Avbud &lt;i&gt;møtet&lt;/i&gt; &amp; co')], [false, true]);
         sjekk('...ingen lenker til møtene utenfor (fullt, etter perioden, avlyst), og lenken til matrisen',
             [bem.includes(`/mote/${M4}/`), bem.includes(`/mote/${M6}/`), bem.includes(`/mote/${M7}/`), bem.includes(`href="${A.B}/admin/matrise"`)], [false, false, false, true]);
-        sjekk('én vakt venter på svar (ikke den etter perioden eller på det avlyste møtet)', bem.includes(T('oversikt.bemanning.venter', { n: 1 })), true);
+        sjekk('én vakt venter på svar (ikke den etter perioden, på det avlyste møtet eller i en rolle som er fjernet fra møtet)', bem.includes(T('oversikt.bemanning.venter', { n: 1 })), true);
         await tenantsRepo.settKrevSvar(A.tenantId, false);
         sjekk('...og uten ja/nei i menigheten står ikke linja', kort(await side('admin'), 'bemanning').includes(T('oversikt.bemanning.venter', { n: 1 })), false);
         await tenantsRepo.settKrevSvar(A.tenantId, true);
