@@ -2,6 +2,27 @@
 
 Alle merkbare endringer i Møteplanlegger. Nyeste øverst.
 
+## 1.110.2 – 22. desember 2026
+
+**Feilloggen mister ikke lenger feil når databasen er borte, og Showflow venter ikke på Redis.** Funnet da feilloggen i
+MSP-panelet ble gått gjennom: de seks feilene der var alle fra korte omstarter av databasen og Redis, og ingen av dem var
+farlige, men to svakheter kom fram.
+
+- Var databasen borte i mer enn fem sekunder (en omstart av maskinen eller MariaDB), kom feilene fra den tiden aldri med i
+  feilloggen. Bare de siste sekundene før databasen svarte igjen ble lagret. Nå står feilene i minnet og lagres så snart
+  databasen svarer, med riktig antall og med tidene de faktisk skjedde. En annen prosess som skriver en eldre forekomst
+  senere, flytter ikke «Sist sett» bakover.
+- Mens Redis var borte, ventet hver forespørsel som har en grense (Stream Deck, Lys, chatten, e-posten og flere) i opptil
+  15 sekunder per grense før den gikk videre, så en forespørsel kunne ta et halvt minutt. Nå går den videre med en gang, og
+  grensene gjelder per prosess til Redis er tilbake, som før. Prosessene finner hverandre igjen av seg selv når Redis svarer.
+
+**Testene:** `test-tilgang` lar feilloggen skrive mot en database som ikke svarer (feilene står igjen, én runde gir ett
+forsøk, feil som kommer imens legges sammen, og feilloggen prøver igjen av seg selv med riktige tider), og at en feil som
+gjelder bare én rad, ikke stenger for de andre. `test-prosesser` stopper Redis mens to prosesser kjører og krever svar under
+ett sekund. 11 sabotasjer, alle fanget av riktig sjekk, tre først etter at testene ble skjerpet (en runde der ingenting nytt
+kom, «sist sett» for en feil som gjentok seg, og en forespørsel som hang i stedet for å feile pent). Prøvd i tillegg med en
+egen app-prosess og en database som ble slått av i 8 sekunder: feilene fra bruddet sto i feilloggen etterpå (før: ingen).
+
 ## 1.110.1 – 22. desember 2026
 
 **Emoji i program-PDF-en.** «Julefest 🎄» ble en tittel med en tom firkant bak, for fonten i PDF-en har ingen emoji.

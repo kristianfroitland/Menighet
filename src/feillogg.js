@@ -21,7 +21,8 @@
  *   - **Personvern:** e-postadresser og nøkler vaskes bort før lagring, og
  *     stien lagres uten spørreparametre (kalenderlenkens ?k= står der).
  *   - **Ingen storm i databasen:** samme feil samles i minnet og skrives samlet
- *     hvert 5. sekund (antall += n), og høyst 100 ulike feil per runde.
+ *     hvert 5. sekund (antall += n), og høyst 100 ulike feil per runde. Svarer
+ *     ikke databasen, står de igjen til den svarer (1.109.1, se tomNaa).
  *   - **Feilloggen gir aldri selv en feil:** alt er pakket inn, og feil i
  *     lagringen skrives rett til den ekte console.error, ikke tilbake hit.
  */
@@ -108,11 +109,12 @@ function registrer({ kilde = 'logget', feil, tekst, req, gruppering } = {}) {
             sti: r ? renSti(r.originalUrl || r.url) : null,
             tenantId: r && r.tenant ? r.tenant.id : null,
         };
+        const naa = Date.now();
         if (rad) {
             rad.antall++;
-            Object.assign(rad, sted, { melding, stack: stack || rad.stack });
+            Object.assign(rad, sted, { melding, stack: stack || rad.stack, sist: naa });
         } else if (ventende.size < MAKS_ULIKE_PER_RUNDE) {
-            ventende.set(fa, { fingeravtrykk: fa, kilde, melding, stack, antall: 1, ...sted });
+            ventende.set(fa, { fingeravtrykk: fa, kilde, melding, stack, antall: 1, forst: naa, sist: naa, ...sted });
         }
         planlegg();
     } catch {
@@ -120,7 +122,33 @@ function registrer({ kilde = 'logget', feil, tekst, req, gruppering } = {}) {
     }
 }
 
-/** Skriver det som venter til databasen. Brukt av timeren, og av testene. */
+// Feil som betyr at databasen ikke svarer (en omstart av MariaDB eller maskinen). Da står feilene igjen i minnet til den svarer.
+// En annen feil gjelder den ene raden, som droppes som før, så den ikke stenger for alle de andre.
+const BORTE = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE',
+    'PROTOCOL_CONNECTION_LOST', 'PROTOCOL_SEQUENCE_TIMEOUT', 'ER_CON_COUNT_ERROR', 'ER_SERVER_SHUTDOWN']);
+const databasenErBorte = (feil) => !!feil && (feil.fatal === true || BORTE.has(feil.code));
+const sekunderSiden = (tid) => (tid ? Math.max(0, Math.round((Date.now() - tid) / 1000)) : 0);
+let lagringFeiler = false;
+
+/** Det som ikke ble skrevet, først, og det som har kommet til i mellomtiden, lagt sammen med det (høyst 100 ulike). */
+function leggTilbake(gamle) {
+    const nye = ventende;
+    ventende = new Map(gamle.map((g) => [g.fingeravtrykk, g]));
+    for (const n of nye.values()) {
+        const g = ventende.get(n.fingeravtrykk);
+        if (g) Object.assign(g, n, { antall: g.antall + n.antall, forst: g.forst, stack: n.stack || g.stack });
+        else if (ventende.size < MAKS_ULIKE_PER_RUNDE) ventende.set(n.fingeravtrykk, n);
+    }
+}
+
+/**
+ * Skriver det som venter til databasen. Brukt av timeren, og av testene.
+ *
+ * Svarer ikke databasen (1.109.1), står denne og resten av feilene igjen i minnet og prøves på nytt om FLUSH_MS, til
+ * den svarer, med tidene de skjedde (`forst`/`sist`). Før ble de kastet: et brudd på mer enn 5 s kom aldri med i
+ * feilloggen, bare slutten av et kort et. Runden stopper ved første slike feil, så en database som ikke svarer, ikke
+ * får ett forsøk per feil.
+ */
 async function tomNaa() {
     if (timer) {
         clearTimeout(timer);
@@ -128,13 +156,24 @@ async function tomNaa() {
     }
     const rader = [...ventende.values()];
     ventende = new Map();
-    for (const rad of rader) {
+    for (let i = 0; i < rader.length; i++) {
+        const rad = rader[i];
         try {
-            await feilloggRepo.lagre(rad);
+            await feilloggRepo.lagre({ ...rad, forstSek: sekunderSiden(rad.forst), sistSek: sekunderSiden(rad.sist) });
         } catch (feil) {
-            ekteConsoleError('Feilloggen kunne ikke lagre en feil:', feil.message);
+            if (!databasenErBorte(feil)) {
+                ekteConsoleError('Feilloggen kunne ikke lagre en feil:', feil.message);
+                continue;
+            }
+            leggTilbake(rader.slice(i));
+            if (!lagringFeiler) ekteConsoleError('Feilloggen kunne ikke lagre feilene, og prøver igjen til databasen svarer:', feil.message);
+            lagringFeiler = true;
+            planlegg();
+            return;
         }
     }
+    if (lagringFeiler && rader.length) console.log('Feilloggen: databasen svarer igjen, og feilene som ventet, er lagret.');
+    lagringFeiler = false;
     if (Date.now() - sistRyddet > RYDD_HVER_MS) {
         sistRyddet = Date.now();
         try {

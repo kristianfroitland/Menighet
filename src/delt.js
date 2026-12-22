@@ -10,8 +10,8 @@
  *     prosess alene oppfører seg nøyaktig som før, og ingen venter på Redis for å få sin egen endring.
  *  2. Rekkefølgen er Redis' rekkefølge per kanal. Alt går på én kanal (`buss`), lyden på en egen (`lyd`), så en status og
  *     en oppdatering som bygger på den, kommer fram i den rekkefølgen de ble sendt.
- *  3. Er Redis nede, kaster ingenting: grensene og låsene faller tilbake til minnet i prosessen (strengere er det ikke), og
- *     en hendelse som ikke kom fram, er tapt. Live og intercomen henter alt på nytt ved neste endring.
+ *  3. Er Redis nede, kaster ingenting: grensene og låsene faller tilbake til minnet i prosessen med en gang (strengere er det
+ *     ikke), og en hendelse som ikke kom fram, er tapt. Live og intercomen henter alt på nytt ved neste endring.
  *  4. Nøklene har et prefiks (`REDIS_PREFIKS`, standard «showflow»), så flere installasjoner kan dele én Redis.
  */
 const crypto = require('crypto');
@@ -40,7 +40,10 @@ async function start() {
     const Redis = require('ioredis');
     // protocol 2: ioredis 6 bruker RESP3 som standard; vi bruker den velprøvde protokollen fra 5.x.
     const valg = { protocol: 2, lazyConnect: true, maxRetriesPerRequest: 2, connectTimeout: 5000 };
-    redis = new Redis(url, valg);
+    // Ingen kø for kommandoene (1.109.1): mens Redis er borte, avvises de med en gang, og grensene og låsene faller tilbake
+    // til minnet (se 3 øverst). Med køen ventet hvert kall til ioredis ga opp, opptil 15 s, så Stream Deck, Lys, chatten og
+    // e-posten hang så lenge Redis var nede. ioredis kobler til igjen av seg selv, og abonnementet tas opp igjen.
+    redis = new Redis(url, { ...valg, enableOfflineQueue: false });
     sub = new Redis(url, valg);
     // Én linje i feilloggen per feil (den grupperer), ikke et ufanget unntak som tar ned prosessen.
     redis.on('error', (feil) => console.error('Redis (kommandoer):', feil.message));

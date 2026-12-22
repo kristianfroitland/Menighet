@@ -11,24 +11,29 @@ const { pool } = require('../db');
  * Legger til `antall` forekomster av en feil. Samme fingeravtrykk → samme rad
  * (antall øker, siste forekomst oppdateres). Var feilen markert som løst og
  * skjer igjen, er den tilbake på lista. Tidene settes av databasen (NOW()),
- * så Node og databasen aldri blandes med hver sin tidssone.
+ * så Node og databasen aldri blandes med hver sin tidssone: `forstSek` og
+ * `sistSek` er hvor mange sekunder siden feilen skjedde første og siste gang
+ * (1.109.1: feil som ventet mens databasen var borte, skrives senere). «Sist
+ * sett» går aldri bakover, også når en annen prosess skriver en eldre forekomst.
  */
 async function lagre(rad) {
+    const forstSek = Math.max(0, Math.round(Number(rad.forstSek) || 0));
+    const sistSek = Math.max(0, Math.round(Number(rad.sistSek) || 0));
     await pool.query(
-        `INSERT INTO feillogg (fingeravtrykk, kilde, melding, stack, metode, sti, siste_tenant_id, antall, varsel_fra_antall)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+        `INSERT INTO feillogg (fingeravtrykk, kilde, melding, stack, metode, sti, siste_tenant_id, antall, varsel_fra_antall, forste_gang, sist_sett)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NOW() - INTERVAL ? SECOND, NOW() - INTERVAL ? SECOND)
          ON DUPLICATE KEY UPDATE
             varsel_fra_antall = IF(lost_tid IS NOT NULL, antall, varsel_fra_antall),
             lost_tid = NULL,
             antall = antall + VALUES(antall),
-            sist_sett = NOW(),
+            sist_sett = GREATEST(sist_sett, VALUES(sist_sett)),
             melding = VALUES(melding),
             stack = COALESCE(VALUES(stack), stack),
             metode = VALUES(metode),
             sti = VALUES(sti),
             siste_tenant_id = VALUES(siste_tenant_id)`,
         [rad.fingeravtrykk, rad.kilde, rad.melding, rad.stack, rad.metode, rad.sti,
-            rad.tenantId || null, rad.antall]
+            rad.tenantId || null, rad.antall, forstSek, sistSek]
     );
 }
 

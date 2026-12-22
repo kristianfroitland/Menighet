@@ -1392,6 +1392,87 @@ async function kjor() {
         try { feillogg.registrer({ feil: { get message() { throw new Error('x'); } } }); } catch { kastet = true; }
         sjekk('registrer kaster aldri, uansett hva den får', kastet, false);
 
+        // Databasen svarer ikke (1.109.1): feilene står igjen i minnet og skrives når den svarer, med tidene de skjedde. Før
+        // ble de kastet, så et brudd på mer enn 5 s (en omstart av serveren) aldri kom med i feilloggen.
+        {
+            const ekteLagre = feilloggRepo.lagre;
+            const ekteNaa = Date.now;
+            const forSiden = (sek, fn) => {
+                Date.now = () => ekteNaa() - sek * 1000;
+                try { fn(); } finally { Date.now = ekteNaa; }
+            };
+            const sekSiden = async (tekst, kolonne) => {
+                const [[rad]] = await pool.query(`SELECT TIMESTAMPDIFF(SECOND, ${kolonne}, NOW()) AS s FROM feillogg WHERE melding LIKE ?`, [`%${tekst}%`]);
+                return rad ? Number(rad.s) : 'ingen rad';
+            };
+            const iMinnet = (tekst) => [...feillogg._ventende().values()].filter((r) => r.melding === tekst).map((r) => r.antall);
+            const forsok = [];
+            let underLagring = null;
+            feilloggRepo.lagre = async (rad) => {
+                forsok.push(rad.melding);
+                if (underLagring) {
+                    const fn = underLagring;
+                    underLagring = null;
+                    fn();
+                }
+                throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:3306'), { code: 'ECONNREFUSED' });
+            };
+            try {
+                forSiden(120, () => feillogg.registrer({ tekst: `${merke} Venter-a` }));
+                forSiden(90, () => feillogg.registrer({ tekst: `${merke} Venter-b` }));
+                forSiden(60, () => feillogg.registrer({ tekst: `${merke} Venter-a` }));
+                await feillogg.tomNaa();
+                sjekk('databasen svarer ikke: ingenting lagres, og feilene står igjen i minnet',
+                    [(await radFor(`${merke} Venter-a`)).length, iMinnet(`${merke} Venter-a`), iMinnet(`${merke} Venter-b`)], [0, [2], [1]]);
+                feillogg.registrer({ tekst: `${merke} Venter-a` });
+                feillogg.registrer({ tekst: `${merke} Venter-b` });
+                // Feil som kommer mens feilloggen prøver å skrive, legges sammen med det som står igjen.
+                underLagring = () => {
+                    feillogg.registrer({ tekst: `${merke} Venter-a` });
+                    feillogg.registrer({ tekst: `${merke} Venter-c` });
+                };
+                forsok.length = 0;
+                await feillogg.tomNaa();
+                sjekk('...en runde stopper ved første feil i stedet for å prøve hver feil mot en database som ikke svarer, og det som kom imens, er med',
+                    [forsok.length, iMinnet(`${merke} Venter-a`), iMinnet(`${merke} Venter-b`), iMinnet(`${merke} Venter-c`)], [1, [4], [2], [1]]);
+                // En runde der ingenting nytt kommer: feilloggen må selv sette opp neste forsøk (det over gjorde registrer).
+                await feillogg.tomNaa();
+            } finally {
+                feilloggRepo.lagre = ekteLagre;
+            }
+            // Ingen tomNaa() her: feilloggen skal prøve igjen av seg selv. Venter-c skrives sist.
+            const start = ekteNaa();
+            while (ekteNaa() - start < 15000 && (await radFor(`${merke} Venter-c`)).length === 0) await new Promise((r) => setTimeout(r, 200));
+            const h = (await radFor(`${merke} Venter-a`))[0];
+            sjekk('databasen svarer igjen: feilloggen prøver på nytt av seg selv og skriver alt, med riktig antall',
+                [h && h.antall, ((await radFor(`${merke} Venter-b`))[0] || {}).antall, (await radFor(`${merke} Venter-c`)).length], [4, 2, 1]);
+            const forst = await sekSiden(`${merke} Venter-a`, 'forste_gang');
+            const sist = await sekSiden(`${merke} Venter-a`, 'sist_sett');
+            const sistB = await sekSiden(`${merke} Venter-b`, 'sist_sett');
+            sjekk('...med tidene feilen skjedde (først for 2 min siden, sist nå), ikke tiden den ble skrevet',
+                [forst >= 115 && forst <= 135 || forst, sist >= 0 && sist <= 10 || sist, sistB >= 0 && sistB <= 10 || sistB], [true, true, true]);
+            forSiden(600, () => feillogg.registrer({ tekst: `${merke} Venter-a` }));
+            await feillogg.tomNaa();
+            const sist2 = await sekSiden(`${merke} Venter-a`, 'sist_sett');
+            sjekk('...og en eldre forekomst som skrives senere (en annen prosess), flytter ikke «sist sett» bakover',
+                [((await radFor(`${merke} Venter-a`))[0] || {}).antall, sist2 >= 0 && sist2 <= 15 || sist2], [5, true]);
+
+            // En feil som gjelder én rad (ikke at databasen er borte), stenger ikke for de andre: den raden droppes som før.
+            feilloggRepo.lagre = async (rad) => {
+                if (rad.melding === `${merke} Rad-a`) throw Object.assign(new Error('Data too long'), { code: 'ER_DATA_TOO_LONG' });
+                return ekteLagre(rad);
+            };
+            try {
+                feillogg.registrer({ tekst: `${merke} Rad-a` });
+                feillogg.registrer({ tekst: `${merke} Rad-b` });
+                await feillogg.tomNaa();
+            } finally {
+                feilloggRepo.lagre = ekteLagre;
+            }
+            sjekk('en feil som gjelder én rad (ikke at databasen er borte), droppes, og de andre skrives',
+                [(await radFor(`${merke} Rad-a`)).length, (await radFor(`${merke} Rad-b`)).length, iMinnet(`${merke} Rad-a`)], [0, 1, []]);
+        }
+
         // Feilsiden (1.51): en ekte Express-app med de ekte malene og den ekte
         // feilbehandleren, så det som prøves er siden brukeren faktisk får. Ren
         // http (ikke fetch), så skriptet fortsatt kjører på Node 17.

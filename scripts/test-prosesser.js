@@ -424,7 +424,7 @@ async function main() {
         const miljo2 = { ...miljo, REDIS_URL: `redis://127.0.0.1:${port2}`, REDIS_PREFIKS: `${LAAS}-2`, REDIS_NYTT_FORSOK_MS: '300' };
         const P5 = await startServer(miljo2);
         servere.push(P5);
-        const redis2 = await startRedis(port2);
+        let redis2 = await startRedis(port2);
         try {
             await vent(1500);
             const P6 = await startServer(miljo2);
@@ -435,6 +435,28 @@ async function main() {
             sjekk('en prosess som startet mens Redis var nede: blir med når Redis svarer', fantHverandre, true);
             e.lukk();
             f.lukk();
+
+            // Redis stopper mens prosessene kjører (1.109.1): grensene faller tilbake til minnet med en gang. Før ventet hvert
+            // kall på Redis i opptil 15 s, så Stream Deck, Lys, chatten og e-posten hang så lenge Redis var borte.
+            await redis2.stopp();
+            await vent(1000);
+            const nede = [];
+            for (let i = 0; i < 3; i++) {
+                const t = Date.now();
+                // Før rettelsen tok én forespørsel opptil 30 s (to grenser à 15 s): brytes etter 5 s, så sjekken under feiler pent.
+                const status = await fetch(`${P5.basis}${A.B}/api/v1/live`, { headers: { authorization: 'Bearer feil' }, signal: AbortSignal.timeout(5000) })
+                    .then((r) => r.status, () => 'brutt etter 5 s');
+                nede.push({ status, ms: Date.now() - t });
+                await vent(700);
+            }
+            sjekk('Redis stoppet: en forespørsel med takstgrense svarer som vanlig (401) uten å vente på Redis (under 1 s hver)',
+                [nede.map((n) => n.status), nede.every((n) => n.ms < 1000) || nede.map((n) => `${n.ms} ms`)], [[401, 401, 401], true]);
+            redis2 = await startRedis(port2);
+            const g = await koble(P5, A.medlem);
+            const h = await koble(P6, A.ansatt);
+            sjekk('Redis tilbake: prosessene finner hverandre igjen av seg selv', await ventPaa(() => inne(g, A.ansatt) && inne(h, A.medlem), 8000), true);
+            g.lukk();
+            h.lukk();
             await P6.stopp();
             await P5.stopp();
         } finally {
